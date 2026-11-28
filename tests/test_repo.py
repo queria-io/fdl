@@ -209,6 +209,8 @@ def test_push_looks_only_for_the_data_files_the_ref_lacks(tmp_path: Path, remote
     repo.push(remote, tmp_path / "local" / first.id, first)
     build(tmp_path / "work.sqlite", remote, "CREATE TABLE lake.main.roads AS SELECT 1 AS id")
     second = commit(tmp_path, remote, parent=first)
+    # As over HTTP, where a listing of data_dir takes longer the more files the dataset keeps.
+    monkeypatch.setattr(remote, "writes_data_files", False)
     looked: list[str] = []
     head = remote.head
     monkeypatch.setattr(remote, "head", lambda key: looked.append(key) or head(key))
@@ -223,6 +225,21 @@ def test_push_looks_only_for_the_data_files_the_ref_lacks(tmp_path: Path, remote
     # Not the data files of main.towns, which the version main holds names.
     assert [key.split("/")[2] for key in looked if key.startswith(data_dir)] == ["roads"]
     assert repo.head(remote) == second
+
+
+def test_push_looks_for_every_data_file_when_the_ref_has_no_tables_json(tmp_path: Path, remote) -> None:
+    build(tmp_path / "work.sqlite", remote, "CREATE TABLE lake.main.towns AS SELECT 1 AS id")
+    first = commit(tmp_path, remote)
+    repo.push(remote, tmp_path / "local" / first.id, first)
+    remote.delete([layout.version_dir(first.id) + layout.TABLES])
+    build(tmp_path / "work.sqlite", remote, "CREATE TABLE lake.main.roads AS SELECT 1 AS id")
+    second = commit(tmp_path, remote, parent=first)
+    data_dir = repo.read_config(remote).data_dir
+    remote.delete([key for key in remote.list(data_dir) if key.split("/")[2] == "towns"])
+
+    # main's version names nothing to go by, so the files of main.towns are looked for too.
+    with pytest.raises(repo.RepoError, match="not in the dataset"):
+        repo.push(remote, tmp_path / "local" / second.id, second)
 
 
 def test_push_refuses_a_tables_json_that_does_not_match(tmp_path: Path, remote) -> None:

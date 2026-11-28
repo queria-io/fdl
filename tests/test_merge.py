@@ -429,8 +429,8 @@ def test_a_fast_forward_reads_only_the_versions_between(tmp_path: Path, monkeypa
     monkeypatch.setattr(repo, "read_version", lambda s, version_id: read.append(version_id) or real(s, version_id))
     assert [v.id for v in repo.merge_bases(store, main, apply)] == [main.id]
     assert [v.id for v in repo.merge_bases(store, apply, main)] == [main.id]
-    # The two versions after main, read once for each call: not the 20 behind it.
-    assert len(read) == 4
+    # The version between the two, read once for each call: not the 20 behind main.
+    assert len(read) == 2
 
 
 def test_conflicts_in_two_tables_merged_by_rows_are_both_listed(branches) -> None:

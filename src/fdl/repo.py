@@ -452,9 +452,10 @@ def push(
     _refuse_unless_fast_forward(store, current_ref, version)
 
     frozen = Path(local) / layout.METADATA
-    unknown = _unknown_data_files(store, config, frozen, current_ref)
+    held = _held_data_files(store, current_ref)
+    unknown = _unknown_data_files(config, frozen, held)
     uploaded = _upload_data_files(store, config, unknown, Path(local_data)) if local_data is not None else set()
-    missing = _missing_data_files(store, [key for key in unknown if key not in uploaded])
+    missing = _missing_data_files(store, config, [key for key in unknown if key not in uploaded], listed=held is None or writes_data_files(store))
     if missing:
         raise RepoError(
             f"{len(missing)} data file(s) the metadata names are not in the "
@@ -824,7 +825,7 @@ def in_history(store: Store, ancestor_id: str, descendant: Version) -> bool:
     another metadata file. ``seq`` falls by one at each step, so the walk stops
     once it is below the ancestor's.
     """
-    return _behind_by_first_parent(store, read_version(store, ancestor_id), descendant)
+    return _behind_by_first_parent(lambda version_id: read_version(store, version_id), read_version(store, ancestor_id), descendant)
 
 
 def ancestors(store: Store, version: Version) -> dict[str, Version]:
@@ -847,20 +848,29 @@ def merge_bases(store: Store, ours: Version, theirs: Version) -> list[Version]:
     merge), it is the only base, found by reading the versions between the two
     alone: the whole history is read only for two versions that diverged.
     """
+    # Each version is read once: the walks and the whole histories share what they read.
+    known: dict[str, Version] = {ours.id: ours, theirs.id: theirs}
+
+    def read(version_id: str) -> Version:
+        if version_id not in known:
+            known[version_id] = read_version(store, version_id)
+        return known[version_id]
+
     for older, newer in ((ours, theirs), (theirs, ours)):
-        if _behind_by_first_parent(store, older, newer):
+        if _behind_by_first_parent(read, older, newer):
             return [older]
-    mine = ancestors(store, ours)
-    return sorted((mine[version_id] for version_id in _bases(mine, ancestors(store, theirs))), key=lambda v: v.id)
+    mine = _ancestors(read, ours.id)
+    return sorted((mine[version_id] for version_id in _bases(mine, _ancestors(read, theirs.id))), key=lambda v: v.id)
 
 
-def _behind_by_first_parent(store: Store, older: Version, newer: Version) -> bool:
-    """Whether ``older`` is ``newer`` or behind it by first parent (`in_history` without reading ``older`` again)."""
+def _behind_by_first_parent(read: Callable[[str], Version], older: Version, newer: Version) -> bool:
+    """Whether ``older`` is ``newer`` or behind it by first parent (`in_history` without reading ``older`` again),
+    reading each version through ``read``."""
     current: Version | None = newer
     while current is not None and current.seq >= older.seq:
         if current.id == older.id:
             return True
-        current = read_version(store, current.parents[0]) if current.parents else None
+        current = read(current.parents[0]) if current.parents else None
     return False
 
 
@@ -1485,22 +1495,43 @@ def branches(store: Store) -> dict[str, str]:
     return {name[len(prefix) :]: target for name, target in refs.listed(store).items() if name.startswith(prefix)}
 
 
-def _unknown_data_files(store: Store, config: Config, frozen: Path, current_ref: refs.Ref | None) -> list[str]:
-    """The data files the metadata names that the version ``current_ref`` holds does not.
+def _unknown_data_files(config: Config, frozen: Path, held: set[str] | None) -> list[str]:
+    """The data files the metadata names that ``held`` (`_held_data_files`) does not.
 
     A ref's version is live, so the data files it names are in the dataset: only
     the others are looked for, however many files the dataset keeps.
     """
-    held: set[str] = set()
-    if current_ref is not None:
-        current = read_version(store, current_ref.target)
-        if current.tables is not None:
-            held = _named_files(json.loads(store.get(layout.version_dir(current.id) + layout.TABLES)))
-    return [config.data_dir + name for name in catalog.data_files(frozen) if name not in held]
+    return [config.data_dir + name for name in catalog.data_files(frozen) if held is None or name not in held]
 
 
-def _missing_data_files(store: Store, keys: list[str]) -> list[str]:
-    """Those of ``keys`` the dataset does not hold."""
+def _held_data_files(store: Store, current_ref: refs.Ref | None) -> set[str] | None:
+    """The data files the version ``current_ref`` holds names, or ``None`` when it
+    names none to go by (no ref yet, or a version without a readable `tables.json`)."""
+    if current_ref is None:
+        return None
+    current = read_version(store, current_ref.target)
+    if current.tables is None:
+        return None
+    try:
+        return _named_files(json.loads(store.get(layout.version_dir(current.id) + layout.TABLES)))
+    except Exception as exc:  # noqa: BLE001 - stores raise their own types
+        if not is_missing(exc):
+            raise
+        return None
+
+
+def _missing_data_files(store: Store, config: Config, keys: list[str], *, listed: bool) -> list[str]:
+    """Those of ``keys`` the dataset does not hold.
+
+    With ``listed``, by one listing of ``data_dir``: for a push that has no
+    version to go by and so looks for every data file, and for a store that holds
+    the data files itself, where a listing reads no file. Otherwise by HEAD, key by key.
+    """
+    if not keys:
+        return []
+    if listed:
+        present = set(store.list(config.data_dir))
+        return [key for key in keys if key not in present]
     return [key for key, found in zip(keys, _at_once(store.head, keys)) if found is None]
 
 
@@ -1532,9 +1563,19 @@ REQUESTS_AT_ONCE = 8
 
 
 def _at_once(call: Callable, items: Iterable) -> list:
-    """``call`` on each of ``items``, several at a time, in their order."""
-    with ThreadPoolExecutor(REQUESTS_AT_ONCE) as pool:
-        return list(pool.map(call, items))
+    """``call`` on each of ``items``, several at a time, in their order.
+
+    The first error (or Ctrl-C) cancels the calls not started yet, so a push
+    that fails stops instead of sending everything else first.
+    """
+    pool = ThreadPoolExecutor(REQUESTS_AT_ONCE)
+    try:
+        results = list(pool.map(call, items))
+    except BaseException:
+        pool.shutdown(wait=True, cancel_futures=True)
+        raise
+    pool.shutdown(wait=True)
+    return results
 
 
 def _needed_objects(assets: Iterable[str]) -> dict[str, str]:
