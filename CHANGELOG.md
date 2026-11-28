@@ -1,6 +1,35 @@
 # CHANGELOG
 
 
+## v0.44.1 (2026-11-28)
+
+### Bug Fixes
+
+- Fewer requests in fdl merge and fdl push ([#108](https://github.com/queria-io/fdl/pull/108),
+  [`522dd95`](https://github.com/queria-io/fdl/commit/522dd95e4b04a7c09ec3692f55d720c959106cab))
+
+* fix(merge): read only the versions between the two when one is behind the other
+
+fdl merge found the merge base by reading every version back to the first, for both sides. When one
+  side is behind the other by first parent (a fast-forward, or nothing to merge), it is the only
+  base: walk the first parents from the newer one and stop below the older one's seq.
+
+* fix(push): look only for the data files the ref lacks, and send profiles several at a time
+
+A push listed the whole data_dir to check the data files the metadata names, so it took longer the
+  more files the dataset keeps. The version the ref holds is live, so its data files are there: only
+  the others are looked for, with HEAD. Uploads of the data files without a batch host, the reads of
+  the parent's profiles a push keeps, and the uploads of the profiles now run eight at a time.
+
+* fix(push): address review findings
+
+- merge_bases reads each version once, sharing what the walks read - a push with no tables.json of
+  the ref's version to go by, and a push to a store that holds the data files itself, check them
+  with one listing; a store over HTTP checks only the files the ref lacks, with HEAD - no listing
+  when nothing is left to check, no HEAD before each PUT - the first failed request cancels the ones
+  not started yet
+
+
 ## v0.44.0 (2026-11-26)
 
 ### Features
