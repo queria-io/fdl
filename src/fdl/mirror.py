@@ -19,6 +19,7 @@ from typing import Callable, Iterable
 from . import diff as diffs
 from . import layout, objects, refs, repo
 from .store import Store, is_conflict
+from .stores import StoreError
 
 
 @dataclass(frozen=True)
@@ -48,13 +49,35 @@ class _Pace:
         time.sleep(at - now)
 
 
-def _download(store: Store, key: str, path: Path) -> None:
-    """The object in ``path``, streamed when the store can, so a large file is not held in memory."""
+#: Tries for one file before the copy stops. A copy of many files over HTTP
+#: meets a dropped connection or a busy host now and then.
+ATTEMPTS = 5
+
+
+def _transient(exc: Exception) -> bool:
+    """A failure that may not happen again: no answer, a dropped connection, 429 or 5xx."""
+    if isinstance(exc, StoreError):
+        return exc.status is None or exc.status == 429 or exc.status >= 500
+    return isinstance(exc, OSError)
+
+
+def _download(store: Store, key: str, path: Path, *, wait: Callable[[float], None] = time.sleep) -> None:
+    """The object in ``path``, streamed when the store can, so a large file is not held in memory.
+
+    Tries again after a transient failure, waiting 2, 4, 8 and 16 seconds.
+    """
     download = getattr(store, "download", None)
-    if download is not None:
-        download(key, path)
-    else:
-        path.write_bytes(store.get(key))
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            if download is not None:
+                download(key, path)
+            else:
+                path.write_bytes(store.get(key))
+            return
+        except Exception as exc:  # noqa: BLE001 - stores raise their own types
+            if attempt == ATTEMPTS or not _transient(exc):
+                raise
+            wait(2.0**attempt)
 
 
 def _put_file(dest: Store, key: str, path: Path) -> bool:
