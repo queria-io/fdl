@@ -72,7 +72,7 @@ description: バージョン ID、version.json の項目、tables.json、profile
 
 バージョンの親は 1 つで、マージなら 2 つです。作ったブランチのバージョン、マージで取り込んだバージョンの順に並べます（[マージ](/ja/spec/writing#マージ)）。最初のバージョンには親がありません。読み手は、どんな長さのリストも受け付け、ブランチの履歴をたどるときは最初の要素を、あるバージョンが別のバージョンの子孫かを判定するときはすべての要素をたどらなければなりません。
 
-固めたスナップショットの説明と SQL は、DuckLake の `commit_message` と `commit_extra_info` としてメタデータの中に残し、`version.json` には写しません。
+固めたスナップショットの説明と SQL は、DuckLake の `commit_message` と `commit_extra_info` としてメタデータの中に残し、`version.json` には書きません。
 
 ### diff
 

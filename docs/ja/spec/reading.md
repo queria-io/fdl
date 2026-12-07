@@ -46,7 +46,7 @@ ATTACH 'ducklake:https://example.org/census/versions/019a2f10-…/metadata.db' A
 
 ## データパス
 
-メタデータの `data_path` は、書き手が公開したデータフォルダの絶対 URL です。読み手は `DATA_PATH '<root><data_dir>'` と `OVERRIDE_DATA_PATH true` を渡さなければなりません。`<root>` は、読み手がデータセットを読んでいる場所です。こうすれば、元でもミラーでも同じ文で読め、別のホストに写したデータセットもメタデータを変えずに読めます。
+メタデータの `data_path` は、書き手が公開したデータフォルダの絶対 URL です。読み手は `DATA_PATH '<root><data_dir>'` と `OVERRIDE_DATA_PATH true` を渡さなければなりません。`<root>` は、読み手がデータセットを読んでいる場所です。こうすれば、元でもミラーでも同じ文で読め、別のホストにコピーしたデータセットもメタデータを変えずに読めます。
 
 ## メタデータの確認
 

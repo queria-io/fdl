@@ -40,7 +40,7 @@ mkdir work && cd work
 fdl clone ../towns/ lake.sqlite
 ```
 
-最初のバージョンができる前は、`clone` は空のメタデータを作ります。その後は、`main` が指すバージョンのメタデータを写します。作業メタデータを ATTACH する文を表示します。
+最初のバージョンができる前は、`clone` は空のメタデータを作ります。その後は、`main` が指すバージョンのメタデータをコピーします。作業メタデータを ATTACH する文を表示します。
 
 ```sql
 ATTACH 'ducklake:lake.sqlite' AS lake (
