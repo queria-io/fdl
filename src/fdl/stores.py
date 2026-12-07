@@ -11,6 +11,7 @@ import datetime as dt
 import hashlib
 import importlib.metadata
 import json
+import shutil
 import os
 import subprocess
 import time
@@ -544,6 +545,11 @@ class HttpStore:
     def get(self, key: str) -> bytes:
         with self._request("GET", key) as answer:
             return answer.read()
+
+    def download(self, key: str, path: Path) -> None:
+        """Stream the object into ``path``, so a large file is not held in memory."""
+        with self._request("GET", key) as answer, path.open("wb") as out:
+            shutil.copyfileobj(answer, out)
 
     def head(self, key: str) -> dict[str, str] | None:
         try:

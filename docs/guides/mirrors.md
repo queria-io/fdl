@@ -26,6 +26,13 @@ aws s3 cp   s3://origin/towns/refs.json s3://mirror/towns/refs.json
 
 A mirror holds the origin's versions under the same IDs, so a tool can tell the two URLs hold the same dataset by the versions they share.
 
+`fdl mirror` does this in one command, from any origin fdl can read (`https://`, `s3://` or a folder) to any store it can write. It copies the version the origin's default branch holds, and the data files and assets that version reaches, in the order above. Run it again to follow the origin: what is there is skipped, so only new files are copied. Requests for files to the origin are spaced out to 200 a minute (`--per-minute`), which stays under the per-IP limit of a host that serves without a token. `--prune` deletes the files in the copy that the copied version does not read.
+
+```bash
+export AWS_ENDPOINT_URL=https://<account>.r2.cloudflarestorage.com   # for R2
+fdl mirror https://data.example.org/towns/ s3://mirror/towns/
+```
+
 A mirror is for reading. Pushing to both the origin and a mirror would give them different histories.
 
 ## Reading from a mirror

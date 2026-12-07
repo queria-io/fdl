@@ -26,6 +26,13 @@ aws s3 cp   s3://origin/towns/refs.json s3://mirror/towns/refs.json
 
 ミラーは元のバージョンを同じ ID で持ちます。ツールは、共通するバージョンから、2 つの URL が同じデータセットだと判定できます。
 
+`fdl mirror` は、これを 1 つのコマンドで行います。fdl が読める元（`https://`・`s3://`・フォルダ）から、書ける置き場へ写します。写すのは、元の既定のブランチが指すバージョンと、そのバージョンが使うデータファイル・アセットで、順序は上と同じです。もう一度実行すると元に追従します。あるものは飛ばすので、新しいファイルだけが写ります。元へのファイルの要求は 1 分に 200 回までに間引くので（`--per-minute`）、トークンなしで配信するホストの IP ごとの上限の中で写せます。`--prune` で、写したバージョンが使わないファイルを写しから消します。
+
+```bash
+export AWS_ENDPOINT_URL=https://<account>.r2.cloudflarestorage.com   # R2 のとき
+fdl mirror https://data.example.org/towns/ s3://mirror/towns/
+```
+
 ミラーは読むためのものです。元とミラーの両方に push すると、別々の履歴ができてしまいます。
 
 ## ミラーから読む

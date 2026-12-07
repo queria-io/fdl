@@ -211,6 +211,14 @@ fdl url <remote> [--ref HEAD] [--attach] [--alias lake]
 
 Prints the URL of the metadata of the version the ref holds, to `ATTACH` read-only. With `--attach`, prints the whole `ATTACH` statement with the data path (and, over HTTP with a token, the `CREATE SECRET` before it). A version past retention or withdrawn is refused, even where its metadata is still served.
 
+## fdl mirror
+
+```bash
+fdl mirror <origin> <destination> [--per-minute 200] [--prune]
+```
+
+Copies the version the origin's default branch holds to your own store: the data files and assets, the version's files (`version.json` last), `fdl.json`, then the refs. The origin and the destination may each be `https://`, `s3://` or a folder. What is there is skipped, so running it again follows the origin. `--per-minute` limits requests for files to the origin (default 200). `--prune` deletes files in the copy that the copied version does not read. See [Mirrors](/guides/mirrors).
+
 ## fdl tag
 
 ```bash
