@@ -1,6 +1,15 @@
 # CHANGELOG
 
 
+## v0.45.0 (2026-12-07)
+
+### Features
+
+- Add fdl mirror to copy a dataset to your own store
+  ([#109](https://github.com/queria-io/fdl/pull/109),
+  [`86fcd8b`](https://github.com/queria-io/fdl/commit/86fcd8b4f1bb0a076fb1a8833bfec8ffe3de9316))
+
+
 ## v0.44.1 (2026-11-28)
 
 ### Bug Fixes
