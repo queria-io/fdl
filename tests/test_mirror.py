@@ -100,3 +100,48 @@ def test_the_cli_copies_from_a_host_over_http(tmp_path: Path, remote, monkeypatc
     assert result.exit_code == 0, result.output
     assert first.id in result.output
     assert repo.head(LocalStore(tmp_path / "copy")) == first
+
+
+class _Flaky:
+    """A store whose download fails ``fails`` times before it works."""
+
+    def __init__(self, fails: int, error: Exception) -> None:
+        self.fails = fails
+        self.error = error
+        self.calls = 0
+
+    def download(self, key: str, path: Path) -> None:
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise self.error
+        path.write_bytes(b"ok")
+
+
+def test_download_tries_again_after_a_timeout(tmp_path: Path) -> None:
+    from fdl.mirror import _download
+
+    store = _Flaky(2, TimeoutError("read timed out"))
+    waits: list[float] = []
+    _download(store, "a", tmp_path / "a", wait=waits.append)  # type: ignore[arg-type]
+    assert (tmp_path / "a").read_bytes() == b"ok"
+    assert waits == [2.0, 4.0]
+
+
+def test_download_gives_up_after_the_last_try(tmp_path: Path) -> None:
+    from fdl.mirror import ATTEMPTS, _download
+    from fdl.stores import StoreError
+
+    store = _Flaky(ATTEMPTS, StoreError("GET a: 503", status=503))
+    with pytest.raises(StoreError):
+        _download(store, "a", tmp_path / "a", wait=lambda _: None)  # type: ignore[arg-type]
+    assert store.calls == ATTEMPTS
+
+
+def test_download_does_not_try_again_after_a_404(tmp_path: Path) -> None:
+    from fdl.mirror import _download
+    from fdl.stores import StoreError
+
+    store = _Flaky(1, StoreError("no such object: a", status=404))
+    with pytest.raises(StoreError):
+        _download(store, "a", tmp_path / "a", wait=lambda _: None)  # type: ignore[arg-type]
+    assert store.calls == 1
