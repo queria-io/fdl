@@ -19,7 +19,7 @@ for version in repo.log(store):
 | `fdl.diff` | 2 つのバージョンの違い（`diff.versions`）と作業メタデータの変更（`diff.working`） |
 | `fdl.refs` | ref を読み、条件付きで動かす |
 | `fdl.version` | `Version`（`version.json` の記録）と新しい ID |
-| `fdl.catalog` | DuckDB と SQLite の DuckLake メタデータと、その間の写し |
+| `fdl.catalog` | DuckDB と SQLite の DuckLake メタデータと、その間のコピー |
 | `fdl.layout` | データセットの各ファイルの場所 |
 | `fdl.store`、`fdl.stores` | 置き場に求めることと、フォルダ・S3 の置き場 |
 
@@ -139,7 +139,7 @@ repo.plan_withdrawal(store, version_ids, *, objects=None, refuse_refs=True) -> W
 repo.withdraw(store, version_ids, *, plan=None) -> Withdrawal
 ```
 
-公開してはいけないデータを持つバージョンを取り下げます。`plan_withdrawal` は何も変えずに、消すタグ、消すデータファイル、残すバージョンが読むので残すファイルを返します。`withdraw` はタグ、データファイル、メタデータの順に消します。ブランチかリクエストが該当するバージョンを指しているあいだは、どちらも `RepoError` を出します。`refuse_refs=False` のときは、`plan_withdrawal` はそれらを `blocked` に並べ、`withdraw` が `RepoError` を出します。`objects`（`expired.json` の `deleted` と同じ `{"data": [...], "assets": [...]}`）は、写し元のデータセットで行った取り下げを適用します。それらを参照する有効なバージョンも該当するバージョンになります。
+公開してはいけないデータを持つバージョンを取り下げます。`plan_withdrawal` は何も変えずに、消すタグ、消すデータファイル、残すバージョンが読むので残すファイルを返します。`withdraw` はタグ、データファイル、メタデータの順に消します。ブランチかリクエストが該当するバージョンを指しているあいだは、どちらも `RepoError` を出します。`refuse_refs=False` のときは、`plan_withdrawal` はそれらを `blocked` に並べ、`withdraw` が `RepoError` を出します。`objects`（`expired.json` の `deleted` と同じ `{"data": [...], "assets": [...]}`）は、コピー元のデータセットで行った取り下げを適用します。それらを参照する有効なバージョンも該当するバージョンになります。
 
 ## fdl.declared
 
