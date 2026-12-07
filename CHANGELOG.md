@@ -1,6 +1,20 @@
 # CHANGELOG
 
 
+## v0.45.1 (2026-12-07)
+
+### Bug Fixes
+
+- **mirror**: Try a file again after a timeout, a dropped connection, 429 or 5xx
+  ([#111](https://github.com/queria-io/fdl/pull/111),
+  [`4a7eef2`](https://github.com/queria-io/fdl/commit/4a7eef27d5795e78323cc5fcba448ba7e3c45b44))
+
+### Documentation
+
+- **ja**: Say コピー instead of 写す ([#110](https://github.com/queria-io/fdl/pull/110),
+  [`ddb8369`](https://github.com/queria-io/fdl/commit/ddb8369e506da0b21c09ec8c52e2f481a2d9c677))
+
+
 ## v0.45.0 (2026-12-07)
 
 ### Features
