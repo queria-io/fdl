@@ -1126,6 +1126,39 @@ def _profile_pending(store, working: Path, state: dict, folder: Path, version) -
 
 
 @app.command()
+def mirror(
+    origin: str = typer.Argument(help="The dataset to copy: https://host/path/, s3://bucket/prefix/ or a folder"),
+    destination: str = typer.Argument(help="Where the copy goes: s3://bucket/prefix/, https://host/path/ or a folder"),
+    per_minute: float = typer.Option(200, "--per-minute", min=0.1, help="Requests for files to the origin a minute, to stay under its rate limit"),
+    prune: bool = typer.Option(False, "--prune", help="Delete files in the copy that the copied version does not read"),
+) -> None:
+    """Copy the version the origin's default branch holds to your own store.
+
+    Copies the data files and assets the version reaches, then its own files, then
+    the refs. Run it again to follow the origin: what is there is skipped. A mirror
+    is for reading; do not push to it.
+    """
+    from .mirror import mirror as copy
+
+    source, target = _store(origin), _store(destination)
+    try:
+        result = copy(
+            source,
+            target,
+            per_minute=per_minute,
+            prune=prune,
+            setup=_read_setup(source),
+            log=lambda line: typer.echo(line, err=True),
+        )
+    except ERRORS as exc:
+        raise _fail(exc) from exc
+    typer.echo(
+        f"{result.version}: copied {len(result.copied)} files, {result.skipped} were already there, "
+        f"deleted {len(result.deleted)}"
+    )
+
+
+@app.command()
 def expire(
     remote: str = Remote,
     keep: int = typer.Option(1, help="How many of the newest versions to keep on each branch"),

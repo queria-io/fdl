@@ -212,6 +212,14 @@ fdl url <remote> [--ref HEAD] [--attach] [--alias lake]
 
 ref が指すバージョンのメタデータの URL を表示します。読み取り専用で `ATTACH` するのに使います。`--attach` を付けると、データパス付きの `ATTACH` 文をそのまま表示します（トークンのある HTTP のデータセットでは、その前に `CREATE SECRET` も表示します）。保持期間を過ぎたか取り下げたバージョンは、メタデータがまだ配られていても断ります。
 
+## fdl mirror
+
+```bash
+fdl mirror <origin> <destination> [--per-minute 200] [--prune]
+```
+
+元の既定のブランチが指すバージョンを、自分の置き場に写します。データファイルとアセット、バージョンのファイル（`version.json` を最後に）、`fdl.json`、ref の順です。元と写しの置き場は、どちらも `https://`・`s3://`・フォルダのどれでもかまいません。あるものは飛ばすので、もう一度実行すると元に追従します。`--per-minute` は元へのファイルの要求の回数の上限で、既定は 200 です。`--prune` は、写したバージョンが使わないファイルを写しから消します。詳しくは[ミラー](/ja/guides/mirrors)を見てください。
+
 ## fdl tag
 
 ```bash
