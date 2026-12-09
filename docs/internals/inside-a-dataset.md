@@ -14,7 +14,7 @@ HEAD
 
 ```json fdl.json
 {
-  "fdl": "1.0",
+  "fdl": "0.1",
   "data_dir": "tables/"
 }
 ```
@@ -81,7 +81,7 @@ tables/main/towns/ducklake-019a3b….parquet          named by the second only
 
 ```json versions/019a3c4e-…/version.json
 {
-  "fdl": "1.0",
+  "fdl": "0.1",
   "id": "019a3c4e-7b21-7f3a-9c55-2f0d8e1a4b6c",
   "seq": 2,
   "parents": ["019a2f10-0c4d-7e88-a1b2-55c0d9e3f7aa"],

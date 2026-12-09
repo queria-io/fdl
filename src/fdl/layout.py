@@ -8,16 +8,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from fdl.version import Version
 
-#: The version of the format this package writes. It reads every minor version of 1.
-FDL_VERSION = "1.0"
-#: The draft of 1.0, read as 1.0: it has the same form.
-DRAFT_VERSION = "0.1"
-
-
-def reads(fdl: object) -> bool:
-    """Whether this package reads what was written for the format version ``fdl``."""
-    return str(fdl) == DRAFT_VERSION or str(fdl).split(".")[0] == FDL_VERSION.split(".")[0]
-
+#: The version of the format this package writes and reads.
+FDL_VERSION = "0.1"
 
 CONFIG = "fdl.json"
 HEAD = "HEAD"

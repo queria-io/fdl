@@ -9,7 +9,7 @@ description: Test cases for choosing the versions to take out of retention, whic
 {
   "now": "2026-11-12T00:00:00Z",
   "grace_seconds": 86400,
-  "record": { "fdl": "1.0", "seq": 1, "author": { "name": "example" }, "message": "", "metadata": {}, "ducklake": {} },
+  "record": { "fdl": "0.1", "seq": 1, "author": { "name": "example" }, "message": "", "metadata": {}, "ducklake": {} },
   "cases": [
     {
       "name": "keeps the newest on main and what a ref points at",

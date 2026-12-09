@@ -80,7 +80,8 @@ def read_config(store: Store) -> Config:
         if is_missing(exc):
             raise RepoError("not an FDL dataset (no fdl.json)") from exc
         raise
-    if not layout.reads(record.get("fdl", "")):
+    major = str(record.get("fdl", "")).split(".")[0]
+    if major != layout.FDL_VERSION.split(".")[0]:
         raise RepoError(f"written for fdl {record.get('fdl')}, this reads {layout.FDL_VERSION}")
     data_dir = record.get("data_dir", layout.DEFAULT_DATA_DIR)
     if not layout.is_data_dir(data_dir):

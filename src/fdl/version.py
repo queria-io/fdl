@@ -116,7 +116,8 @@ def parse(data: bytes, *, expected_id: str | None = None) -> Version:
     """Read a `version.json`, refusing what a reader of this format must not open."""
     try:
         record = json.loads(data)
-        if not layout.reads(record["fdl"]):
+        major = str(record["fdl"]).split(".")[0]
+        if major != layout.FDL_VERSION.split(".")[0]:
             raise VersionError(f"written for fdl {record['fdl']}, this reads {layout.FDL_VERSION}")
         if expected_id is not None and record["id"] != expected_id:
             raise VersionError(f"records id {record['id']} but sits under {expected_id}")

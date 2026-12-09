@@ -38,14 +38,14 @@ A dataset's root must not be under another dataset's root. Deleting the outer da
 
 ```json
 {
-  "fdl": "1.0",
+  "fdl": "0.1",
   "data_dir": "tables/"
 }
 ```
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `fdl` | must | The version of this specification ([Versions of this specification](/spec#versions-of-this-specification)). A reader must not read a major version it does not know |
+| `fdl` | must | The version of this specification. A reader must not read a major version it does not know |
 | `data_dir` | may | Where data files are, relative to the root, ending in `/`. Default `tables/` |
 
 `fdl.json` is created with `If-None-Match: *`, so starting a dataset twice leaves the first one's settings in place.

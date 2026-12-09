@@ -2,10 +2,10 @@
 title: Specification
 sidebar:
   label: Overview
-description: The normative description of FDL 1.0 - what it decides, what it leaves to hosts, and the terms it uses.
+description: The normative description of FDL 0.1 (draft) - what it decides, what it leaves to hosts, and the terms it uses.
 ---
 
-This is the specification of FDL 1.0. Tools are written against this specification, and where a tool and this text disagree, the text is changed first and the tool follows.
+This is the specification of FDL 0.1, a draft. Tools are written against this specification, and where a tool and this text disagree, the text is changed first and the tool follows.
 
 FDL is a storage layout for keeping versions of [DuckLake](https://ducklake.select/) metadata, modelled on how Git stores commits. It says which files go where in a store and how readers and writers handle them. No server is needed: the store has to read, write and write on condition.
 
@@ -29,14 +29,6 @@ FDL is a storage layout for keeping versions of [DuckLake](https://ducklake.sele
 - how to record what a dataset, a table or a column means to people: titles, descriptions, licenses, sources and guides. FDL defines no field or declaration for them
 
 The format names no host and no service. Fields a host adds go where the specification leaves room for them.
-
-## Versions of this specification
-
-`fdl.json` and every `version.json` name the version of this specification they were written for, in `fdl` ([Layout](/spec/layout#fdljson), [Versions](/spec/versions#versionjson)).
-
-- A change that a reader of an earlier minor version can ignore, such as an optional field or file, raises the minor version (1.1). A change it cannot ignore raises the major version (2.0)
-- A reader reads every minor version of the major versions it knows, and refuses the others
-- `0.1` was the draft of 1.0, and what it names has the same form. A reader of 1.0 reads `"0.1"` as `"1.0"`
 
 ## Terms
 
