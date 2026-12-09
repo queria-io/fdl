@@ -19,7 +19,7 @@ version = repo.commit(working, out, parent=base, data_path=repo.data_url(store),
 repo.push(store, out / version.id, version, move_ref=False)
 ```
 
-The version is in the dataset but no ref points at it, so readers do not see it. The host can hold it under `refs/requests/<number>` while it waits for approval. A request ref is an ordinary ref: it holds a version ID and a newline.
+The version is in the dataset but no ref points at it, so readers do not see it. The host keeps which version waits for approval by its own means, such as in its database.
 
 ## Approving
 

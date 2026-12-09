@@ -19,7 +19,7 @@ version = repo.commit(working, out, parent=base, data_path=repo.data_url(store),
 repo.push(store, out / version.id, version, move_ref=False)
 ```
 
-バージョンはデータセットにありますが、どの ref も指していないので、読み手には見えません。ホストは承認を待つ間、`refs/requests/<number>` でそのバージョンを指しておけます。リクエストの ref も普通の ref で、バージョン ID と改行を書きます。
+バージョンはデータセットにありますが、どの ref も指していないので、読み手には見えません。承認を待っているのがどのバージョンかは、ホストが自分のデータベースなどで持ちます。
 
 ## 承認する
 

@@ -18,11 +18,10 @@ HEAD                 ref: refs/heads/main\n
 | `refs/heads/main` | 動く | 新しいデータセットの既定のブランチ |
 | `refs/heads/<name>` | 動く | 共有する作業中のもの。`HEAD` が指すときは既定のブランチ |
 | `refs/tags/<name>` | 動かない | 固定したいバージョン。たとえば `2025-final`。消してよい |
-| `refs/requests/<number>` | ホストが決める | 承認待ちなど |
 
 ## 名前
 
-`refs/heads/`、`refs/tags/`、`refs/requests/` のあとの名前は 128 文字までです。`/` で階層に分けてよく（たとえば `refs/heads/alice/fix-2025`）、各階層は `[a-z0-9][a-z0-9._-]*` に合わせます。名前は ASCII だけです。そうすれば、ref のパスがどの置き場でも URL でも同じになります。ほかの文字の名前は、ホストのデータベースなど別の場所に置き、ASCII の名前と対応させます。
+`refs/heads/`、`refs/tags/` のあとの名前は 128 文字までです。`/` で階層に分けてよく（たとえば `refs/heads/alice/fix-2025`）、各階層は `[a-z0-9][a-z0-9._-]*` に合わせます。名前は ASCII だけです。そうすれば、ref のパスがどの置き場でも URL でも同じになります。ほかの文字の名前は、ホストのデータベースなど別の場所に置き、ASCII の名前と対応させます。
 
 ## ref を動かす
 
@@ -59,7 +58,6 @@ HEAD                 ref: refs/heads/main\n
 ```
 
 - ref を動かした人、作った人、消した人が、そのあとで `HEAD` とすべての ref を読み直して `refs.json` を書き直す。ref を自分で動かすホストも、自分の ref を動かす書き手も同じ
-- `refs/requests/` は入れない
 - `refs.json` は名前を探すための一覧で、正ではない。ref より遅れていることがある。ref のいまのバージョンが要る読み手は、ref そのものを読む
 - ref と同じく、キャッシュさせない
 

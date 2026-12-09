@@ -80,7 +80,7 @@ How long to keep versions is the host's choice: the newest `keep` on each branch
 4. It was made at or after `since`
 5. It was made within the grace period. A writer puts a version before it moves a ref to it
 
-The others are taken out. A dataset whose default branch holds no version has nothing taken out. This also takes out versions on no branch's first-parent line once nothing above keeps them: the parents a merge brought in other than its first, the versions of a deleted branch, and the head of a request the host closed and deleted. A version counts as made at its `created_at`.
+The others are taken out. A dataset whose default branch holds no version has nothing taken out. This also takes out versions on no branch's first-parent line once nothing above keeps them: the parents a merge brought in other than its first, the versions of a deleted branch, and a version whose tag was deleted. A version counts as made at its `created_at`.
 
 Implementations of this choice agree on the cases in [Expire cases](/spec/expire-cases).
 

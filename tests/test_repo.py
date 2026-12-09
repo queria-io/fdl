@@ -72,11 +72,11 @@ def read_rows(store: LocalStore, version_id: str) -> list[tuple]:
 
 def test_init_writes_the_config_and_head(remote) -> None:
     config = json.loads(remote.get(layout.CONFIG))
-    assert config == {"fdl": "0.1", "data_dir": "tables/"}
+    assert config == {"fdl": "1.0", "data_dir": "tables/"}
     assert remote.get(layout.HEAD) == b"ref: refs/heads/main\n"
     assert repo.head(remote) is None
     # Twice is harmless.
-    assert repo.init(remote) == repo.Config(fdl="0.1", data_dir="tables/")
+    assert repo.init(remote) == repo.Config(fdl="1.0", data_dir="tables/")
 
 
 def test_an_id_in_fdl_json_from_an_earlier_fdl_is_ignored(tmp_path: Path) -> None:
@@ -783,6 +783,17 @@ def test_a_record_with_a_parent_that_is_not_a_version_id_is_refused(tmp_path: Pa
     record = json.loads(remote.get(layout.version_record(version_id)))
     with pytest.raises(ValueError):
         parse(json.dumps({**record, "parents": ["../x"]}).encode(), expected_id=version_id)
+
+
+def test_a_record_of_the_draft_is_read_and_another_major_is_refused(tmp_path: Path, remote) -> None:
+    version_id = _pushed(tmp_path, remote)
+    record = json.loads(remote.get(layout.version_record(version_id)))
+    assert record["fdl"] == "1.0"
+    for readable in ("0.1", "1.0", "1.3"):
+        assert parse(json.dumps({**record, "fdl": readable}).encode(), expected_id=version_id).id == version_id
+    for refused in ("0.2", "2.0"):
+        with pytest.raises(ValueError):
+            parse(json.dumps({**record, "fdl": refused}).encode(), expected_id=version_id)
 
 
 def test_the_files_of_a_version_have_fixed_names_whatever_path_a_record_gives(tmp_path: Path, remote) -> None:

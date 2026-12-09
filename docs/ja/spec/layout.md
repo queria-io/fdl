@@ -15,7 +15,6 @@ description: データセットのファイル、そのパス、fdl.json の中�
   refs/
     heads/<name>                   ブランチ。動く。読み手が既定で見るのは HEAD が指すもの
     tags/<name>                    タグ。一度作ったら動かさない
-    requests/<number>              ホストが使う（承認待ちなど、任意）
   versions/<version ID>/
     version.json                   バージョンの記録。最後に書く
     metadata.db                    固めたメタデータ
@@ -39,14 +38,14 @@ description: データセットのファイル、そのパス、fdl.json の中�
 
 ```json
 {
-  "fdl": "0.1",
+  "fdl": "1.0",
   "data_dir": "tables/"
 }
 ```
 
 | 項目 | 必須 | 意味 |
 | --- | --- | --- |
-| `fdl` | must | この仕様のバージョン。読み手は知らないメジャーバージョンを読んではいけない |
+| `fdl` | must | この仕様のバージョン（[この仕様のバージョン](/ja/spec#この仕様のバージョン)）。読み手は知らないメジャーバージョンを読んではいけない |
 | `data_dir` | may | データファイルの場所。ルートからの相対で `/` で終わる。既定は `tables/` |
 
 `fdl.json` は `If-None-Match: *` で作るので、データセットを 2 回作っても最初の設定が残ります。

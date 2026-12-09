@@ -48,10 +48,9 @@ HEAD                     ref: refs/heads/main
 | --- | --- | --- |
 | branch | `refs/heads/<name>` | yes, forward |
 | tag | `refs/tags/<name>` | never |
-| request | `refs/requests/<number>` | as the host decides |
 | HEAD | `HEAD` | rarely |
 
-`main` is the branch readers get unless they ask for another. `HEAD` names it, as in Git. A tag pins a version that readers can rely on, such as the final figures of a year. `refs/requests/` is for hosts: a version waiting for approval can be held there without being on `main`.
+`main` is the branch readers get unless they ask for another. `HEAD` names it, as in Git. A tag pins a version that readers can rely on, such as the final figures of a year.
 
 Refs are the only files in a dataset that change. Everything else is written once.
 
