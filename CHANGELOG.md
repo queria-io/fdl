@@ -1,6 +1,23 @@
 # CHANGELOG
 
 
+## v0.47.0 (2026-12-10)
+
+### Bug Fixes
+
+- **url**: Stop printing storage credentials in attach SQL
+  ([#113](https://github.com/queria-io/fdl/pull/113),
+  [`9728b1a`](https://github.com/queria-io/fdl/commit/9728b1ad22b1c7e775bcbe44335569522f9d87f9))
+
+BREAKING CHANGE: Configure credentials in the DuckDB session before running ATTACH SQL for
+  authenticated datasets.
+
+### Breaking Changes
+
+- **url**: Configure credentials in the DuckDB session before running ATTACH SQL for authenticated
+  datasets.
+
+
 ## v0.46.0 (2026-12-10)
 
 ### Features
