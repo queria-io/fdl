@@ -850,7 +850,7 @@ def log(remote: str = Remote, ref: str = typer.Option(layout.HEAD)) -> None:
 def url(
     remote: str = Remote,
     ref: str = typer.Option(layout.HEAD),
-    attach: bool = typer.Option(False, "--attach", help="Print the whole ATTACH statement, with the data path"),
+    attach: bool = typer.Option(False, "--attach", help="Print a read-only ATTACH statement with the data path"),
     alias: str = typer.Option("lake", help="The name to ATTACH it as, with --attach"),
 ) -> None:
     """Where the metadata of the version a ref holds is, to ATTACH."""
@@ -864,8 +864,6 @@ def url(
     if not attach:
         typer.echo(where)
         return
-    for statement in _read_setup(store):
-        typer.echo(statement + ";")
     where, data = (value.replace("'", "''") for value in (where, data))
     typer.echo(
         f"ATTACH 'ducklake:{where}' AS {alias} (DATA_PATH '{data}', OVERRIDE_DATA_PATH true, READ_ONLY);"

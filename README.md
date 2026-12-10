@@ -88,7 +88,7 @@ Credentials and the endpoint come from boto3's usual places (`AWS_*` environment
 | `fdl status <working>` | What the working metadata changed since the clone |
 | `fdl diff <remote> [version]` | What a version changed since its parent: tables, rows, columns, data files, declarations |
 | `fdl show <remote> [version]` | A version's record, its tables and its changes |
-| `fdl url <remote> [--attach]` | Print the metadata URL of the version the default branch holds, or the whole `ATTACH` statement |
+| `fdl url <remote> [--attach]` | Print the metadata URL of the version the default branch holds, or a read-only `ATTACH` statement with the data path |
 | `fdl mirror <origin> <destination>` | Copy the version the default branch holds, with its files, to your own store |
 | `fdl tag <remote> [name] [version]` | List tags, tag a version, or delete a tag (`-d`) |
 | `fdl branch <remote> [name] [version]` | List branches, start a branch at a version, or delete a branch (`-d`) |

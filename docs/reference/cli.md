@@ -209,7 +209,7 @@ A version's number, ID, parent, author, time and message, its tables with their 
 fdl url <remote> [--ref HEAD] [--attach] [--alias lake]
 ```
 
-Prints the URL of the metadata of the version the ref holds, to `ATTACH` read-only. With `--attach`, prints the whole `ATTACH` statement with the data path (and, over HTTP with a token, the `CREATE SECRET` before it). A version past retention or withdrawn is refused, even where its metadata is still served.
+Prints the metadata URL of the version the ref holds for read-only access. With `--attach`, prints a read-only `ATTACH` statement with the data path. It does not generate any `CREATE SECRET` statements or copy authentication from local FDL configuration or AWS environment variables. For authenticated datasets, configure access in the DuckDB session before executing the statement. A version past retention or withdrawn is refused, even where its metadata is still served.
 
 ## fdl mirror
 
