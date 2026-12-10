@@ -69,4 +69,4 @@ Over HTTP, `HEAD` and `refs/` are served as `Content-Type: text/plain; charset=u
 
 ## A metadata file at a fixed URL
 
-A host may serve the metadata of the version `HEAD` holds at `<root>/metadata.db`, for readers that do not know FDL. It must then send the version ID in an `FDL-Version` response header. This metadata is served, not stored: the store holds no metadata outside `versions/`. A host that served it at `<root>/ducklake.duckdb` before may keep serving it there too.
+A host may serve the metadata of the version `HEAD` holds at `<root>/metadata.db`, for readers that do not know FDL. It must then send the version ID in an `FDL-Version` response header. This metadata is served, not stored: the store holds no metadata outside `versions/`.

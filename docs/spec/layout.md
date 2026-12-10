@@ -15,7 +15,6 @@ Paths are relative to the root, lower case, and separated by `/`. The root is wh
   refs/
     heads/<name>                   branches. They move; HEAD names the one readers see by default
     tags/<name>                    tags. Never moved once made
-    requests/<number>              for the host's own use, such as pending approvals (optional)
   versions/<version ID>/
     version.json                   the version record, written last
     metadata.db                    the frozen metadata

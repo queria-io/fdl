@@ -18,11 +18,10 @@ HEAD                 ref: refs/heads/main\n
 | `refs/heads/main` | yes | The default branch of a new dataset |
 | `refs/heads/<name>` | yes | Shared work in progress, or the default branch when `HEAD` names it |
 | `refs/tags/<name>` | no | A version to pin, for example `2025-final`. May be deleted |
-| `refs/requests/<number>` | as the host decides | Pending approvals and the like |
 
 ## Names
 
-The name after `refs/heads/`, `refs/tags/` or `refs/requests/` is up to 128 characters. It may be split into levels with `/`, for example `refs/heads/alice/fix-2025`, and each level matches `[a-z0-9][a-z0-9._-]*`. Names are ASCII only, so that a ref's path is the same in every store and URL. A name in another script is kept elsewhere, such as in a host's own database, and mapped to an ASCII name.
+The name after `refs/heads/` or `refs/tags/` is up to 128 characters. It may be split into levels with `/`, for example `refs/heads/alice/fix-2025`, and each level matches `[a-z0-9][a-z0-9._-]*`. Names are ASCII only, so that a ref's path is the same in every store and URL. A name in another script is kept elsewhere, such as in a host's own database, and mapped to an ASCII name.
 
 ## Moving refs
 
@@ -59,7 +58,6 @@ A reader over plain HTTP cannot list the store, so it cannot find branches and t
 ```
 
 - Whoever moves, creates or deletes a ref rewrites `refs.json` afterwards, from a fresh read of `HEAD` and every ref. A host that moves refs itself does this; so does a writer that moves its own
-- `refs/requests/` are left out
 - `refs.json` is a list for finding names, not the source of truth. It may lag behind the refs. A reader that needs the current version of a ref reads the ref itself
 - It is served like a ref: not cached
 

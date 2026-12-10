@@ -39,7 +39,7 @@ The format names no host and no service. Fields a host adds go where the specifi
 | root | The prefix, ending in `/`. Paths in this specification are relative to it |
 | metadata | DuckLake's record of the tables, their snapshots and their data files, kept in a database (DuckLake calls it the catalog database) |
 | version | One frozen metadata file and its record. Never changed once written |
-| ref | A file that holds a version ID. Branches, tags and requests are refs |
+| ref | A file that holds a version ID. Branches and tags are refs |
 | working metadata | A writer's own DuckLake metadata, in SQLite. Never in the dataset |
 | data file | A Parquet file DuckLake writes, shared between versions |
 | host | A service that keeps datasets and controls access to them |

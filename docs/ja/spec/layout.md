@@ -15,7 +15,6 @@ description: データセットのファイル、そのパス、fdl.json の中�
   refs/
     heads/<name>                   ブランチ。動く。読み手が既定で見るのは HEAD が指すもの
     tags/<name>                    タグ。一度作ったら動かさない
-    requests/<number>              ホストが使う（承認待ちなど、任意）
   versions/<version ID>/
     version.json                   バージョンの記録。最後に書く
     metadata.db                    固めたメタデータ
