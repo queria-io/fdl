@@ -13,9 +13,9 @@ import duckdb
 import pytest
 from typer.testing import CliRunner
 
-from fdl import catalog, layout, repo
+from fdl import catalog, cli, layout, repo
 from fdl.cli import app
-from fdl.stores import LocalStore
+from fdl.stores import HttpStore, LocalStore, S3Store
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -316,6 +316,28 @@ def test_url_prints_the_attach_statement(tmp_path: Path) -> None:
     con.execute("INSTALL ducklake; LOAD ducklake;")
     con.execute(statement)
     assert con.execute("SELECT count(*) FROM towns.main.towns").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("scheme", ["https", "s3"])
+def test_url_attach_does_not_print_credentials(monkeypatch, scheme) -> None:
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "synthetic-test-access-key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "synthetic-test-secret-key")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "synthetic-test-session-token")
+    if scheme == "https":
+        store = HttpStore("https://dataset.example/prefix/", token="synthetic-test-http-token")
+    else:
+        store = S3Store("dataset", "prefix", client=object())
+    metadata = "versions/first/metadata.db"
+    data = store.url + "data"
+    monkeypatch.setattr(cli, "_store", lambda remote: store)
+    monkeypatch.setattr(repo, "readable", lambda store, ref: object())
+    monkeypatch.setattr(layout, "version_metadata", lambda version: metadata)
+    monkeypatch.setattr(repo, "data_url", lambda store: data)
+
+    assert run("url", store.url, "--attach", "--alias", "towns") == (
+        f"ATTACH 'ducklake:{store.url}{metadata}' AS towns "
+        f"(DATA_PATH '{data}', OVERRIDE_DATA_PATH true, READ_ONLY);\n"
+    )
 
 
 def rows(store: LocalStore, sql: str) -> list[tuple]:
