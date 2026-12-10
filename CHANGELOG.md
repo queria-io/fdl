@@ -1,6 +1,36 @@
 # CHANGELOG
 
 
+## v0.46.0 (2026-12-10)
+
+### Features
+
+- Remove request refs and the ducklake.duckdb alias from the specification
+  ([#112](https://github.com/queria-io/fdl/pull/112),
+  [`f8581f4`](https://github.com/queria-io/fdl/commit/f8581f43eef8ee0c9b2aa199265b72e3286b163b))
+
+* feat!: FDL 1.0
+
+The specification is 1.0, no longer a draft. 0.1 was its draft and has the same form, so readers
+  read it as 1.0. A minor version adds what readers can ignore; a major one changes what they
+  cannot.
+
+Request refs (refs/requests/) and the old metadata URL <root>/ducklake.duckdb are gone from the
+  specification.
+
+BREAKING CHANGE: fdl writes "fdl": "1.0", which readers before 1.0 refuse, and no longer takes
+  refs/requests/ names.
+
+* revert: keep the specification at 0.1 (draft)
+
+The version number moves to 1.0 when the maintainer decides; this PR keeps only the removals.
+
+### Breaking Changes
+
+- Fdl writes "fdl": "1.0", which readers before 1.0 refuse, and no longer takes refs/requests/
+  names.
+
+
 ## v0.45.1 (2026-12-07)
 
 ### Bug Fixes
