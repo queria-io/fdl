@@ -420,7 +420,7 @@ def test_a_refused_token_is_asked_for_again(tmp_path: Path, monkeypatch) -> None
     answers = iter(["run-out", TOKEN])
     asked: list[str] = []
 
-    def helper(url: str) -> str:
+    def helper(url: str, **_: object) -> str:
         asked.append(url)
         return next(answers)
 
@@ -443,7 +443,7 @@ def test_a_refused_token_is_asked_for_again(tmp_path: Path, monkeypatch) -> None
 
 def test_refresh_asks_only_for_a_token_it_asked_for(monkeypatch) -> None:
     answers = iter(["first", "second"])
-    monkeypatch.setattr(stores, "credentials_for", lambda url: next(answers))
+    monkeypatch.setattr(stores, "credentials_for", lambda url, **_: next(answers))
     asked = HttpStore("http://127.0.0.1:1/")
     asked.refresh()
     assert asked.token == "second"
@@ -457,7 +457,7 @@ def test_a_commit_hands_duckdb_the_token_asked_for_again(served, monkeypatch) ->
 
     _, url, _ = served
     answers = iter(["first", "second"])
-    monkeypatch.setattr(stores, "credentials_for", lambda url: next(answers))
+    monkeypatch.setattr(stores, "credentials_for", lambda url, **_: next(answers))
     store = HttpStore(url)
     _, setup = _fresh_reading(store, {})
     assert any("BEARER_TOKEN 'second'" in statement for statement in setup)

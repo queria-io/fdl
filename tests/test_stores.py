@@ -82,6 +82,26 @@ def test_fdl_token_wins_over_the_helper(helper, monkeypatch) -> None:
     assert HttpStore("https://data.example.org/towns/").token == "from-env"
 
 
+def test_fdl_token_does_not_go_to_a_dataset_that_another_one_names(helper, monkeypatch) -> None:
+    monkeypatch.setenv("FDL_TOKEN", "from-env")
+    assert open_store("https://elsewhere.example.org/x/", named=False).token is None
+    # The helper set for the URL in the person's own config still answers.
+    assert open_store("https://data.example.org/towns/", named=False).token == "tok-1"
+
+
+def test_fdl_token_url_limits_where_fdl_token_goes(helper, monkeypatch) -> None:
+    monkeypatch.setenv("FDL_TOKEN", "from-env")
+    monkeypatch.setenv("FDL_TOKEN_URL", "https://own.example.org/data")
+    assert HttpStore("https://own.example.org/data/towns/").token == "from-env"
+    assert HttpStore("https://own.example.org/data/").token == "from-env"
+    assert HttpStore("https://own.example.org/database/").token is None
+    assert HttpStore("https://other.example.org/data/towns/").token is None
+    # Under the prefix, a dataset that another one names gets it too.
+    assert open_store("https://own.example.org/data/census/", named=False).token == "from-env"
+    # Outside it, the helper still answers.
+    assert HttpStore("https://data.example.org/towns/").token == "tok-1"
+
+
 def test_no_config_means_no_token(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("FDL_CONFIG", str(tmp_path / "missing.toml"))
     monkeypatch.delenv("FDL_TOKEN", raising=False)

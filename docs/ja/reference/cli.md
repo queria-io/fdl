@@ -9,7 +9,7 @@ description: fdl のコマンド、オプション、断られるとき。
 
 fdl はトークンを保存せず、ログインのコマンドもありません。HTTP のデータセットは、手元のマシン（`localhost`）を除いて `https` でなければなりません。fdl はトークンをデータセットと同じオリジンにだけ送り、別のオリジンへのリダイレクトの後には送りません。トークンは次の順に見つけたものを `Authorization: Bearer` で送ります。
 
-1. `FDL_TOKEN` があればそれ（CI 向け）
+1. `FDL_TOKEN` があればそれ（CI 向け）。コマンドで指定したデータセットにだけ送ります。ビューの依存先のように、データセットが指定したデータセットには送りません。`FDL_TOKEN_URL` に URL のプレフィックスを設定すると、`FDL_TOKEN` はそのプレフィックスより下の URL にだけ送ります。誰が指定した URL かは問いません
 2. 無ければ、fdl の設定でデータセットの URL に設定した credential helper が答えたもの。helper が無ければトークンを送りません
 
 設定は `~/.config/fdl/config.toml`（`$XDG_CONFIG_HOME/fdl/config.toml`、または `FDL_CONFIG` で指定したファイル）です。helper は URL の前方一致で設定し、パスが一番長く一致したものを使います。

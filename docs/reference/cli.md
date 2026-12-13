@@ -9,7 +9,7 @@ description: The fdl commands, their options and when they refuse.
 
 fdl keeps no tokens and has no login. A dataset over HTTP has to be `https`, except on this machine (`localhost`). fdl sends the token only to the dataset's origin, never after a redirect to another one, as `Authorization: Bearer`:
 
-1. `FDL_TOKEN`, when set (for CI)
+1. `FDL_TOKEN`, when set (for CI), for the datasets named on the command line. A dataset that a dataset names, such as a view's dependency, never gets it. With `FDL_TOKEN_URL` set to a URL prefix, `FDL_TOKEN` goes only to URLs under that prefix, whoever named them
 2. Otherwise what the credential helper set for the dataset's URL in fdl's config answers. With no helper set, fdl sends no token
 
 The config is `~/.config/fdl/config.toml` (`$XDG_CONFIG_HOME/fdl/config.toml`, or the file `FDL_CONFIG` names). A helper is set per URL prefix; the one with the longest matching path wins:
