@@ -1,6 +1,15 @@
 # CHANGELOG
 
 
+## v0.49.1 (2026-12-13)
+
+### Bug Fixes
+
+- Send FDL_TOKEN only to datasets named on the command line
+  ([#117](https://github.com/queria-io/fdl/pull/117),
+  [`84b1a9f`](https://github.com/queria-io/fdl/commit/84b1a9f854f2fa46db48220a529eaca17776583f))
+
+
 ## v0.49.0 (2026-12-13)
 
 ### Features
