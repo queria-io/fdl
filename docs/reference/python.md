@@ -40,7 +40,7 @@ for version in repo.log(store):
 ## fdl.repo
 
 ```python
-repo.init(store, *, data_dir="tables/") -> Config
+repo.init(store) -> Config
 ```
 
 Start a dataset. An existing one is left as it is and its settings returned.

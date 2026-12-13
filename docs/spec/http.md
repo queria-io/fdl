@@ -66,9 +66,9 @@ The answer has one entry per object, in any order:
 
 DuckDB cannot write data files to an HTTP URL, so a working metadata file of such a dataset keeps two places:
 
-- Files already in the dataset stay where they are. Checking out turns their references into absolute URLs under the dataset's `data_dir`, so they are read over HTTP
+- Files already in the dataset stay where they are. Checking out turns their references into absolute URLs under the dataset's `tables/`, so they are read over HTTP
 - New files are written to a folder on the writer's machine, the working metadata's data path
 
-Committing turns references under the dataset's `data_dir` back into relative ones, and the new files are relative already. Pushing uploads the new files the dataset lacks before the metadata.
+Committing turns references under the dataset's `tables/` back into relative ones, and the new files are relative already. Pushing uploads the new files the dataset lacks before the metadata.
 
-A writer with keys to the dataset's storage may instead give the working metadata the storage's own location of `data_dir` as its data path. New files are then written into the dataset as they are made, and pushing has none to upload. Moving the ref is still where the host checks them.
+A writer with keys to the dataset's storage may instead give the working metadata the storage's own location of `tables/` as its data path. New files are then written into the dataset as they are made, and pushing has none to upload. Moving the ref is still where the host checks them.

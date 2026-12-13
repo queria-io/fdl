@@ -46,7 +46,7 @@ A reader that does not read the view need not attach them.
 
 ## Data path
 
-The metadata's `data_path` is the absolute URL of the data folder where the writer published. A reader must pass `DATA_PATH '<root><data_dir>'` and `OVERRIDE_DATA_PATH true`, where `<root>` is wherever it reads the dataset from. The statement is then the same at the origin and at a mirror, and a dataset copied to another host is read without changing its metadata files.
+The metadata's `data_path` is the absolute URL of the data folder where the writer published. A reader must pass `DATA_PATH '<root>tables/'` and `OVERRIDE_DATA_PATH true`, where `<root>` is wherever it reads the dataset from. The statement is then the same at the origin and at a mirror, and a dataset copied to another host is read without changing its metadata files.
 
 ## Checking the metadata
 
@@ -55,7 +55,7 @@ A metadata file is written by whoever can write the dataset, and DuckDB reads ev
 - the metadata's sha256 is `metadata.sha256` in `version.json`
 - every data file it names is recorded relative to the data path, with no empty, `.` or `..` segment
 
-A metadata file that names a file by an absolute path, or outside `data_dir`, makes the reader fetch whatever it points at.
+A metadata file that names a file by an absolute path, or outside `tables/`, makes the reader fetch whatever it points at.
 
 Over HTTP, a reader sends its token only to the origin of the dataset, and only over `https` unless the host is the reader's own machine. A redirect to another origin goes without the token.
 

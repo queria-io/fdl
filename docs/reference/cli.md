@@ -26,7 +26,7 @@ When the host answers 401 to a token from the helper, fdl runs the helper once m
 ## fdl init
 
 ```bash
-fdl init <remote> [--data-dir tables/]
+fdl init <remote>
 ```
 
 Writes `fdl.json` and `HEAD`. Running it on an existing dataset changes nothing and prints its settings.
@@ -41,7 +41,7 @@ Makes a working metadata file (DuckLake in SQLite) from the metadata of the vers
 
 For a dataset over HTTP, new data files are written to `<working.sqlite>.fdl/data/` and uploaded by the push. Files already in the dataset are read over HTTP where they are. Once a push has uploaded them, it makes the working metadata again from the new version and deletes the local copies, so the folder holds only what has not been pushed.
 
-With `--storage`, the working metadata reads and writes the data files in the dataset's own storage instead: `--storage` is the dataset's root there, and new files go straight under its `data_dir`, so the push has none to upload. The keys come from the `AWS_*` variables (`AWS_ENDPOINT_URL` for R2 and other S3-compatible stores), or from a DuckDB secret of your own. The build that writes to the working metadata needs them too.
+With `--storage`, the working metadata reads and writes the data files in the dataset's own storage instead: `--storage` is the dataset's root there, and new files go straight under its `tables/`, so the push has none to upload. The keys come from the `AWS_*` variables (`AWS_ENDPOINT_URL` for R2 and other S3-compatible stores), or from a DuckDB secret of your own. The build that writes to the working metadata needs them too.
 
 `<working.sqlite>.fdl/` also keeps the version's [declarations](/spec/versions#declarations) (primary keys, asset columns, profiles and dependencies), which `fdl table` and `fdl dependency` change and the next commit writes. It writes nothing outside the working metadata and that folder.
 

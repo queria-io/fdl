@@ -14,8 +14,7 @@ HEAD
 
 ```json fdl.json
 {
-  "fdl": "0.1",
-  "data_dir": "tables/"
+  "fdl": "0.1"
 }
 ```
 

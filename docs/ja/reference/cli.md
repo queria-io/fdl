@@ -26,7 +26,7 @@ helper から得たトークンにホストが 401 を返すと、fdl は helper
 ## fdl init
 
 ```bash
-fdl init <remote> [--data-dir tables/]
+fdl init <remote>
 ```
 
 `fdl.json` と `HEAD` を書きます。既にあるデータセットに流すと、何も変えずに設定を表示します。
@@ -41,7 +41,7 @@ fdl clone <remote> [<working.sqlite>] [--branch <name>] [--storage s3://bucket/p
 
 HTTP のデータセットでは、新しいデータファイルは `<working.sqlite>.fdl/data/` に書かれ、push でアップロードされます。データセットに既にあるファイルは、その場所から HTTP で読みます。push はアップロードを終えると、新しいバージョンから作業メタデータを作り直して手元のコピーを削除するので、このフォルダにはまだ push していないファイルだけが残ります。
 
-`--storage` を付けると、作業メタデータはデータセットのストレージで直接データファイルを読み書きします。`--storage` にはそのストレージでのデータセットの根を渡します。新しいファイルはその `data_dir` の下に直接書かれるので、push でアップロードするものはありません。鍵は `AWS_*` の環境変数（R2 などの S3 互換ストレージは `AWS_ENDPOINT_URL`）か、自分で作った DuckDB の secret から取ります。作業メタデータに書くビルドにも同じ鍵が要ります。
+`--storage` を付けると、作業メタデータはデータセットのストレージで直接データファイルを読み書きします。`--storage` にはそのストレージでのデータセットの根を渡します。新しいファイルはその `tables/` の下に直接書かれるので、push でアップロードするものはありません。鍵は `AWS_*` の環境変数（R2 などの S3 互換ストレージは `AWS_ENDPOINT_URL`）か、自分で作った DuckDB の secret から取ります。作業メタデータに書くビルドにも同じ鍵が要ります。
 
 `<working.sqlite>.fdl/` には、バージョンの[宣言](/ja/spec/versions#宣言)（主キー・アセット列・profile・dependencies）も保存します。`fdl table` と `fdl dependency` がそれを変え、次のコミットが書きます。作業メタデータとこのフォルダの外には何も書きません。
 

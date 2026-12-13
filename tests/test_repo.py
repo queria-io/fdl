@@ -33,11 +33,11 @@ def remote(tmp_path: Path) -> LocalStore:
 
 
 def data_path(store: LocalStore) -> str:
-    return f"{store.root}/{layout.DEFAULT_DATA_DIR}"
+    return f"{store.root}/{layout.DATA_DIR}"
 
 
 def build(working: Path, store: LocalStore, sql: str) -> None:
-    """Write through DuckLake into the remote's data_dir, the way a build would."""
+    """Write through DuckLake into the remote's tables/, the way a build would."""
     con = duckdb.connect()
     for statement in catalog.attach_sql(working, alias="lake", data_path=data_path(store)):
         if statement:
@@ -72,17 +72,17 @@ def read_rows(store: LocalStore, version_id: str) -> list[tuple]:
 
 def test_init_writes_the_config_and_head(remote) -> None:
     config = json.loads(remote.get(layout.CONFIG))
-    assert config == {"fdl": "0.1", "data_dir": "tables/"}
+    assert config == {"fdl": "0.1"}
     assert remote.get(layout.HEAD) == b"ref: refs/heads/main\n"
     assert repo.head(remote) is None
     # Twice is harmless.
-    assert repo.init(remote) == repo.Config(fdl="0.1", data_dir="tables/")
+    assert repo.init(remote) == repo.Config(fdl="0.1")
 
 
-def test_an_id_in_fdl_json_from_an_earlier_fdl_is_ignored(tmp_path: Path) -> None:
+def test_other_fields_in_fdl_json_are_ignored(tmp_path: Path) -> None:
     store = LocalStore(tmp_path / "old")
     store.put(layout.CONFIG, b'{"fdl": "0.1", "id": "5f0c8a52-6d3e-4f8e-9b1a-2c7d4e9f0a13", "data_dir": "tables/"}')
-    assert repo.read_config(store) == repo.Config(fdl="0.1", data_dir="tables/")
+    assert repo.read_config(store) == repo.Config(fdl="0.1")
 
 
 def test_commit_push_and_read_back(tmp_path: Path, remote) -> None:
@@ -209,21 +209,20 @@ def test_push_looks_only_for_the_data_files_the_ref_lacks(tmp_path: Path, remote
     repo.push(remote, tmp_path / "local" / first.id, first)
     build(tmp_path / "work.sqlite", remote, "CREATE TABLE lake.main.roads AS SELECT 1 AS id")
     second = commit(tmp_path, remote, parent=first)
-    # As over HTTP, where a listing of data_dir takes longer the more files the dataset keeps.
+    # As over HTTP, where a listing of tables/ takes longer the more files the dataset keeps.
     monkeypatch.setattr(remote, "writes_data_files", False)
     looked: list[str] = []
     head = remote.head
     monkeypatch.setattr(remote, "head", lambda key: looked.append(key) or head(key))
-    data_dir = repo.read_config(remote).data_dir
     listed = remote.list
     monkeypatch.setattr(
-        remote, "list", lambda prefix="": pytest.fail(f"listed {prefix}") if prefix.startswith(data_dir) else listed(prefix)
+        remote, "list", lambda prefix="": pytest.fail(f"listed {prefix}") if prefix.startswith(layout.DATA_DIR) else listed(prefix)
     )
 
     repo.push(remote, tmp_path / "local" / second.id, second)
 
     # Not the data files of main.towns, which the version main holds names.
-    assert [key.split("/")[2] for key in looked if key.startswith(data_dir)] == ["roads"]
+    assert [key.split("/")[2] for key in looked if key.startswith(layout.DATA_DIR)] == ["roads"]
     assert repo.head(remote) == second
 
 
@@ -234,8 +233,7 @@ def test_push_looks_for_every_data_file_when_the_ref_has_no_tables_json(tmp_path
     remote.delete([layout.version_dir(first.id) + layout.TABLES])
     build(tmp_path / "work.sqlite", remote, "CREATE TABLE lake.main.roads AS SELECT 1 AS id")
     second = commit(tmp_path, remote, parent=first)
-    data_dir = repo.read_config(remote).data_dir
-    remote.delete([key for key in remote.list(data_dir) if key.split("/")[2] == "towns"])
+    remote.delete([key for key in remote.list(layout.DATA_DIR) if key.split("/")[2] == "towns"])
 
     # main's version names nothing to go by, so the files of main.towns are looked for too.
     with pytest.raises(repo.RepoError, match="not in the dataset"):
@@ -381,11 +379,11 @@ def test_a_version_indexes_each_tables_files(tmp_path: Path, remote) -> None:
     assert parse(remote.get(layout.version_record(version.id))).tables == version.tables
     (data_file,) = files_index(remote, version)["main.towns"]["files"]
     assert data_file["rows"] == 3
-    assert (remote.root / layout.DEFAULT_DATA_DIR / data_file["path"]).stat().st_size == (
+    assert (remote.root / layout.DATA_DIR / data_file["path"]).stat().st_size == (
         data_file["bytes"]
     )
     assert data_file["deletes"]["rows"] == 1
-    assert (remote.root / layout.DEFAULT_DATA_DIR / data_file["deletes"]["path"]).exists()
+    assert (remote.root / layout.DATA_DIR / data_file["deletes"]["path"]).exists()
 
 
 def test_the_index_leaves_out_dropped_tables_and_marks_renames(tmp_path: Path, remote) -> None:

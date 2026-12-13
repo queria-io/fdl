@@ -163,7 +163,7 @@ A reader can tell from `version.json` alone whether it can open a version. [Duck
 ```
 
 - `tables` holds every table alive at the snapshot, keyed `schema.table`. A table with no rows has an empty `files`
-- `path` is relative to the dataset's `data_dir`. Files are in the metadata's order
+- `path` is relative to the dataset's `tables/`. Files are in the metadata's order
 - `rows` and `bytes` are the row count and size the metadata records. `footer_bytes` is the size of the Parquet footer, when recorded
 - `deletes` is the delete file for that data file, if rows were deleted from it
 - `columns` lists the table's columns at the snapshot, in the metadata's order. `id` is DuckLake's column ID, which DuckLake writes as the `field_id` of the column in every Parquet data file; it stays the same when the column is renamed. `type` is DuckLake's type name, and `nullable` is `false` for a `NOT NULL` column. `default` is the value, as text, that rows of data files written before the column was added hold, when it is not NULL. A `struct` has its fields in `children`, a `list` its `element`, and a `map` its `key` and `value`
@@ -229,8 +229,8 @@ The metadata is the file `metadata.db` in the version's folder. It is a DuckLake
 
 - It holds one snapshot, `ducklake.snapshot_id`, and only the bookkeeping rows that snapshot reads. Earlier snapshots, the rows that ended before it and the files scheduled for deletion are left out. A table rebuilt by a tool such as dbt is written to all new files, so earlier snapshots in one metadata share little with the last one and would only make the file larger.
 - It holds no inlined rows. All data is in data files
-- Every data file it names is under `data_dir`, recorded relative to the metadata's data path. A writer must check this; a host may check it too
-- Its `data_path` is the absolute URL of the data folder where the writer published: the root plus `data_dir`. Readers override it (see [Reading](/spec/reading))
+- Every data file it names is under `tables/`, recorded relative to the metadata's data path. A writer must check this; a host may check it too
+- Its `data_path` is the absolute URL of the data folder where the writer published: the root plus `tables/`. Readers override it (see [Reading](/spec/reading))
 - A reader reads an earlier version by opening that version's metadata ([Reading](/spec/reading#an-earlier-version)), not by `AT (VERSION => n)` in another version's metadata
 
 ## Declarations

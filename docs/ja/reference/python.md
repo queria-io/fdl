@@ -40,7 +40,7 @@ for version in repo.log(store):
 ## fdl.repo
 
 ```python
-repo.init(store, *, data_dir="tables/") -> Config
+repo.init(store) -> Config
 ```
 
 データセットを作ります。既にあればそのままにして、設定を返します。
