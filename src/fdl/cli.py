@@ -97,14 +97,13 @@ def _store(remote: str):
 @app.command()
 def init(
     remote: str = Remote,
-    data_dir: str = typer.Option(layout.DEFAULT_DATA_DIR, help="Where data files go, under the root"),
 ) -> None:
     """Start a dataset (fdl.json and HEAD). Harmless on one that exists."""
     try:
-        config = repo.init(_store(remote), data_dir=data_dir)
+        config = repo.init(_store(remote))
     except ERRORS as exc:
         raise _fail(exc) from exc
-    typer.echo(f"fdl {config.fdl} dataset, data in {config.data_dir}")
+    typer.echo(f"fdl {config.fdl} dataset, data in {layout.DATA_DIR}")
 
 
 def _default_working(remote: str) -> Path:
@@ -145,11 +144,9 @@ def clone(
         else _folder(working) / "data"
     )
     try:
-        # Read before the clone: a data_dir moved meanwhile then fails the commit.
-        config = repo.read_config(store)
         version = repo.clone(store, working, ref=ref, local_data=local, storage=storage)
         if storage:
-            data = repo.storage_data_path(storage, config)
+            data = repo.storage_data_path(storage)
         else:
             data = repo.data_url(store) if local is None else local.resolve().as_posix() + "/"
         # What the version declares; a commit takes it over, with what fdl table and fdl dependency change.
@@ -160,7 +157,6 @@ def clone(
         "remote": remote,
         "ref": ref,
         "base": version.id if version else None,
-        "data_dir": config.data_dir,
         "declared": facts.to_json(),
     }
     if local:
@@ -258,13 +254,12 @@ def _commit(
     are the declarations to commit instead of those kept beside the working
     metadata (a revert's or a merge's); they are kept there after.
     """
-    _check_data_dir(store, working, state)
     out = Path(tempfile.mkdtemp(prefix="commit-", dir=_folder(working).resolve()))
     try:
         parent = repo.read_version(store, state["base"]) if state["base"] else None
         facts = facts if facts is not None else _declared(state)
         inherited = repo.declarations(store, parent) if parent else None
-        written = _written(store, state)
+        written = _written(state)
 
         def make(allow_empty: bool):
             setup = _fresh_reading(store, state)[1]
@@ -326,30 +321,16 @@ def _declared(state: dict) -> declaring.Facts:
     return declaring.Facts.from_json(state["declared"])
 
 
-def _check_data_dir(store, working: Path, state: dict) -> None:
-    """Refuse a working metadata cloned before fdl.json moved the data files.
-
-    Its new data files went to the old place, where no version reads them.
-    """
-    now = repo.read_config(store).data_dir
-    if state.get("data_dir") != now:
-        raise repo.RepoError(
-            f"data_dir in fdl.json is now {now!r}, but {working} was cloned with "
-            f"{state.get('data_dir')!r}: its new data files are not where versions read them. "
-            "Clone again and rebuild"
-        )
-
-
 def _drop_pending(working: Path, state: dict, **changes) -> None:
     """Forget the version committed and not pushed, and delete it."""
     _write_state(working, {key: value for key, value in state.items() if key != "pending"} | changes)
     shutil.rmtree(_pending_dir(working), ignore_errors=True)
 
 
-def _written(store, state: dict) -> str | None:
+def _written(state: dict) -> str | None:
     """Where the working metadata writes its new data files, when not where it records."""
     if state.get("storage"):
-        return repo.storage_data_path(state["storage"], repo.read_config(store))
+        return repo.storage_data_path(state["storage"])
     if state.get("data"):
         return Path(state["data"]).resolve().as_posix() + "/"
     return None
@@ -357,7 +338,7 @@ def _written(store, state: dict) -> str | None:
 
 def _reading(store, state: dict) -> tuple[str, list[str]]:
     """Where the working metadata's data files are read from, and the setup to read them."""
-    return _written(store, state) or repo.data_url(store), _read_setup(store) + _storage_setup(state.get("storage"))
+    return _written(state) or repo.data_url(store), _read_setup(store) + _storage_setup(state.get("storage"))
 
 
 def _fresh_reading(store, state: dict) -> tuple[str, list[str]]:
@@ -396,7 +377,6 @@ def push(
     store = _store(state["remote"])
     folder = _pending_dir(working) / pending["id"]
     try:
-        _check_data_dir(store, working, state)
         version = parse_version((folder / layout.VERSION_RECORD).read_bytes(), expected_id=pending["id"])
         if not no_profile:
             _profile_pending(store, working, state, folder, version)
@@ -589,7 +569,7 @@ def _merge(store, working: Path, state: dict, ours, theirs, base, *, message: st
             frozen["base"],
             frozen["theirs"],
             keys=merging.primary_keys(*((said[side], held[side]) for side in ("base", "ours", "theirs"))),
-            data_path=_written(store, state),
+            data_path=_written(state),
             dataset_data=repo.data_url(store),
             setup=_read_setup(store) + _storage_setup(state.get("storage")),
             # Written only when a version can be committed from it.
@@ -989,7 +969,7 @@ def status(
         named = {*committed.primary_keys, *committed.assets, *committed.unprofiled, *now.primary_keys, *now.assets, *now.unprofiled}
         result["declarations"] = declaring.changed(committed, now, named)
         result["dependencies"] = declaring.dependencies_changed(committed, now)
-        data_path = _written(store, state) or repo.data_url(store)
+        data_path = _written(state) or repo.data_url(store)
     except (*ERRORS, catalog.CatalogError, OSError) as exc:
         raise _fail(exc) from exc
     if as_json:

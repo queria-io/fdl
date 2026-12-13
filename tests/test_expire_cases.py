@@ -21,7 +21,7 @@ def _time(text: str) -> dt.datetime:
 @pytest.mark.parametrize("case", CASES["cases"], ids=lambda case: case["name"])
 def test_retention_case(tmp_path: Path, case: dict) -> None:
     root = tmp_path / "repo"
-    files = {"fdl.json": {"fdl": "0.1", "data_dir": "data/"}}
+    files = {"fdl.json": {"fdl": "0.1"}}
     for version in case["versions"]:
         files[layout.version_record(version["id"])] = {**CASES["record"], **version}
     for version_id in case["expired"]:

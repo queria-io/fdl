@@ -9,7 +9,7 @@ Data files and assets are shared objects: written once, never overwritten, and r
 
 | Object | Path | A version reaches it when |
 | --- | --- | --- |
-| data file | `<data_dir><schema>/<table>/ducklake-<uuid>.parquet` | its metadata names it |
+| data file | `tables/<schema>/<table>/ducklake-<uuid>.parquet` | its metadata names it |
 | asset | `assets/<sha256>` | a column its table declares in `assets` holds the sha256 in a row |
 
 - A writer may place shared objects before making a version. Until a version reaches them, readers do not see them
@@ -36,10 +36,6 @@ Only a file whose path has the form in the table above is a shared object: a dat
 A version's metadata holds one snapshot, so the data files and delete files in `tables` of its `tables.json` are all it reaches.
 
 DuckLake's own cleanup (`ducklake_cleanup_old_files`, `ducklake_expire_snapshots`) sees only one metadata file, so it must not be used to delete from a dataset. Deleting is for a process that sees the whole dataset.
-
-## Files outside data_dir
-
-A version reaches data files only under `data_dir` as `fdl.json` names it now. A file outside it, such as one left in the old place after [`data_dir` changed](/spec/layout#changing-data_dir), is reached by no version, whatever its name. A process that deletes shared objects looks only under `data_dir` and `assets/`, so it never deletes such a file. Deleting it is the host's own work: the host deletes the old place once no reader can still be reading there, by listing it and deleting key by key, after checking again that `fdl.json` names the new `data_dir`.
 
 ## Deleting safely
 
@@ -106,7 +102,7 @@ The shared objects go before the metadata files, so a withdrawal that stops half
 }
 ```
 
-- `deleted` names the shared objects step 3 deleted: data files by their path under `data_dir`, assets by their sha256. Names only, so it holds none of the data. Every affected version of one withdrawal carries the same list. A withdrawal run again after stopping half way keeps the names already there, since objects it deleted the first time may no longer be found
+- `deleted` names the shared objects step 3 deleted: data files by their path under `tables/`, assets by their sha256. Names only, so it holds none of the data. Every affected version of one withdrawal carries the same list. A withdrawal run again after stopping half way keeps the names already there, since objects it deleted the first time may no longer be found
 - A host refuses a push that places an object named in `deleted` of any version, and a process that copies versions between datasets copies none of them. Otherwise an old copy, such as a local clone, brings the data back
 - A copy of the dataset, such as a mirror, applies the withdrawal by the names in `deleted`: every live version in it that reaches one of them is an affected version, including versions made only in the copy, and the named objects go even where no version reaches them
 

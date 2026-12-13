@@ -8,7 +8,7 @@ description: Clone, commit and push - the working metadata, the order of writes,
 A writer writes to a working metadata file: a DuckLake metadata file in SQLite, outside the dataset. There is one kind of working metadata, whether it is on a laptop or in a host's container.
 
 - It must be attached with `DATA_INLINING_ROW_LIMIT 0`, so that every row goes to a data file
-- Its data path is the dataset's data folder (`<root><data_dir>`), so new data files land in the dataset. A dataset over HTTP is the exception: new data files go to a folder on the writer's machine and the push uploads them (see [Pushing over HTTP](/spec/http#writing-to-it))
+- Its data path is the dataset's data folder (`<root>tables/`), so new data files land in the dataset. A dataset over HTTP is the exception: new data files go to a folder on the writer's machine and the push uploads them (see [Pushing over HTTP](/spec/http#writing-to-it))
 - `ducklake_expire_snapshots` and `ducklake_cleanup_old_files` must not be run on it
 
 ## Steps
@@ -27,8 +27,8 @@ When freezing, a writer must:
 
 - refuse a working metadata file that holds inlined rows
 - keep only the last snapshot: leave out earlier snapshots, the rows that ended before it and the files scheduled for deletion (see [The frozen metadata](/spec/versions#the-frozen-metadata))
-- set the frozen metadata's `data_path` to the absolute URL of `<root><data_dir>`
-- refuse if any data file is recorded with an absolute path, or outside `data_dir`
+- set the frozen metadata's `data_path` to the absolute URL of `<root>tables/`
+- refuse if any data file is recorded with an absolute path, or outside `tables/`
 - give each live table that has table statistics but no column statistics a column statistic for each column of its live data files, with the null and NaN flags of those files and no minimum or maximum; a table with no live data file gets one for each of its leaf columns, with no nulls
 - refuse frozen metadata that DuckLake cannot attach and list the tables of, or that still has a table with table statistics but no column statistics
 
@@ -129,8 +129,6 @@ A push from stale working metadata is refused on two checks:
 2. A data file `tables.json` names is missing from the dataset. A host may check the assets the rows hold as well. A file that no live version named for longer than the grace period may have been deleted, even if the writer found it there
 
 A host also refuses a push whose `tables.json` does not match `version.json`. A host that opens the metadata may also refuse one whose `tables.json` does not list the data files and delete files the metadata names ([Pushing over HTTP](/spec/http#requests)).
-
-A writer also refuses to commit or push when `fdl.json` names another `data_dir` than the one it checked out with ([Changing data_dir](/spec/layout#changing-data_dir)).
 
 A host may also refuse a push on rules of its own, such as a table without `primary_key`, or a dataset without a license or a description the host requires. The format does not define those rules; the host says why it refused. The writer changes what the host asked for, commits again and pushes.
 

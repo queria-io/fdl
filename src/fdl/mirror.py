@@ -122,7 +122,7 @@ def mirror(
     files in the copy that the copied version does not read, other versions
     included. ``setup`` runs before DuckDB reads the asset columns, as in `fdl gc`.
     """
-    config = repo.read_config(origin)
+    repo.read_config(origin)
     version = repo.readable(origin)
     index = diffs.indexed(origin, version)
     if index is None:
@@ -130,7 +130,7 @@ def mirror(
     branch, _ = refs.resolve(origin)
     pace = _Pace(per_minute)
 
-    data = sorted(config.data_dir + path for path in repo._named_files(index))
+    data = sorted(layout.DATA_DIR + path for path in repo._named_files(index))
     assets: list[str] = []
     columns = objects.indexed_asset_columns(index)
     if columns:
@@ -178,8 +178,6 @@ def mirror(
     pace.wait()
     if _put(dest, layout.CONFIG, origin.get(layout.CONFIG)):
         copied.append(layout.CONFIG)
-    elif repo.read_config(dest).data_dir != config.data_dir:
-        raise repo.RepoError("the copy has another data_dir than the origin")
 
     # Refs last: the default branch moves to the version, then HEAD and refs.json
     expected = refs.read(dest, branch)
@@ -194,7 +192,7 @@ def mirror(
     if prune:
         kept = {*data, *assets}
         own = layout.version_dir(version.id)
-        for prefix in (config.data_dir, layout.ASSETS_DIR, "versions/"):
+        for prefix in (layout.DATA_DIR, layout.ASSETS_DIR, "versions/"):
             deleted += [k for k in dest.list(prefix) if k not in kept and not k.startswith(own)]
         dest.delete(deleted)
     return Mirrored(version=version.id, copied=copied, skipped=skipped, deleted=deleted)

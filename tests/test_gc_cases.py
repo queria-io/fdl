@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from fdl import catalog, repo
+from fdl import catalog, layout, repo
 from fdl.stores import LocalStore
 
 CASES = json.loads((Path(__file__).parent.parent / "cases" / "gc.json").read_text())
@@ -33,7 +33,7 @@ def test_collection_case(tmp_path: Path, case: dict) -> None:
         when = _time(placed).timestamp()
         os.utime(path, (when, when))
     for key, tables in case.get("metadata", {}).items():
-        _make_metadata(root / key, root / repo.read_config(LocalStore(root)).data_dir, tables)
+        _make_metadata(root / key, root / layout.DATA_DIR, tables)
     store = LocalStore(root)
     try:
         plan = repo.plan_collection(

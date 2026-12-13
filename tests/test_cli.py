@@ -163,7 +163,7 @@ def test_rows_it_cannot_read_are_taken_as_changed(tmp_path: Path) -> None:
     write(working, store, "CREATE TABLE lake.main.towns AS SELECT 1 AS id")
     commit(working, "-m", "first", "--author", "t")
     write(working, store, "CREATE OR REPLACE TABLE lake.main.towns AS SELECT 1 AS id")
-    for parquet in (remote / layout.DEFAULT_DATA_DIR).rglob("*.parquet"):
+    for parquet in (remote / layout.DATA_DIR).rglob("*.parquet"):
         parquet.unlink()
         break
 
@@ -538,7 +538,7 @@ def test_gc_deletes_what_no_live_version_reaches(tmp_path: Path) -> None:
     run("clone", remote, working)
     write(working, store, "CREATE TABLE lake.main.towns AS SELECT 1 AS id")
     commit(working, "-m", "first", "--author", "t")
-    first_files = set(store.list(layout.DEFAULT_DATA_DIR))
+    first_files = set(store.list(layout.DATA_DIR))
     # The second catalog drops the first snapshot, so it no longer names the first file.
     # A catalog that kept it would reach it, and gc would keep it.
     write(
@@ -550,21 +550,21 @@ def test_gc_deletes_what_no_live_version_reaches(tmp_path: Path) -> None:
     commit(working, "-m", "second", "--author", "t")
     # Written and never pushed.
     write(working, store, "CREATE OR REPLACE TABLE lake.main.towns AS SELECT 3 AS id")
-    every = set(store.list(layout.DEFAULT_DATA_DIR))
+    every = set(store.list(layout.DATA_DIR))
     assert len(every) == 3
 
     # Nothing is old enough yet.
     assert "0 file(s) would be deleted" in run("gc", remote)
     run("expire", remote, "--grace", "0m")
     old = time.time() - 2 * 86400
-    for path in (remote / layout.DEFAULT_DATA_DIR).rglob("*.parquet"):
+    for path in (remote / layout.DATA_DIR).rglob("*.parquet"):
         os.utime(path, (old, old))
 
     out = run("gc", remote, "--grace", "1d")
     assert "2 file(s) would be deleted" in out
-    assert set(store.list(layout.DEFAULT_DATA_DIR)) == every
+    assert set(store.list(layout.DATA_DIR)) == every
     assert "Deleted 2 file(s)" in run("gc", remote, "--grace", "1d", "--yes")
-    left = set(store.list(layout.DEFAULT_DATA_DIR))
+    left = set(store.list(layout.DATA_DIR))
     assert len(left) == 1 and not left & first_files
     # The branch still reads.
     assert rows(store, "SELECT id FROM v.main.towns") == [(2,)]
@@ -577,60 +577,14 @@ def test_gc_keeps_what_a_version_pushed_since_the_plan_reaches(tmp_path: Path) -
     run("clone", remote, working)
     write(working, store, "CREATE TABLE lake.main.towns AS SELECT 1 AS id")
     old = time.time() - 2 * 86400
-    for path in (remote / layout.DEFAULT_DATA_DIR).rglob("*.parquet"):
+    for path in (remote / layout.DATA_DIR).rglob("*.parquet"):
         os.utime(path, (old, old))
     plan = repo.plan_collection(store, grace=__import__("datetime").timedelta(days=1))
     assert len(plan.deleted) == 1
     # Pushed between the plan and the delete: its file stays.
     commit(working, "-m", "first", "--author", "t")
     assert repo.collect(store, plan=plan) == []
-    assert len(store.list(layout.DEFAULT_DATA_DIR)) == 1
-
-
-def _move_data_dir(remote: Path, to: str) -> None:
-    """Move the data files the way a host does: copy them, then switch fdl.json."""
-    config = json.loads((remote / layout.CONFIG).read_text())
-    shutil.copytree(remote / config["data_dir"], remote / to)
-    (remote / layout.CONFIG).write_text(json.dumps({**config, "data_dir": to}))
-
-
-def _cloned_before_the_move(tmp_path: Path) -> tuple[Path, Path, LocalStore]:
-    remote, working = tmp_path / "remote", tmp_path / "work" / "lake.sqlite"
-    store = LocalStore(remote)
-    run("init", remote, "--data-dir", "old/")
-    run("clone", remote, working)
-    write(working, store, "CREATE TABLE lake.main.towns AS SELECT 1 AS id")
-    commit(working, "-m", "first", "--author", "tester")
-    write(working, store, "INSERT INTO lake.main.towns VALUES (2)")
-    return remote, working, store
-
-
-def test_a_commit_cloned_before_data_dir_moved_is_refused(tmp_path: Path) -> None:
-    remote, working, store = _cloned_before_the_move(tmp_path)
-    _move_data_dir(remote, "data/")
-
-    result = runner.invoke(app, ["commit", str(working), "-m", "second", "--author", "tester"])
-    assert result.exit_code != 0
-    assert "data_dir in fdl.json is now 'data/'" in result.output
-    assert "Clone again" in result.output
-    assert len(list(repo.log(store))) == 1
-
-
-def test_a_push_committed_before_data_dir_moved_is_refused(tmp_path: Path) -> None:
-    remote, working, store = _cloned_before_the_move(tmp_path)
-    run("commit", working, "-m", "second", "--author", "tester")
-    _move_data_dir(remote, "data/")
-
-    result = runner.invoke(app, ["push", str(working)])
-    assert result.exit_code != 0
-    assert "Clone again" in result.output
-    assert len(list(repo.log(store))) == 1
-    # A clone after the move writes where versions read.
-    again = tmp_path / "again" / "lake.sqlite"
-    run("clone", remote, again)
-    write(again, store, "INSERT INTO lake.main.towns VALUES (2)")
-    commit(again, "-m", "second", "--author", "tester")
-    assert len(list(repo.log(store))) == 2
+    assert len(store.list(layout.DATA_DIR)) == 1
 
 
 def test_clone_names_the_working_metadata_after_the_dataset(tmp_path: Path, monkeypatch) -> None:

@@ -16,7 +16,8 @@ HEAD = "HEAD"
 #: The list of refs, for readers that cannot list the store.
 REFS_INDEX = "refs.json"
 DEFAULT_BRANCH = "refs/heads/main"
-DEFAULT_DATA_DIR = "tables/"
+#: Where the data files are.
+DATA_DIR = "tables/"
 
 VERSION_RECORD = "version.json"
 #: The frozen DuckLake metadata.
@@ -77,24 +78,7 @@ def check_version_id(value: object) -> str:
     return value
 
 
-#: A segment of `data_dir`: lower-case ASCII letters, digits, `_`, `-` and `.`.
-_DATA_DIR_SEGMENT = re.compile(r"[a-z0-9_.-]+")
-#: Top-level folders of the format, which `data_dir` must not be under.
-_RESERVED_TOP = ("versions", "refs", "assets")
-
-
-def is_data_dir(value: object) -> bool:
-    """Whether ``value`` may be `fdl.json`'s `data_dir`: a folder under the root,
-    apart from the format's own. It is taken as written, never corrected."""
-    if not isinstance(value, str) or not value.endswith("/"):
-        return False
-    segments = value[:-1].split("/")
-    return segments[0] not in _RESERVED_TOP and all(
-        _DATA_DIR_SEGMENT.fullmatch(segment) and segment.strip(".") for segment in segments
-    )
-
-
-def is_shared_object(key: str, data_dir: str) -> bool:
+def is_shared_object(key: str) -> bool:
     """Whether ``key`` is named as a shared object: a data file or an asset.
 
     Deleting is only for these, so a stray file under the data directory is
@@ -102,7 +86,7 @@ def is_shared_object(key: str, data_dir: str) -> bool:
     """
     if _HASHED.fullmatch(key):
         return True
-    return key.startswith(data_dir) and bool(_DATA_FILE.fullmatch(key.rsplit("/", 1)[-1]))
+    return key.startswith(DATA_DIR) and bool(_DATA_FILE.fullmatch(key.rsplit("/", 1)[-1]))
 
 
 def version_dir(version_id: str) -> str:

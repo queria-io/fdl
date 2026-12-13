@@ -47,18 +47,15 @@ class CannotCompare(RepoError):
 @dataclass(frozen=True)
 class Config:
     fdl: str
-    data_dir: str
 
 
-def init(store: Store, *, data_dir: str = layout.DEFAULT_DATA_DIR) -> Config:
+def init(store: Store) -> Config:
     """Start a dataset: `fdl.json` and HEAD, and no versions yet.
 
     An existing dataset is left as it is and its settings returned, so
     running this twice is harmless.
     """
-    if not layout.is_data_dir(data_dir):
-        raise RepoError(f"data_dir is not a folder under the root: {data_dir!r}")
-    record = {"fdl": layout.FDL_VERSION, "data_dir": data_dir}
+    record = {"fdl": layout.FDL_VERSION}
     try:
         store.put(
             layout.CONFIG,
@@ -83,10 +80,7 @@ def read_config(store: Store) -> Config:
     major = str(record.get("fdl", "")).split(".")[0]
     if major != layout.FDL_VERSION.split(".")[0]:
         raise RepoError(f"written for fdl {record.get('fdl')}, this reads {layout.FDL_VERSION}")
-    data_dir = record.get("data_dir", layout.DEFAULT_DATA_DIR)
-    if not layout.is_data_dir(data_dir):
-        raise RepoError(f"fdl.json: data_dir is not a folder under the root: {data_dir!r}")
-    return Config(fdl=record["fdl"], data_dir=data_dir)
+    return Config(fdl=record["fdl"])
 
 
 def read_version(store: Store, version_id: str) -> Version:
@@ -151,7 +145,7 @@ def commit(
     `NothingToCommit`, or `CannotCompare` when the rows could not be read to tell.
 
     ``data_path`` is where readers find the data files (the remote's root and
-    data_dir), written into the frozen catalog. Every file reference must be
+    `tables/`), written into the frozen catalog. Every file reference must be
     relative to it, or the version would point readers at the writer's disk.
     Nothing is uploaded: that is `push`.
 
@@ -240,10 +234,10 @@ def clone(
     upload.
     """
     working = Path(working)
-    config = read_config(store)
-    remote_data = _data_url(store, config)
+    read_config(store)
+    remote_data = data_url(store)
     if storage is not None:
-        data_path = storage_data_path(storage, config)
+        data_path = storage_data_path(storage)
     elif writes_data_files(store):
         data_path = remote_data
     elif local_data is None:
@@ -287,10 +281,10 @@ def check_catalog(frozen: Path, version: Version) -> None:
             raise RepoError(f"{version.id}: the metadata names a data file outside the data folder: {key}")
 
 
-def storage_data_path(storage: str, config: Config) -> str:
+def storage_data_path(storage: str) -> str:
     """The data files' folder, given the dataset's root in its storage."""
     root = storage if "://" in storage else Path(storage).resolve().as_posix()
-    return root.rstrip("/") + "/" + config.data_dir
+    return root.rstrip("/") + "/" + layout.DATA_DIR
 
 
 def writes_data_files(store: Store) -> bool:
@@ -299,15 +293,11 @@ def writes_data_files(store: Store) -> bool:
 
 
 def data_url(store: Store) -> str:
-    """Where readers and writers find the data files: the root and data_dir."""
-    return _data_url(store, read_config(store))
-
-
-def _data_url(store: Store, config: Config) -> str:
+    """Where readers and writers find the data files: the root and `tables/`."""
     root = getattr(store, "url", None)
     if not root:
         raise RepoError("this store does not say where it is, so data files cannot be placed")
-    return root.rstrip("/") + "/" + config.data_dir
+    return root.rstrip("/") + "/" + layout.DATA_DIR
 
 
 def record(
@@ -438,7 +428,7 @@ def push(
     ``local_objects`` (sha256 to a file with that content), and a push that
     still lacks one is refused.
     """
-    config = read_config(store)
+    read_config(store)
     ref = ref or default_branch(store)
     current_ref = refs.read(store, layout.check_ref(ref))
     if current_ref is not None and current_ref.target == version.id:
@@ -453,9 +443,9 @@ def push(
 
     frozen = Path(local) / layout.METADATA
     held = _held_data_files(store, current_ref)
-    unknown = _unknown_data_files(config, frozen, held)
-    uploaded = _upload_data_files(store, config, unknown, Path(local_data)) if local_data is not None else set()
-    missing = _missing_data_files(store, config, [key for key in unknown if key not in uploaded], listed=held is None or writes_data_files(store))
+    unknown = _unknown_data_files(frozen, held)
+    uploaded = _upload_data_files(store, unknown, Path(local_data)) if local_data is not None else set()
+    missing = _missing_data_files(store, [key for key in unknown if key not in uploaded], listed=held is None or writes_data_files(store))
     if missing:
         raise RepoError(
             f"{len(missing)} data file(s) the metadata names are not in the "
@@ -962,15 +952,15 @@ def _union_deleted(*lists: object) -> dict[str, list[str]]:
     return {kind: sorted(names) for kind, names in union.items()}
 
 
-def deleted_names(keys: Iterable[str], data_dir: str) -> dict[str, list[str]]:
-    """Shared objects as `expired.json` names them: data files from `data_dir`, assets by sha256."""
+def deleted_names(keys: Iterable[str]) -> dict[str, list[str]]:
+    """Shared objects as `expired.json` names them: data files from `tables/`, assets by sha256."""
     named: dict[str, list[str]] = {kind: [] for kind in DELETED_KINDS}
     for key in keys:
         kind = next((kind for kind, prefix in _HASHED_DIRS.items() if key.startswith(prefix)), None)
         if kind is not None:
             named[kind].append(key[len(_HASHED_DIRS[kind]) :])
-        elif key.startswith(data_dir):
-            named["data"].append(key[len(data_dir) :])
+        elif key.startswith(layout.DATA_DIR):
+            named["data"].append(key[len(layout.DATA_DIR) :])
     return {kind: sorted(names) for kind, names in named.items()}
 
 
@@ -1016,12 +1006,12 @@ def plan_withdrawal(
     metadata is attached to read its asset columns: a ``CREATE SECRET`` for
     data files in private storage, say.
     """
-    config = read_config(store)
+    read_config(store)
     setup = list(setup)
-    named = _named_objects(objects or {}, config.data_dir)
+    named = _named_objects(objects or {})
     # What each live version reaches, read once for finding the affected versions and the kept objects.
     reached: dict[str, set[str]] = {}
-    affected = tuple(dict.fromkeys([*version_ids, *_reaching(store, config, named, setup, reached)]))
+    affected = tuple(dict.fromkeys([*version_ids, *_reaching(store, named, setup, reached)]))
     for version_id in affected:
         read_version(store, version_id)
     tags: list[str] = []
@@ -1055,7 +1045,7 @@ def plan_withdrawal(
                 if local is not None:
                     # Every file the metadata has ever named: earlier snapshots
                     # in it may hold the data too.
-                    candidates.update(config.data_dir + key for key in catalog.data_files(local))
+                    candidates.update(layout.DATA_DIR + key for key in catalog.data_files(local))
                     try:
                         candidates.update(_reached_assets(store, version, local, setup))
                     except objects.ObjectError:
@@ -1073,15 +1063,15 @@ def plan_withdrawal(
                 continue
             if is_expired(store, version_id):
                 continue
-            kept.update(_reached_by(store, config, read_version(store, version_id), Path(tmp), setup))
+            kept.update(_reached_by(store, read_version(store, version_id), Path(tmp), setup))
     if catalogless:
         # A version already past retention no longer says which objects it
         # reached. Those no live version reaches are waiting for the grace
         # period anyway, so all of them go now.
         candidates.update(
             key
-            for key in _shared_keys(store, config.data_dir)
-            if layout.is_shared_object(key, config.data_dir)
+            for key in _shared_keys(store)
+            if layout.is_shared_object(key)
         )
     return Withdrawal(
         versions=affected,
@@ -1092,22 +1082,22 @@ def plan_withdrawal(
     )
 
 
-def _named_objects(objects: dict[str, list[str]], data_dir: str) -> set[str]:
+def _named_objects(objects: dict[str, list[str]]) -> set[str]:
     """Store keys of the objects `deleted` names, leaving out any not in the form of a shared object."""
-    prefixes = {"data": data_dir, **_HASHED_DIRS}
+    prefixes = {"data": layout.DATA_DIR, **_HASHED_DIRS}
     keys = {prefixes[kind] + name for kind in DELETED_KINDS for name in objects.get(kind, [])}
     if any(".." in key.split("/") for key in keys):
         raise RepoError("an object name may not have a .. segment")
-    return {key for key in keys if layout.is_shared_object(key, data_dir)}
+    return {key for key in keys if layout.is_shared_object(key)}
 
 
-def _shared_keys(store: Store, data_dir: str) -> list[str]:
+def _shared_keys(store: Store) -> list[str]:
     """Every key under the folders that hold shared objects."""
-    return [key for prefix in (data_dir, *_HASHED_DIRS.values()) for key in store.list(prefix)]
+    return [key for prefix in (layout.DATA_DIR, *_HASHED_DIRS.values()) for key in store.list(prefix)]
 
 
 def _reaching(
-    store: Store, config: Config, keys: set[str], setup: list[str], reached: dict[str, set[str]]
+    store: Store, keys: set[str], setup: list[str], reached: dict[str, set[str]]
 ) -> list[str]:
     """The live versions that reach any of ``keys``. What each live version reaches goes into ``reached``."""
     if not keys:
@@ -1117,19 +1107,19 @@ def _reaching(
         for version_id in _version_ids(store):
             if is_expired(store, version_id):
                 continue
-            reached[version_id] = _reached_by(store, config, read_version(store, version_id), Path(tmp), setup)
+            reached[version_id] = _reached_by(store, read_version(store, version_id), Path(tmp), setup)
             if reached[version_id] & keys:
                 found.append(version_id)
     return found
 
 
-def _reached_by(store: Store, config: Config, version: Version, tmp: Path, setup: list[str]) -> set[str]:
+def _reached_by(store: Store, version: Version, tmp: Path, setup: list[str]) -> set[str]:
     """The shared objects a live version reaches, as store keys: the data files its
     `tables.json` names and the assets its asset columns hold."""
     index = diffs.indexed(store, version)
     if index is None:
         raise RepoError(f"{version.id} is live but has no tables.json to say what it reaches")
-    reached = {config.data_dir + key for key in _named_files(index)}
+    reached = {layout.DATA_DIR + key for key in _named_files(index)}
     local = _fetch_catalog(store, version, tmp) if objects.indexed_asset_columns(index) else None
     reached.update(_reached_assets(store, version, local, setup))
     if local is not None:
@@ -1161,24 +1151,24 @@ def plan_collection(
     """
     if not hasattr(store, "placed"):
         raise RepoError("this store does not say when objects were written; collect at the storage itself")
-    config = read_config(store)
+    read_config(store)
     before = (now or dt.datetime.now(dt.timezone.utc)) - grace
     placed = {
         key: when
-        for prefix in (config.data_dir, *_HASHED_DIRS.values())
+        for prefix in (layout.DATA_DIR, *_HASHED_DIRS.values())
         for key, when in store.placed(prefix).items()
     }
-    old = {key for key, when in placed.items() if when < before and layout.is_shared_object(key, config.data_dir)}
+    old = {key for key, when in placed.items() if when < before and layout.is_shared_object(key)}
     live = [version_id for version_id in _version_ids(store) if not is_expired(store, version_id)]
-    reached = _reached_by_all(store, config, live, list(setup))
+    reached = _reached_by_all(store, live, list(setup))
     return Collection(deleted=tuple(sorted(old - reached)), before=before, versions=tuple(live))
 
 
-def _reached_by_all(store: Store, config: Config, version_ids: Iterable[str], setup: list[str]) -> set[str]:
+def _reached_by_all(store: Store, version_ids: Iterable[str], setup: list[str]) -> set[str]:
     reached: set[str] = set()
     with tempfile.TemporaryDirectory(prefix="fdl-") as tmp:
         for version_id in version_ids:
-            reached.update(_reached_by(store, config, read_version(store, version_id), Path(tmp), setup))
+            reached.update(_reached_by(store, read_version(store, version_id), Path(tmp), setup))
     return reached
 
 
@@ -1189,13 +1179,13 @@ def collect(store: Store, *, plan: Collection, setup: Iterable[str] = ()) -> lis
     versions past retention reached, go this way. Versions written since the
     plan are read first, and what they reach is kept. Returns the keys deleted.
     """
-    config = read_config(store)
+    read_config(store)
     since = [
         version_id
         for version_id in _version_ids(store)
         if version_id not in plan.versions and not is_expired(store, version_id)
     ]
-    kept = _reached_by_all(store, config, since, list(setup))
+    kept = _reached_by_all(store, since, list(setup))
     deleted = [key for key in plan.deleted if key not in kept]
     store.delete(deleted)
     return deleted
@@ -1245,7 +1235,7 @@ def withdraw(
     hashed = [key for key in plan.deleted if key.startswith(tuple(_HASHED_DIRS.values()))]
     store.delete(hashed)
     store.delete([key for key in plan.deleted if key not in set(hashed)])
-    deleted = deleted_names(plan.deleted, read_config(store).data_dir)
+    deleted = deleted_names(plan.deleted)
     for version_id in plan.versions:
         expire(store, version_id, reason="withdrawn", by=by, message=message, deleted=deleted)
     return plan
@@ -1495,13 +1485,13 @@ def branches(store: Store) -> dict[str, str]:
     return {name[len(prefix) :]: target for name, target in refs.listed(store).items() if name.startswith(prefix)}
 
 
-def _unknown_data_files(config: Config, frozen: Path, held: set[str] | None) -> list[str]:
+def _unknown_data_files(frozen: Path, held: set[str] | None) -> list[str]:
     """The data files the metadata names that ``held`` (`_held_data_files`) does not.
 
     A ref's version is live, so the data files it names are in the dataset: only
     the others are looked for, however many files the dataset keeps.
     """
-    return [config.data_dir + name for name in catalog.data_files(frozen) if held is None or name not in held]
+    return [layout.DATA_DIR + name for name in catalog.data_files(frozen) if held is None or name not in held]
 
 
 def _held_data_files(store: Store, current_ref: refs.Ref | None) -> set[str] | None:
@@ -1520,24 +1510,24 @@ def _held_data_files(store: Store, current_ref: refs.Ref | None) -> set[str] | N
         return None
 
 
-def _missing_data_files(store: Store, config: Config, keys: list[str], *, listed: bool) -> list[str]:
+def _missing_data_files(store: Store, keys: list[str], *, listed: bool) -> list[str]:
     """Those of ``keys`` the dataset does not hold.
 
-    With ``listed``, by one listing of ``data_dir``: for a push that has no
+    With ``listed``, by one listing of `tables/`: for a push that has no
     version to go by and so looks for every data file, and for a store that holds
     the data files itself, where a listing reads no file. Otherwise by HEAD, key by key.
     """
     if not keys:
         return []
     if listed:
-        present = set(store.list(config.data_dir))
+        present = set(store.list(layout.DATA_DIR))
         return [key for key in keys if key not in present]
     return [key for key, found in zip(keys, _at_once(store.head, keys)) if found is None]
 
 
-def _upload_data_files(store: Store, config: Config, keys: list[str], local_data: Path) -> set[str]:
+def _upload_data_files(store: Store, keys: list[str], local_data: Path) -> set[str]:
     """Put those of ``keys`` that are in ``local_data``; gives the keys put."""
-    files = [(key, local_data / key[len(config.data_dir) :]) for key in keys]
+    files = [(key, local_data / key[len(layout.DATA_DIR) :]) for key in keys]
     files = [(key, path) for key, path in files if path.is_file()]
     # A host that hands out upload URLs takes them straight to storage.
     put_files = getattr(store, "put_files", None)

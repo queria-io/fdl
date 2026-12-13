@@ -23,7 +23,7 @@ fdl init ./towns/
 
 ```
 towns/
-  fdl.json      {"fdl": "0.1", "data_dir": "tables/"}
+  fdl.json      {"fdl": "0.1"}
   HEAD          ref: refs/heads/main
 ```
 
