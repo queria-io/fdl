@@ -18,6 +18,7 @@ SQLite has no column types, so the rows would be read back wrong.
 
 from __future__ import annotations
 
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,6 +68,42 @@ class CatalogError(RuntimeError):
 
 def _escape(value: str) -> str:
     return str(value).replace("'", "''")
+
+
+# DuckLake keeps its metadata in tables named ``ducklake_<word>``, inline data
+# in ``ducklake_inlined_data_<table id>_<schema version>``. A catalog holds
+# nothing else, so a table under any other name is not copied.
+_DUCKLAKE_TABLE = re.compile(r"ducklake_[a-z0-9_]+")
+
+
+def _quote(name: str) -> str:
+    """``name`` as a quoted SQL identifier."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
+def _catalog_tables(con, catalog: str) -> list[str]:
+    """The DuckLake tables of the attached catalog ``catalog``.
+
+    Only base tables are listed, so a view is never read. A catalog may come
+    from anyone, so a table that is not DuckLake's stops the conversion
+    rather than being copied.
+    """
+    names = [
+        name
+        for (name,) in con.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_catalog = ? AND table_schema = 'main' "
+            "AND table_type = 'BASE TABLE' ORDER BY table_name",
+            [catalog],
+        ).fetchall()
+    ]
+    foreign = [name for name in names if not _DUCKLAKE_TABLE.fullmatch(name)]
+    if foreign:
+        raise CatalogError(
+            f"the catalog holds tables that are not DuckLake's: "
+            f"{', '.join(repr(name) for name in foreign)}"
+        )
+    return names
 
 
 def _attach_options(
@@ -164,16 +201,12 @@ def _refuse_inline_rows(con) -> None:
     VARCHAR types even with no rows in them, and DuckLake makes an inline
     table again, with the right types, the next time a write is inlined.
     """
-    tables = con.execute(
-        "SELECT table_name FROM information_schema.tables "
-        "WHERE table_catalog = 'src' "
-        "AND starts_with(table_name, 'ducklake_inlined_data_') "
-        "AND table_name <> 'ducklake_inlined_data_tables'"
-    ).fetchall()
     held = [
         name
-        for (name,) in tables
-        if con.execute(f"SELECT 1 FROM src.main.{name} LIMIT 1").fetchone()
+        for name in _catalog_tables(con, "src")
+        if name.startswith("ducklake_inlined_data_")
+        and name != "ducklake_inlined_data_tables"
+        and con.execute(f"SELECT 1 FROM src.main.{_quote(name)} LIMIT 1").fetchone()
     ]
     if held:
         raise CatalogError(
@@ -278,32 +311,24 @@ def convert(
             if publishing:
                 _refuse_inline_rows(con)
 
-            provisioned = {
-                row[0]
-                for row in con.execute(
-                    "SELECT table_name FROM information_schema.tables "
-                    "WHERE table_catalog = 'dst'"
-                ).fetchall()
-            }
-            for (table,) in con.execute(
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_catalog = 'src'"
-            ).fetchall():
+            provisioned = set(_catalog_tables(con, "dst"))
+            for table in _catalog_tables(con, "src"):
+                name = _quote(table)
                 if publishing and table.startswith("ducklake_inlined_data_"):
                     # The registry too, so no reader looks for the tables. The
                     # destination is fresh, so its own registry is empty.
                     continue
                 if table in provisioned:
-                    con.execute(f"DELETE FROM dst.main.{table}")
+                    con.execute(f"DELETE FROM dst.main.{name}")
                     con.execute(
-                        f"INSERT INTO dst.main.{table} SELECT * FROM src.main.{table}"
+                        f"INSERT INTO dst.main.{name} SELECT * FROM src.main.{name}"
                     )
                 else:
                     # Tables a fresh catalog does not provision, such as the
                     # inline data of small writes.
                     con.execute(
-                        f"CREATE TABLE dst.main.{table} AS "
-                        f"SELECT * FROM src.main.{table}"
+                        f"CREATE TABLE dst.main.{name} AS "
+                        f"SELECT * FROM src.main.{name}"
                     )
             con.execute("CHECKPOINT dst")
         finally:

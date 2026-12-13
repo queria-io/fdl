@@ -277,7 +277,7 @@ def check_catalog(frozen: Path, version: Version) -> None:
     if absolute:
         raise RepoError(f"{version.id}: the metadata names a data file by an absolute path: {absolute[0].path}")
     for key in catalog.data_files(frozen):
-        if key.startswith("/") or "\\" in key or any(part in ("", ".", "..") for part in key.split("/")):
+        if not layout.is_data_path(key):
             raise RepoError(f"{version.id}: the metadata names a data file outside the data folder: {key}")
 
 
@@ -1265,14 +1265,21 @@ def _fetch_catalog(store: Store, version: Version, tmp: Path) -> Path | None:
 
 def _named_files(index: dict) -> set[str]:
     """Every data file and delete file a `tables.json` names. A version keeps only
-    its last snapshot, so these are every file its metadata names."""
-    return {
+    its last snapshot, so these are every file its metadata names.
+
+    Each is relative to the data folder; one that would leave it is refused.
+    """
+    paths = {
         path
         for table in index.get("tables", {}).values()
         for item in table.get("files", [])
         for path in (item["path"], (item.get("deletes") or {}).get("path"))
         if path
     }
+    for path in sorted(paths, key=str):
+        if not isinstance(path, str) or not layout.is_data_path(path):
+            raise RepoError(f"tables.json names a data file outside the data folder: {path!r}")
+    return paths
 
 
 def plan_retention(

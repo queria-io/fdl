@@ -78,6 +78,20 @@ def check_version_id(value: object) -> str:
     return value
 
 
+def is_data_path(path: str) -> bool:
+    """Whether ``path``, relative to `DATA_DIR`, stays inside it.
+
+    It may not be absolute, hold a backslash or a control character, or have
+    an empty, ``.`` or ``..`` segment.
+    """
+    return (
+        not path.startswith("/")
+        and "\\" not in path
+        and not any(ord(char) < 0x20 or ord(char) == 0x7F for char in path)
+        and not any(part in ("", ".", "..") for part in path.split("/"))
+    )
+
+
 def is_shared_object(key: str) -> bool:
     """Whether ``key`` is named as a shared object: a data file or an asset.
 
