@@ -342,6 +342,11 @@ def record(
             raise RepoError(f"{frozen} records no DuckLake format")
         after = parent.ducklake.snapshot_id if parent else None
         first, last = catalog.snapshot_range(copied, after)
+        unfit = catalog.unfit_names(copied, last)
+        if unfit:
+            raise RepoError(
+                "a schema, table or view name may not hold '.' or '/': " + ", ".join(unfit)
+            )
         difference = diffs.between(copied, after, last)
         if difference is not None and after is not None:
             held = catalog.object_names(copied, after) & described.names

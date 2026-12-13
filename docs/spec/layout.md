@@ -5,7 +5,7 @@ description: The files of a dataset, their paths, and the content of fdl.json.
 
 ## Paths
 
-Paths are relative to the root and separated by `/`. The names FDL gives files and folders are lower case. The schema and table levels under `tables/` and `profiles/` are the names DuckLake records, as they are. The root is what a bare Git repository is on a server, for example `s3://bucket/lake/`.
+Paths are relative to the root and separated by `/`. The names FDL gives files and folders are lower case. The schema and table levels under `tables/` and `profiles/` are the names DuckLake records, as they are. A schema, table or view name holds no `.` or `/`, so that `schema.table` names one table and each name is one folder; a writer refuses to freeze a version otherwise. DuckDB takes names that differ only in case as the same name, so one schema never holds two of them. The root is what a bare Git repository is on a server, for example `s3://bucket/lake/`.
 
 ```
 <root>/

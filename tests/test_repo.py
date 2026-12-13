@@ -193,6 +193,23 @@ def test_push_without_moving_the_ref_leaves_readers_where_they_were(
     assert repo.read_version(remote, first.id) == first
 
 
+@pytest.mark.parametrize(
+    "sql",
+    [
+        'CREATE TABLE lake.main."a.b" AS SELECT 1 AS id',
+        'CREATE TABLE lake.main."a/b" AS SELECT 1 AS id',
+        'CREATE SCHEMA lake."x.y"; CREATE TABLE lake."x.y".towns AS SELECT 1 AS id',
+        'CREATE TABLE lake.main.towns AS SELECT 1 AS id; CREATE VIEW lake.main."v.w" AS SELECT id FROM lake.main.towns',
+    ],
+)
+def test_commit_refuses_a_name_with_a_dot_or_a_slash(tmp_path: Path, remote, sql: str) -> None:
+    build(tmp_path / "work.sqlite", remote, sql)
+    with pytest.raises(repo.RepoError, match="may not hold '.' or '/'"):
+        commit(tmp_path, remote)
+    # No version is left behind.
+    assert not [p for p in (tmp_path / "local").iterdir() if not p.name.startswith(".")]
+
+
 def test_push_refuses_a_catalog_whose_data_files_are_gone(tmp_path: Path, remote) -> None:
     build(tmp_path / "work.sqlite", remote, "CREATE TABLE lake.main.towns AS SELECT 1 AS id")
     first = commit(tmp_path, remote)
@@ -885,11 +902,12 @@ def test_a_version_writes_its_declarations_and_views(tmp_path: Path, remote) -> 
     reports = index["tables"]["main.reports"]
     assert (reports["primary_key"], reports["assets"]) == (["id"], ["pdf"])
     latest = index["views"]["main.latest"]
-    assert latest["columns"] == [{"name": "id", "type": "INTEGER"}, {"name": "year", "type": "INTEGER"}]
+    # A view's columns carry DuckLake's type names, as a table's do.
+    assert latest["columns"] == [{"name": "id", "type": "int32"}, {"name": "year", "type": "int32"}]
     assert latest["profile"] is False and "main.reports" in latest["sql"]
     # The placeholder DuckLake writes for the metadata's own name is left out.
     assert "DUCKLAKE_CATALOG" not in json.dumps(index)
-    assert index["views"]["main.towns"]["columns"] == [{"name": "town", "type": "VARCHAR"}]
+    assert index["views"]["main.towns"]["columns"] == [{"name": "town", "type": "varchar"}]
     # A view that reads what no dependency holds is listed without its columns.
     assert "columns" not in index["views"]["main.lost"] and "gone" in index["views"]["main.lost"]["sql"]
     # The commit records the version of census it bound the views against.

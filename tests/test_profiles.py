@@ -247,6 +247,8 @@ def test_a_view_is_profiled(dataset) -> None:
     got = profile_of(store, "big")
     assert got["rows"] == 3
     assert got["columns"][0]["min"] == 2
+    # Named as the table's column is: DuckLake's type name.
+    assert got["columns"][0]["type"] == profile_of(store, "towns")["columns"][0]["type"] == "int64"
 
 
 def _spy_builds(monkeypatch) -> list[str]:
@@ -352,3 +354,30 @@ def test_a_table_or_view_with_profile_false_gets_no_profile(dataset, monkeypatch
     head = repo.head(store)
     assert store.list(f"{layout.version_dir(head.id)}profiles/") == [f"{layout.version_dir(head.id)}profiles/main/towns.json"]
     assert repo.missing_profiles(store, head) == []
+
+
+def test_a_query_column_gets_ducklake_type_names() -> None:
+    con = duckdb.connect()
+    bound = con.sql(
+        "SELECT 1::TINYINT a, 1::HUGEINT b, 1.5::DECIMAL(10,2) c, now() d, '{}'::JSON e, 1::DOUBLE f,"
+        " {'k': 1, 'l': ['x']} g, map([1], ['x']) h, 'x' i"
+    )
+    got = [catalog.ducklake_column(n, t) for n, t in zip(bound.columns, bound.types)]
+    assert got == [
+        {"name": "a", "type": "int8"},
+        {"name": "b", "type": "int128"},
+        {"name": "c", "type": "decimal(10,2)"},
+        {"name": "d", "type": "timestamptz"},
+        {"name": "e", "type": "json"},
+        {"name": "f", "type": "float64"},
+        {
+            "name": "g",
+            "type": "struct",
+            "children": [
+                {"name": "k", "type": "int32"},
+                {"name": "l", "type": "list", "children": [{"name": "element", "type": "varchar"}]},
+            ],
+        },
+        {"name": "h", "type": "map", "children": [{"name": "key", "type": "int32"}, {"name": "value", "type": "varchar"}]},
+        {"name": "i", "type": "varchar"},
+    ]

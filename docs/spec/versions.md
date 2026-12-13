@@ -153,8 +153,8 @@ A reader can tell from `version.json` alone whether it can open a version. [Duck
     "main.population_by_area": {
       "sql": "SELECT c.area, sum(p.population) AS population FROM …",
       "columns": [
-        { "name": "area", "type": "VARCHAR" },
-        { "name": "population", "type": "HUGEINT" }
+        { "name": "area", "type": "varchar" },
+        { "name": "population", "type": "int128" }
       ]
     }
   },
@@ -164,13 +164,13 @@ A reader can tell from `version.json` alone whether it can open a version. [Duck
 }
 ```
 
-- `tables` holds every table alive at the snapshot, keyed `schema.table`. A table with no rows has an empty `files`
+- `tables` holds every table alive at the snapshot, keyed `schema.table`. Neither name holds `.` (see [Paths](/spec/layout#paths)), so a reader splits the key at its `.`. A table with no rows has an empty `files`
 - `path` is relative to the dataset's `tables/`. Files are in the metadata's order
 - `rows` and `bytes` are the row count and size the metadata records. `footer_bytes` is the size of the Parquet footer, when recorded
 - `deletes` is the delete file for that data file, if rows were deleted from it
 - `columns` lists the table's columns at the snapshot, in the metadata's order. `id` is DuckLake's column ID, which DuckLake writes as the `field_id` of the column in every Parquet data file; it stays the same when the column is renamed. `type` is DuckLake's type name, and `nullable` is `false` for a `NOT NULL` column. `default` is the value, as text, that rows of data files written before the column was added hold, when it is not NULL. A `struct` has its fields in `children`, a `list` its `element`, and a `map` its `key` and `value`
 - `renamed_columns` is `true` when a column of the table was ever renamed. Data files written before the rename carry the old name
-- `views` holds every view alive at the snapshot, keyed `schema.view`. `sql` is the view's SQL as the metadata records it, with DuckLake's `{DUCKLAKE_CATALOG}.` removed: DuckLake writes that placeholder where the SQL names the view's own catalog, so a table of the same dataset is written `main.population`, and a reader runs the SQL with the version's metadata as the default catalog. Names of other catalogs, those `dependencies` gives, stay as written. `columns` lists the columns its query returns, in order, with `name` and `type` (DuckDB's type names). The writer gets them by binding the query, with each entry of `dependencies` attached
+- `views` holds every view alive at the snapshot, keyed `schema.view`. `sql` is the view's SQL as the metadata records it, with DuckLake's `{DUCKLAKE_CATALOG}.` removed: DuckLake writes that placeholder where the SQL names the view's own catalog, so a table of the same dataset is written `main.population`, and a reader runs the SQL with the version's metadata as the default catalog. Names of other catalogs, those `dependencies` gives, stay as written. `columns` lists the columns its query returns, in order, with `name` and `type`. `type` is DuckLake's type name, as for a table's column, and a `struct`, `list` or `map` has `children` as a table's column does; a type DuckLake has no name for, such as a fixed-size array, is written as DuckDB names it, in lower case. The writer gets them by binding the query, with each entry of `dependencies` attached
 - `primary_key`, `assets` and `profile` of a table or a view, and `dependencies`, are declarations. A table or view without a declaration leaves its key out, and a version whose views read no other dataset leaves out `dependencies`
 
 The writer makes `files`, `columns`, `renamed_columns` and `sql` from the metadata when it freezes, and they must agree with it. The declarations are kept only here. A reader ignores keys it does not know.
@@ -214,7 +214,7 @@ Each table's profile is at `versions/<ID>/profiles/<schema>/<table>.json`. A vie
 }
 ```
 
-- `rows` is the table's row count. `columns` lists every column in the metadata's order, with `name` and `type` (DuckLake's type name) as in `tables.json`. For a view, which has no columns in the metadata, they are the columns its query returns, with DuckDB's type names
+- `rows` is the table's row count. `columns` lists every column in the metadata's order, with `name` and `type` (DuckLake's type name) as in `tables.json`. For a view, which has no columns in the metadata, they are the columns its query returns, named and typed as in `tables.json`
 - Every column but a geometry one has `null_count`. Numbers, text, dates and times have `distinct_count`, which may be estimated on a large table, and `values`
 - `values` lists each value, as text, with the number of rows that hold it, most common first and then by value. When the column holds at most 2,000 distinct values, it lists them all and `distinct_count` is exact: a reader tells a whole list by its length matching `distinct_count`. Otherwise it lists the 10 most common. A host can search a whole list by value, such as a town's code or name
 - Numbers have `min`, `max`, `mean`, `std`, the quartiles `q1`, `median` and `q3`, and a `histogram` of equal-width buckets between `min` and `max`. Dates and times have `min` and `max` as text, and dates and timestamps `span_days`. Booleans have `true_count` and `false_count`

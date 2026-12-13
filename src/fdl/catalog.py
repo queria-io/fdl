@@ -747,6 +747,71 @@ def table_columns(catalog_path: Path, snapshot: int) -> dict[str, dict[str, str]
     return found
 
 
+#: DuckDB's type IDs whose DuckLake type name differs (DuckLake's names are lower case).
+_DUCKLAKE_NAMES = {
+    "tinyint": "int8", "smallint": "int16", "integer": "int32", "bigint": "int64", "hugeint": "int128",
+    "utinyint": "uint8", "usmallint": "uint16", "uinteger": "uint32", "ubigint": "uint64", "uhugeint": "uint128",
+    "float": "float32", "double": "float64",
+    "timestamp with time zone": "timestamptz", "time with time zone": "timetz",
+}  # fmt: skip
+
+
+def ducklake_column(name: str, kind) -> dict:
+    """A column a query returns, as `tables.json` writes a table's: ``type`` is
+    DuckLake's type name, and a struct, list or map has its ``children``.
+
+    ``kind`` is DuckDB's type of the column. A type DuckLake has no name for is
+    written as DuckDB names it, in lower case.
+    """
+    text = str(kind)
+    if text == "JSON":
+        return {"name": name, "type": "json"}
+    if text.upper().startswith("GEOMETRY"):
+        return {"name": name, "type": "geometry"}
+    if kind.id == "decimal":
+        precision, scale = (value for _, value in kind.children)
+        return {"name": name, "type": f"decimal({precision},{scale})"}
+    if kind.id == "struct":
+        return {"name": name, "type": "struct", "children": [ducklake_column(n, t) for n, t in kind.children]}
+    if kind.id == "list":
+        return {"name": name, "type": "list", "children": [ducklake_column("element", kind.children[0][1])]}
+    if kind.id == "map":
+        return {"name": name, "type": "map", "children": [ducklake_column(n, t) for n, t in kind.children]}
+    return {"name": name, "type": _DUCKLAKE_NAMES.get(kind.id, text.lower())}
+
+
+def unfit_names(catalog_path: Path, snapshot: int) -> list[str]:
+    """The schemas, tables and views alive at ``snapshot`` whose name holds ``.`` or ``/``.
+
+    A version cannot hold them: `tables.json` keys a table by ``schema.table``,
+    and data files and profiles are placed under folders of these names.
+    """
+    live = "begin_snapshot <= ? AND (end_snapshot IS NULL OR end_snapshot > ?)"
+    con = _open(Path(catalog_path))
+    try:
+        schemas = con.execute(f"SELECT schema_id, schema_name FROM ducklake_schema WHERE {live}", [snapshot] * 2).fetchall()
+        objects = con.execute(
+            f"""
+            SELECT schema_id, table_name FROM ducklake_table WHERE {live}
+            UNION ALL
+            SELECT schema_id, view_name FROM ducklake_view WHERE {live}
+            """,
+            [snapshot] * 4,
+        ).fetchall()
+    except Exception as exc:  # noqa: BLE001 - duckdb raises several types
+        raise CatalogError(f"{catalog_path} is not a DuckLake catalog: {exc}") from exc
+    finally:
+        con.close()
+    named = dict(schemas)
+
+    def unfit(name: str) -> bool:
+        return "." in name or "/" in name
+
+    found = [name for name in named.values() if unfit(name)]
+    found += [f"{named[schema]}.{name}" for schema, name in objects if schema in named and unfit(name)]
+    return sorted(found)
+
+
 def object_names(catalog_path: Path, snapshot: int) -> set[str]:
     """The tables and views alive at ``snapshot``, ``schema.name``."""
     live = "begin_snapshot <= ? AND (end_snapshot IS NULL OR end_snapshot > ?)"

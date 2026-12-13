@@ -228,8 +228,13 @@ def _profile(con, table: dict[str, Any], spatial: bool) -> dict[str, Any]:
 
 
 def _view_columns(con, relation: str) -> list[dict[str, str]]:
-    """A view's columns as its query returns them: the catalog records none for a view."""
-    return [{"name": row[0], "type": row[1]} for row in con.execute(f"DESCRIBE SELECT * FROM {relation}").fetchall()]
+    """A view's columns as its query returns them, with DuckLake's type names as in
+    `tables.json`: the catalog records none for a view."""
+    bound = con.sql(f"SELECT * FROM {relation}")
+    return [
+        {"name": column["name"], "type": column["type"]}
+        for column in (catalog.ducklake_column(n, t) for n, t in zip(bound.columns, bound.types))
+    ]
 
 
 def _aggregates(field: dict[str, str], rows: int) -> list[str]:
