@@ -1,6 +1,6 @@
 ---
 title: Reading
-description: How a reader resolves a ref, checks a version and attaches its metadata, reads an earlier version, and what may be cached.
+description: How a reader resolves a ref, checks a version and attaches its metadata, reads an earlier version or the version a branch held at a time, and what may be cached.
 ---
 
 ## Steps
@@ -22,7 +22,7 @@ ATTACH 'ducklake:https://example.org/lake/versions/019a3c4e-…/metadata.db' AS 
 
 ## An earlier version
 
-A reader reads an earlier version by the same steps, with that version's ID: from a tag, from `parents`, or from a list of versions. Each version's metadata holds the dataset at its own snapshot, so going back to a version is opening its metadata, not travelling back in time inside another one.
+A reader reads an earlier version by the same steps, with that version's ID: from a tag, from `parents`, from a list of versions, or by a time ([A version as of a time](#a-version-as-of-a-time)). Each version's metadata holds the dataset at its own snapshot, so going back to a version is opening its metadata, not travelling back in time inside another one.
 
 ```sql
 ATTACH 'ducklake:https://example.org/lake/versions/019a2f10-…/metadata.db' AS lake_v11 (
@@ -33,6 +33,21 @@ ATTACH 'ducklake:https://example.org/lake/versions/019a2f10-…/metadata.db' AS 
 - A reader must not read an earlier version by `AT (VERSION => n)` or `ducklake_snapshots()` in the metadata of a later version. A metadata file holds only its own snapshot ([The frozen metadata](/spec/versions#the-frozen-metadata)).
 - To compare two versions, a reader attaches both metadata files under different names
 - A version past retention or withdrawn has no metadata to open (step 3)
+
+## A version as of a time
+
+A reader asked for what a branch held at a time T, rather than for a version by its ID, finds the version as follows:
+
+1. Resolve `HEAD`, or the branch asked for, as step 1 of [Steps](#steps) does
+2. From the version found, follow the first entry of `parents` back, reading each `version.json`. The first version whose `created_at` is at or before T is the one
+3. Read that version by [Steps](#steps) from step 2. When no version on the line was made at or before T, the branch held no version at T, and the reader says so instead of reading one
+
+- Only the first parent is followed, as for the history of a branch ([version.json](/spec/versions#versionjson)). A version a merge brought in is not one the branch held, even when it was made before T: until the merge, the branch held the merge's first parent
+- `created_at` and T are compared as instants, not as text. A T without an offset is in UTC, as `created_at` is, and a date alone is the start of that day in UTC
+- A version made at T exactly counts. Versions made in the same second are told apart by their place on the line, not by `created_at`
+- The walk stops at the first version it finds, so a version further back whose `created_at` is later, as a writer with a wrong clock can make, is not chosen. A reader stops with an error at a version whose `created_at` is not a time, rather than passing over it
+- When the version found is past retention or withdrawn, the reader stops (step 3 of [Steps](#steps)) and does not read an older version in its place. Such a version keeps its `version.json`, so the walk goes on through it
+- FDL records when each version was made, not when a ref moved. The version found is the one the branch held at T when each version was pushed as it was made and the branch moved only forward. A version made earlier than it was pushed, a branch moved forward to versions made on another branch, and a branch moved back ([Moving refs](/spec/refs#moving-refs)) can each make it differ from what a reader saw at T. A host that needs exactly what a branch held at a time records it itself, or pins the version with a tag
 
 ## Views that read other datasets
 
