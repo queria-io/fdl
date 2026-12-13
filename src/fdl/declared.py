@@ -368,14 +368,17 @@ def describe(working, facts: Facts, *, data_path: str, setup=(), inherited: Fact
                 for name, entry in kept.dependencies.items()
             },
         )
+        from . import catalog
+
         con.execute("USE lake")
         for key, view in views.items():
             schema, name = key.split(".", 1)
             try:
-                described = con.execute(f"DESCRIBE SELECT * FROM lake.{_q(schema)}.{_q(name)}").fetchall()
+                bound = con.sql(f"SELECT * FROM lake.{_q(schema)}.{_q(name)}")
             except duckdb.Error:
                 continue
-            view["columns"] = [{"name": row[0], "type": row[1]} for row in described]
+            # The same type names as a table's columns: DuckLake's, not DuckDB's.
+            view["columns"] = [catalog.ducklake_column(n, t) for n, t in zip(bound.columns, bound.types)]
         return Described(facts=kept, views=views, names=set(found.tables) | found.views)
     finally:
         con.close()

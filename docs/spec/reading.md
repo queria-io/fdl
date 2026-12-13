@@ -5,6 +5,8 @@ description: How a reader resolves a ref, checks a version and attaches its meta
 
 ## Steps
 
+Before the steps, a reader reads `fdl.json` and checks that it knows its major version ([Versions of this specification](/spec#versions-of-this-specification)).
+
 A reader that does not know which ref to ask for may read `refs.json` to find the names (see [Refs](/spec/refs#refsjson)).
 
 1. Read `HEAD`, or the ref asked for. If the content starts with `ref: `, read the ref it names

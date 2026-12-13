@@ -43,6 +43,13 @@ The default branch is the branch `HEAD` names. It holds the version readers see 
 - The branch `HEAD` names is not deleted
 - A host may keep writers from writing `HEAD` and move it itself
 
+## Deleting refs
+
+- A ref is deleted by deleting its file. Stores have no conditional delete, so deleting a branch can race a push to it: whoever deletes a branch first stops writers from pushing to it, or the host deletes it itself
+- A tag may be deleted. The branch `HEAD` names is not deleted
+- Over HTTP a writer cannot delete a ref: there is no `DELETE` ([Pushing over HTTP](/spec/http#requests)). Deleting refs there is the host's
+- Whoever deletes a ref rewrites `refs.json` afterwards ([refs.json](#refsjson))
+
 ## refs.json
 
 A reader over plain HTTP cannot list the store, so it cannot find branches and tags it does not know by name. `refs.json` at the root lists them, as Git's `info/refs` does for its dumb HTTP protocol.

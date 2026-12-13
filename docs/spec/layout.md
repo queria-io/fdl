@@ -5,7 +5,7 @@ description: The files of a dataset, their paths, and the content of fdl.json.
 
 ## Paths
 
-Paths are relative to the root, lower case, and separated by `/`. The root is what a bare Git repository is on a server, for example `s3://bucket/lake/`.
+Paths are relative to the root and separated by `/`. The names FDL gives files and folders are lower case. The schema and table levels under `tables/` and `profiles/` are the names DuckLake records, as they are. A schema, table or view name holds no `.` or `/`, so that `schema.table` names one table and each name is one folder; a writer refuses to freeze a version otherwise. DuckDB takes names that differ only in case as the same name, so one schema never holds two of them. The root is what a bare Git repository is on a server, for example `s3://bucket/lake/`.
 
 ```
 <root>/
@@ -22,7 +22,7 @@ Paths are relative to the root, lower case, and separated by `/`. The root is wh
     profiles/<schema>/<table>.json a summary of each table, measured from the data (optional)
     expired.json                   the past-retention mark (only once expired)
     <others>                       files a host adds
-  tables/<schema>/<table>/ducklake-<uuid>.parquet   data files (shared, immutable)
+  tables/<schema>/<table>/ducklake-<uuid>.parquet   data files (shared, immutable). DuckLake may put them deeper
   assets/<sha256>                  files the rows of a table point at (shared, immutable)
 ```
 
@@ -44,7 +44,7 @@ A dataset's root must not be under another dataset's root. Deleting the outer da
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `fdl` | must | The version of this specification. A reader must not read a major version it does not know |
+| `fdl` | must | The version of this specification ([Versions of this specification](/spec#versions-of-this-specification)). A reader must not read a major version it does not know |
 
 `fdl.json` is created with `If-None-Match: *`, so starting a dataset twice leaves the first one's settings in place.
 
