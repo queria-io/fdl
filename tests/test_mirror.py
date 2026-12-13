@@ -145,3 +145,25 @@ def test_download_does_not_try_again_after_a_404(tmp_path: Path) -> None:
     with pytest.raises(StoreError):
         _download(store, "a", tmp_path / "a", wait=lambda _: None)  # type: ignore[arg-type]
     assert store.calls == 1
+
+
+def test_a_tables_json_naming_files_outside_the_data_folder_is_refused(tmp_path: Path, remote, copy) -> None:  # noqa: F811
+    import hashlib
+    import json
+
+    first = pushed_chain(tmp_path, remote, 1)[0]
+    key = layout.version_dir(first.id) + layout.TABLES
+    index = json.loads(remote.get(key))
+    table = next(iter(index["tables"].values()))
+    table["files"].append({**table["files"][0], "path": "../planted.txt"})
+    remote.put("planted.txt", b"outside the data folder")
+    raw = json.dumps(index).encode()
+    remote.put(key, raw)
+    record = json.loads(remote.get(layout.version_record(first.id)))
+    record["tables"] = {"bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}
+    remote.put(layout.version_record(first.id), json.dumps(record).encode())
+
+    with pytest.raises(repo.RepoError, match="outside the data folder"):
+        mirror(remote, copy)
+    assert copy.head("planted.txt") is None
+    assert refs.read(copy, "refs/heads/main") is None

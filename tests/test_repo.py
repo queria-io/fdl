@@ -996,3 +996,67 @@ def test_tables_are_counted_before_any_rows_are_read(tmp_path: Path, remote) -> 
         file.unlink()
     # main.a's rows cannot be read, and need not be: main.b holds another count.
     assert not catalog.same_contents(working, since, data_path=data_path(remote))
+
+
+def _retamper(remote, version_id: str, path: Path) -> None:
+    """Record ``path`` in version.json as if the writer had made it so."""
+    import hashlib
+
+    record = json.loads(remote.get(layout.version_record(version_id)))
+    record["metadata"]["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    record["metadata"]["bytes"] = path.stat().st_size
+    (remote.root / layout.version_record(version_id)).write_text(json.dumps(record))
+
+
+@pytest.mark.parametrize("name", ['towns"; SELECT 1; --', "not_ducklake", "ducklake_X"])
+def test_clone_refuses_a_catalog_holding_tables_that_are_not_ducklakes(
+    tmp_path: Path, remote, name: str
+) -> None:
+    version_id = _pushed(tmp_path, remote)
+    path = remote.root / layout.version_metadata(repo.read_version(remote, version_id))
+    con = duckdb.connect(str(path))
+    con.execute(f"CREATE TABLE {catalog._quote(name)} (a INTEGER)")
+    con.close()
+    _retamper(remote, version_id, path)
+    with pytest.raises(catalog.CatalogError, match="not DuckLake's"):
+        repo.clone(remote, tmp_path / "again.sqlite")
+    assert not (tmp_path / "again.sqlite").exists()
+
+
+def test_clone_does_not_read_views_in_the_catalog(tmp_path: Path, remote) -> None:
+    version_id = _pushed(tmp_path, remote)
+    path = remote.root / layout.version_metadata(repo.read_version(remote, version_id))
+    con = duckdb.connect(str(path))
+    con.execute("CREATE VIEW ducklake_extra AS SELECT 1 AS a")
+    con.close()
+    _retamper(remote, version_id, path)
+    repo.clone(remote, tmp_path / "again.sqlite")
+    con = duckdb.connect()
+    con.execute(f"ATTACH '{tmp_path / 'again.sqlite'}' AS c (TYPE sqlite, READ_ONLY)")
+    names = {row[0] for row in con.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_catalog = 'c'"
+    ).fetchall()}
+    con.close()
+    assert "ducklake_extra" not in names
+    assert "ducklake_snapshot" in names
+
+
+@pytest.mark.parametrize(
+    "path", ["../outside.parquet", "main/../../outside.parquet", "/abs.parquet", "main//a.parquet", "main/a\nb.parquet", "main\\a.parquet"]
+)
+def test_tables_json_naming_files_outside_the_data_folder_is_refused(path: str) -> None:
+    index = {"tables": {"main.towns": {"files": [{"path": path, "rows": 1, "bytes": 1}]}}}
+    with pytest.raises(repo.RepoError, match="outside the data folder"):
+        repo._named_files(index)
+
+
+def test_tables_json_names_delete_files_inside_the_data_folder() -> None:
+    index = {"tables": {"main.towns": {"files": [
+        {"path": "main/towns/ducklake-a.parquet", "deletes": {"path": "main/towns/ducklake-b-delete.parquet"}},
+    ]}}}
+    assert repo._named_files(index) == {"main/towns/ducklake-a.parquet", "main/towns/ducklake-b-delete.parquet"}
+    bad = {"tables": {"main.towns": {"files": [
+        {"path": "main/towns/ducklake-a.parquet", "deletes": {"path": "../b.parquet"}},
+    ]}}}
+    with pytest.raises(repo.RepoError, match="outside the data folder"):
+        repo._named_files(bad)

@@ -1,6 +1,15 @@
 # CHANGELOG
 
 
+## v0.48.1 (2026-12-13)
+
+### Bug Fixes
+
+- Copy only DuckLake's tables from a catalog, and keep tables.json paths in tables/
+  ([#116](https://github.com/queria-io/fdl/pull/116),
+  [`c0ab0b5`](https://github.com/queria-io/fdl/commit/c0ab0b52b4b22fc5ed56293dfe27fb98436af69e))
+
+
 ## v0.48.0 (2026-12-13)
 
 ### Features
