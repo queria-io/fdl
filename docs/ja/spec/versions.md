@@ -3,7 +3,9 @@ title: バージョン
 description: バージョン ID、version.json の項目、tables.json、profile、固めたメタデータと宣言。
 ---
 
-バージョンは `versions/<version ID>/` の下のファイルです。一度書いたら変えてはいけません。例外は次のとおりです。
+バージョンは `versions/<version ID>/` の下のファイルで、`version.json` が書かれた時点でバージョンになります。`version.json` の無いフォルダは、途中で止まったか書いている最中の push です。バージョンではなく、読み手は読まず、共有オブジェクトを消す処理も数えません（[データファイル](/ja/spec/data-files#安全に消す)）。
+
+バージョンのファイルは一度書いたら変えてはいけません。例外は次のとおりです。
 
 - 保持期間を過ぎたとき、`expired.json` を足し、メタデータを消す（[データファイル](/ja/spec/data-files#保持期間を過ぎたとき)）
 - 取り下げのとき、`"reason": "withdrawn"` の `expired.json` を足してメタデータを消し、`version.json` に取り下げるデータがあれば、それを除いて書き換える（[データファイル](/ja/spec/data-files#取り下げ)）

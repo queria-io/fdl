@@ -17,7 +17,7 @@ FDL is a storage layout for keeping versions of [DuckLake](https://ducklake.sele
 - the fields of a version record, the frozen metadata, and the declarations FDL reads beside it ([Versions](/spec/versions))
 - the content of refs and the rules for moving them ([Refs](/spec/refs))
 - when shared objects (data files and assets) may be deleted, and how a version is taken out of retention or withdrawn ([Data files](/spec/data-files))
-- how a reader finds and opens a version, and checks who made it ([Reading](/spec/reading))
+- how a reader finds and opens a version, and checks that its metadata is the file its record names ([Reading](/spec/reading)). FDL does not say who made a version: `author` is what the writer wrote
 - the order of writes, and when a push is refused ([Writing](/spec/writing))
 - the requests a host answers to take pushes over HTTP ([Pushing over HTTP](/spec/http))
 
@@ -29,6 +29,16 @@ FDL is a storage layout for keeping versions of [DuckLake](https://ducklake.sele
 - how to record what a dataset, a table or a column means to people: titles, descriptions, licenses, sources and guides. FDL defines no field or declaration for them
 
 The format names no host and no service. Fields a host adds go where the specification leaves room for them.
+
+## Versions of this specification
+
+`fdl` in `fdl.json` and in each `version.json` is the version of this specification the file was written for, written `MAJOR.MINOR` with each part a whole number in decimal, such as `0.1`. A reader compares the parts as numbers.
+
+- A minor version adds only what a reader of the same major version can ignore, such as an optional field, a key of `diff` or a file in a version's folder. A reader of `1.0` reads a dataset written for `1.3` and leaves out what `1.3` added
+- A major version changes what a reader cannot ignore, such as a field renamed or removed, a file moved, or a rule that would make an older reader read wrong data
+- A reader checks the major version of `fdl.json` before it reads anything else in the dataset, and that of each `version.json` before it opens the version. It must not read a file whose major version it does not know
+- One dataset may hold versions written for different minor versions of the same major version
+- While the major version is 0, this specification is a draft, and a minor version may also change what readers cannot ignore
 
 ## Terms
 

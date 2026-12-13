@@ -9,7 +9,7 @@ Data files and assets are shared objects: written once, never overwritten, and r
 
 | Object | Path | A version reaches it when |
 | --- | --- | --- |
-| data file | `tables/<schema>/<table>/ducklake-<uuid>.parquet` | its metadata names it |
+| data file | `tables/…/ducklake-<name>.parquet`, at any depth under `tables/` | its metadata names it |
 | asset | `assets/<sha256>` | a column its table declares in `assets` holds the sha256 in a row |
 
 - A writer may place shared objects before making a version. Until a version reaches them, readers do not see them
@@ -31,7 +31,7 @@ Only when both hold:
 1. No live version reaches it. A live version is one without `expired.json`
 2. It was placed longer ago than the grace period. The grace period protects objects a writer has placed but not yet made a version of
 
-Only a file whose path has the form in the table above is a shared object: a data file named `ducklake-<name>.parquet` under the data directory, or `assets/` followed by 64 lower-case hex digits. A process that deletes shared objects must leave every other file alone.
+Only a file whose path has the form in the table above is a shared object: a file named `ducklake-<name>.parquet` anywhere under `tables/`, or `assets/` followed by 64 lower-case hex digits. A process that deletes shared objects must leave every other file alone.
 
 A version's metadata holds one snapshot, so the data files and delete files in `tables` of its `tables.json` are all it reaches.
 
@@ -41,7 +41,7 @@ DuckLake's own cleanup (`ducklake_cleanup_old_files`, `ducklake_expire_snapshots
 
 A deleted shared object cannot be brought back, and every version that reaches it can no longer be read. A process that deletes shared objects follows these rules:
 
-1. Delete nothing it cannot account for. When it cannot tell what a live version reaches, because its `version.json` or `tables.json` is missing or cannot be read or parsed, or the metadata that holds its assets cannot be opened, it deletes none of that kind: no data file when it cannot tell which data files the version reaches, and no asset when it cannot tell which assets. Stopping without deleting anything also meets this. An object kept too long only costs storage; an object deleted too early breaks a version
+1. Delete nothing it cannot account for. When it cannot tell what a live version reaches, because its `version.json` cannot be read or parsed, or its `tables.json` is missing or cannot be read or parsed, or the metadata that holds its assets cannot be opened, it deletes none of that kind: no data file when it cannot tell which data files the version reaches, and no asset when it cannot tell which assets. Stopping without deleting anything also meets this. An object kept too long only costs storage; an object deleted too early breaks a version
 2. Read the versions again right before deleting. A writer may make a version while the process decides. Objects a version it did not see when deciding reaches are kept
 3. Delete the objects it decided on, one key at a time. It never deletes by prefix or a whole directory
 4. Implementations of this page agree on the cases in [GC cases](/spec/gc-cases): for each dataset there, the objects to delete are the same
@@ -84,7 +84,7 @@ Implementations of this choice agree on the cases in [Expire cases](/spec/expire
 
 Withdrawal removes data that must not be published, such as personal data published by mistake. Unlike retention, it removes data from every version that holds it, live ones included, and does not wait for the grace period.
 
-1. Make a new version without the data and move every branch that holds an affected version to it. This is a forward move: the new version's parent is the current one. Its metadata keeps only its own snapshot ([The frozen metadata](/spec/versions#the-frozen-metadata)), so it does not reach the data
+1. For each branch that points at an affected version, make a new version on that branch without the data and move the branch to it. Branches that point at the same version may move to the same new version. Each is a forward move: the new version's parent is the version the branch points at. Its metadata keeps only its own snapshot ([The frozen metadata](/spec/versions#the-frozen-metadata)), so it does not reach the data
 2. Delete the tags that point at affected versions
 3. Delete the shared objects that hold the data, at once, such as a data file with personal data or a screenshot showing it: those an affected version reaches and no version kept reaches. Every version that reaches such an object is an affected version. An affected version already past retention has no metadata to say which objects it reached, so when there is one, every shared object no live version reaches is deleted at once too
 4. For every affected version, put `expired.json` with `"reason": "withdrawn"` and `deleted`, and delete its metadata files

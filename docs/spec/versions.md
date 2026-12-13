@@ -3,7 +3,9 @@ title: Versions
 description: The version ID, the fields of version.json, tables.json, profiles, the frozen metadata and declarations.
 ---
 
-A version is the files under `versions/<version ID>/`. They must not change once written, except:
+A version is the files under `versions/<version ID>/`, and there is a version once its `version.json` is written. A folder without `version.json` is a push that stopped part way or is still being written: it is not a version, readers do not read it, and a process that deletes shared objects does not count it ([Data files](/spec/data-files#deleting-safely)).
+
+The files of a version must not change once written, except:
 
 - `expired.json` is added and the metadata files deleted when the version falls out of retention ([Data files](/spec/data-files#past-retention))
 - on withdrawal, `expired.json` is added with `"reason": "withdrawn"` and the metadata files deleted, and `version.json` is rewritten without the withdrawn data if it holds it ([Data files](/spec/data-files#withdrawal))

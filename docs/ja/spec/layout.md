@@ -5,7 +5,7 @@ description: データセットのファイル、そのパス、fdl.json の中�
 
 ## パス
 
-パスはルートからの相対パスで、小文字、区切りは `/` です。ルートはサーバー上の Git の bare リポジトリにあたり、たとえば `s3://bucket/lake/` です。
+パスはルートからの相対パスで、区切りは `/` です。FDL が決めるファイルとフォルダの名前は小文字です。`tables/` と `profiles/` の下のスキーマとテーブルの階層は、DuckLake が記録している名前のままです。ルートはサーバー上の Git の bare リポジトリにあたり、たとえば `s3://bucket/lake/` です。
 
 ```
 <root>/
@@ -22,7 +22,7 @@ description: データセットのファイル、そのパス、fdl.json の中�
     profiles/<schema>/<table>.json データから測ったテーブルごとの要約（任意）
     expired.json                   保持期間を過ぎた印（過ぎたときだけ）
     <others>                       ホストが足すファイル
-  tables/<schema>/<table>/ducklake-<uuid>.parquet   データファイル（共有、変えない）
+  tables/<schema>/<table>/ducklake-<uuid>.parquet   データファイル（共有、変えない）。DuckLake がさらに深く置くこともある
   assets/<sha256>                  テーブルの行が指すファイル（共有、変更しない）
 ```
 
@@ -44,7 +44,7 @@ description: データセットのファイル、そのパス、fdl.json の中�
 
 | 項目 | 必須 | 意味 |
 | --- | --- | --- |
-| `fdl` | must | この仕様のバージョン。読み手は知らないメジャーバージョンを読んではいけない |
+| `fdl` | must | この仕様のバージョン（[この仕様のバージョン](/ja/spec#この仕様のバージョン)）。読み手は知らないメジャーバージョンを読んではいけない |
 
 `fdl.json` は `If-None-Match: *` で作るので、データセットを 2 回作っても最初の設定が残ります。
 

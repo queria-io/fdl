@@ -117,7 +117,7 @@ The working metadata is cloned from ours and gets the result in a new snapshot. 
 4. `versions/<ID>/version.json`
 5. The ref, on condition
 
-A writer stopped part way has changed nothing a reader sees. The files it left are not named by any ref, and data files among them are deleted after the grace period.
+A writer stopped part way has changed nothing a reader sees. Stopped before `version.json`, it left no version: the files it left are named by none, and data files among them are deleted after the grace period. Stopped after `version.json`, or refused when it moved the ref, it left a version no ref points at. That version is taken out of retention like any version on no branch ([Choosing the versions to take out](/spec/data-files#choosing-the-versions-to-take-out)), and its data files go after that.
 
 Files of a version are written once. A writer that finds one already there with the same content goes on; with different content, it stops.
 
