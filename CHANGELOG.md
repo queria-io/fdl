@@ -1,6 +1,15 @@
 # CHANGELOG
 
 
+## v0.49.0 (2026-12-13)
+
+### Features
+
+- Settle points to fix before 1.0 in the specification
+  ([#115](https://github.com/queria-io/fdl/pull/115),
+  [`6f658d8`](https://github.com/queria-io/fdl/commit/6f658d8e4ddd14f86483c5fa8ab094738f71b600))
+
+
 ## v0.48.1 (2026-12-13)
 
 ### Bug Fixes
