@@ -285,7 +285,14 @@ class HttpStore:
     #: body at 100 MB.
     PART_SIZE = 64 * 1024 * 1024
 
-    def __init__(self, url: str, *, token: str | None = None, part_size: int | None = None) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        token: str | None = None,
+        part_size: int | None = None,
+        named: bool = True,
+    ) -> None:
         parsed = urlparse(url)
         if parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in LOOPBACK):
             raise StoreError(f"{url}: a dataset over HTTP has to be https (plain http only on this machine)")
@@ -293,7 +300,10 @@ class HttpStore:
         #: A token fdl asked for (rather than one it was handed) is asked for
         #: again when the host refuses it: a short-lived one may have run out.
         self._asks = token is None
-        self.token = token if token is not None else credentials_for(self.root)
+        #: Whether the person named this dataset, rather than another dataset
+        #: (see `env_token_for`).
+        self._named = named
+        self.token = token if token is not None else credentials_for(self.root, named=named)
         self.part_size = part_size or self.PART_SIZE
         #: What the host said about the writes without refusing them
         #: ("Pushing over HTTP"), for the writer to show.
@@ -307,7 +317,7 @@ class HttpStore:
         """Ask for the token again, when fdl asked for it: a short-lived one
         handed to DuckDB may run out before a long read is done."""
         if self._asks:
-            self.token = credentials_for(self.root) or self.token
+            self.token = credentials_for(self.root, named=self._named) or self.token
 
     def _request(
         self,
@@ -350,7 +360,7 @@ class HttpStore:
             except urllib.error.HTTPError as exc:
                 if exc.code != 401 or not self._asks:
                     raise
-                fresh = credentials_for(self.root)
+                fresh = credentials_for(self.root, named=self._named)
                 if not fresh or fresh == self.token:
                     raise
                 self.token = fresh
@@ -578,35 +588,62 @@ class HttpStore:
         raise StoreError("a dataset over HTTP is not deleted from by writers", status=405)
 
 
+def _under(prefix: str, url: str) -> int | None:
+    """How long ``prefix``'s path is when ``url`` is under it (same scheme and
+    host, and a path at or below the prefix's), else ``None``."""
+    key, target = urlparse(prefix), urlparse(url)
+    if (key.scheme, key.netloc) != (target.scheme, target.netloc):
+        return None
+    path = key.path.rstrip("/")
+    if target.path.rstrip("/") != path and not target.path.startswith(path + "/"):
+        return None
+    return len(path)
+
+
 def helper_for(url: str, config: dict) -> str | None:
     """The credential helper set for ``url``: the ``[credential."<prefix>"]`` with
     the same scheme and host whose path is the longest prefix of the URL's."""
-    target = urlparse(url)
     best: tuple[int, str] | None = None
     for prefix, entry in (config.get("credential") or {}).items():
-        key = urlparse(prefix)
         helper = entry.get("helper") if isinstance(entry, dict) else None
-        if not isinstance(helper, str) or (key.scheme, key.netloc) != (target.scheme, target.netloc):
+        length = _under(prefix, url) if isinstance(helper, str) else None
+        if length is None:
             continue
-        path = key.path.rstrip("/")
-        if target.path.rstrip("/") != path and not target.path.startswith(path + "/"):
-            continue
-        if best is None or len(path) > best[0]:
-            best = (len(path), helper)
+        if best is None or length > best[0]:
+            best = (length, helper)
     return best[1] if best else None
 
 
-def credentials_for(url: str) -> str | None:
-    """The token for ``url``: ``FDL_TOKEN``, else what the credential helper set
-    for it in fdl's own config answers.
+def env_token_for(url: str, *, named: bool = True) -> str | None:
+    """``FDL_TOKEN`` when it may go to ``url``.
+
+    With ``FDL_TOKEN_URL`` set, only to URLs under that prefix. Without it,
+    only to a dataset the person named (``named``), never to one that a
+    dataset names, such as a dependency of its views.
+    """
+    token = os.environ.get("FDL_TOKEN")
+    if not token:
+        return None
+    scope = os.environ.get("FDL_TOKEN_URL")
+    if scope:
+        return token if _under(scope, url) is not None else None
+    return token if named else None
+
+
+def credentials_for(url: str, *, named: bool = True) -> str | None:
+    """The token for ``url``: ``FDL_TOKEN`` where it may go (see `env_token_for`),
+    else what the credential helper set for it in fdl's own config answers.
+
+    ``named`` is false for a URL that a dataset names rather than the person.
 
     fdl keeps no tokens. A helper is a command, run as ``<helper> get`` with
     ``protocol=``, ``host=`` and ``path=`` lines on stdin, that answers with a
     ``password=<token>`` line. A host's own tool stores the token and
     registers its helper here.
     """
-    if os.environ.get("FDL_TOKEN"):
-        return os.environ["FDL_TOKEN"]
+    token = env_token_for(url, named=named)
+    if token:
+        return token
     try:
         config = settings.read()
     except settings.ConfigError as exc:
@@ -638,13 +675,17 @@ def credentials_for(url: str) -> str | None:
     return fields.get("password") or None
 
 
-def open_store(url: str) -> LocalStore | S3Store | HttpStore:
-    """``s3://bucket/prefix/``, ``https://host/path/`` or a path on this machine."""
+def open_store(url: str, *, named: bool = True) -> LocalStore | S3Store | HttpStore:
+    """``s3://bucket/prefix/``, ``https://host/path/`` or a path on this machine.
+
+    ``named`` is false for a URL that a dataset names rather than the person
+    (see `env_token_for`).
+    """
     parsed = urlparse(url)
     if parsed.scheme == "s3":
         return S3Store(parsed.netloc, parsed.path)
     if parsed.scheme in ("http", "https"):
-        return HttpStore(url)
+        return HttpStore(url, named=named)
     if parsed.scheme in ("", "file"):
         return LocalStore(parsed.path if parsed.scheme == "file" else url)
     raise StoreError(

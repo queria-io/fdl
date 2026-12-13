@@ -406,7 +406,8 @@ def _attach_dependency(con, name: str, entry: dict[str, str]) -> str | None:
     from .stores import open_store
 
     try:
-        store = open_store(entry["url"])
+        # The URL is the dataset's, not the person's (see stores.env_token_for).
+        store = open_store(entry["url"], named=False)
         version = repo.readable(store)
         where = store.url.rstrip("/") + "/" + layout.version_metadata(version)
         con.execute(
