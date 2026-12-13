@@ -1,6 +1,28 @@
 # CHANGELOG
 
 
+## v0.48.0 (2026-12-13)
+
+### Features
+
+- Keep data files under tables/ and drop data_dir
+  ([#114](https://github.com/queria-io/fdl/pull/114),
+  [`83c0c5e`](https://github.com/queria-io/fdl/commit/83c0c5e28fad2645fdbed197069ee596ba51a043))
+
+fdl.json holds only the version of the format. Data files are always under tables/, so there is no
+  data_dir to read, check or change, and writers no longer remember the one they cloned with.
+
+BREAKING CHANGE: fdl.json no longer has data_dir; readers ignore it and read tables/. A dataset
+  whose data files are elsewhere must move them under tables/ first. `fdl init --data-dir` and
+  cases/data-dir.json are gone.
+
+### Breaking Changes
+
+- Fdl.json no longer has data_dir; readers ignore it and read tables/. A dataset whose data files
+  are elsewhere must move them under tables/ first. `fdl init --data-dir` and cases/data-dir.json
+  are gone.
+
+
 ## v0.47.0 (2026-12-10)
 
 ### Bug Fixes
