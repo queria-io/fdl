@@ -54,7 +54,7 @@ FDL は、Git がプロジェクトのコミットを残すのと同じ形で、
 ## ドキュメントの構成
 
 - [はじめかた](/ja/getting-started): データセットを作り、最初のバージョンを書いて読み返します
-- [概念](/ja/concepts/datasets): データセット、バージョン、ref、作業メタデータを説明します
+- [概念](/ja/concepts/datasets): データセット、バージョン、ref、作業メタデータを説明します。DuckLake 単体、Iceberg、lakeFS などとの違いは[ほかのツールとの比較](/ja/concepts/compared-with-other-tools)にあります
 - [仕組み](/ja/internals/inside-a-dataset): コミットを何回かしたときに、データセットのファイルがどう増えるかを追います
 - [ガイド](/ja/guides/stores): 置き場、HTTP での配信、ミラー、ホストの作り方を扱います
 - [仕様](/ja/spec): 形式の規範となる説明です。ツールは仕様に合わせて作ります

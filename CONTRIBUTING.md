@@ -4,6 +4,7 @@
 
 - Python 3.10 or later
 - [uv](https://docs.astral.sh/uv/) for dependency management
+- Node 22.19 or later, for the documentation
 
 ## Getting started
 
@@ -19,6 +20,7 @@ uv run pytest
 
 ```
 docs/                 — the documentation site (Blume); docs/spec/ is the specification, docs/ja/ the Japanese mirror
+cases/                — gc.json and expire.json, the cases every implementation of collection and expiry must pass
 src/fdl/
 ├── layout.py         — where each file of a dataset sits
 ├── version.py        — version.json and version IDs
@@ -27,9 +29,11 @@ src/fdl/
 ├── declared.py       — declarations: primary keys, assets, profiles and dependencies in tables.json
 ├── diff.py           — what changed between versions or in a working metadata
 ├── merge.py          — the three-way merge of tables, rows and cells
+├── mirror.py         — copying the version a dataset's default branch holds to another store
 ├── objects.py        — assets
 ├── profiles.py       — the profile of each table
-├── repo.py           — init, clone, commit, push, log, expire, withdraw
+├── repo.py           — the operations: init, clone, commit, push, log, branches and tags, expire, gc, withdraw
+├── config.py         — the user's settings (author, credential helpers)
 ├── store.py          — what a store has to provide
 ├── stores.py         — a folder, S3 and a host over HTTP as stores
 └── cli.py            — the fdl command
@@ -42,32 +46,43 @@ Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 ## Commit conventions
 
-Follow [Conventional Commits](https://www.conventionalcommits.org/ja/v1.0.0/). Commit messages are parsed by [python-semantic-release](https://python-semantic-release.readthedocs.io/) to determine version bumps and generate the CHANGELOG automatically.
+Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). [python-semantic-release](https://python-semantic-release.readthedocs.io/) reads the commit messages to choose the next version and write CHANGELOG.md:
+
+- `fix:` releases a patch (0.5.0 → 0.5.1)
+- `feat:` releases a minor version (0.5.0 → 0.6.0)
+- A breaking change, marked with `!` (`feat!:`, `refactor!:`) or a `BREAKING CHANGE:` footer, also releases a minor version while the version is below 1.0 (`major_on_zero = false`)
+- `docs:`, `refactor:`, `test:`, `chore:`, `ci:` and the rest release nothing
+
+Mark every breaking change: a removed command or option, a changed API, or a changed file or settings format.
 
 ## Releases
 
-Releases are triggered manually via the GitHub Actions "Release" workflow (`workflow_dispatch`). The workflow runs python-semantic-release, which:
+There is no manual step. The Release workflow runs on every push to `main`. When the commits since the last release hold a `feat:` or `fix:` (breaking or not), python-semantic-release:
 
-1. Reads commit history since the last release
-2. Determines the next version based on commit types
-3. Updates the version in pyproject.toml
-4. Generates CHANGELOG.md entries
-5. Creates a Git tag
-6. Builds and publishes to PyPI
+1. Chooses the next version from the commit types
+2. Updates the version in pyproject.toml
+3. Writes the entries in CHANGELOG.md
+4. Commits that, and creates the tag and the GitHub release
+5. Starts the Publish workflow, which builds the tag and publishes it to PyPI, and the Docs workflow
 
-Do not manually edit the version in pyproject.toml or modify CHANGELOG.md — these are managed by the release automation.
+So merging a `feat:` or `fix:` publishes it. Merge a breaking change only when its readers are ready for it. If the upload to PyPI fails, run the Publish workflow again with the tag.
+
+Do not edit the version in pyproject.toml or CHANGELOG.md by hand.
 
 ## Documentation
 
-Documentation is built with [Zensical](https://zensical.com/) and deployed to [fdl.queria.io](https://fdl.queria.io/).
+The documentation is built with [Blume](https://www.npmjs.com/package/blume) (Node 22.19 or later) and deployed to [fdl.queria.io](https://fdl.queria.io/) by GitHub Pages.
 
-To preview locally:
+To preview it locally:
 
 ```bash
-uv run zensical serve
+npm ci
+npm run dev
 ```
 
-Documentation deploys automatically on push to main when files under `docs/` or `CHANGELOG.md` change.
+`npm run check` builds and validates it strictly, as CI does on every pull request.
+
+The site deploys on a push to `main` that changes `docs/`, `public/`, `blume.config.ts` or the npm files, and after every release.
 
 ## Code style
 
