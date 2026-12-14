@@ -54,7 +54,7 @@ A version has one parent, or two when it merges another branch. [From write to r
 ## How the documentation is organized
 
 - [Getting started](/getting-started) makes a dataset, writes a first version and reads it back
-- [Concepts](/concepts/datasets) explains datasets, versions, refs and working metadata files
+- [Concepts](/concepts/datasets) explains datasets, versions, refs and working metadata files, and [how FDL compares](/concepts/compared-with-other-tools) with DuckLake on its own, Iceberg, lakeFS and others
 - [How it works](/internals/inside-a-dataset) follows the files in a dataset through a few commits
 - [Guides](/guides/stores) cover stores, serving over HTTP, mirrors and building a host
 - The [specification](/spec) is the normative description of the format. Tools are written against it
