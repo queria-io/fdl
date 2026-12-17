@@ -42,7 +42,7 @@ Define column types and common aggregations in SQL or [dbt models](/guides/dbt) 
 
 Readers select rows and columns by table name and [use their own tools to export CSV, JSON, or Parquet](/reference/storage). The publisher maintains one authoritative release across formats.
 
-### Choose when to adopt corrections
+### Version the dataset
 
 Keep `1.0.0` available and publish the correction as `1.0.1`. Readers can rerun the same SQL against `1.0.0` recorded in [datapackage.lock](/spec/lock), then [update the dependency](/guides/dependencies) to compare the corrected figures.
 
@@ -61,9 +61,17 @@ FDL distributes the dataset as a [static database](/concepts/static-database). A
 
 ## When to use FDL
 
-- Publish [open data](/use-cases/open-data) on a schedule and let readers choose their own aggregations.
-- Help teams reproduce an analysis using [the same version](/guides/dependencies) of related tables.
-- Let readers filter data in their browsers on a [static site](/guides/site).
+### Add search to a static documentation site without running a search server
+
+A reader can find every setup article with “printer” in the title and open the matching pages. To build this [manual search](/use-cases/search), publish a table of titles, categories, and URLs alongside the site. The browser filters the rows, so you can skip the search API and the always-on database.
+
+### Publish once for residents and researchers
+
+When a city publishes its [public library directory](/use-cases/open-data), residents can find branches in their district from a browser. Researchers can join the same directory with population data to calculate branches per 10,000 residents. The city can support both uses without preparing a new summary for each research question.
+
+### Collaborate with partners without granting access to your internal database
+
+Use [existing dbt models](/guides/dbt) to build monthly summaries approved for sharing and distribute them through a restricted folder. Partners can join the tables with their own data without setting up dbt. By referencing [the same release](/guides/dependencies), both teams can check the figures from a meeting even after next month’s update.
 
 ## When to use another approach
 
