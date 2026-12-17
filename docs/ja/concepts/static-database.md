@@ -18,4 +18,6 @@ title: 静的データベース
 
 FDL は静的データベースを作って配布するツールの一つです。`fdl build` で CSV や SQL モデルから [Iceberg の表を含むデータセット](/ja/concepts/storage)を作り、`fdl export --site` で[ブラウザー用の閲覧画面](/ja/guides/site)も出力できます。
 
+FDL が使うファイル形式と読み取りの流れは、[FDL の全体構成](/ja/concepts/standards)を参照してください。
+
 FDL を使わずに構築する例や、この構成が実用的になった背景は [staticdatabase.org](https://staticdatabase.org/ja/) で紹介しています。

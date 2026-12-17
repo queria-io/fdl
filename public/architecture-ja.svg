@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 536" width="640" height="536" role="img" aria-labelledby="title">
+  <title id="title">作成者が表をビルドし、リリースを配布する。利用者は手元で SQL を実行する。</title>
+  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff;text-anchor:start}</style>
+  <rect width="640" height="536" rx="16" fill="#101824"/>
+  <text class="stage" x="22" y="34">01   作成者   /   fdl build</text>
+  <text class="note" x="320" y="69">入力   ·   CSV、SQL モデル、dbt プロジェクト</text>
+  <rect x="22" y="88" width="288" height="66" rx="9" fill="#233650"/>
+  <text class="label" x="166" y="114">DuckDB</text>
+  <text class="note" x="166" y="139">SQL を実行</text>
+  <rect x="330" y="88" width="288" height="66" rx="9" fill="#233650"/>
+  <text class="label" x="474" y="114">DuckLake</text>
+  <text class="note" x="474" y="139">作業中の表を管理</text>
+  <path d="M166 154v14h308v-14" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M320 168v24m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <text class="stage" x="22" y="217">02   配布先   /   共有フォルダー・オブジェクトストレージ</text>
+  <rect x="22" y="234" width="596" height="66" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="260">datapackage.json</text>
+  <text class="note" x="320" y="285">Data Package 2.0   ·   データセットの目録</text>
+  <path d="M320 300v10H162v14m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="22" y="326" width="280" height="66" rx="9" fill="#17454b"/>
+  <text class="label" x="162" y="352">Apache Iceberg</text>
+  <text class="note" x="162" y="377">表の状態を記録</text>
+  <rect x="338" y="326" width="280" height="66" rx="9" fill="#17454b"/>
+  <text class="label" x="478" y="352">Apache Parquet</text>
+  <text class="note" x="478" y="377">データを列ごとに保存</text>
+  <path d="M302 359h34m-6 -6 6 6 -6 6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M478 392v12H320v18m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <text class="stage" x="22" y="446">03   利用者   /   手元で SQL を実行</text>
+  <rect x="22" y="465" width="288" height="46" rx="9" fill="#39345d"/>
+  <text class="label" x="166" y="494">ブラウザー</text>
+  <rect x="330" y="465" width="288" height="46" rx="9" fill="#39345d"/>
+  <text class="label" x="474" y="494">DuckDB</text>
+</svg>

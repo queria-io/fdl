@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 332" width="640" height="332" role="img" aria-labelledby="title">
+  <title id="title">レジストリまたは URL から目録を開き、Iceberg を経由して Parquet を読む。</title>
+  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff;text-anchor:start}</style>
+  <rect width="640" height="332" rx="16" fill="#101824"/>
+  <rect x="20" y="18" width="290" height="66" rx="9" fill="#233650"/>
+  <text class="label" x="165" y="44">名前とバージョン</text>
+  <text class="note" x="165" y="69">レジストリで検索</text>
+  <rect x="330" y="18" width="290" height="66" rx="9" fill="#233650"/>
+  <text class="label" x="475" y="44">URL またはパス</text>
+  <text class="note" x="475" y="69">目録を直接指定</text>
+  <path d="M165 84v14h310v-14" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M320 98v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="98" y="120" width="444" height="46" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="149">datapackage.json</text>
+  <path d="M320 166v32m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <text class="note" x="425" y="187">main.sales</text>
+  <rect x="98" y="200" width="444" height="46" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="229">Iceberg メタデータ</text>
+  <path d="M320 246v24m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="98" y="272" width="444" height="46" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="301">Parquet ファイル</text>
+</svg>

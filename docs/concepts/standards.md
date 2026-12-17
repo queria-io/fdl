@@ -1,8 +1,22 @@
 ---
-title: Standards and formats
+title: FDL architecture
 ---
 
-How does a reader open the `main.sales` table from [Getting Started](/getting-started)? Three standards connect the dataset descriptor to the values in the table.
+FDL lets authors build tables in one environment and readers query them in another. A [release](/concepts/versioning) connects the two through a dataset descriptor and the files it references.
+
+![Authors build tables and distribute a release. Readers run SQL locally.](/architecture.svg)
+
+In [Getting Started](/getting-started), the author joins orders and products to build the sales table, `main.sales`. Readers query the published table by name without connecting to the author’s DuckLake catalog.
+
+## From a name to a table
+
+![Open the descriptor through a registry or URL and follow Iceberg metadata to Parquet.](/lookup.svg)
+
+The [registry](/concepts/registries) resolves a name and version to the descriptor’s location. Readers who know the URL or path can open it directly. Installing the dataset in a project records the selected release in [datapackage.lock](/spec/lock).
+
+## Standards and formats
+
+Three standards connect the release descriptor to the values in the table.
 
 | Standard | Role |
 | --- | --- |
