@@ -36,12 +36,3 @@ Data Package は、データとその説明をまとめて共有するための�
 - [Table Schema](https://datapackage.org/standard/table-schema/) は、表の列や制約を記述する仕様です。売上表の `schema.fields` には、`product`、`units`、`revenue` の列名と型が並びます。
 
 [開発用の目録](/ja/reference/project)でも同じ仕様を使います。例えば、入力が CSV の場合は [Table Dialect](https://datapackage.org/standard/table-dialect/) で区切り文字などを指定できます。ビルド後の表を読む人が CSV の設定を知る必要はありません。
-
-## FDL が追加で定めること
-
-例えば、Iceberg のスナップショットは表ごとに決まります。売上表と、その集計に使った注文表をどの組み合わせで配布するかは、FDL のリリースで決まります。
-
-- [データセットの配布形式](/ja/spec/)で、`schema.table` という名前の付け方と、各表の参照先をまとめて記録する方法を定めます。
-- 開発用の `fdl:build` には、入力から表を作る手順を記述します。配布用の目録には含めません。
-- [datapackage.lock](/ja/spec/lock) は、プロジェクトが選んだ依存先のリリースを記録します。
-- [レジストリのプロトコル](/ja/spec/registry)は、名前とバージョンから目録を探す方法を定めます。目録の URL が分かっていれば、レジストリを経由せずに開けます。
