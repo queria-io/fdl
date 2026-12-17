@@ -29,7 +29,7 @@ When rebuilding part of a package, keep unselected tables from the last successf
 
 ## Update and verify
 
-- FDL supplies a local DuckLake target to dbt-duckdb. Keep credentials for external sources in the project environment. The build requires no running catalog service.
+- FDL supplies a local DuckLake target to dbt-duckdb. Keep credentials for external sources in the project environment. dbt-duckdb opens the working catalog directly. FDL starts no catalog server, even temporarily.
 - Use dbt’s incremental models and keys to define how to update rows. Selection controls which models run. It does not identify which source records changed. Use `--full-refresh` to rebuild selected incremental models from scratch.
 - FDL reads the current run’s manifest and results to resolve names, dependencies and [descriptions](/guides/metadata). It checks actual column types against the output. Views used as release tables are evaluated at build time. Ephemeral models can supply inputs. They have no standalone table to export.
 - If a required model or test fails, FDL exits with an error and preserves the previous successful package. Correct the input and rerun the build. Verify the results before [sharing the release](/guides/share).
