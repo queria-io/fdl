@@ -1,0 +1,61 @@
+---
+title: DuckDB
+---
+
+FDL 拡張を使うと、DuckDB からデータセットを直接開き、手元の表と結合できます。FDL CLI のインストールやプロジェクトの作成は不要です。ブラウザーだけで試すには[サンプルのプレビュー](/ja/getting-started)を使います。
+
+拡張はまだ公開されていません。以下は公開時に使う DuckDB の操作仕様です。
+
+## 拡張を読み込む
+
+使用する DuckDB のバージョンに合わせて[コミュニティ拡張](https://duckdb.org/docs/current/extensions/community_extensions)を一度インストールし、セッションごとに読み込みます。
+
+```sql
+INSTALL fdl FROM community;
+LOAD fdl;
+```
+
+## 手元のビルド結果を開く
+
+ビルド後の `coffee_shop/` で DuckDB を起動し、`dist/` にある[配布用の目録](/ja/spec/)を指定します。ルートの定義はビルド用です。
+
+```sql
+ATTACH 'dist/datapackage.json' AS cafe (TYPE fdl);
+SELECT product, units, revenue
+FROM cafe.main.sales
+ORDER BY revenue DESC;
+```
+
+Latte が 15 ドル、Espresso が 12 ドルの順に並びます。`cafe` は接続時に付けた別名、`main.sales` は配布元が定義した表名です。SQL は DuckDB が実行します。接続したデータセットは読み取り専用です。
+
+## 配布済みのデータセットを開く
+
+以下から一つ選び、例の URL や公開者名を実際のものに置き換えます。同じ別名を使い直す前に `DETACH cafe;` を実行します。どの接続先でも先ほどの SELECT を使えます。
+
+HTTPS URL を直接指定するとレジストリを経由しません。[静的サイトに同梱](/ja/guides/site)した場合は `dataset/` 配下の目録を使います。
+
+```sql
+ATTACH 'https://example.org/coffee_shop/1.0.0/dataset/datapackage.json'
+AS cafe (TYPE fdl);
+```
+
+レポートを再現するには[レジストリのリリース](/ja/spec/registry)をバージョンまで指定します。拡張の既定の接続先は Queria です。別のサービスを使う場合は `REGISTRY` を指定します。
+
+```sql
+ATTACH '@example/coffee_shop@1.0.0' AS cafe (TYPE fdl);
+```
+
+```sql
+ATTACH '@example/coffee_shop@1.0.0' AS cafe
+(TYPE fdl, REGISTRY 'https://registry.example.org');
+```
+
+探索時には、レジストリに既定のリリースがあればバージョンを省略できます。接続を解除するまで選択したリリースは変わりません。既定のリリースがなければバージョンを指定します。
+
+```sql
+ATTACH '@example/coffee_shop' AS cafe (TYPE fdl);
+```
+
+## 接続とインストールの違い
+
+`ATTACH` は一つのリリースを開きます。プロジェクトのロックファイルは変更せず、作業ディレクトリの別名も自動登録しません。ビルドをまたいで依存先を管理するには [`fdl install`](/ja/guides/dependencies) を使います。二つのリリースを直接結合するには、それぞれ別の名前で接続します。

@@ -4,6 +4,8 @@ title: 設定
 
 [datapackage.json](/ja/reference/project) にはビルドする内容を記述します。レジストリの選択は CLI 側の設定です。ローカルパスや目録の URL を直接指定するときは不要です。
 
+この設定は CLI に適用します。[DuckDB 拡張](/ja/integrations/duckdb)は CLI の設定を読み込みません。既定の Queria 以外を使う場合は、接続時に `REGISTRY` を指定します。
+
 ## 接続先の決まり方
 
 名前でデータセットを指定した場合は、次の順に最初に該当する接続先を使います。URL は HTTPS のオリジンとし、認証情報、パス、クエリ、フラグメントは含めません。

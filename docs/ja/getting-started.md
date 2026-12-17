@@ -66,14 +66,27 @@ coffee_shop/
 
 [開発用の datapackage.json](/ja/reference/project) を開くと、`resources` に入力 CSV が 3 件あります。`fdl:build` が指す `models/sales.sql` で注文と商品を結合し、商品ごとの販売数と売上を集計します。
 
-## 売上が多い商品を調べる
+## データセットをビルドする
 
 ```sh
 fdl build
-fdl sql "SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC"
 ```
 
-ビルドすると、4 つの表が `dist/` に出力されます。検索結果の `units` は販売数、`revenue` はドル単位の売上です。
+[配布用の dist/datapackage.json](/ja/concepts/datasets) が生成されます。`resources` には `main.sales` を含む 4 件の表が並び、ビルド手順は含まれません。
+
+## 売上が多い商品を調べる
+
+```sh
+fdl preview
+```
+
+表示された URL をブラウザーで開き、`main.sales` を選んで SQL エディターで次のクエリを実行します。この手順では DuckDB や FDL の DuckDB 拡張をインストールする必要はありません。
+
+```sql
+SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
+```
+
+`units` は販売数、`revenue` はドル単位の売上です。
 
 ```text
 product   units  revenue
@@ -81,23 +94,7 @@ Latte         3       15
 Espresso      4       12
 ```
 
-販売数は Espresso のほうが多く、売上は Latte のほうが多いことが分かります。
-
-[配布用の dist/datapackage.json](/ja/concepts/datasets) が生成されます。`resources` には `main.sales` を含む 4 件の表が並び、ビルド手順は含まれません。
-
-## ブラウザーで同じ結果を確認する
-
-```sh
-fdl preview
-```
-
-表示された URL を開き、`main.sales` を選んで SQL エディターで次のクエリを実行します。
-
-```sql
-SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
-```
-
-Latte が先頭に表示されたら、ターミナルで Ctrl+C を押してプレビューを終了します。
+販売数は Espresso のほうが多く、売上は Latte のほうが多いことが分かります。ターミナルで Ctrl+C を押してプレビューを終了します。
 
 ## 静的サイトを出力する
 
@@ -124,3 +121,4 @@ HTTP または HTTPS で `site/` の中身だけを配信します。プレビ�
 - [自分の CSV から表を作る](/ja/guides/csv)
 - [既存の dbt プロジェクトを使う](/ja/guides/dbt)
 - [配布済みのリリースからサイトを作る](/ja/guides/site)
+- [DuckDB からデータセットを直接参照する](/ja/integrations/duckdb)

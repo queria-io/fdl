@@ -12,11 +12,17 @@ title: 社内データカタログ
 
 ```sh
 fdl install @finance/sales@1.0.0 --as sales
-fdl sql "SELECT sum(revenue) FROM sales.main.monthly"
+fdl preview
+```
+
+表示された URL を開き、SQL エディターで次のクエリを実行します。確認後はターミナルで Ctrl+C を押してプレビューを終了します。
+
+```sql
+SELECT sum(revenue) FROM sales.main.monthly;
 ```
 
 ## 訂正を確認する
 
-閲覧権限のある別の端末で元の合計額を再現します。次にレポートのコピーで[依存先を更新](/ja/guides/dependencies)し、合計額の変化とロックファイルの差分を照合します。
+閲覧権限のある別の端末で元の合計額を再現します。次にレポートのコピーで[依存先を更新](/ja/guides/dependencies)し、`fdl preview` を再起動し、同じ SQL を実行して合計額の変化とロックファイルの差分を照合します。
 
 ロックファイルで使うリリースを特定できます。ファイルの閲覧権限は利用者ごとに必要です。

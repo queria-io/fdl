@@ -66,15 +66,9 @@ Validate sources and locked dependencies. Verify every table before replacing th
 
 Run a [dbt build](/guides/dbt) with the given selector. Repeat `--table` for each output in the release. Require each output to resolve to a successfully built relation. Reject missing outputs, name collisions and failed tests before replacing any part of the dataset.
 
-## fdl sql
-
-`fdl sql QUERY`
-
-Run one read-only query against the last successful build and installed datasets. Use `schema.table` locally and `alias.schema.table` for a dependency. Quote each identifier separately. Installed tables work without a local build. Unknown or ambiguous names fail.
-
 ## fdl preview
 
-Print a loopback URL and serve the same tables as `fdl sql` read-only until interrupted. Access is local to the machine.
+Start a local web server and print a loopback URL. Run read-only SQL in the browser against the last successful build (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
 
 ## fdl export --site
 

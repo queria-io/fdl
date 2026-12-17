@@ -66,14 +66,27 @@ coffee_shop/
 
 Open the [project file](/reference/project). The three CSV inputs are in `resources`. The `fdl:build` section points to `models/sales.sql`, which joins orders to products and calculates sales by product.
 
-## Which product earned more?
+## Build the dataset
 
 ```sh
 fdl build
-fdl sql "SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC"
 ```
 
-The build writes four tables to `dist/`. The query returns sales in dollars.
+The [generated descriptor](/concepts/datasets) at `dist/datapackage.json` lists all four tables in `resources`, including `main.sales`. It contains no build instructions.
+
+## Which product earned more?
+
+```sh
+fdl preview
+```
+
+Open the printed URL in your browser, select `main.sales` and run this query in the SQL editor. You can follow this tutorial without installing DuckDB or its FDL extension.
+
+```sql
+SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
+```
+
+`units` counts cups sold and `revenue` shows sales in dollars.
 
 ```text
 product   units  revenue
@@ -81,23 +94,7 @@ Latte         3       15
 Espresso      4       12
 ```
 
-Espresso sold more units, but Latte earned more revenue.
-
-The [generated descriptor](/concepts/datasets) at `dist/datapackage.json` now lists all four tables in `resources`, including `main.sales`. It contains no build instructions.
-
-## Try the same query in a browser
-
-```sh
-fdl preview
-```
-
-Open the printed URL, select `main.sales` and run this query in the SQL editor.
-
-```sql
-SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
-```
-
-Check that Latte is first. Stop the preview with Ctrl+C in your terminal.
+Espresso sold more cups, but Latte earned more revenue. Stop the preview with Ctrl+C in your terminal.
 
 ## Export the static site
 
@@ -124,3 +121,4 @@ Serve only the contents of `site/` over HTTP or HTTPS. Open the site and repeat 
 - [Build a table from your own CSV](/guides/csv)
 - [Use an existing dbt project](/guides/dbt)
 - [Build a site from a published release](/guides/site)
+- [Query a dataset directly from DuckDB](/integrations/duckdb)

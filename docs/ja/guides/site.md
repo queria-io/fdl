@@ -19,7 +19,7 @@ fdl preview
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
 ```
 
-バージョン `1.0.0` では Latte と Espresso が返ります。Ctrl+C でプレビューを終了します。
+バージョン `1.0.0` では Latte と Espresso が返ります。ターミナルで Ctrl+C を押してプレビューを終了します。
 
 ## 画面とデータをまとめて出力する
 

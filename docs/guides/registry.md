@@ -22,7 +22,13 @@ This sends the release reference. The files stay on the data host. Retry an iden
 
 ```sh
 fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
-fdl sql "SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC"
+fdl preview
+```
+
+Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
+
+```sql
+SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 ```
 
 Check the URL and digest in [datapackage.lock](/spec/lock). The SQL alias remains `cafe` when you [update the dependency](/guides/dependencies). See [configuration](/reference/configuration) to reuse a registry or [Queria](/integrations/queria) for the default service.

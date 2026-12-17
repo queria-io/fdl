@@ -34,7 +34,6 @@ Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl s
 fdl init --example
 cd coffee_shop
 fdl build
-fdl sql "SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC"
 fdl preview
 ```
 
@@ -52,10 +51,10 @@ cd inventory
 printf 'item,quantity\npen,12\n' > stock.csv
 fdl add stock.csv --table main.stock
 fdl build
-fdl sql "SELECT sum(quantity) FROM main.stock"
+fdl preview
 ```
 
-The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
+In the browser, run `SELECT sum(quantity) FROM main.stock` to get `12`. Stop the preview with Ctrl+C. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
 
 For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
 
@@ -74,10 +73,19 @@ cd ..
 fdl init report
 cd report
 fdl install ../inventory/dist/datapackage.json --as warehouse
-fdl sql "SELECT item FROM warehouse.main.stock WHERE quantity > 0"
+fdl preview
 ```
 
-The result is `pen`. Keep `datapackage.lock` with the report to record the exact release.
+Run `SELECT item FROM warehouse.main.stock WHERE quantity > 0` in the browser to get `pen`. Keep `datapackage.lock` with the report to record the exact release.
+
+## Query a release directly in DuckDB
+
+The [FDL extension for DuckDB](docs/integrations/duckdb.md) connects directly to a release without an FDL project. The extension is not yet published. With it loaded, run the following in DuckDB from the inventory directory.
+
+```sql
+ATTACH 'dist/datapackage.json' AS warehouse (TYPE fdl);
+SELECT item FROM warehouse.main.stock WHERE quantity > 0;
+```
 
 ## Documentation
 

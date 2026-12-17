@@ -22,7 +22,13 @@ fdl push @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/
 
 ```sh
 fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
-fdl sql "SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC"
+fdl preview
+```
+
+表示された URL を開き、SQL エディターで次のクエリを実行します。確認後はターミナルで Ctrl+C を押してプレビューを終了します。
+
+```sql
+SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 ```
 
 [datapackage.lock](/ja/spec/lock) で URL とハッシュを確認します。[依存先を更新](/ja/guides/dependencies)しても SQL の別名は `cafe` のままです。同じ接続先を使い続けるには[設定](/ja/reference/configuration)を、既定のサービスを使うには [Queria](/ja/integrations/queria) を参照してください。

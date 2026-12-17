@@ -12,11 +12,17 @@ A finance team publishes monthly sales totals. Each reporting team chooses when 
 
 ```sh
 fdl install @finance/sales@1.0.0 --as sales
-fdl sql "SELECT sum(revenue) FROM sales.main.monthly"
+fdl preview
+```
+
+Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
+
+```sql
+SELECT sum(revenue) FROM sales.main.monthly;
 ```
 
 ## Review a correction
 
-Reproduce the original total from a second authorized workstation. Then [update the dependency](/guides/dependencies) in a separate copy of the report. Review the change in totals alongside the lockfile diff.
+Reproduce the original total from a second authorized workstation. Then [update the dependency](/guides/dependencies) in a separate copy of the report. Restart `fdl preview`, repeat the query and review the change in totals alongside the lockfile diff.
 
 A lockfile identifies the release. Each reader still needs access to its files.

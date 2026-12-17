@@ -2,11 +2,11 @@
 
 ## Engineering design
 
-See the [design index](design/README.md) and [build acceptance cases](design/build.md). When changing behavior, update the public contract, the related internal decisions and the acceptance cases together. Link executable tests when available and mark cases that still need automation.
+See the [design index](design/README.md), [build acceptance cases](design/build.md) and [DuckDB attachment cases](design/duckdb.md). When changing behavior, update the public contract, the related internal decisions and the acceptance cases together. Link executable tests when available and mark cases that still need automation.
 
 ## dbt compatibility
 
-Every official build backend must support the [dbt workflow](docs/guides/dbt.md) locally without a catalog server. With dependencies installed and local inputs, verify that the build, dbt tests and SQL queries succeed with network access and socket listening disabled. A temporary loopback catalog also fails this requirement. Before changing the storage backend, run the same project against both backends and check that it can:
+Every official build backend must support the [dbt workflow](docs/guides/dbt.md) locally without a catalog server. With dependencies and the FDL extension for DuckDB installed, use local inputs and verify that the build, dbt tests and direct DuckDB queries succeed with network access and socket listening disabled. A temporary loopback catalog also fails this requirement. Before changing the storage backend, run the same project against both backends and check that it can:
 
 - Build a source, a staging view and two dependent outputs using macros and `ref`. Check column types, descriptions and row multiplicity through the published Iceberg tables.
 - Update a selected incremental model twice with the same keyed input. Check that the result matches a full refresh and that an unrelated output remains unchanged.

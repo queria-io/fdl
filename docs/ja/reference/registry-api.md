@@ -39,6 +39,15 @@ Host: registry.example.org
 }
 ```
 
+## 既定のリリースの取得（任意）
+
+[DuckDB からの接続](/ja/integrations/duckdb)でバージョンを省略するときに使います。具体的なバージョンを含む上記と同じ形式の情報を返します。取得できない場合はバージョンを明示してください。
+
+```text
+GET /v1/datasets/example/coffee_shop/default HTTP/1.1
+Host: registry.example.org
+```
+
 ## エラー
 
 | HTTP | 意味 |

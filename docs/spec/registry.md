@@ -19,3 +19,9 @@ Use the handle without `@`. Each placeholder is one path segment. Use UTF-8 JSON
 1. PUT requires an authorized publisher and two fields, `descriptor` (immutable HTTPS URL) and `hash` (SHA-256 of the exact descriptor bytes in [dataset notation](/spec/)). Verify the digest, descriptor, references and agreement with the requested name and version before registration. Reject embedded credentials and signed URLs. Public registries reject nonpublic destinations. Private registries may also verify internal hosts explicitly allowed by their administrator. Never forward registry credentials to a data host.
 2. Create the record atomically (201). Return the same record for identical retries (200). Reject conflicting writes (409), including concurrent writes. GET returns the stored record (200). Successful responses contain `publisher`, `name`, `version`, `descriptor` and `hash`.
 3. Clients check publisher origin, name, version and descriptor digest before accepting a result. Resolve the complete dependency graph before replacing a lock. Unknown (404) or withdrawn (410) releases fail resolution. Never replace a withdrawn release or fall back to another registry.
+
+## Optional default release
+
+`GET /v1/datasets/{handle}/{name}/default`
+
+A registry may designate one existing release for unversioned DuckDB attachments. Return the same record as exact lookup, including its concrete version. Resolve once at attach time. Reject missing or withdrawn defaults. Never infer a version by sorting labels or retry a failed exact lookup through this endpoint. Changing the default cannot change an open attachment or a lockfile.

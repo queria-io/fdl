@@ -6,7 +6,7 @@ Start with the release’s `datapackage.json`. It identifies one state of each t
 
 ## Query by name
 
-After [installing the towns as geo](/guides/dependencies), use the same query for every release.
+After [installing the towns as geo](/guides/dependencies), open `fdl preview` and use the browser editor. In [DuckDB](/integrations/duckdb), attach the release as `geo` first.
 
 ```sql
 SELECT town

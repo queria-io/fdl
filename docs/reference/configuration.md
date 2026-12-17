@@ -4,6 +4,8 @@ title: Configuration
 
 [datapackage.json](/reference/project) describes what to build. Registry selection is local to the CLI. It is never required for a local path or a direct descriptor URL.
 
+These settings apply to the CLI. The [DuckDB extension](/integrations/duckdb) does not read CLI settings. Use `REGISTRY` on attachment to select a service other than Queria.
+
 ## Selecting a registry
 
 For a named dataset, use the first applicable setting. A registry URL is an HTTPS origin without credentials, path, query or fragment.

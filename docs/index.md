@@ -40,3 +40,4 @@ Readers can also [install the same dataset](/guides/dependencies) in another pro
 - [Describe tables and columns](/guides/metadata) and [share a release](/guides/share).
 - [Install and update a dataset](/guides/dependencies) or [join two datasets](/guides/join).
 - [Learn how builds and releases work](/concepts/storage).
+- [Open a dataset directly in DuckDB](/integrations/duckdb).

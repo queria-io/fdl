@@ -13,15 +13,18 @@ fdl add totals.csv --table main.totals --type items=integer
 fdl build
 cd ../report
 fdl install ../deliveries/dist/datapackage.json --as orders
+fdl preview
 ```
 
 別名でデータセットを選びます。この例では町名が一意なので、町名で結合します。同じ郵便番号を持つ町があるため、郵便番号で結合すると配達数を重複して数えるおそれがあります。
 
-```sh
-fdl sql "SELECT p.postal_code, sum(d.items) AS items
+表示された URL を開き、SQL エディターで次のクエリを実行します。確認後はターミナルで Ctrl+C を押してプレビューを終了します。
+
+```sql
+SELECT p.postal_code, sum(d.items) AS items
 FROM geo.main.places AS p
 JOIN orders.main.totals AS d ON p.town = d.town
-GROUP BY p.postal_code ORDER BY p.postal_code"
+GROUP BY p.postal_code ORDER BY p.postal_code;
 ```
 
-結果は `0012345` の 11 件です。`geo` だけを `1.0.1` に更新して再実行すると、`0012345` の 4 件と `0012346` の 7 件に分かれます。配達数のデータセットは固定されたままです。
+結果は `0012345` の 11 件です。`geo` だけを `1.0.1` に更新し、`fdl preview` を再起動して同じ SQL を実行すると、`0012345` の 4 件と `0012346` の 7 件に分かれます。配達数のデータセットは固定されたままです。

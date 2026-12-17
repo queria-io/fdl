@@ -28,10 +28,16 @@ dbt だけで表を作る場合は、開発用の `resources` を空にして、
 
 ```sh
 fdl build --dbt --select +town_counts --table main.town_counts
-fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"
+fdl preview
 ```
 
-結果は `2` です。先頭の `+` で上流モデルもビルドします。配布する表は `main.town_counts` だけです。この例ではスキーマ名を `main`、表名をモデル名としています。dbt で別名やカスタムスキーマを指定している場合は、生成後の表名を `--table` に渡します。
+表示された URL をブラウザーで開き、SQL エディターで次のクエリを実行します。
+
+```sql
+SELECT towns FROM main.town_counts WHERE postal_code = '0012345'
+```
+
+結果は `2` です。ターミナルで Ctrl+C を押してプレビューを終了します。先頭の `+` で上流モデルもビルドします。配布する表は `main.town_counts` だけです。この例ではスキーマ名を `main`、表名をモデル名としています。dbt で別名やカスタムスキーマを指定している場合は、生成後の表名を `--table` に渡します。
 
 データセットの一部を更新する場合、選択していない表には前回成功した結果を使います。初回は必要な出力をすべて含めてください。選択したモデルが失敗したときは、過去の結果で代用しません。
 

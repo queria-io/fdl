@@ -6,7 +6,7 @@ title: リリースの読み取りと結果の出力
 
 ## 名前で表を読む
 
-[町名の表を geo としてインストール](/ja/guides/dependencies) すると、リリースを更新しても同じ SQL を使えます。
+[町名の表を geo としてインストール](/ja/guides/dependencies)したら、`fdl preview` の SQL エディターで実行します。[DuckDB](/ja/integrations/duckdb) から直接読む場合は、先にリリースを `geo` という別名で接続します。
 
 ```sql
 SELECT town

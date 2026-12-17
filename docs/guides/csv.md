@@ -62,7 +62,13 @@ fdl add data/places.csv --table main.places --type postal_code=string
 
 ```sh
 fdl build
-fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
+fdl preview
+```
+
+Open the printed URL in your browser and run this query in the SQL editor.
+
+```sql
+SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town
 ```
 
 Both towns share the same postal code. The query returns two rows.
@@ -72,6 +78,8 @@ town
 East
 West
 ```
+
+Stop the preview with Ctrl+C in your terminal.
 
 ## What to do next
 

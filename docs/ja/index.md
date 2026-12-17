@@ -40,3 +40,4 @@ ORDER BY units DESC
 - [表と列に説明を付ける](/ja/guides/metadata) · [リリースを配布する](/ja/guides/share)
 - [データセットをインストール・更新する](/ja/guides/dependencies) · [データセットを結合する](/ja/guides/join)
 - [ビルドとリリースの仕組みを知る](/ja/concepts/storage)
+- [DuckDB からデータセットを直接開く](/ja/integrations/duckdb)

@@ -62,7 +62,13 @@ fdl add data/places.csv --table main.places --type postal_code=string
 
 ```sh
 fdl build
-fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
+fdl preview
+```
+
+表示された URL をブラウザーで開き、SQL エディターで次のクエリを実行します。
+
+```sql
+SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town
 ```
 
 同じ郵便番号を持つ二つの町が表示されます。
@@ -72,6 +78,8 @@ town
 East
 West
 ```
+
+ターミナルで Ctrl+C を押してプレビューを終了します。
 
 ## 次のステップ
 

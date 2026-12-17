@@ -19,6 +19,7 @@ Rust 版が[公開仕様](../docs/ja/spec/index.md)をどう実現するかを�
 | 開発用の定義から配布物への変換 | [ビルドと検証](build.ja.md) | 一時保存先の配置、異常終了からの復旧 |
 | DuckLake と Iceberg | [保存形式の役割](../docs/ja/concepts/storage.md)と[採用条件](../CONTRIBUTING.md#dbt-compatibility) | ファイル再利用の判定、削除情報の変換、書き換えコスト |
 | 配布 | [公開時の規則](../docs/ja/spec/index.md) | 保存先ごとの条件付き書き込み、履歴保持、中断した転送物の回収 |
+| DuckDB 拡張 | [接続と読み取り](duckdb.ja.md) | 拡張 API、Rust との連携、配布経路 |
 | 依存関係 | [ロックファイル](../docs/ja/spec/lock.md)と[レジストリ](../docs/ja/spec/registry.md) | キャッシュの削除とオフライン時の検証 |
 
 既存の Python テストと `cases/` の入力例は従来実装向けです。Rust 版に再利用するときは、前提が新しい仕様に合うかを確認します。

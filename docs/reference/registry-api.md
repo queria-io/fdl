@@ -39,6 +39,15 @@ Both methods return the same record on success.
 }
 ```
 
+## Optional default lookup
+
+For an unversioned [DuckDB attachment](/integrations/duckdb), the optional endpoint returns the same record with a concrete version. If unavailable, specify the version explicitly.
+
+```text
+GET /v1/datasets/example/coffee_shop/default HTTP/1.1
+Host: registry.example.org
+```
+
 ## Errors
 
 | HTTP | Meaning |

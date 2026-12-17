@@ -28,10 +28,16 @@ For a dbt-only project, leave the input `resources` empty. Keep model definition
 
 ```sh
 fdl build --dbt --select +town_counts --table main.town_counts
-fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"
+fdl preview
 ```
 
-The query returns `2`. The leading `+` includes upstream models in the build. Only `main.town_counts` enters the dataset. This example uses the `main` schema and the model name as the relation name. If dbt assigns an alias or custom schema, pass the resulting relation name to `--table`.
+Open the printed URL in your browser and run this query in the SQL editor.
+
+```sql
+SELECT towns FROM main.town_counts WHERE postal_code = '0012345'
+```
+
+The query returns `2`. Stop the preview with Ctrl+C in your terminal. The leading `+` includes upstream models in the build. Only `main.town_counts` enters the dataset. This example uses the `main` schema and the model name as the relation name. If dbt assigns an alias or custom schema, pass the resulting relation name to `--table`.
 
 When rebuilding part of a dataset, keep unselected tables from the last successful build. On the first build, include all required outputs. Never reuse an older result for a selected model that failed.
 

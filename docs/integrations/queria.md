@@ -27,7 +27,13 @@ Open the site with the local preview stopped. Then, from a separate parent direc
 fdl init report
 cd report
 fdl install https://example.org/coffee_shop/1.0.0/dataset/datapackage.json --as cafe
-fdl sql "SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC"
+fdl preview
+```
+
+Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
+
+```sql
+SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 ```
 
 Expect Latte (15) and Espresso (12). Check [range requests](/guides/share) and cross-origin access for external browser clients. Check the host’s file limits, including the query engine. If exporting with `--from`, use the original release URL instead. That site has no bundled dataset.
@@ -48,14 +54,23 @@ In a fresh consumer project, replace the URL installation above with this comman
 
 ```sh
 fdl install @example/coffee_shop@1.0.0 --as cafe
+fdl preview
 ```
+
+Repeat the query above, then stop the preview with Ctrl+C. You can also [attach the registered release in DuckDB](/integrations/duckdb) without creating a project.
 
 To work in a separate directory, run the following from a parent directory instead.
 
 ```sh
 fdl clone @example/coffee_shop@1.0.0 cafe_analysis
 cd cafe_analysis
-fdl sql "SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC"
+fdl preview
+```
+
+Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
+
+```sql
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
 The new project pins the release as a dependency. Add your own tables there. Cloning does not recover the publisher’s source CSV files, SQL models or Git history. Use the source repository to edit the original build.
@@ -67,3 +82,5 @@ Build a new version, export and deploy it under a new URL, then register that UR
 ```sh
 fdl update cafe --from @example/coffee_shop@1.0.1
 ```
+
+Restart `fdl preview` in `report/` to check the updated `cafe` tables. The separate clone still uses version `1.0.0`.
