@@ -2,7 +2,7 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL (Frozen Data Lake) turns CSV files and SQL models into a database you can share as files. Host it on a static site and anyone with access to the URL can run SQL in their browser.
+FDL (Frozen Data Lake) builds static databases from CSV files and SQL models. Publish the data and viewer together on a static site so readers can open a URL and run SQL in their browsers.
 
 [Build your first database with sample data](/getting-started)
 
@@ -14,9 +14,7 @@ Another chart would answer that question. Sharing the CSV files lets readers exp
 
 ## What is a static database?
 
-A [static database](/concepts/static-database) packages data and table definitions from a point in time as files. The reader’s device runs the queries. The host only serves files, so you can share queryable data without operating a database server.
-
-The data stays fixed for each release. Readers can ask as many different questions as they like.
+A [static database](/concepts/static-database) distributes data as files. Readers run queries on their own devices. Publish one table with revenue and units sold, and readers can rank drinks by either measure without you having to run a database server.
 
 ## Share a sales table with FDL
 
