@@ -29,7 +29,55 @@ Edit the file at the project root. `fdl build` reads it and generates a second f
 | `main.sales` | `fdl:build` points to `models/sales.sql` | A resource points to Iceberg metadata |
 | Sharing | Commit the definition and sources to Git | Distribute the descriptor with its referenced files |
 
-The dataset name, version and descriptions carry over. Readers can query sales without running the publisher’s SQL. To correct a release, edit the project and build a new version.
+The dataset name, version and descriptions carry over. To correct a release, edit the project and build a new version.
+
+### Project file `datapackage.json`
+
+Follow the sales table, `main.sales`, through the `coffee_shop` example from [Getting Started](/getting-started). The project lists three CSV inputs in `resources` for customers, products and orders. The `fdl:build` section specifies the SQL file that builds the sales table and the columns it produces.
+
+```json
+{
+  "fdl:build": {
+    "models": {
+      "main.sales": {
+        "path": "models/sales.sql",
+        "schema": {"fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]}
+      }
+    }
+  }
+}
+```
+
+This excerpt shows only the sales model. See the [complete project descriptor and SQL](/reference/project#sql-models) for the inputs and query.
+
+### Release file `dist/datapackage.json`
+
+After `fdl build` runs the SQL, the sales table appears as the fourth entry in `resources`. This excerpt shows only that entry, with an illustrative hash.
+
+```json
+{
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/sales/metadata/00001.metadata.json",
+      "schema": {"fields": [
+        {"name": "product", "type": "string"},
+        {"name": "units", "type": "integer"},
+        {"name": "revenue", "type": "integer"}
+      ]},
+      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}
+```
+
+The column names and types match the project definition. The `path` now points to the Iceberg metadata for the finished table. Readers can open `main.sales` without running `models/sales.sql`.
 
 ## Table names in SQL
 
