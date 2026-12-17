@@ -4,7 +4,18 @@ title: Datasets
 
 A dataset groups related tables and their descriptions under one name. For example, `coffee_shop` contains customers, products, orders and sales. Install the dataset once to query all four tables with SQL.
 
-Authors build tables in a project and package the data and descriptions for distribution. FDL uses the [Data Package 2.0](/concepts/standards) standard for the descriptor. A [release](/concepts/versioning) is a specific version of a dataset made available to readers.
+A [release](/concepts/versioning) is a specific version of a dataset made available to readers.
+
+## Data Package and datapackage.json
+
+[Data Package 2.0](https://datapackage.org/standard/data-package/) defines how to describe a dataset. FDL uses this standard to record the dataset name, version and list of tables in `datapackage.json`.
+
+For example, the release descriptor for `coffee_shop` tells you where to find the sales table, `main.sales`, and which columns it contains.
+
+- [Data Resource](https://datapackage.org/standard/data-resource/) describes one entry in `resources`. In the release descriptor, find the entry named `main.sales` and follow its `path` to the Iceberg metadata for that table.
+- [Table Schema](https://datapackage.org/standard/table-schema/) describes columns and constraints. The `schema.fields` array lists the names and types of `product`, `units`, and `revenue`.
+
+The [project descriptor](/reference/project) uses the same standard. For CSV input, [Table Dialect](https://datapackage.org/standard/table-dialect/) describes settings such as the delimiter. Readers of the built table need no CSV settings.
 
 ## Which datapackage.json do I edit?
 

@@ -27,12 +27,3 @@ Three standards connect the release descriptor to the values in the table.
 | [Data Package 2.0](https://datapackage.org/standard/data-package/) | The dataset descriptor lists the tables and where to open them. |
 | [Apache Iceberg](https://iceberg.apache.org/spec/) | The table format identifies the files and deletions that apply to a particular snapshot. |
 | [Apache Parquet](https://parquet.apache.org/docs/overview/) | The data file format groups values by column. |
-
-## Data Package and datapackage.json
-
-Data Package defines how to share data along with its description. FDL stores the descriptor in `datapackage.json`. Two specifications within the standard describe the sales table and its columns.
-
-- [Data Resource](https://datapackage.org/standard/data-resource/) describes one entry in `resources`. In the release descriptor, find the entry named `main.sales` and follow its `path` to the Iceberg metadata for that table.
-- [Table Schema](https://datapackage.org/standard/table-schema/) describes columns and constraints. The `schema.fields` array lists the names and types of `product`, `units`, and `revenue`.
-
-The [project descriptor](/reference/project) uses the same standard. For CSV input, [Table Dialect](https://datapackage.org/standard/table-dialect/) describes settings such as the delimiter. Readers of the built table need no CSV settings.

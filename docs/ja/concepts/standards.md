@@ -27,12 +27,3 @@ FDL では、作成者が表を作る環境と、利用者が表を読む環境�
 | [Data Package 2.0](https://datapackage.org/standard/data-package/) | データセットの目録。どんな表があり、どこから開けるかを記述します。 |
 | [Apache Iceberg](https://iceberg.apache.org/spec/) | 表の形式。指定した時点の表を構成するファイルや、削除済みの行を特定します。 |
 | [Apache Parquet](https://parquet.apache.org/docs/overview/) | データファイルの形式。表の値を列ごとにまとめて保存します。 |
-
-## Data Package と datapackage.json
-
-Data Package は、データとその説明をまとめて共有するための仕様です。FDL では、その目録を `datapackage.json` に記述します。売上表の名前や列の型も、同じ規格に含まれる次の仕様で表現できます。
-
-- [Data Resource](https://datapackage.org/standard/data-resource/) は、目録の `resources` に並ぶ一つの項目を定義します。配布用の目録では、`name` が `main.sales` の項目を探すと、`path` からその表の Iceberg メタデータを開けます。
-- [Table Schema](https://datapackage.org/standard/table-schema/) は、表の列や制約を記述する仕様です。売上表の `schema.fields` には、`product`、`units`、`revenue` の列名と型が並びます。
-
-[開発用の目録](/ja/reference/project)でも同じ仕様を使います。例えば、入力が CSV の場合は [Table Dialect](https://datapackage.org/standard/table-dialect/) で区切り文字などを指定できます。ビルド後の表を読む人が CSV の設定を知る必要はありません。
