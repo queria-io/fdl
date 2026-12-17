@@ -4,19 +4,23 @@ title: FDL · Frozen Data Lake
 
 FDL (Frozen Data Lake) helps you build and version datasets and share them as [static databases](/concepts/static-database).
 
-## Every new set of files means more work for readers
+## File distribution leaves ingestion to each client
 
-In your database, you can query tables by name. When you export those tables as separate CSV files, each reader has to check the column types and work out which columns to join before they can run the same queries.
+- When importing CSV files, clients specify column types, date formats, and how to distinguish empty strings from `NULL`.
+- When a table spans multiple files, clients have to select the right files and register them as a single table for SQL queries.
+- Overwriting files one table at a time can expose a mix of old and new data during an update. To reproduce an analysis, clients also have to track which versions of the tables they used together.
 
-With every update, readers also have to track which files belong together and which ones they used for their last analysis.
+## Query APIs put the workload on the publisher
+
+- If the API lacks a filter, the publisher has to add a parameter or clients have to fetch extra rows and filter them locally.
+- To join data from several paginated endpoints, clients have to handle pagination and retry failed requests.
+- To keep response times predictable during traffic spikes, the publisher monitors database load and manages caching and rate limits.
 
 ## Share the database itself
 
-With FDL, you define column types, join tables, and calculate summaries once. You can distribute the resulting tables alongside the originals as one dataset. Readers can open it and run SQL using the same table names you use.
+With FDL, publishers define column types and table names and distribute related tables as one dataset. Readers select a version, open the dataset, and join or aggregate tables by name in SQL without knowing how the files are organized.
 
-Each version covers the entire dataset. Selecting a previous version brings back all the tables used in that analysis.
-
-A shared folder or object storage can host the files. Queries run in each reader’s browser or local DuckDB session, so you can share the database without running a database server or building an API for each calculation.
+Publishers put the files in a shared folder or object storage. Queries run in the reader’s browser or local DuckDB session. Readers can change filters and calculations without asking the publisher to extend an API or run a query server.
 
 [Build your first dataset with sample data](/getting-started)
 
