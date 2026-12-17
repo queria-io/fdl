@@ -10,6 +10,7 @@ title: 表と列に説明を付ける
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
   "version": "1.0.0",
   "title": "Town directory",

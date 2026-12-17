@@ -33,6 +33,8 @@ places/
 
 既存のディレクトリで始める場合は、その中で [`fdl init`](/ja/reference/cli#fdl-init) を引数なしで実行します。ディレクトリ名がデータセット名になります。次の手順の `cd places` は省略してください。
 
+入力が空の段階では Data Package 2.0 の要件を満たしません。最初の CSV を追加すると、`fdl add` が `$schema` に [2.0 のプロファイル](https://datapackage.org/profiles/2.0/datapackage.json)を設定し、`resources` に入力を記録します。
+
 ## 表を追加する
 
 プロジェクトに移動し、CSV を置くためのディレクトリを作ります。

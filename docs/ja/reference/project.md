@@ -2,10 +2,13 @@
 title: datapackage.json
 ---
 
+ここでは[開発用の定義](/ja/concepts/datasets)を扱います。データや説明には Data Package 2.0 の標準項目を使い、ビルド手順などの [FDL 独自の拡張項目](https://datapackage.org/standard/glossary/) にだけ `fdl:` を付けます。プロジェクト用の `fdl.yml` は不要です。
+
 ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV から表を作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
   "version": "1.0.0",
   "resources": [
@@ -43,7 +46,9 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## 表
 
-表ごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。
+入力 CSV ごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。
+
+区切り文字（`delimiter`）など、CSV の読み取り設定は [Table Dialect](https://datapackage.org/standard/table-dialect/) に従って `dialect` に記述します。入力 CSV だけに適用します。
 
 | 型 | 値 |
 | --- | --- |
@@ -56,7 +61,56 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## SQL モデル
 
-[サンプル](/ja/getting-started) の `main.sales` は `type: table`、`format: sql`、`path: models/sales.sql` として登録します。`schema.fields` には `product`（string）、`units`（integer）、`revenue`（integer）をこの順で定義します。
+[サンプル](/ja/getting-started) の `resources` には入力の表を 3 件登録します。4 番目の表を作る SQL は `fdl:build` の `models` に記述します。出力する表の名前をキーに、プロジェクトからの相対パスと結果の Table Schema を指定します。入力と出力を通して表名の重複は認めません。
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.customers", "type": "table", "format": "csv",
+      "path": "data/customers.csv",
+      "schema": {"fields": [
+        {"name": "customer_id", "type": "integer"},
+        {"name": "name", "type": "string"}
+      ]}
+    },
+    {
+      "name": "main.products", "type": "table", "format": "csv",
+      "path": "data/products.csv",
+      "schema": {"fields": [
+        {"name": "product_id", "type": "integer"},
+        {"name": "product", "type": "string"},
+        {"name": "price", "type": "integer"}
+      ]}
+    },
+    {
+      "name": "main.orders", "type": "table", "format": "csv",
+      "path": "data/orders.csv",
+      "schema": {"fields": [
+        {"name": "order_id", "type": "integer"},
+        {"name": "customer_id", "type": "integer"},
+        {"name": "product_id", "type": "integer"},
+        {"name": "quantity", "type": "integer"}
+      ]}
+    }
+  ],
+  "fdl:build": {
+    "models": {
+      "main.sales": {
+        "path": "models/sales.sql",
+        "schema": {"fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]}
+      }
+    }
+  }
+}
+```
 
 `data/customers.csv`
 
@@ -94,6 +148,37 @@ GROUP BY p.product
 ```
 
 ビルド時に FDL はプロジェクト内の CSV の表を対象に、SQL ファイルごとに読み取り専用のクエリを一つ実行します。結果を宣言したスキーマと照合し、表として配布します。利用者に SQL ファイルや dbt は不要です。
+
+ローカルビルド後の `dist/datapackage.json` では、`resources` の 4 件のうち売上表の項目は次のようになります。ハッシュは例示用です。実際には、参照するメタデータファイルの内容から計算します。
+
+```json
+{
+  "name": "main.sales",
+  "type": "table",
+  "format": "iceberg",
+  "path": "tables/main/sales/metadata/00001.metadata.json",
+  "schema": {"fields": [
+    {"name": "product", "type": "string"},
+    {"name": "units", "type": "integer"},
+    {"name": "revenue", "type": "integer"}
+  ]},
+  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+## 配布する依存先
+
+インストール済みのレジストリの依存先を利用者にも共有するときは、次の例のように SQL の別名とバージョンを含む参照を `resources` と同じ階層に追加します。
+
+```json
+{
+  "fdl:dependencies": {
+    "products": "@example/products@1.0.0"
+  }
+}
+```
+
+上の例は定義の一部です。ビルド時に各項目を [datapackage.lock](/ja/spec/lock) と照合し、未解決や不一致があれば停止します。配布用には解決済みの識別情報、不変の HTTPS 目録 URL とハッシュを記録します。他のインストール済みデータセットは含めません。
 
 ## 表ごとのファイルの記述ルール
 

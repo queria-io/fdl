@@ -24,6 +24,8 @@ from {{ ref('stg_places') }}
 group by postal_code
 ```
 
+For a dbt-only project, leave the input `resources` empty. Keep model definitions in dbt. The selected output tables populate the release descriptor. A dbt `ref` does not publish an FDL dependency.
+
 ```sh
 fdl build --dbt --select +town_counts --table main.town_counts
 fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"

@@ -10,6 +10,7 @@ Open the file in the project root. Keep the SQL names stable and use `title` for
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
   "version": "1.0.0",
   "title": "Town directory",

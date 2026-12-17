@@ -2,10 +2,13 @@
 title: datapackage.json
 ---
 
+Edit the [project descriptor](/concepts/datasets) here. FDL uses Data Package 2.0 fields for data and metadata. It reserves the `fdl:` prefix for [extensions](https://datapackage.org/standard/glossary/) such as build instructions. No separate `fdl.yml` is needed.
+
 The project root contains `datapackage.json`. You can [write it by hand or generate it](/guides/metadata). The following example is the result of adding the CSV in [Build a table from CSV](/guides/csv).
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
   "version": "1.0.0",
   "resources": [
@@ -43,7 +46,9 @@ Dataset names, dependency aliases, schemas and table components match `^[a-z_][a
 
 ## Tables
 
-Each table occupies one entry in `resources`. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names.
+Each input CSV occupies one entry in `resources`. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names.
+
+Use the standard [Table Dialect](https://datapackage.org/standard/table-dialect/) field `dialect` for CSV parsing options such as `delimiter`. These options apply only to the source CSV.
 
 | Type | Value |
 | --- | --- |
@@ -56,7 +61,56 @@ An unquoted empty field is null. A quoted empty field is an empty string. Conver
 
 ## SQL models
 
-The [sample project](/getting-started) declares `main.sales` with `type: table`, `format: sql` and `path: models/sales.sql`. Its `schema.fields` lists `product` (string), `units` (integer) and `revenue` (integer) in that order.
+In the [sample project](/getting-started), `resources` lists three input tables. The SQL file is a recipe for a fourth table. Declare it in `fdl:build` under `models`, keyed by the output table name. Each model supplies a project-relative SQL path and a Table Schema for its result. Reject duplicate names across inputs and outputs.
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.customers", "type": "table", "format": "csv",
+      "path": "data/customers.csv",
+      "schema": {"fields": [
+        {"name": "customer_id", "type": "integer"},
+        {"name": "name", "type": "string"}
+      ]}
+    },
+    {
+      "name": "main.products", "type": "table", "format": "csv",
+      "path": "data/products.csv",
+      "schema": {"fields": [
+        {"name": "product_id", "type": "integer"},
+        {"name": "product", "type": "string"},
+        {"name": "price", "type": "integer"}
+      ]}
+    },
+    {
+      "name": "main.orders", "type": "table", "format": "csv",
+      "path": "data/orders.csv",
+      "schema": {"fields": [
+        {"name": "order_id", "type": "integer"},
+        {"name": "customer_id", "type": "integer"},
+        {"name": "product_id", "type": "integer"},
+        {"name": "quantity", "type": "integer"}
+      ]}
+    }
+  ],
+  "fdl:build": {
+    "models": {
+      "main.sales": {
+        "path": "models/sales.sql",
+        "schema": {"fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]}
+      }
+    }
+  }
+}
+```
 
 `data/customers.csv`
 
@@ -95,9 +149,40 @@ GROUP BY p.product
 
 During the build, FDL runs one read-only query per SQL file against the project’s CSV tables. It checks the result against the declared schema and includes the resulting table in the release. Readers need neither the SQL source nor dbt.
 
+After a local build, the sales entry is one of four resources in `dist/datapackage.json`. The example digest is a placeholder. Compute it from the referenced metadata file.
+
+```json
+{
+  "name": "main.sales",
+  "type": "table",
+  "format": "iceberg",
+  "path": "tables/main/sales/metadata/00001.metadata.json",
+  "schema": {"fields": [
+    {"name": "product", "type": "string"},
+    {"name": "units", "type": "integer"},
+    {"name": "revenue", "type": "integer"}
+  ]},
+  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+## Dependencies to share
+
+To share an installed registry dependency, declare its SQL alias and exact reference at the project root. For example, add the following property alongside `resources`.
+
+```json
+{
+  "fdl:dependencies": {
+    "products": "@example/products@1.0.0"
+  }
+}
+```
+
+This is a fragment. During the build, match each entry to its selection in [datapackage.lock](/spec/lock). Fail on a missing or mismatched pin. Emit the resolved identity, immutable HTTPS descriptor URL and hash in the release. Other installed datasets stay local.
+
 ## Optional table files
 
-For a resource named `SCHEMA.TABLE`, use at most one of these paths relative to the project root.
+For an input or output table named `SCHEMA.TABLE`, use at most one of these paths relative to the project root.
 
 - `SCHEMA/TABLE.fdl.yml` contains a YAML mapping.
 - `SCHEMA/TABLE.fdl.md` uses the same mapping as YAML front matter. The remaining Markdown is the guide at `docs/SCHEMA/TABLE.md` in the release.

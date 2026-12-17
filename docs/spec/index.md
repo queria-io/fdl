@@ -8,7 +8,11 @@ Each published table uses Apache Iceberg with Parquet data files. When shipping 
 
 ## Descriptor
 
-Use a UTF-8 [Data Package](https://datapackage.org/standard/data-package/) object. Reject duplicate JSON keys. Require `name`, `version` and a nonempty `resources` array. Apply the [project naming rules](/reference/project). Preserve source attribution and license scope. Exclude secrets, build scripts and working catalogs.
+Use a UTF-8 [Data Package 2.0](https://datapackage.org/standard/data-package/) object. Reject duplicate JSON keys. Require `name`, `version` and a nonempty `resources` array. Apply the [project naming rules](/reference/project). Preserve source attribution and license scope. Exclude secrets, build scripts and working catalogs.
+
+Set the root `$schema` to `https://datapackage.org/profiles/2.0/datapackage.json`. Validate the descriptor against this profile, then check the FDL rules below. The profile alone cannot verify unique resource names or read an Iceberg snapshot.
+
+Omit `fdl:build` and input CSV dialects. Include [`fdl:dependencies`](/spec/lock) only for explicitly shared dependencies, with exact pins. Readers never execute project code.
 
 Each resource describes one table.
 
@@ -24,6 +28,8 @@ Each resource describes one table.
 
 For resource paths, reject absolute paths, empty segments, `.` and `..` before normalization. Reject escapes through decoding or symlinks. Preserve column order, types, nulls and duplicate rows, including the schema of an empty table. Reject conflicting schema declarations. Row order is unspecified.
 
+FDL defines how `format: iceberg` maps the metadata file to a logical table. A general Data Package reader can inspect the descriptor but needs Iceberg support and this mapping to query rows.
+
 ## Table identity
 
 Resolve `path` to an immutable Iceberg metadata JSON file. The resource hash and size cover that file alone. Read its current schema and current snapshot, including applicable deletes. A table without a snapshot has no rows. Never follow a newer metadata file or a version hint. A schema change can leave the snapshot ID unchanged.
@@ -36,6 +42,7 @@ A local build of the [source descriptor](/reference/project) produces `dist/data
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
   "version": "1.0.0",
   "resources": [

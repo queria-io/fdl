@@ -40,7 +40,7 @@ An invalid dataset name or an existing `datapackage.json` stops initialization b
 - FDL creates `README.md` with the dataset name as its heading if missing. It leaves an existing README untouched.
 - FDL creates `.gitignore` if missing and appends only the missing lines among `/.fdl/`, `/dist/` and `/site/`. It preserves existing lines.
 
-The initial `"resources": []` is a working state for an empty project. You can install and query dependencies immediately. Add at least one resource before building a [dataset](/spec/).
+With `"resources": []`, this is a working draft. Omit `$schema` until the first input resource is added. You can install dependencies and query them immediately, or [build from dbt](/guides/dbt). The generated [release](/spec/) must contain at least one table.
 
 ### Sample project
 

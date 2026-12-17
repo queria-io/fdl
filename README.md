@@ -4,7 +4,9 @@ FDL turns data files into a static database. Give each table a name, build a ver
 
 [Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 
-FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package descriptor. Readers need no access to the working catalog.
+FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
+
+Edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build generates [`dist/datapackage.json`](docs/spec/index.md) for readers with finished tables and no build instructions. See [how the two files differ](docs/concepts/datasets.md).
 
 The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 

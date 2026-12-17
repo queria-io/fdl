@@ -64,7 +64,7 @@ coffee_shop/
     └── sales.sql
 ```
 
-[datapackage.json](/ja/reference/project) には、CSV の表が 3 件と SQL モデルが 1 件登録されています。`models/sales.sql` は注文と商品を結合し、商品ごとの販売数と売上を集計します。
+[開発用の datapackage.json](/ja/reference/project) を開くと、`resources` に入力 CSV が 3 件あります。`fdl:build` が指す `models/sales.sql` で注文と商品を結合し、商品ごとの販売数と売上を集計します。
 
 ## 売上が多い商品を調べる
 
@@ -82,6 +82,8 @@ Espresso      4       12
 ```
 
 販売数は Espresso のほうが多く、売上は Latte のほうが多いことが分かります。
+
+[配布用の dist/datapackage.json](/ja/concepts/datasets) が生成されます。`resources` には `main.sales` を含む 4 件の表が並び、ビルド手順は含まれません。
 
 ## ブラウザーで同じ結果を確認する
 

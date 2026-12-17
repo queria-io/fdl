@@ -24,6 +24,8 @@ from {{ ref('stg_places') }}
 group by postal_code
 ```
 
+dbt だけで表を作る場合は、開発用の `resources` を空にして、モデル定義を dbt で管理します。選択した出力表が配布用の `resources` に入ります。dbt の `ref` が FDL の配布用の依存先に自動で追加されることはありません。
+
 ```sh
 fdl build --dbt --select +town_counts --table main.town_counts
 fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"

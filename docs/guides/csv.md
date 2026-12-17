@@ -33,6 +33,8 @@ Describe the dataset in `README.md`. The `.gitignore` file excludes the working 
 
 To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments. FDL uses the directory name as the dataset name. Skip `cd places` in the next step.
 
+This draft is not yet a Data Package 2.0 descriptor. When you add the first CSV, `fdl add` sets `$schema` to the [2.0 profile](https://datapackage.org/profiles/2.0/datapackage.json) and records the input in `resources`.
+
 ## Add a table
 
 Enter the project and create a directory for the CSV file.

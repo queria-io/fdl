@@ -64,7 +64,7 @@ coffee_shop/
     └── sales.sql
 ```
 
-The [project file](/reference/project) registers three CSV tables and one SQL model. The model joins orders to products and calculates units sold and revenue per product.
+Open the [project file](/reference/project). The three CSV inputs are in `resources`. The `fdl:build` section points to `models/sales.sql`, which joins orders to products and calculates sales by product.
 
 ## Which product earned more?
 
@@ -82,6 +82,8 @@ Espresso      4       12
 ```
 
 Espresso sold more units, but Latte earned more revenue.
+
+The [generated descriptor](/concepts/datasets) at `dist/datapackage.json` now lists all four tables in `resources`, including `main.sales`. It contains no build instructions.
 
 ## Try the same query in a browser
 

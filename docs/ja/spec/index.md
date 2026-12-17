@@ -8,7 +8,11 @@ title: データセットの配布形式
 
 ## 目録
 
-UTF-8 の [Data Package](https://datapackage.org/standard/data-package/) オブジェクトを使います。JSON キーの重複は拒否します。`name`、`version`、空でない `resources` 配列を必須とし、[プロジェクトの命名規則](/ja/reference/project) を適用します。出典とライセンスの適用範囲を保持し、秘密情報、ビルドスクリプト、作業用カタログは含めません。
+UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オブジェクトを使います。JSON キーの重複は拒否します。`name`、`version`、空でない `resources` 配列を必須とし、[プロジェクトの命名規則](/ja/reference/project) を適用します。出典とライセンスの適用範囲を保持し、秘密情報、ビルドスクリプト、作業用カタログは含めません。
+
+ルートの `$schema` には `https://datapackage.org/profiles/2.0/datapackage.json` を指定します。このプロファイルで目録を検証した後、以下の FDL の規則を確認します。プロファイルだけではリソース名の重複や Iceberg のスナップショットを正しく読み取れるかどうかを検証できません。
+
+開発用の `fdl:build` と入力 CSV の `dialect` は除外します。明示的に共有する依存先だけを、バージョンと参照先を確定して [`fdl:dependencies`](/ja/spec/lock) に記録します。読み取り時にプロジェクトのコードは実行しません。
 
 各リソースは一つの表を表します。
 
@@ -24,6 +28,8 @@ UTF-8 の [Data Package](https://datapackage.org/standard/data-package/) オブ�
 
 目録の各リソースのパスについて、正規化の前に絶対パス、空の区間、`.`、`..` を拒否します。デコードやシンボリックリンクによる配布先の外への参照も拒否します。列順、型、null、重複行を保持し、空の表でもスキーマを保持します。矛盾するスキーマ宣言は拒否します。行順は保証しません。
 
+`format: iceberg` のメタデータファイルから表を読み取る方法は FDL の追加規則です。一般の Data Package クライアントで目録を開けても、行の取得には Iceberg への対応とこの規則の実装が必要です。
+
 ## 表の固定
 
 `path` は不変の Iceberg メタデータ JSON を指します。リソースのハッシュとサイズの対象はそのファイルだけです。そこに記録された現在のスキーマとスナップショットを使い、対象の削除情報を適用します。スナップショットのない表は空です。列の変更だけではスナップショット ID が変わらない場合があります。新しいメタデータやバージョンヒントを探して差し替えてはいけません。
@@ -36,6 +42,7 @@ UTF-8 の [Data Package](https://datapackage.org/standard/data-package/) オブ�
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
   "version": "1.0.0",
   "resources": [
