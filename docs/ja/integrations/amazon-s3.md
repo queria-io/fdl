@@ -6,7 +6,7 @@ title: Amazon S3
 
 ## 公開リリースを読み取る
 
-すでに公開しているリリースに合わせて、例の [S3 のバケット名とリージョン](https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html)を置き換えます。DuckDB で [FDL 拡張](/ja/integrations/duckdb)を読み込んでから次の SQL を実行します。
+例の [S3 のバケット名とリージョン](https://docs.aws.amazon.com/AmazonS3/latest/userguide/VirtualHosting.html)を公開先に合わせて変更します。DuckDB で [FDL 拡張](/ja/integrations/duckdb)を読み込み、次の SQL を実行します。
 
 ```sql
 ATTACH 'https://example-bucket.s3.us-west-2.amazonaws.com/coffee_shop/1.0.0/datapackage.json' AS cafe (TYPE fdl);

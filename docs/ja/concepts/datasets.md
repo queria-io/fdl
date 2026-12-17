@@ -2,38 +2,38 @@
 title: データセット
 ---
 
-データセットは、関連する表とその説明を一つの名前でまとめたものです。例えば `coffee_shop` には、顧客、商品、注文、売上の 4 つの表があります。利用者はデータセットを一度インストールすれば、すべての表を SQL で参照できます。
+データセットは、関連する表とその説明を一つの名前でまとめたものです。[Getting Started](/ja/getting-started) の `coffee_shop` をインストールすると、顧客、商品、注文、売上の 4 表を SQL で参照できます。
 
-特定のバージョンのデータセットを配布したものを[リリース](/ja/concepts/versioning)と呼びます。
+バージョンを付けて配布したデータセットを[リリース](/ja/concepts/versioning)と呼びます。
 
 ## Data Package と datapackage.json
 
-[Data Package 2.0](https://datapackage.org/standard/data-package/) は、データセットの内容や構成を記述するための規格です。FDL では、この規格に沿ってデータセット名、バージョン、表の一覧を `datapackage.json` に記録します。
+FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に沿って、データセット名、バージョン、表の一覧を `datapackage.json` に記録します。
 
-例えば、`coffee_shop` の配布用ファイルを開くと、売上表 `main.sales` について次のことが分かります。
+配布用の `datapackage.json` で売上表 `main.sales` の保存場所と列の型を確認できます。
 
-- [Data Resource](https://datapackage.org/standard/data-resource/) は、`resources` に並ぶ一つの項目を定義します。`name` が `main.sales` の項目を探すと、`path` からその表の Iceberg メタデータを開けます。
-- [Table Schema](https://datapackage.org/standard/table-schema/) は、表の列や制約を記述する仕様です。売上表の `schema.fields` には、`product`、`units`、`revenue` の列名と型が並びます。
+- `resources` の各項目（[Data Resource](https://datapackage.org/standard/data-resource/)）が一つの表に対応します。`name` が `main.sales` の項目を探すと、`path` に Iceberg メタデータの場所が書かれています。
+- `schema`（[Table Schema](https://datapackage.org/standard/table-schema/)）は列と制約を定義します。`schema.fields` で `product`、`units`、`revenue` の型を確認できます。
 
-[開発用の `datapackage.json`](/ja/reference/project)でも同じ仕様を使います。例えば、入力が CSV の場合は [Table Dialect](https://datapackage.org/standard/table-dialect/) で区切り文字などを指定できます。ビルド後の表を読む人が CSV の設定を知る必要はありません。
+[開発用のファイル](/ja/reference/project)では、[Table Dialect](https://datapackage.org/standard/table-dialect/) で入力 CSV の区切り文字なども指定できます。この設定はビルド時にだけ使います。
 
 ## どちらの datapackage.json を編集する？
 
-編集するのはプロジェクトのルートにあるファイルだけです。`fdl build` がその定義を読み、利用者向けにもう一つのファイルを生成します。
+プロジェクト直下の `datapackage.json` を編集します。`fdl build` がこの定義から配布用の `dist/datapackage.json` を生成します。
 
 | 項目 | [開発用](/ja/reference/project) | [配布用（ローカルビルド）](/ja/spec/) |
 | --- | --- | --- |
 | 場所 | `datapackage.json` | `dist/datapackage.json` |
 | 役割 | 表をどう作るか | 完成した表をどう開くか |
 | サンプルの `resources` | 入力の CSV 3 件 | 完成した Iceberg の表 4 件 |
-| 売上表 `main.sales` | `fdl:build` で `models/sales.sql` を指定 | 表の参照先として Iceberg のメタデータを指定 |
-| 共有方法 | 定義とソースを Git で管理 | 目録と参照先のファイルを一緒に配布 |
+| 売上表 `main.sales` | `fdl:build` で `models/sales.sql` を指定 | `path` で Iceberg メタデータを指定 |
+| 共有方法 | 定義とソースを Git で管理 | `datapackage.json` と参照先のファイルを配布 |
 
-データセット名、バージョン、説明は配布用にも引き継がれます。訂正するときは開発用の定義や元データを修正し、新しいバージョンをビルドします。
+配布用のファイルには、データセット名、バージョン、説明を引き継ぎます。訂正する場合は、開発用の定義や元データを修正して新しいバージョンをビルドします。
 
 ### 開発用の `datapackage.json`
 
-[Getting Started](/ja/getting-started) の `coffee_shop` で、売上表 `main.sales` がどこに登場するかを見てみましょう。開発用の `resources` にあるのは、顧客、商品、注文の CSV 3 件です。売上表を作る SQL と出力する列は、次のように `fdl:build` に指定します。
+`coffee_shop` の `resources` には顧客、商品、注文の CSV を指定します。売上表を作る SQL と出力列は `fdl:build` に定義します。
 
 ```json
 {
@@ -52,11 +52,11 @@ title: データセット
 }
 ```
 
-ここでは売上表の定義だけを抜き出しています。[サンプルの全体と SQL](/ja/reference/project#sql-モデル)も確認できます。
+[入力 CSV を含む定義と SQL の全文](/ja/reference/project#sql-モデル)
 
 ### 配布用の `dist/datapackage.json`
 
-`fdl build` が SQL を実行すると、売上表が 4 件目の表として `resources` に加わります。次はその 1 件だけを抜き出した例です。`hash` は例示用の値です。
+`fdl build` が SQL を実行し、`resources` に売上表を追加します。以下は売上表の抜粋です。`hash` は例示用です。
 
 ```json
 {
@@ -77,14 +77,14 @@ title: データセット
 }
 ```
 
-列名と型は開発用の定義と同じです。`path` は完成した表の Iceberg メタデータを指します。利用者は `models/sales.sql` を実行せずに `main.sales` を開けます。
+`path` はビルド済みの表の Iceberg メタデータを指します。利用者は SQL モデルを実行せずに、同じ列名と型で `main.sales` を開けます。
 
 ## SQL での表の名前
 
-作成元のプロジェクトでは売上の表を `main.sales` と書きます。レポート用のプロジェクトで `cafe` という名前を付けて[データセットをインストール](/ja/guides/dependencies)すると、次のように 3 つの名前を並べて同じ表を参照できます。
+作成元では売上表を `main.sales` と書きます。別のプロジェクトに `coffee_shop` を `cafe` という名前で[インストール](/ja/guides/dependencies)すると、表名の前に `cafe.` を付けて参照できます。
 
 ```sql
 SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC
 ```
 
-別名の `cafe` はレポート側で決めます。スキーマ名の `main` と表名の `sales` はデータセット側で定義します。この仕組みにより、[異なるデータセットの表を結合](/ja/guides/join)するときに、同名の表も区別できます。
+`cafe` は利用者が選ぶ別名です。スキーマ名 `main` と表名 `sales` は作成者が決めます。[複数のデータセットを結合](/ja/guides/join)するときも、別名で同名の表を区別できます。

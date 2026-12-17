@@ -10,7 +10,7 @@ title: CSV から表を作る
 fdl init places
 ```
 
-FDL は新しいディレクトリに次の 3 ファイルを作ります。
+FDL が作成するファイルは次の 3 つです。
 
 ```text
 places/
@@ -31,13 +31,13 @@ places/
 }
 ```
 
-既存のディレクトリで始める場合は、その中で [`fdl init`](/ja/reference/cli#fdl-init) を引数なしで実行します。ディレクトリ名がデータセット名になります。次の手順の `cd places` は省略してください。
+既存のディレクトリでは、引数なしで [`fdl init`](/ja/reference/cli#fdl-init) を実行します。ディレクトリ名がデータセット名になります。次の `cd places` は省略してください。
 
-入力が空の段階では Data Package 2.0 の要件を満たしません。最初の CSV を追加すると、`fdl add` が `$schema` に [2.0 のプロファイル](https://datapackage.org/profiles/2.0/datapackage.json)を設定し、`resources` に入力を記録します。
+`resources` が空の間は Data Package 2.0 の要件を満たしません。最初の CSV を追加すると、`fdl add` が `resources` に入力を記録し、`$schema` に [2.0 のプロファイル](https://datapackage.org/profiles/2.0/datapackage.json)を設定します。
 
 ## 表を追加する
 
-プロジェクトに移動し、CSV を置くためのディレクトリを作ります。
+プロジェクトに移動し、CSV 用のディレクトリを作ります。
 
 ```sh
 cd places
@@ -83,7 +83,7 @@ West
 
 ## 次のステップ
 
-手元の `dist/` に配布用のデータセットができました。CSV を編集したら、もう一度 `fdl build` を実行すると変更が反映されます。
+配布用のデータセットは `dist/` にあります。CSV を編集したら、`fdl build` を再実行して変更を反映します。
 
 - [表と列に説明を付ける](/ja/guides/metadata)
 - [リリースを配布する](/ja/guides/share)

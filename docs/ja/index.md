@@ -2,9 +2,9 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL（Frozen Data Lake）は、データセットを開発し、バージョンを管理して、[静的データベース](/ja/concepts/static-database)として公開・共有するツールです。
+FDL（Frozen Data Lake）は、データセットを開発・バージョン管理し、[静的データベース](/ja/concepts/static-database)として配布するツールです。
 
-データベースをそのまま共有すれば、受け取った人は表の名前を指定して SQL で検索・集計できます。公開者が用意するのはファイルの配布先だけです。利用者のクエリを処理するサーバーは必要ありません。
+利用者は表名を指定して、手元で SQL を実行できます。公開者はファイルの配布先を用意すれば、クエリ用のサーバーを運用せずに済みます。
 
 ## FDL でできること
 
@@ -23,8 +23,8 @@ fdl build
 fdl preview
 ```
 
-表示された URL を開くと、ブラウザーで表を閲覧し、SQL を実行できます。
+表示された URL をブラウザーで開くと、表を閲覧したり SQL を実行したりできます。
 
-[Getting Started](/ja/getting-started) では、データセットのカタログを開き、表や列の定義を確認してから、データセットを URL で共有する方法を紹介します。
+[Getting Started](/ja/getting-started) では、カタログで表や列の定義を確認し、データセットを URL で共有します。
 
-ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) で比較できます。
+ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) をご覧ください。

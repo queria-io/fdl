@@ -2,7 +2,7 @@
 title: datapackage.json
 ---
 
-ここでは[開発用の定義](/ja/concepts/datasets)を扱います。データや説明には Data Package 2.0 の標準項目を使い、ビルド手順などの [FDL 独自の拡張項目](https://datapackage.org/standard/glossary/) にだけ `fdl:` を付けます。プロジェクト用の `fdl.yml` は不要です。
+[開発用の定義](/ja/concepts/datasets)には Data Package 2.0 の標準項目を使います。ビルド手順などの [FDL 独自の拡張項目](https://datapackage.org/standard/glossary/) にだけ `fdl:` を付けます。`fdl.yml` は不要です。
 
 ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV から表を作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
 
@@ -32,7 +32,7 @@ title: datapackage.json
 
 ## Table Schema と Data Package の関係
 
-上の例を外側から順に見てみます。
+上の例では、次の 3 つの仕様を使っています。
 
 - [Data Package](https://datapackage.org/standard/data-package/) はデータセット全体の定義です。名前、バージョン、リソースの一覧を記述します。
 - `resources` の各要素が [Data Resource](https://datapackage.org/standard/data-resource/) です。この例では `main.places` の元になる CSV を指定しています。
@@ -149,7 +149,7 @@ GROUP BY p.product
 
 ビルド時に FDL はプロジェクト内の CSV の表を対象に、SQL ファイルごとに読み取り専用のクエリを一つ実行します。結果を宣言したスキーマと照合し、表として配布します。利用者に SQL ファイルや dbt は不要です。
 
-ローカルビルド後の `dist/datapackage.json` では、`resources` の 4 件のうち売上表の項目は次のようになります。ハッシュは例示用です。実際には、参照するメタデータファイルの内容から計算します。
+ローカルビルドで生成した `dist/datapackage.json` の `resources` から、4 表のうち売上表を抜粋します。ハッシュは例示用です。実際の値は参照先のメタデータファイルから計算します。
 
 ```json
 {
@@ -168,7 +168,7 @@ GROUP BY p.product
 
 ## 配布する依存先
 
-インストール済みのレジストリの依存先を利用者にも共有するときは、次の例のように SQL の別名とバージョンを含む参照を `resources` と同じ階層に追加します。
+レジストリからインストールした依存先を利用者と共有するには、SQL の別名とバージョンを含む参照を `resources` と同じ階層に追加します。
 
 ```json
 {

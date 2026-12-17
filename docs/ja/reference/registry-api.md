@@ -27,7 +27,7 @@ GET /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
 Host: registry.example.org
 ```
 
-どちらのメソッドも成功時には同じ形式の登録情報を返します。
+PUT と GET は成功時に同じ形式で登録情報を返します。
 
 ```json
 {
@@ -57,4 +57,4 @@ Host: registry.example.org
 | 404 / 410 | 未登録、または撤回済み |
 | 409 | 登録済みのバージョンと内容または URL が異なる |
 
-タイムアウトした場合は同じ PUT を再試行するか、GET で URL とハッシュの両方が一致することを確認してから登録成功と判断します。
+タイムアウトしたら、同じ PUT を再試行するか、GET で登録を確認します。GET では URL とハッシュの両方が一致すれば登録成功です。

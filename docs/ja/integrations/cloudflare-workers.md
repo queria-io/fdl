@@ -12,4 +12,4 @@ title: Cloudflare Workers
 fdl export --site --from https://data.example.org/coffee_shop/1.0.0/datapackage.json
 ```
 
-Wrangler の `assets.directory` に出力した `site/` を指定します。データの配信先の CORS 設定で閲覧画面のオリジンを許可します。デプロイ後に画面で SQL を実行し、ブラウザーのネットワークパネルで Parquet への Range リクエストがデータの配信先に届き、`206 Partial Content` が返ることを確認します。
+Wrangler の `assets.directory` に `site/` を指定し、データ配信先の CORS 設定で閲覧画面のオリジンを許可します。デプロイ後に画面で SQL を実行します。ブラウザーのネットワークパネルで、配信先への Parquet の Range リクエストに `206 Partial Content` が返ることを確認します。

@@ -2,7 +2,7 @@
 title: データセットの配布形式
 ---
 
-この仕様は持ち運べるリリースの形式を定めます。読み取りの起点は `datapackage.json` です。同梱された表の読み取りにはプロジェクトファイルもレジストリへの接続も必要ありません。
+リリースを読むには、まず `datapackage.json` を開きます。同梱の表を読むのにプロジェクトファイルやレジストリへの接続は不要です。
 
 配布する表は Apache Iceberg 形式で、データファイルには Parquet を使います。[統計](/ja/reference/profiles)、ガイド、添付ファイルを配布するときは、同じリリースの配下に置いて目録より先に転送し、公開後は変更しません。各表の[配布用の参照先](/ja/reference/storage)を一つに固定します。
 
@@ -14,7 +14,7 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 開発用の `fdl:build` と入力 CSV の `dialect` は除外します。明示的に共有する依存先だけを、バージョンと参照先を確定して [`fdl:dependencies`](/ja/spec/lock) に記録します。読み取り時にプロジェクトのコードは実行しません。
 
-各リソースは一つの表を表します。
+各リソースは 1 表に対応します。
 
 | フィールド | 条件 |
 | --- | --- |
@@ -38,7 +38,7 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 ## 配布用の目録の例
 
-ローカル出力では [入力の定義](/ja/reference/project) から `dist/datapackage.json` を生成します。例のハッシュとサイズは説明用の仮の値です。実際には Iceberg メタデータファイルのバイト列から計算します。
+ローカルビルドでは [入力の定義](/ja/reference/project) から `dist/datapackage.json` を生成します。例のハッシュとサイズは仮の値です。実際の値は Iceberg メタデータファイルのバイト列から計算します。
 
 ```json
 {

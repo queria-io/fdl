@@ -2,7 +2,7 @@
 title: GitHub Pages
 ---
 
-小規模な公開サイトには GitHub Pages を使えます。閲覧画面と保持する全リリースを合わせて、[容量と帯域幅の制限](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)を確認します。
+GitHub Pages で小規模なサイトを公開できます。閲覧画面と全リリースが[容量と帯域幅の制限](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits)に収まるか確認します。
 
 ## リポジトリのパスを含めて公開する
 

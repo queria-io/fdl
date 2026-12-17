@@ -2,7 +2,7 @@
 title: レジストリに登録する
 ---
 
-[レジストリ](/ja/concepts/registries)に登録すると、利用者は URL の代わりに名前を指定できます。ファイルや URL を直接共有する場合は登録を省略できます。
+[レジストリ](/ja/concepts/registries)に登録すると、利用者はデータセットを名前で指定できます。ファイルや URL を直接共有する場合、登録は不要です。
 
 ## 配布先を確認する
 
@@ -16,7 +16,7 @@ title: レジストリに登録する
 fdl push @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org
 ```
 
-送信するのはリリースの参照情報です。ファイルは配布先に残ります。通信が途切れたら同じ登録を再試行できます。URL や内容を変更するときは、新しいバージョンを配布します。
+レジストリに送るのはリリースの参照情報だけです。通信が途切れたら同じ内容で再登録します。URL や内容を変更する場合は、新しいバージョンを配布します。
 
 ## 別のプロジェクトから確認する
 
@@ -25,7 +25,7 @@ fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.exa
 fdl preview
 ```
 
-表示された URL を開き、SQL エディターで次のクエリを実行します。確認後はターミナルで Ctrl+C を押してプレビューを終了します。
+表示された URL を開き、SQL エディターで次のクエリを実行します。確認後、ターミナルで Ctrl+C を押して終了します。
 
 ```sql
 SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;

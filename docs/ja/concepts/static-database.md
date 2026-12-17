@@ -2,13 +2,13 @@
 title: 静的データベース
 ---
 
-静的データベース（Static Database）は、次の 3 つを組み合わせて、データの配信とクエリの実行を分けるアーキテクチャです。
+静的データベース（Static Database）では、公開者がデータをファイルとして配信し、利用者の端末で検索や集計を行います。
 
-1. オープンなデータ形式（Open Data Formats）で保存します。例えば、行を Parquet ファイルに保存し、Iceberg や DuckLake で複数のファイルを一つの表として管理します。
-2. オブジェクトストレージ（Object Storage）から配信します。Amazon S3 や Cloudflare R2 などにファイルを置き、HTTP で読み取れるようにします。
-3. 組み込み型クエリエンジン（Embedded Query Engines）で検索・集計します。例えば、アプリ内の DuckDB やFDL のカタログに組み込まれた Icebird がファイルを直接読み、SQL を実行します。
+1. 公開者はオープンな形式でデータを保存します。例えば、Parquet ファイルを Iceberg や DuckLake で一つの表として管理します。
+2. Amazon S3 や Cloudflare R2 などのオブジェクトストレージにファイルを置き、HTTP で配信します。
+3. 利用者のアプリに組み込んだクエリエンジンがファイルを読み、SQL を実行します。FDL のカタログでは Icebird を使います。
 
-利用者は、同じファイルを使って自由に集計方法を変えられます。公開者は集計ごとに API を追加する必要がなく、利用者全員の SQL を処理するデータベースサーバーも不要です。
+利用者は同じデータを自由に集計できます。公開者は集計ごとに API を追加したり、SQL を処理するサーバーを運用したりする必要がありません。
 
 ## 静的データベースの活用例
 
@@ -16,8 +16,8 @@ title: 静的データベース
 
 ## FDL の役割
 
-FDL は静的データベースを作って配布するツールの一つです。`fdl build` で CSV や SQL モデルから [Iceberg の表を含むデータセット](/ja/concepts/storage)を作り、`fdl export --site` で[ブラウザー用の閲覧画面](/ja/guides/site)も出力できます。
+`fdl build` で CSV や SQL モデルから [Iceberg の表を含むデータセット](/ja/concepts/storage)を作ります。`fdl export --site` で[閲覧画面](/ja/guides/site)とデータを一緒に出力できます。
 
-FDL が使うファイル形式と読み取りの流れは、[FDL のアーキテクチャ](/ja/concepts/standards)を参照してください。
+[FDL のアーキテクチャ](/ja/concepts/standards)では、ファイル形式と読み取りの流れを説明します。
 
-FDL を使わずに構築する例や、この構成が実用的になった背景は [staticdatabase.org](https://staticdatabase.org/ja/) で紹介しています。
+[staticdatabase.org](https://staticdatabase.org/ja/) では、静的データベースが実用的になった背景や FDL を使わない構築例を紹介しています。

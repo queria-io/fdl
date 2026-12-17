@@ -2,11 +2,11 @@
 title: 統計とプレビュー
 ---
 
-プロファイルは、あるリリースに含まれる表一つの要約です。大きな表でも、全行を読み込まずに概要を確認できます。表の説明や列の意味は [datapackage.json](/ja/guides/metadata) から取得します。
+プロファイルはリリースごとに各表の統計と先頭行をまとめたものです。全行を読まずに表の概要を確認できます。表や列の説明は [datapackage.json](/ja/guides/metadata) にあります。
 
 ## 統計を読む
 
-リリース `1.0.0` の `main.places` の場合、目録 `datapackage.json` があるディレクトリを起点に、任意の統計ファイルを `profiles/main/places.json` に置きます。
+例えば、リリース `1.0.0` の `main.places` に統計を付ける場合は、`datapackage.json` からの相対パス `profiles/main/places.json` に保存します。
 
 ```json
 {
