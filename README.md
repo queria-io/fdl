@@ -1,117 +1,59 @@
-# fdl
+# FDL · Frozen Data Lake
 
-[![PyPI](https://img.shields.io/pypi/v/fdl-cli)](https://pypi.org/project/fdl-cli/)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/fdl-cli/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+**Build, version, and distribute databases like static websites.**
 
-Versions of [DuckLake](https://ducklake.select/) metadata on object storage, kept the way Git keeps commits.
+FDL is a static database generator and package manager in development. Build a set of tables locally, put the resulting files on a static host, and let readers run their own queries. A release freezes the data people query together. A correction creates a new release.
 
-FDL is a storage layout and a tool for it. Each version is a frozen metadata file with a record of its parent, author and message; refs such as `refs/heads/main` say which version readers get. Data files are shared between versions and never rewritten. All it needs is a store that can read, write and write on condition: a folder, S3, R2 or anything S3-compatible. There is no server.
+> **Project status** — The workflow below is a design proposal. The [released CLI](docs/getting-started.md) versions DuckLake metadata. Its commands have different meanings. Do not run this example with the released CLI.
 
+[Design](docs/concepts/static-database.md) · [日本語の設計文書](docs/ja/concepts/static-database.md) · [Current CLI reference](docs/reference/cli.md)
+
+## From a CSV to a database
+
+Save these two rows as `places.csv`. Both towns share a postal code. Its first two zeros matter.
+
+```csv
+postal_code,town
+0012345,East
+0012345,West
 ```
-<root>/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    parents, author, message, sha256
-    metadata.db                     the frozen metadata
-  tables/main/towns/ducklake-….parquet
-```
 
-The documentation and the specification are at [fdl.queria.io](https://fdl.queria.io).
-
-## Quick start
+In the proposed CLI, you give the column a type once and check the result before sharing it.
 
 ```bash
-pip install 'fdl-cli[s3]'
-
-fdl init s3://my-bucket/towns/
-fdl clone s3://my-bucket/towns/ work/lake.sqlite
+fdl init places
+cd places
+fdl add ../places.csv --table main.places --type postal_code=string
+fdl build
+fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
+fdl preview
 ```
 
-The package is `fdl-cli` on PyPI. It installs the `fdl` command and the `fdl` Python package (`import fdl`).
+The query returns `East` and `West`. The preview runs locally. For this table, the entire database fits in two files:
 
-`fdl init` makes the dataset in the store itself, as `git init --bare` does on a server. Your own copy to write to is the working metadata that `clone` makes, a SQLite file.
-
-Write to the working metadata with DuckDB, attached the way `clone` prints:
-
-```sql
-ATTACH 'ducklake:work/lake.sqlite' AS lake (
-  DATA_PATH 's3://my-bucket/towns/tables/', OVERRIDE_DATA_PATH true,
-  META_TYPE 'sqlite', DATA_INLINING_ROW_LIMIT 0, META_JOURNAL_MODE 'WAL', BUSY_TIMEOUT 5000
-);
-CREATE TABLE lake.main.towns AS SELECT * FROM 'towns.csv';
+```text
+dist/
+├── datapackage.json
+└── places.parquet
 ```
 
-Rows have to go to Parquet, not into the metadata (`DATA_INLINING_ROW_LIMIT 0`): a version is read over HTTP, and inlined rows would not be in it.
+Copy the directory to another computer or serve it from a static host. A reader can open the descriptor by path or URL. A registry can give it a name. No hosted account is required to build or read a local package.
 
-Declare which columns identify a row, so that a merge can match rows by them:
+## Try the file format today
 
-```bash
-fdl table work/lake.sqlite main.towns --primary-key town_code
-```
+The [runnable example](docs/concepts/static-database.md#read-the-files-today) creates the two files in a temporary directory, moves them, verifies the file hash, and queries the data in a fresh DuckDB connection. It uses Python and DuckDB without installing FDL.
 
-Then make a version and move `main` to it:
+## What belongs in a release?
 
-```bash
-fdl commit work/lake.sqlite -m "First towns" --author alice
-fdl push work/lake.sqlite
-fdl log s3://my-bucket/towns/
-```
+- **Tables and descriptions.** A small table can be one Parquet file. A large table can refer to a retained snapshot when a reader can reproduce exactly which rows are visible.
+- **Dependencies.** A derived database records the exact releases it used. Updating an upstream database does not silently change a published result.
+- **Optional indexes.** A search client can use an index built for that same data. A SQL reader can still query the table without it.
 
-Anyone who can read the bucket can attach it:
+The first design milestone is a portable table that a second reader can open and verify. [Read the design and acceptance criteria](docs/concepts/static-database.md).
 
-```bash
-fdl url s3://my-bucket/towns/
-```
+## Using the released version
 
-```sql
-ATTACH 'ducklake:s3://my-bucket/towns/versions/019a3c4e-…/metadata.db' AS towns (
-  DATA_PATH 's3://my-bucket/towns/tables/', OVERRIDE_DATA_PATH true, READ_ONLY
-);
-```
-
-Credentials and the endpoint come from boto3's usual places (`AWS_*` environment variables, `AWS_ENDPOINT_URL` for R2 and other S3-compatible stores). A folder works as a dataset too: pass its path instead of an `s3://` URL.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `fdl init <remote>` | Start a dataset (`fdl.json` and `HEAD`) |
-| `fdl clone <remote> <working>` | Make a working metadata file from the version the default branch (`main` unless `HEAD` names another) holds |
-| `fdl table <working> [<schema.name>] …` | Show or set a table's primary key, asset columns and profile |
-| `fdl dependency add\|remove\|list <working> …` | Manage the other datasets the views read |
-| `fdl commit <working> -m … --author …` | Freeze the working metadata into a version |
-| `fdl push <working>` | Upload the committed version and move the cloned branch to it |
-| `fdl log <remote>` | List versions from the default branch back to the first |
-| `fdl status <working>` | What the working metadata changed since the clone |
-| `fdl diff <remote> [version]` | What a version changed since its parent: tables, rows, columns, data files, declarations |
-| `fdl show <remote> [version]` | A version's record, its tables and its changes |
-| `fdl url <remote> [--attach]` | Print the metadata URL of the version the default branch holds, or a read-only `ATTACH` statement with the data path |
-| `fdl mirror <origin> <destination>` | Copy the version the default branch holds, with its files, to your own store |
-| `fdl tag <remote> [name] [version]` | List tags, tag a version, or delete a tag (`-d`) |
-| `fdl branch <remote> [name] [version]` | List branches, start a branch at a version, or delete a branch (`-d`) |
-| `fdl merge <ref> <working> --author …` | Merge another branch into the working metadata's branch, cells matched by primary key |
-| `fdl expire <remote> --keep N` | Mark older versions as past retention and delete their metadata files |
-| `fdl gc <remote> --yes` | Delete data files no live version reaches, after the grace period |
-| `fdl withdraw <remote> <version>…` | Remove versions that hold data that must not be published |
-| `fdl assets <folder>` | List files for an asset column (path, sha256, bytes, media type) |
-
-A push that is not built on what its branch holds now is refused: clone again and redo the work, or work on a branch and merge it.
-
-## Python
-
-```python
-from fdl import repo
-from fdl.stores import open_store
-
-store = open_store("s3://my-bucket/towns/")
-for version in repo.log(store):
-    print(version.seq, version.id, version.message)
-```
-
-`fdl.repo` has the operations without a terminal (`init`, `clone`, `commit`, `push`, `log`, `expire`, `prune`), for tools and services that build on FDL.
+The current Python distribution, `fdl-cli`, installs the `fdl` command and the `fdl` Python package. Start with the [local walkthrough](docs/getting-started.md), [Python reference](docs/reference/python.md) or [storage specification](docs/spec/index.md).
 
 ## Earlier releases
 

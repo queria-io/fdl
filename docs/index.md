@@ -5,6 +5,8 @@ sidebar:
 description: Versions of a DuckLake metadata file on object storage, kept the way Git keeps commits.
 ---
 
+For the proposed workflow, see [Designing a static database](/concepts/static-database). The examples on this page use the released CLI.
+
 FDL keeps the history of [DuckLake](https://ducklake.select/) metadata in a bucket or a folder. Each version is a frozen copy of the metadata with a record of its parent, its author and a message. Refs such as `refs/heads/main` say which version readers get. The Parquet files are shared between versions and never rewritten.
 
 ```
