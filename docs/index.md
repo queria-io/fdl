@@ -2,21 +2,21 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL (Frozen Data Lake) helps you build and version datasets and distribute them as [static databases](/concepts/static-database).
+FDL (Frozen Data Lake) helps you build and version datasets and share them as [static databases](/concepts/static-database).
 
-## Every team repeats the same work to prepare your CSV files
+## Different teams report different sales totals from the same CSV files
 
-Suppose you send a product catalog and an order history to three teams every month. Before any team can calculate sales, it has to import product codes as text to preserve leading zeros, then join the two tables on that code.
+In your database, you can query the sales table to see revenue by product. If you share a product catalog and an order history as CSV files, each team has to reconstruct that sales table first.
 
-What if you could do that work once and give every team a sales table they could query immediately?
+Should product code `0012` keep its leading zeros? Which columns link orders to products? Do canceled orders count toward sales? Teams that answer these questions differently can report different totals from the same files.
 
-## Distribute a database as files
+## Share the database itself
 
-With FDL, you define the column types and write the SQL that joins orders to products. Run `fdl build` to create a dataset containing both source tables and the resulting sales table.
+With FDL, you define the column types and the rules for calculating sales. You publish the product catalog, order history, and sales table as one dataset. Everyone can query the sales table you built directly with SQL.
 
-Use `fdl push` to distribute the dataset through a shared folder or object storage. Each team can query the sales table by name in DuckDB on their own machines. You don’t need to run a database server.
+A shared folder or object storage can host the files. Queries run in each reader’s browser or local DuckDB session, so you can share the database without running a database server or building an API for each calculation.
 
-When you correct an order, release a new version of the dataset. Each team can reproduce last month’s report with the original version and use the correction for the next one.
+When you correct an order, publish a new version of the dataset. Readers can select the version they used for last month’s report to reopen all three tables together.
 
 [Build your first dataset with sample data](/getting-started)
 
