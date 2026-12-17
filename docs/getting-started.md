@@ -42,7 +42,7 @@ If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `wh
 
 To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for an installer-managed copy or `brew upgrade fdl` for Homebrew.
 
-## Create the sample project
+## Start with the sample project
 
 ```sh
 fdl init --example

@@ -42,7 +42,7 @@ fdl --version
 
 公式インストーラーで導入した CLI は [`fdl self update`](/ja/reference/cli#fdl-self-update) で更新できます。Homebrew で導入した場合は `brew upgrade fdl` を使います。
 
-## サンプルを作る
+## サンプルから始める
 
 ```sh
 fdl init --example
