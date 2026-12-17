@@ -8,7 +8,7 @@ FDL では、作成者が表を作る環境と、利用者が表を読む環境�
 
 ![作成者が表をビルドし、リリースを配布する。利用者はブラウザーで SQL を実行する。](/architecture-ja.svg)
 
-例えば [Getting Started](/ja/getting-started) の `main.sales` は、作成者が注文と商品を結合して作った売上表です。利用者は作成者の DuckLake に接続せず、配布された表をその名前で検索できます。
+例えば [Getting Started](/ja/getting-started) の `main.sales` は、[ビルド](/ja/concepts/storage)時に注文と商品を結合して作る売上表です。利用者は配布された表を `main.sales` という名前で検索できます。
 
 ブラウザーの[カタログ](/ja/reference/catalog)では、FDL.js がリリースと表名を対応付け、Icebird が表を読み取って SQL を実行します。
 
@@ -36,10 +36,6 @@ Data Package は、データとその説明をまとめて共有するための�
 - [Table Schema](https://datapackage.org/standard/table-schema/) は、表の列や制約を記述する仕様です。売上表の `schema.fields` には、`product`、`units`、`revenue` の列名と型が並びます。
 
 [開発用の目録](/ja/reference/project)でも同じ仕様を使います。例えば、入力が CSV の場合は [Table Dialect](https://datapackage.org/standard/table-dialect/) で区切り文字などを指定できます。ビルド後の表を読む人が CSV の設定を知る必要はありません。
-
-## DuckLake はどこで使うのか
-
-作成者が [ビルド](/ja/concepts/storage)するとき、DuckDB が SQL を実行し、[DuckLake](https://ducklake.select/docs/stable/specification/introduction) が作業中の表とその変更を管理します。FDL は同じ時点の表を取り出し、配布用の目録から各表の Iceberg メタデータを参照できるようにします。利用者には作成者の DuckLake カタログは不要です。
 
 ## FDL が追加で定めること
 

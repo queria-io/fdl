@@ -8,7 +8,7 @@ FDL lets authors build tables in one environment and readers query them in anoth
 
 ![Authors build tables and distribute a release. Readers run SQL in the browser.](/architecture.svg)
 
-In [Getting Started](/getting-started), the author joins orders and products to build the sales table, `main.sales`. Readers query the published table by name without connecting to the author’s DuckLake catalog.
+In [Getting Started](/getting-started), the author joins orders and products during the [build](/concepts/storage) to create the sales table. Readers query the published table by its name, `main.sales`.
 
 In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL.
 
@@ -36,10 +36,6 @@ Data Package defines how to share data along with its description. FDL stores th
 - [Table Schema](https://datapackage.org/standard/table-schema/) describes columns and constraints. The `schema.fields` array lists the names and types of `product`, `units`, and `revenue`.
 
 The [project descriptor](/reference/project) uses the same standard. For CSV input, [Table Dialect](https://datapackage.org/standard/table-dialect/) describes settings such as the delimiter. Readers of the built table need no CSV settings.
-
-## Where DuckLake fits
-
-During a [build](/concepts/storage), DuckDB runs SQL and [DuckLake](https://ducklake.select/docs/stable/specification/introduction) tracks the working tables and their changes. FDL takes the tables from a single point in time and points the release descriptor at each table’s Iceberg metadata. Readers can open the release without the author’s DuckLake catalog.
 
 ## What FDL adds
 

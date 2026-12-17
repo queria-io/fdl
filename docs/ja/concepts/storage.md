@@ -6,7 +6,7 @@ title: ビルドとリリースの仕組み
 
 ## DuckDB と DuckLake で表を作る
 
-`fdl build` は DuckDB で SQL を実行します。DuckLake は、表の構造や各表を構成するファイルを作業用カタログに記録します。カタログサーバーを起動せずに、行の更新や [dbt モデルの実行とテスト](/ja/guides/dbt) ができます。
+`fdl build` は DuckDB で SQL を実行します。[DuckLake](https://ducklake.select/docs/stable/specification/introduction) は、表の構造や各表を構成するファイルを作業用カタログに記録します。カタログサーバーを起動せずに、行の更新や [dbt モデルの実行とテスト](/ja/guides/dbt) ができます。
 
 スナップショットは、ある時点のデータベースの状態を記録したものです。FDL は一つの DuckLake スナップショットから配布対象の表を取り出します。例えば、町名の一覧と郵便番号別の町の件数を一緒に配布すれば、どちらにも同じ時点の訂正が反映されます。
 

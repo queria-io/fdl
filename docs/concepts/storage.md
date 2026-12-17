@@ -6,7 +6,7 @@ A project is where you edit data and models. A release is a fixed version of the
 
 ## Build with DuckDB and DuckLake
 
-`fdl build` runs SQL through DuckDB. DuckLake tracks the tables, their schemas and the files that make up each table. Its working catalog lets you update rows and run [dbt models and tests](/guides/dbt) locally without a catalog server.
+`fdl build` runs SQL through DuckDB. [DuckLake](https://ducklake.select/docs/stable/specification/introduction) tracks the tables, their schemas and the files that make up each table. Its working catalog lets you update rows and run [dbt models and tests](/guides/dbt) locally without a catalog server.
 
 A snapshot records the state of the database at one point in time. FDL selects one DuckLake snapshot for the release so a table and its totals reflect the same changes.
 
