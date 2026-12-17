@@ -4,6 +4,8 @@ FDL turns data files into a static database. Give each table a name, build a ver
 
 [Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 
+FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package descriptor. Readers need no access to the working catalog.
+
 The FDL core and official CLI are written in Rust. The [package format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
 ## Build a package
@@ -20,7 +22,7 @@ fdl build
 fdl sql "SELECT sum(quantity) FROM main.stock"
 ```
 
-The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or package metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Share the entire `dist/` directory. It contains a Data Package descriptor and Parquet data. The recipient needs no access to your source files or account.
+The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or package metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
 
 For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
 

@@ -40,10 +40,12 @@ You should see two rows, `East` then `West`. Run `fdl preview` to inspect the sa
 ```text
 dist/
   datapackage.json
-  places.parquet
+  tables/main/places/
+    metadata/
+    data/
 ```
 
-Edit the root `datapackage.json` to change the CSV input. The generated `dist/datapackage.json` points to `places.parquet`. The Parquet file holds its rows. Change a town in the CSV and repeat the query. You still see the last successful build. Restore the example CSV before continuing, or run `fdl build` to use your edit.
+Edit the root `datapackage.json` to change the CSV input. The generated `dist/datapackage.json` points to an Iceberg metadata file. Iceberg identifies the Parquet files and applicable deletes for that table. Change a town in the CSV and repeat the query. You still see the last successful build. Restore the example CSV before continuing, or run `fdl build` to use your edit.
 
 [Share this version](/guides/share) or [check the project settings](/reference/project).
 

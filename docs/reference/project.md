@@ -67,4 +67,4 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
 
 ## Build output
 
-`fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.
+`fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.

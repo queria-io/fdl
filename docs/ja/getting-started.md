@@ -40,10 +40,12 @@ fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY tow
 ```text
 dist/
   datapackage.json
-  places.parquet
+  tables/main/places/
+    metadata/
+    data/
 ```
 
-ルートの `datapackage.json` は CSV を参照します。生成された `dist/datapackage.json` は同じ表の `places.parquet` を参照します。CSV の町名を書き換えてもう一度検索しても、直前にビルドした結果が返ります。次に進む前に CSV を元に戻してください。変更を反映する場合は `fdl build` を実行します。
+ルートの `datapackage.json` は CSV を参照します。生成された `dist/datapackage.json` は同じ表の Iceberg メタデータを参照します。Iceberg の情報から、読み取る Parquet ファイルと適用する削除が決まります。CSV の町名を書き換えてもう一度検索しても、直前にビルドした結果が返ります。次に進む前に CSV を元に戻してください。変更を反映する場合は `fdl build` を実行します。
 
 [このバージョンを配布する](/ja/guides/share) · [プロジェクト設定を確認する](/ja/reference/project)
 

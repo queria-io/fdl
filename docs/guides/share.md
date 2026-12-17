@@ -16,21 +16,26 @@ FDL appends the version of the built package to the destination. You can rebuild
 ```text
 ../releases/places/1.0.0/
 ├── datapackage.json
-└── places.parquet
+└── tables/main/places/
+    ├── metadata/
+    │   ├── 00001.metadata.json
+    │   └── …
+    └── data/
+        └── …
 ```
 
-Copy the whole `1.0.0/` directory to another machine. Give the recipient the path to `datapackage.json`. Its entry for `main.places` locates `places.parquet` relative to that file. Keep the files together when you move the directory.
+Give readers the path to `datapackage.json`. In this example, the entry for `main.places` pins `tables/main/places/metadata/00001.metadata.json` relative to the descriptor. Readers open that Iceberg table without access to the working DuckLake catalog.
 
 ## Serve files over HTTP
 
-1. Choose a new path such as `/places/1.0.0/`. Check who can read that path before uploading any data.
-2. Upload `places.parquet` first. Verify that readers can fetch it, then upload `datapackage.json` last.
-3. Share the versioned URL, for example `https://data.example.org/places/1.0.0/datapackage.json`.
+1. Choose the final release URL and check permissions before uploading. Iceberg metadata and manifests can contain absolute URIs. Copying a local directory to a new host can leave references pointing to the original location.
+2. Prepare the Iceberg table for its destination. Write or reuse immutable files. With reader permissions, verify the pinned snapshot’s manifest list, manifests, data files and any applicable delete files. Check that a query returns the expected rows.
+3. Verify the metadata digest in the descriptor, then publish `datapackage.json` last. Share its versioned URL, for example `https://data.example.org/places/1.0.0/datapackage.json`.
 
-For clients that read parts of a Parquet file, check that the host honors byte ranges. Replace the example URL with your own.
+To check byte ranges, replace the example URL with a Parquet data file URI from a manifest.
 
 ```sh
-curl -sS -D - -o /dev/null -r 0-3 https://data.example.org/places/1.0.0/places.parquet
+curl -sS -D - -o /dev/null -r 0-3 https://data.example.org/places/1.0.0/tables/main/places/data/part-00001.parquet
 ```
 
 Look for status `206` and a `Content-Range` starting with `bytes 0-3/`. A `200` response can transfer the entire file.

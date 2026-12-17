@@ -20,6 +20,8 @@ Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each ov
 
 ## fdl build
 
+Run the build in DuckLake through DuckDB. Freeze the completed snapshot and prepare an Iceberg release. Resolve destination-specific paths during publication.
+
 Merge [optional table descriptions](/guides/metadata) into the release descriptor. Conflicting definitions stop the build.
 
 Validate sources and locked dependencies. Verify every table before replacing the previous build. Local builds use `dist/`. A [remote build](/reference/storage) can stage data in the destination store. A failed build preserves the previous output. A rebuild uses the recorded types.

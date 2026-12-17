@@ -38,7 +38,7 @@ title: 表と列に説明を付ける
 }
 ```
 
-`fdl build` を実行し、`dist/datapackage.json` を開きます。SQL 名は `main.places` のまま、参照先は Parquet に変わり、`postal_code` の説明が残ります。カタログは表本体をダウンロードせずに注意点を表示できます。
+`fdl build` を実行し、`dist/datapackage.json` を開きます。SQL 名は `main.places` のまま、参照先は Iceberg のメタデータファイル に変わり、`postal_code` の説明が残ります。カタログは表本体をダウンロードせずに注意点を表示できます。
 
 ## 表ごとに YAML を書く
 

@@ -4,7 +4,7 @@ title: Package format
 
 This specification defines a portable release. Readers start at `datapackage.json`. No project files or registry access are required to read its local tables.
 
-The portable format below includes Parquet files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
+Each published table uses Apache Iceberg with Parquet data files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
 
 ## Descriptor
 
@@ -16,17 +16,23 @@ Each resource describes one table.
 | --- | --- |
 | `name` | Unique `schema.table` |
 | `type` | `table` |
-| `format` | `parquet` |
+| `format` | `iceberg` |
 | `path` | Unique relative file path from the descriptor directory |
-| `schema.fields` | Ordered field names and logical types matching the Parquet columns |
+| `schema.fields` | Ordered field names and logical types matching the pinned Iceberg schema |
 | `hash` | `sha256:` followed by 64 lowercase hex digits over the file bytes |
 | `bytes` | Optional exact byte length |
 
-Reject absolute paths, empty segments, `.` and `..` before normalization. Reject escapes through decoding or symlinks. Preserve column order, types, nulls and duplicate rows, including the schema of an empty table. Reject conflicting schema declarations. Row order is unspecified.
+For resource paths, reject absolute paths, empty segments, `.` and `..` before normalization. Reject escapes through decoding or symlinks. Preserve column order, types, nulls and duplicate rows, including the schema of an empty table. Reject conflicting schema declarations. Row order is unspecified.
+
+## Table identity
+
+Resolve `path` to an immutable Iceberg metadata JSON file. The resource hash and size cover that file alone. Read its current schema and current snapshot, including applicable deletes. A table without a snapshot has no rows. Never follow a newer metadata file or a version hint. A schema change can leave the snapshot ID unchanged.
+
+Finalize all referenced locations for the destination. Validate access to manifests, data and delete files under the reader’s storage policy. Verify all tables against one consistent source state before publication. DuckLake builds use one frozen snapshot. Readers need only the published Iceberg tables and descriptor. Retain every referenced object for the lifetime of the release.
 
 ## Example release
 
-A local build of the [source descriptor](/reference/project) produces `dist/datapackage.json`. The byte count and digest below refer to one encoding of the example data. Recompute both from the actual output.
+A local build of the [source descriptor](/reference/project) produces `dist/datapackage.json`. The digest and size below are placeholders. Compute both from the exact Iceberg metadata file bytes.
 
 ```json
 {
@@ -36,16 +42,16 @@ A local build of the [source descriptor](/reference/project) produces `dist/data
     {
       "name": "main.places",
       "type": "table",
-      "path": "places.parquet",
-      "format": "parquet",
+      "path": "tables/main/places/metadata/00001.metadata.json",
+      "format": "iceberg",
       "schema": {
         "fields": [
           {"name": "postal_code", "type": "string"},
           {"name": "town", "type": "string"}
         ]
       },
-      "hash": "sha256:9b45c6848a7f8bcfae1f3dd4ea9b6798e331216462933fe2277e05ce5cba5046",
-      "bytes": 376
+      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 4096
     }
   ]
 }

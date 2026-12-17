@@ -38,7 +38,7 @@ Open the file in the project root. Keep the SQL names stable and use `title` for
 }
 ```
 
-Run `fdl build` and inspect `dist/datapackage.json`. The table still has the SQL name `main.places`. Its path points to Parquet and the warning stays with `postal_code`. A catalog can show it without downloading the table.
+Run `fdl build` and inspect `dist/datapackage.json`. The table still has the SQL name `main.places`. Its path points to the Iceberg metadata file and the warning stays with `postal_code`. A catalog can show it without downloading the table.
 
 ## Write one file per table
 

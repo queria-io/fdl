@@ -25,6 +25,8 @@ The author handles the CSV delimiter, header and column types when preparing the
 
 ## What travels with the data
 
+FDL uses DuckDB to build and update tables in DuckLake. A release fixes one DuckLake snapshot and publishes the resulting tables as Apache Iceberg. Readers open `datapackage.json` and never need the working catalog.
+
 A project contains your inputs and build instructions. A build can write data directly to a [remote store](/reference/storage) or produce a local package in `dist/`. Its descriptor lists the tables and files that belong together. Sharing a particular version makes it a release. Editing the project leaves existing releases intact.
 
 Look up [commands](/reference/cli) and [datapackage.json](/reference/project). For other tools that read or write FDL packages, see the [package format](/spec/) and [lock file](/spec/lock).

@@ -21,7 +21,7 @@ Release `1.0.0` returns East and West. Release `1.0.1` returns East. The selecte
 
 Use your query tool to export the result as CSV for a spreadsheet, JSON for an application or Parquet for analysis. Export the selected rows and columns from the same release. An export does not create another package version. Record the release and query alongside it if you need to reproduce the result.
 
-In the [portable example](/spec/), the descriptor points to a complete Parquet file. Read postal codes as text when reopening a CSV export to preserve the leading zeros.
+Read postal codes as text when reopening a CSV export to preserve the leading zeros.
 
 ## Working files and remote data
 
@@ -42,15 +42,19 @@ For example, a remote release can contain these objects. The paths are relative 
 places/1.0.0/
   datapackage.json
   profiles/main/places.json
-  places.parquet
+  tables/main/places/
+    metadata/
+    data/
 ```
 
-The relative path `places.parquet` in a descriptor at `https://data.example.org/places/1.0.0/datapackage.json` points to a remote object in that directory. Readers never need the author’s `.fdl/`.
+The relative path `tables/main/places/metadata/00001.metadata.json` in a descriptor at `https://data.example.org/places/1.0.0/datapackage.json` resolves to the pinned Iceberg metadata under that release. Readers never need the author’s `.fdl/`.
 
 ## Publish one consistent state
 
 Publish one authoritative reference per table. Pin the tables, descriptions and [profiles](/reference/profiles) together. Readers must never choose between a working catalog and a published copy, or discover rows by listing all the Parquet files in a directory. A listing can include replaced files and miss deletions.
 
-For example, when a publisher works in DuckLake and prepares an Iceberg snapshot for distribution, the publisher checks the snapshot against the source, including deletes and column changes. Only the published state belongs in the reader’s path. The publisher must protect the metadata and files of every retained release during compaction and cleanup.
+FDL uses DuckDB to build and update tables in DuckLake. A release fixes one DuckLake snapshot and publishes the resulting tables as Apache Iceberg. Readers open `datapackage.json` and never need the working catalog.
+
+Reuse immutable Parquet files only when column IDs, types, defaults, permissions and row visibility agree. Materialize inline rows and translate deletes or rewrite affected files. Reject publication if the Iceberg result differs. Protect every retained release from cleanup in both systems.
 
 Check access using the recipient’s permissions. Keep credentials outside the package. Offline use requires all referenced files and metadata to be available locally.
