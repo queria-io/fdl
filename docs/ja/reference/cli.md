@@ -2,7 +2,11 @@
 title: コマンド一覧
 ---
 
-`fdl init` は親ディレクトリで実行します。他のコマンドは [datapackage.json](/ja/reference/project) があるディレクトリで実行し、相対パスはそこを起点に指定します。
+`fdl init` は親ディレクトリで実行します。プロジェクトを操作するコマンドは [datapackage.json](/ja/reference/project) があるディレクトリで実行し、相対パスはそこを起点に指定します。
+
+## fdl --version
+
+インストール済みの CLI のバージョンを表示して終了します。プロジェクトの外でも実行できます。
 
 ## fdl init
 

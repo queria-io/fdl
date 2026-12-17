@@ -2,51 +2,73 @@
 title: はじめての FDL
 ---
 
-町名の表を作り、郵便番号で検索します。Python、pip、POSIX 互換のシェルを用意してください。インストール後はオフラインで進められます。
+CSV から町名の表を作り、郵便番号を指定して SQL で検索します。用意するのは FDL のコマンドラインツールだけです。アカウント登録も、Python、Rust、データベースサーバーのインストールも不要です。
+
+## FDL をインストールする
+
+macOS または Linux で Homebrew を使っている場合は、次のコマンドを実行します。
+
+```sh
+brew install queria-io/tap/fdl
+```
+
+Windows を使っている場合や Homebrew を使わない場合は、[GitHub Releases](https://github.com/queria-io/fdl/releases/latest) から OS と CPU に合うファイルをダウンロードします。保存先のフォルダーに展開し、`fdl`（Windows では `fdl.exe`）があるディレクトリを `PATH` に追加して、ターミナルを開き直します。
+
+次のコマンドでバージョンが表示されれば、準備完了です。
+
+```sh
+fdl --version
+```
+
+想定と違うバージョンが表示されたら、macOS・Linux では `command -v fdl`、Windows では `where.exe fdl` で、どの実行ファイルが優先されているか確認します。
 
 ## プロジェクトを作る
 
 ```sh
-pip install fdl-cli
 fdl init places
 cd places
+mkdir data
 ```
 
-`datapackage.json` を開くと、パッケージ名が `places`、バージョンが `1.0.0` になっています。続きはこのディレクトリで実行します。
+FDL が [datapackage.json](/ja/reference/project) を作り、名前を `places`、バージョンを `1.0.0` に設定します。以降のコマンドは `places/` で実行します。
 
 ## 表を追加する
 
-```sh
-mkdir -p data
-cat > data/places.csv <<'CSV'
+テキストエディターで次の 3 行を `data/places.csv` に保存します。
+
+```csv
 postal_code,town
 0012345,East
 0012345,West
-CSV
+```
+
+表に `main.places` という名前を付けます。郵便番号の先頭のゼロを残すため、型に `string` を指定します。
+
+```sh
 fdl add data/places.csv --table main.places --type postal_code=string
 ```
 
-同じ郵便番号に町が二つあります。`string` を指定すると先頭のゼロを保持できます。[datapackage.json](/ja/reference/project) の `resources[0].schema.fields` で、町名の列 `town` も文字列と判定されたことを確認します。
-
-## ビルドして結果を確かめる
+## ビルドして検索する
 
 ```sh
 fdl build
 fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
 ```
 
-`East`、`West` の順で 2 行が返ります。`fdl preview` で同じ表をブラウザーから確認できます。Ctrl+C で終了します。
+同じ郵便番号を持つ二つの町が表示されます。
 
 ```text
-dist/
-  datapackage.json
-  tables/main/places/
-    metadata/
-    data/
+town
+East
+West
 ```
 
-ルートの `datapackage.json` は CSV を参照します。生成された `dist/datapackage.json` は同じ表の Iceberg メタデータを参照します。Iceberg の情報から、読み取る Parquet ファイルと適用する削除が決まります。CSV の町名を書き換えてもう一度検索しても、直前にビルドした結果が返ります。次に進む前に CSV を元に戻してください。変更を反映する場合は `fdl build` を実行します。
+ブラウザーで表を確認するには `fdl preview` を実行し、表示された URL を開きます。終了するときは Ctrl+C を押します。
 
-[このバージョンを配布する](/ja/guides/share) · [プロジェクト設定を確認する](/ja/reference/project)
+## 次のステップ
 
-配布する前に、[表と列に説明を付ける](/ja/guides/metadata) で郵便番号を使うときの注意点を伝えましょう。
+手元の `dist/` に配布用のパッケージができました。CSV を編集したら、もう一度 `fdl build` を実行すると変更が反映されます。
+
+- [表と列に説明を付ける](/ja/guides/metadata)
+- [リリースを配布する](/ja/guides/share)
+- [既存の dbt プロジェクトを使う](/ja/guides/dbt)（プロジェクトの Python 環境が必要です）

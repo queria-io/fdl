@@ -10,12 +10,22 @@ The FDL core and official CLI are written in Rust. The [package format](docs/spe
 
 [Building from dbt](docs/guides/dbt.md) is a required capability of the official FDL builder. CSV projects and package readers can run without dbt.
 
-## Build a package
+## Install FDL
 
-Run these commands in a shell with Python and pip. The CSV header supplies the column names.
+On macOS or Linux with Homebrew, run these commands.
 
 ```sh
-pip install fdl-cli
+brew install queria-io/tap/fdl
+fdl --version
+```
+
+For Windows or a direct download, see [Getting started](docs/getting-started.md). The CLI runs without Python or a Rust toolchain.
+
+## Build a package
+
+In a POSIX shell, create a CSV and query it by table name.
+
+```sh
 fdl init inventory
 cd inventory
 printf 'item,quantity\npen,12\n' > stock.csv

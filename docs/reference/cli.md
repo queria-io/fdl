@@ -2,7 +2,11 @@
 title: CLI
 ---
 
-Run `fdl init` from the parent directory. Run all other commands in the directory containing [datapackage.json](/reference/project). Relative command arguments start there.
+Run `fdl init` from the parent directory. Run project commands in the directory containing [datapackage.json](/reference/project). Relative command arguments start there.
+
+## fdl --version
+
+Print the installed CLI version and exit. This works outside a project.
 
 ## fdl init
 
