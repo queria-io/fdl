@@ -18,7 +18,7 @@ In the [browser catalog](/reference/catalog), FDL.js binds table names to a rele
 
 The [registry](/concepts/registries) resolves a name and version to the descriptor’s location. Readers who know the URL or path can open it directly. Installing the dataset in a project records the selected release in [datapackage.lock](/spec/lock).
 
-## Standards and formats
+## Standards used by FDL
 
 Three standards connect the release descriptor to the values in the table.
 
