@@ -4,7 +4,7 @@ title: Package format
 
 This specification defines a portable release. Readers start at `datapackage.json`. No project files or registry access are required to read its local tables.
 
-The portable format below includes Parquet files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. See [table storage](/reference/storage) for the retention requirements of external snapshots.
+The portable format below includes Parquet files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
 
 ## Descriptor
 

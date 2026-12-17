@@ -7,7 +7,7 @@ FDL は、表をひとまとめにして配布し、SQL で利用するための
 ## 目的から探す
 
 - [はじめての FDL](/ja/getting-started) で CSV からパッケージを作り、手元で結果を確かめます。
-- [表と列に説明を付ける](/ja/guides/metadata) · [統計とプレビュー](/ja/reference/profiles) · [テーブルの保存形式](/ja/reference/storage)
+- [表と列に説明を付ける](/ja/guides/metadata) · [統計とプレビュー](/ja/reference/profiles) · [リリースの読み取りと結果の出力](/ja/reference/storage)
 - [リリースを配布する](/ja/guides/share) では、同僚に渡す方法と HTTP で配信する方法を説明します。
 - [依存関係を管理する](/ja/guides/dependencies) では、受け取ったデータを固定し、訂正を取り込みます。
 - [パッケージを結合する](/ja/guides/join) では、手元の名前を使って SQL を書きます。

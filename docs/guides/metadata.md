@@ -61,4 +61,4 @@ Use the [Data Package](https://datapackage.org/standard/data-package/) and [Tabl
 
 ## Declared and observed coverage
 
-A nationwide survey can have missing regions. Keep the author’s declared scope visible. Label dates and regions derived from the rows as observed coverage. A sample cannot establish complete coverage. See [table profiles](/reference/profiles) and [storage](/reference/storage).
+A nationwide survey can have missing regions. Keep the author’s declared scope visible. Label dates and regions derived from the rows as observed coverage. A sample cannot establish complete coverage. See [table profiles](/reference/profiles) and [exporting results](/reference/storage).
