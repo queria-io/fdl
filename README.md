@@ -1,14 +1,14 @@
 # FDL · Frozen Data Lake
 
-FDL turns data files into a static database. Give each table a name, build a versioned package and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
+FDL turns data files into a static database. Give each table a name, build a versioned dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
 
 [Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 
 FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package descriptor. Readers need no access to the working catalog.
 
-The FDL core and official CLI are written in Rust. The [package format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
+The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
-[Building from dbt](docs/guides/dbt.md) is a required capability of the official FDL builder. CSV projects and package readers can run without dbt.
+[Building from dbt](docs/guides/dbt.md) is a required capability of the official FDL builder. CSV projects and dataset readers can run without dbt.
 
 ## Install FDL
 
@@ -38,7 +38,7 @@ fdl preview
 
 Stop the preview with Ctrl+C, then run `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.md) for the expected results.
 
-## Build a package
+## Build a dataset
 
 `fdl init inventory` creates an `inventory/` directory with `datapackage.json`, `README.md` and `.gitignore`. To start inside an existing directory, run [`fdl init`](docs/reference/cli.md#fdl-init) there and skip the directory change.
 
@@ -53,7 +53,7 @@ fdl build
 fdl sql "SELECT sum(quantity) FROM main.stock"
 ```
 
-The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or package metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
+The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
 
 For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
 
@@ -61,9 +61,9 @@ For large datasets, [write data directly to remote storage](docs/reference/stora
 
 Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
 
-A static site can also host the package for other FDL clients. [Publish it on your own host and optionally register its URL on Queria](docs/integrations/queria.md).
+A static site can also host the dataset for other FDL clients. [Publish it on your own host and optionally register its URL on Queria](docs/integrations/queria.md).
 
-## Use a package
+## Use a dataset
 
 Leave the inventory directory and create a report that depends on the inventory.
 
@@ -82,5 +82,5 @@ The result is `pen`. Keep `datapackage.lock` with the report to record the exact
 - [Share a release](docs/guides/share.md)
 - [Install and update dependencies](docs/guides/dependencies.md)
 - [CLI](docs/reference/cli.md) · [datapackage.json](docs/reference/project.md)
-- [Package format](docs/spec/index.md) · [Dependency lock](docs/spec/lock.md)
+- [Dataset release format](docs/spec/index.md) · [Dependency lock](docs/spec/lock.md)
 - [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

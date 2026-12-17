@@ -3,7 +3,7 @@ title: Install and update dependencies
 description: Pin a release, query its tables by name and apply a correction.
 ---
 
-If someone sent you a release directory, put it at `releases/places/1.0.0/` under your current directory. Skip the first `cd ..` below. For a different package, substitute its descriptor path and table names.
+If someone sent you a release directory, put it at `releases/places/1.0.0/` under your current directory. Skip the first `cd ..` below. For a different dataset, substitute its descriptor path and table names.
 
 Start in `places/` after [saving release 1.0.0](/guides/share). Create a project called `report` alongside `places` and `releases`.
 

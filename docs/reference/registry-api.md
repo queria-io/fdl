@@ -9,7 +9,7 @@ These [protocol](/spec/registry) examples use a fictional registry. Replace the 
 Authenticate with the registry and submit the reference. The registry assigns the publisher ID.
 
 ```text
-PUT /v1/packages/example/coffee_shop/versions/1.0.0 HTTP/1.1
+PUT /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
 Host: registry.example.org
 Authorization: Bearer <token>
 Content-Type: application/json
@@ -23,7 +23,7 @@ Content-Type: application/json
 ## GET
 
 ```text
-GET /v1/packages/example/coffee_shop/versions/1.0.0 HTTP/1.1
+GET /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
 Host: registry.example.org
 ```
 

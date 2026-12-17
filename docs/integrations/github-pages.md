@@ -14,4 +14,4 @@ fdl export --site --base-url https://example.github.io/reports/coffee_shop/1.0.0
 
 Copy the contents of `site/` into `coffee_shop/1.0.0/` under the Pages artifact root. The repository path `reports/` is already in the site URL. Keep earlier releases in the same [deployment artifact](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
 
-Open the published page. Check that `package/datapackage.json` under that URL returns JSON and [test a byte range](/guides/share) on a referenced data file. If the package outgrows Pages, export the viewer with `--from` and keep the data on object storage.
+Open the published page. Check that `dataset/datapackage.json` under that URL returns JSON and [test a byte range](/guides/share) on a referenced data file. If the dataset outgrows Pages, export the viewer with `--from` and keep the data on object storage.

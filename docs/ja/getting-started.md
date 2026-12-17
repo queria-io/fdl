@@ -109,7 +109,7 @@ fdl export --site
 site/
 ├── index.html
 ├── assets/
-└── package/
+└── dataset/
     ├── datapackage.json
     └── tables/
 ```
@@ -118,7 +118,7 @@ HTTP または HTTPS で `site/` の中身だけを配信します。プレビ�
 
 ## 次のステップ
 
-- [公開したパッケージをレジストリに登録する](/ja/guides/registry)
+- [公開したデータセットをレジストリに登録する](/ja/guides/registry)
 - [自分の CSV から表を作る](/ja/guides/csv)
 - [既存の dbt プロジェクトを使う](/ja/guides/dbt)
 - [配布済みのリリースからサイトを作る](/ja/guides/site)

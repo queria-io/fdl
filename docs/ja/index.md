@@ -18,9 +18,9 @@ FDL（Frozen Data Lake）は、CSV や SQL モデルから静的データベー�
 
 ## FDL で売上の表を共有する
 
-作成者は、注文と商品を結合する SQL を一度書きます。`fdl build` は集計結果を `main.sales` という表にし、元の表や列の説明と一緒に、バージョンを付けたパッケージにまとめます。
+作成者は、注文と商品を結合する SQL を一度書きます。`fdl build` は集計結果を `main.sales` という表にし、元の表や列の説明と一緒に、バージョンを付けたデータセットにまとめます。
 
-`fdl export --site` で閲覧画面とパッケージを一緒に出力できます。公開したページを開いた人は、SQL エディターで販売数の多い順に並べられます。
+`fdl export --site` で閲覧画面とデータセットを一緒に出力できます。公開したページを開いた人は、SQL エディターで販売数の多い順に並べられます。
 
 ```sql
 SELECT product, units, revenue
@@ -30,11 +30,11 @@ ORDER BY units DESC
 
 [サンプル](/ja/getting-started)では、売上は Latte が 15 ドルで首位ですが、販売数は Espresso が 4 杯で首位です。
 
-同じパッケージを[別のプロジェクトにインストール](/ja/guides/dependencies)して、手元の表と結合することもできます。新しい売上データが公開された後も、元のバージョンを指定すれば同じ集計を再現できます。
+同じデータセットを[別のプロジェクトにインストール](/ja/guides/dependencies)して、手元の表と結合することもできます。新しい売上データが公開された後も、元のバージョンを指定すれば同じ集計を再現できます。
 
 ## 目的から探す
 
 - [サンプルデータで静的サイトを作る](/ja/getting-started) · [dbt で表を作る](/ja/guides/dbt)
 - [表と列に説明を付ける](/ja/guides/metadata) · [リリースを配布する](/ja/guides/share)
-- [パッケージをインストール・更新する](/ja/guides/dependencies) · [パッケージを結合する](/ja/guides/join)
+- [データセットをインストール・更新する](/ja/guides/dependencies) · [データセットを結合する](/ja/guides/join)
 - [ビルドとリリースの仕組みを知る](/ja/concepts/storage)

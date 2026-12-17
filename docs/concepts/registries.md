@@ -2,11 +2,11 @@
 title: Registries
 ---
 
-A registry resolves a package name and version to a release descriptor. A publisher can host the files on a static site and [register the release](/guides/registry) without moving the data.
+A registry resolves a dataset name and version to a release descriptor. A publisher can host the files on a static site and [register the release](/guides/registry) without moving the data.
 
 ## When do I need a registry?
 
-A local path or an HTTPS descriptor URL works directly. To share a name instead, give readers the publisher handle, package name and version. For example, `@example/coffee_shop@1.0.0` identifies version `1.0.0` of the package published by `@example` in the selected registry.
+A local path or an HTTPS descriptor URL works directly. To share a name instead, give readers the publisher handle, dataset name and version. For example, `@example/coffee_shop@1.0.0` identifies version `1.0.0` of the dataset published by `@example` in the selected registry.
 
 The official CLI uses [Queria](/integrations/queria) by default. Use [`--registry`](/reference/configuration) to choose another compatible registry, such as an internal catalog. Identical names in different registries can refer to different publishers.
 

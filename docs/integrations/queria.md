@@ -19,25 +19,25 @@ Deploy the contents of `site/` to that directory using your static host’s depl
 | Reader | URL |
 | --- | --- |
 | Browser | `https://example.org/coffee_shop/1.0.0/` |
-| FDL client | `https://example.org/coffee_shop/1.0.0/package/datapackage.json` |
+| FDL client | `https://example.org/coffee_shop/1.0.0/dataset/datapackage.json` |
 
 Open the site with the local preview stopped. Then, from a separate parent directory, check the release without Queria.
 
 ```sh
 fdl init report
 cd report
-fdl install https://example.org/coffee_shop/1.0.0/package/datapackage.json --as cafe
+fdl install https://example.org/coffee_shop/1.0.0/dataset/datapackage.json --as cafe
 fdl sql "SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC"
 ```
 
-Expect Latte (15) and Espresso (12). Check [range requests](/guides/share) and cross-origin access for external browser clients. Check the host’s file limits, including the query engine. If exporting with `--from`, use the original release URL instead. That site has no bundled package.
+Expect Latte (15) and Espresso (12). Check [range requests](/guides/share) and cross-origin access for external browser clients. Check the host’s file limits, including the query engine. If exporting with `--from`, use the original release URL instead. That site has no bundled dataset.
 
 ## Register the release
 
 Return to the publisher’s `coffee_shop/` project. Authenticate with Queria as a publisher authorized for `@example`. Review the release and its license before making it discoverable.
 
 ```sh
-fdl push @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/package/datapackage.json
+fdl push @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/dataset/datapackage.json
 ```
 
 This registers an already public release. Queria verifies the publisher’s authority, the public descriptor and its release references. It records the publisher ID, name, version, URL and descriptor SHA-256. The data files stay on your host. Registration neither uploads the site nor changes access permissions.

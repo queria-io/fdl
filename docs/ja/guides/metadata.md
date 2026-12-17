@@ -42,7 +42,7 @@ title: 表と列に説明を付ける
 
 ## 表ごとに YAML を書く
 
-パッケージの名前と概要、各表の入力ファイル、列名、型は `datapackage.json` に残します。上の例から表と列の表示名・説明を取り出し、`main/places.fdl.yml` に移します。
+データセットの名前と概要、各表の入力ファイル、列名、型は `datapackage.json` に残します。上の例から表と列の表示名・説明を取り出し、`main/places.fdl.yml` に移します。
 
 ```yaml
 name: places

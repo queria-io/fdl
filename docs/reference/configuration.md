@@ -6,7 +6,7 @@ title: Configuration
 
 ## Selecting a registry
 
-For a named package, use the first applicable setting. A registry URL is an HTTPS origin without credentials, path, query or fragment.
+For a named dataset, use the first applicable setting. A registry URL is an HTTPS origin without credentials, path, query or fragment.
 
 1. The command’s `--registry URL` option.
 2. A user setting for the exact handle, such as `@example`.

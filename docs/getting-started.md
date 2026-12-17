@@ -109,7 +109,7 @@ The viewer and all four tables are now in `site/`. The command creates local fil
 site/
 ├── index.html
 ├── assets/
-└── package/
+└── dataset/
     ├── datapackage.json
     └── tables/
 ```
@@ -118,7 +118,7 @@ Serve only the contents of `site/` over HTTP or HTTPS. Open the site and repeat 
 
 ## Next steps
 
-- [Register a published package by name](/guides/registry)
+- [Register a published dataset by name](/guides/registry)
 - [Build a table from your own CSV](/guides/csv)
 - [Use an existing dbt project](/guides/dbt)
 - [Build a site from a published release](/guides/site)

@@ -7,7 +7,7 @@ A finance team publishes monthly sales totals. Each reporting team chooses when 
 ## Pin the reporting period
 
 1. Restrict access to the descriptor, tables and statistics on the internal host. Check that a user without access cannot fetch a data file directly.
-2. Configure the [internal registry](/reference/configuration) for the finance team before using its package name. Confirm that the registry can verify the release.
+2. Configure the [internal registry](/reference/configuration) for the finance team before using its dataset name. Confirm that the registry can verify the release.
 3. Install the selected release in the reporting project and commit [the lockfile](/spec/lock) with the report SQL.
 
 ```sh

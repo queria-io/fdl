@@ -18,9 +18,9 @@ A [static database](/concepts/static-database) distributes data as files. Reader
 
 ## Share a sales table with FDL
 
-Write the SQL that joins orders to products once. `fdl build` saves the result as `main.sales` and packages it with the source tables and column descriptions in a versioned release.
+Write the SQL that joins orders to products once. `fdl build` saves the result as `main.sales` and bundles it with the source tables and column descriptions in a versioned release.
 
-Run `fdl export --site` to generate the viewer and package together. Readers can open the published page and use its SQL editor to rank drinks by units sold.
+Run `fdl export --site` to generate the viewer and dataset together. Readers can open the published page and use its SQL editor to rank drinks by units sold.
 
 ```sql
 SELECT product, units, revenue
@@ -30,11 +30,11 @@ ORDER BY units DESC
 
 In the [sample](/getting-started), Latte leads in revenue at $15, while Espresso leads in sales volume at four cups.
 
-Readers can also [install the same package](/guides/dependencies) in another project, join it to their own tables and keep using the original version to reproduce the analysis after new sales data arrives.
+Readers can also [install the same dataset](/guides/dependencies) in another project, join it to their own tables and keep using the original version to reproduce the analysis after new sales data arrives.
 
 ## Where to start
 
 - [Build a static site with sample data](/getting-started) or [use a dbt project](/guides/dbt).
 - [Describe tables and columns](/guides/metadata) and [share a release](/guides/share).
-- [Install and update a package](/guides/dependencies) or [join two packages](/guides/join).
+- [Install and update a dataset](/guides/dependencies) or [join two datasets](/guides/join).
 - [Learn how builds and releases work](/concepts/storage).

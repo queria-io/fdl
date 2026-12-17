@@ -9,7 +9,7 @@ title: Registry API
 レジストリで認証し、参照情報を送ります。公開者 ID はレジストリが割り当てます。
 
 ```text
-PUT /v1/packages/example/coffee_shop/versions/1.0.0 HTTP/1.1
+PUT /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
 Host: registry.example.org
 Authorization: Bearer <token>
 Content-Type: application/json
@@ -23,7 +23,7 @@ Content-Type: application/json
 ## GET
 
 ```text
-GET /v1/packages/example/coffee_shop/versions/1.0.0 HTTP/1.1
+GET /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
 Host: registry.example.org
 ```
 

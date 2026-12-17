@@ -42,7 +42,7 @@ Run `fdl build` and inspect `dist/datapackage.json`. The table still has the SQL
 
 ## Write one file per table
 
-Keep the package title, package description and resource declarations in `datapackage.json`. Move the table and field titles and descriptions from the example into `main/places.fdl.yml`. Keep the field names and types in the resource so the CSV remains readable on its own.
+Keep the dataset title, dataset description and resource declarations in `datapackage.json`. Move the table and field titles and descriptions from the example into `main/places.fdl.yml`. Keep the field names and types in the resource so the CSV remains readable on its own.
 
 ```yaml
 name: places
@@ -91,7 +91,7 @@ The body becomes `docs/main/places.md` in the release. The catalog uses the shor
 
 | Scope | What to record |
 | --- | --- |
-| Package | Give the dataset a title and a description. Credit contributors, identify sources and state the applicable licenses. |
+| Dataset | Give the dataset a title and a description. Credit contributors, identify sources and state the applicable licenses. |
 | Table | Explain what one row means. Record any sources and licenses specific to this table. |
 | Column | Document units, codes, missing values and safe joins in the field description. |
 | Keys | Declare a primary key only when it uniquely identifies each row. Use foreign keys for references to other tables. |

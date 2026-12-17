@@ -31,7 +31,7 @@ Keep `datapackage.json` and any `datapackage.lock` in version control. The lock 
 
 Read the example from the outside in.
 
-- [Data Package](https://datapackage.org/standard/data-package/) describes the whole package, including its name, version and list of resources.
+- [Data Package](https://datapackage.org/standard/data-package/) describes the whole dataset, including its name, version and list of resources.
 - Each entry in `resources` is a [Data Resource](https://datapackage.org/standard/data-resource/). Here it identifies the CSV for `main.places`.
 - The `schema` object inside that resource is a [Table Schema](https://datapackage.org/standard/table-schema/). It describes one table. Its `fields` array declares `postal_code` as a string so that `0012345` keeps its leading zeros. It can also describe constraints, primary keys and foreign keys.
 
@@ -39,7 +39,7 @@ Table Schema can stand alone. The Data Resource standard allows an inline object
 
 ## Names and versions
 
-Package names, dependency aliases, schemas and table components match `^[a-z_][a-z0-9_]*$`. A table has exactly two components. The version matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Labels compare exactly, so `1.0` and `1.0.0` differ.
+Dataset names, dependency aliases, schemas and table components match `^[a-z_][a-z0-9_]*$`. A table has exactly two components. The version matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Labels compare exactly, so `1.0` and `1.0.0` differ.
 
 ## Tables
 
@@ -93,7 +93,7 @@ JOIN main.products AS p ON p.product_id = o.product_id
 GROUP BY p.product
 ```
 
-During the build, FDL runs one read-only query per SQL file against the project’s CSV tables. It checks the result against the declared schema and packages the resulting table. Readers need neither the SQL source nor dbt.
+During the build, FDL runs one read-only query per SQL file against the project’s CSV tables. It checks the result against the declared schema and includes the resulting table in the release. Readers need neither the SQL source nor dbt.
 
 ## Optional table files
 
@@ -108,4 +108,4 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
 
 ## Build output
 
-`fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.
+`fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same dataset identity, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.

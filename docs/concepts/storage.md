@@ -2,7 +2,7 @@
 title: Builds and releases
 ---
 
-A project is where you edit data and models. A release is a fixed version of the package that readers can use independently. Both can use the same storage. What matters is which state the reader opens.
+A project is where you edit data and models. A release is a fixed version of the dataset that readers can use independently. Both can use the same storage. What matters is which state the reader opens.
 
 ## Build with DuckDB and DuckLake
 
@@ -16,8 +16,8 @@ The release starts at `datapackage.json`. It lists the tables and points to a sp
 
 Compatible, immutable Parquet files can be shared. When a file cannot represent the selected rows and columns correctly, FDL writes the affected data for the release. Keep all referenced files accessible for as long as you retain the release.
 
-## Pin a package version
+## Pin a dataset version
 
 An Iceberg snapshot covers one table. An FDL release fixes the set of tables, descriptions and [profiles](/reference/profiles) that belong together. When you install a release, [datapackage.lock](/spec/lock) records your selection. A new release changes the query result only after you [update the dependency](/guides/dependencies).
 
-See [storage and access](/reference/storage) for remote data and [the package format](/spec/) for the exact descriptor fields.
+See [storage and access](/reference/storage) for remote data and [the dataset release format](/spec/) for the exact descriptor fields.

@@ -31,7 +31,7 @@ fdl export --site
 site/
 ├── index.html
 ├── assets/
-└── package/
+└── dataset/
     ├── datapackage.json
     └── tables/
 ```
@@ -40,7 +40,7 @@ Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat 
 
 The export includes the viewer, its query engine and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
 
-To let other projects install the bundled package over HTTPS, set `--base-url` when exporting. [Register a published package by name](/guides/registry).
+To let other projects install the bundled dataset over HTTPS, set `--base-url` when exporting. [Register a published dataset by name](/guides/registry).
 
 ## Reuse a published release
 
@@ -50,12 +50,12 @@ For large datasets, [publish the release](/guides/share) first. Replace the exam
 fdl export --site --from https://data.example.org/coffee_shop/1.0.0/datapackage.json
 ```
 
-The site records the URL and descriptor digest instead of bundling `package/`. Readers need access to the original release. Keep its files available. The viewer rejects a changed descriptor and never switches to a newer version on its own.
+The site records the URL and descriptor digest instead of bundling `dataset/`. Readers need access to the original release. Keep its files available. The viewer rejects a changed descriptor and never switches to a newer version on its own.
 
 For cross-origin reads, allow the site origin to fetch the descriptor and all referenced files via CORS. Check [HTTP Range responses](/guides/share) on the data host. A query may still scan the entire table.
 
 ## What readers see
 
-Both views show the package name and version, table list, column types, sample rows and a read-only SQL editor. They show descriptions and [statistics](/reference/profiles) when the release provides them. Full-text search requires a compatible index for that release.
+Both views show the dataset name and version, table list, column types, sample rows and a read-only SQL editor. They show descriptions and [statistics](/reference/profiles) when the release provides them. Full-text search requires a compatible index for that release.
 
 Local preview can also query installed dependencies. Export includes only the selected release. To share a join, build its result as a table in the release. Local credentials, working files and SQL editor history stay on your machine.

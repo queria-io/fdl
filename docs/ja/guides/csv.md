@@ -19,9 +19,9 @@ places/
 └── .gitignore
 ```
 
-パッケージの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` と生成物の `dist/`、`site/` を Git の管理対象から除外します。
+データセットの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` と生成物の `dist/`、`site/` を Git の管理対象から除外します。
 
-[datapackage.json](/ja/reference/project) には、パッケージ名、初期バージョン、空のリソース一覧が入ります。
+[datapackage.json](/ja/reference/project) には、データセット名、初期バージョン、空のリソース一覧が入ります。
 
 ```json
 {
@@ -31,7 +31,7 @@ places/
 }
 ```
 
-既存のディレクトリで始める場合は、その中で [`fdl init`](/ja/reference/cli#fdl-init) を引数なしで実行します。ディレクトリ名がパッケージ名になります。次の手順の `cd places` は省略してください。
+既存のディレクトリで始める場合は、その中で [`fdl init`](/ja/reference/cli#fdl-init) を引数なしで実行します。ディレクトリ名がデータセット名になります。次の手順の `cd places` は省略してください。
 
 ## 表を追加する
 
@@ -73,7 +73,7 @@ West
 
 ## 次のステップ
 
-手元の `dist/` に配布用のパッケージができました。CSV を編集したら、もう一度 `fdl build` を実行すると変更が反映されます。
+手元の `dist/` に配布用のデータセットができました。CSV を編集したら、もう一度 `fdl build` を実行すると変更が反映されます。
 
 - [表と列に説明を付ける](/ja/guides/metadata)
 - [リリースを配布する](/ja/guides/share)

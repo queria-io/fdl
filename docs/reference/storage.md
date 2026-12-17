@@ -19,7 +19,7 @@ Release `1.0.0` returns East and West. Release `1.0.1` returns East. The selecte
 
 ## Choose an output format
 
-Use your query tool to export the result as CSV for a spreadsheet, JSON for an application or Parquet for analysis. Export the selected rows and columns from the same release. An export does not create another package version. Record the release and query alongside it if you need to reproduce the result.
+Use your query tool to export the result as CSV for a spreadsheet, JSON for an application or Parquet for analysis. Export the selected rows and columns from the same release. An export does not create another dataset version. Record the release and query alongside it if you need to reproduce the result.
 
 Read postal codes as text when reopening a CSV export to preserve the leading zeros.
 
@@ -57,7 +57,7 @@ See [builds and releases](/concepts/storage) for how DuckLake tables become Iceb
 
 Reuse immutable Parquet files only when column IDs, types, defaults, permissions and row visibility agree. Materialize inline rows and translate deletes or rewrite affected files. Reject publication if the Iceberg result differs. Protect every retained release from cleanup in both systems.
 
-Check access using the recipient’s permissions. Keep credentials outside the package. Offline use requires all referenced files and metadata to be available locally.
+Check access using the recipient’s permissions. Keep credentials outside the dataset. Offline use requires all referenced files and metadata to be available locally.
 
 ## Using an Iceberg REST catalog
 

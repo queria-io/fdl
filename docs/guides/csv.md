@@ -19,9 +19,9 @@ places/
 └── .gitignore
 ```
 
-Describe the package in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and generated files in `dist/` and `site/` from Git.
+Describe the dataset in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and generated files in `dist/` and `site/` from Git.
 
-[datapackage.json](/reference/project) contains the package name, the initial version and an empty list of resources.
+[datapackage.json](/reference/project) contains the dataset name, the initial version and an empty list of resources.
 
 ```json
 {
@@ -31,7 +31,7 @@ Describe the package in `README.md`. The `.gitignore` file excludes the working 
 }
 ```
 
-To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments. FDL uses the directory name as the package name. Skip `cd places` in the next step.
+To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments. FDL uses the directory name as the dataset name. Skip `cd places` in the next step.
 
 ## Add a table
 
@@ -73,7 +73,7 @@ West
 
 ## What to do next
 
-The local package is in `dist/`. If you edit the CSV, run `fdl build` again to see the changes.
+The local dataset is in `dist/`. If you edit the CSV, run `fdl build` again to see the changes.
 
 - [Describe the table and its columns](/guides/metadata).
 - [Share the release](/guides/share).

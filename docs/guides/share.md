@@ -11,7 +11,7 @@ Start in the `places/` directory from [Build a table from CSV](/guides/csv). Sto
 fdl push ../releases/places
 ```
 
-FDL appends the version of the built package to the destination. You can rebuild `dist/` while readers continue to use the saved release.
+FDL appends the version of the built dataset to the destination. You can rebuild `dist/` while readers continue to use the saved release.
 
 ```text
 ../releases/places/1.0.0/

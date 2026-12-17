@@ -19,25 +19,25 @@ fdl export --site --base-url https://example.org/coffee_shop/1.0.0/
 | 利用方法 | URL |
 | --- | --- |
 | ブラウザーで閲覧 | `https://example.org/coffee_shop/1.0.0/` |
-| FDL から接続 | `https://example.org/coffee_shop/1.0.0/package/datapackage.json` |
+| FDL から接続 | `https://example.org/coffee_shop/1.0.0/dataset/datapackage.json` |
 
 手元のプレビューを停止してサイトを開きます。次に、別の作業場所で Queria を経由せずにリリースを確認します。
 
 ```sh
 fdl init report
 cd report
-fdl install https://example.org/coffee_shop/1.0.0/package/datapackage.json --as cafe
+fdl install https://example.org/coffee_shop/1.0.0/dataset/datapackage.json --as cafe
 fdl sql "SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC"
 ```
 
-Latte（15）と Espresso（12）が返ります。[部分取得の応答](/ja/guides/share)と、外部のブラウザーから利用する場合の CORS 設定も確認します。配信先のファイルサイズ制限には SQL の実行に必要なファイルも含めてください。`--from` でサイトを出力した場合はパッケージが同梱されないため、元のリリースの URL を使います。
+Latte（15）と Espresso（12）が返ります。[部分取得の応答](/ja/guides/share)と、外部のブラウザーから利用する場合の CORS 設定も確認します。配信先のファイルサイズ制限には SQL の実行に必要なファイルも含めてください。`--from` でサイトを出力した場合はデータセットが同梱されないため、元のリリースの URL を使います。
 
 ## リリースを登録する
 
 公開者の `coffee_shop/` に戻ります。Queria で `@example` の登録権限を持つアカウントで認証し、検索できる状態にする前に公開内容とライセンスを確認します。
 
 ```sh
-fdl push @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/package/datapackage.json
+fdl push @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/dataset/datapackage.json
 ```
 
 Queria は公開者の権限、公開済みの目録とその参照先を検証し、公開者 ID、名前、バージョン、URL、目録の SHA-256 を記録します。データファイルは自分のサイトに残ります。サイトのアップロードやアクセス権の変更は行いません。

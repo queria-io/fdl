@@ -1,12 +1,12 @@
 ---
-title: Register a package by name
+title: Register a dataset by name
 ---
 
 A [registry](/concepts/registries) lets readers use a name instead of a URL. You can skip registration if you only share files or URLs.
 
 ## Check the published release
 
-[Publish the release](/guides/share) at a permanent HTTPS URL. For a [static site](/guides/site), export with the final `--base-url` and use the descriptor under `package/`. Verify that a reader can open it without your credentials.
+[Publish the release](/guides/share) at a permanent HTTPS URL. For a [static site](/guides/site), export with the final `--base-url` and use the descriptor under `dataset/`. Verify that a reader can open it without your credentials.
 
 ## Register the URL
 

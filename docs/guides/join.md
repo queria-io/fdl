@@ -1,8 +1,8 @@
 ---
-title: Join packages
+title: Join datasets
 ---
 
-Start in `report/` with `geo` pinned to `1.0.0` at the end of [the dependency guide](/guides/dependencies). A second package records deliveries by town.
+Start in `report/` with `geo` pinned to `1.0.0` at the end of [the dependency guide](/guides/dependencies). A second dataset records deliveries by town.
 
 ```sh
 cd ..
@@ -15,7 +15,7 @@ cd ../report
 fdl install ../deliveries/dist/datapackage.json --as orders
 ```
 
-Each alias selects a package. Join on the town name, which is unique in this example. Joining on a shared postal code would count some deliveries twice.
+Each alias selects a dataset. Join on the town name, which is unique in this example. Joining on a shared postal code would count some deliveries twice.
 
 ```sh
 fdl sql "SELECT p.postal_code, sum(d.items) AS items

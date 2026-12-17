@@ -3,7 +3,7 @@ import { defineConfig } from "blume";
 export default defineConfig({
   title: "FDL",
   logo: { text: "❄️ FDL" },
-  description: "Build, share and query versioned data packages with FDL",
+  description: "Build, share and query versioned datasets with FDL",
   theme: {
     accent: "#673ab7",
   },
@@ -26,6 +26,8 @@ export default defineConfig({
     },
   },
   redirects: [
+    { from: "/concepts/packages", to: "/concepts/datasets" },
+    { from: "/ja/concepts/packages", to: "/ja/concepts/datasets" },
     { from: "/guides/queria", to: "/integrations/queria" },
     { from: "/ja/guides/queria", to: "/ja/integrations/queria" },
     { from: "/cli", to: "/reference/cli" },

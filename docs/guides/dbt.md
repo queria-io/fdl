@@ -2,7 +2,7 @@
 title: Build tables with dbt
 ---
 
-Use an existing dbt project to build the tables in a release. Keep your SQL, macros, sources and tests in dbt. FDL manages the working database and packages the selected results as Iceberg tables. Only authors running dbt models need a dbt environment.
+Use an existing dbt project to build the tables in a release. Keep your SQL, macros, sources and tests in dbt. FDL manages the working database and prepares the selected results as Iceberg tables. Only authors running dbt models need a dbt environment.
 
 ## Build an existing model
 
@@ -29,16 +29,16 @@ fdl build --dbt --select +town_counts --table main.town_counts
 fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"
 ```
 
-The query returns `2`. The leading `+` includes upstream models in the build. Only `main.town_counts` enters the package. This example uses the `main` schema and the model name as the relation name. If dbt assigns an alias or custom schema, pass the resulting relation name to `--table`.
+The query returns `2`. The leading `+` includes upstream models in the build. Only `main.town_counts` enters the dataset. This example uses the `main` schema and the model name as the relation name. If dbt assigns an alias or custom schema, pass the resulting relation name to `--table`.
 
-When rebuilding part of a package, keep unselected tables from the last successful build. On the first build, include all required outputs. Never reuse an older result for a selected model that failed.
+When rebuilding part of a dataset, keep unselected tables from the last successful build. On the first build, include all required outputs. Never reuse an older result for a selected model that failed.
 
 ## Update and verify
 
 - FDL supplies a local DuckLake target to dbt-duckdb. Keep credentials for external sources in the project environment. dbt-duckdb opens the working catalog directly. FDL starts no catalog server, even temporarily.
 - Use dbt’s incremental models and keys to define how to update rows. Selection controls which models run. It does not identify which source records changed. Use `--full-refresh` to rebuild selected incremental models from scratch.
 - FDL reads the current run’s manifest and results to resolve names, dependencies and [descriptions](/guides/metadata). It checks actual column types against the output. Views used as release tables are evaluated at build time. Ephemeral models can supply inputs. They have no standalone table to export.
-- If a required model or test fails, FDL exits with an error and preserves the previous successful package. Correct the input and rerun the build. Verify the results before [sharing the release](/guides/share).
+- If a required model or test fails, FDL exits with an error and preserves the previous successful dataset. Correct the input and rerun the build. Verify the results before [sharing the release](/guides/share).
 
 ## Where dbt writes
 
