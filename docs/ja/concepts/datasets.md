@@ -4,7 +4,7 @@ title: データセット
 
 データセットは、関連する表とその説明を一つの名前でまとめたものです。例えば `coffee_shop` には、顧客、商品、注文、売上の 4 つの表があります。利用者はデータセットを一度インストールすれば、すべての表を SQL で参照できます。
 
-作成者はプロジェクトで表を作り、配布するときにデータと説明をパッケージ化します。FDL は目録に [Data Package 2.0](https://datapackage.org/standard/data-package/) 規格を使います。特定のバージョンのデータセットを配布したものを[リリース](/ja/concepts/versioning)と呼びます。
+作成者はプロジェクトで表を作り、配布するときにデータと説明をパッケージ化します。FDL は目録に [Data Package 2.0](/ja/concepts/standards) 規格を使います。特定のバージョンのデータセットを配布したものを[リリース](/ja/concepts/versioning)と呼びます。
 
 ## どちらの datapackage.json を編集する？
 

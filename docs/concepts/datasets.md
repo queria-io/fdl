@@ -4,7 +4,7 @@ title: Datasets
 
 A dataset groups related tables and their descriptions under one name. For example, `coffee_shop` contains customers, products, orders and sales. Install the dataset once to query all four tables with SQL.
 
-Authors build tables in a project and package the data and descriptions for distribution. FDL uses the [Data Package 2.0](https://datapackage.org/standard/data-package/) standard for the descriptor. A [release](/concepts/versioning) is a specific version of a dataset made available to readers.
+Authors build tables in a project and package the data and descriptions for distribution. FDL uses the [Data Package 2.0](/concepts/standards) standard for the descriptor. A [release](/concepts/versioning) is a specific version of a dataset made available to readers.
 
 ## Which datapackage.json do I edit?
 
