@@ -22,6 +22,12 @@ Select a table to see its qualified name, description and columns in schema orde
 
 Show [statistics and sample rows](/reference/profiles) only for the selected release. Label estimates and distinguish missing counts from zero. If a profile is missing, omit the unavailable information. Never start a full scan just to fill a gap. Filtering table names does not search the contents of rows.
 
+## Browse rows without SQL
+
+The catalog includes the FDL.js reader. Open a table, choose columns, filter rows and page through the results. These operations and table CSV downloads work without loading the SQL engine.
+
+Some filters require scanning the entire table even if few rows match. Use the SQL editor to sort the full table or join multiple tables.
+
 ## Query the release
 
 Open the SQL editor to load the browser query engine. No separate DuckDB installation, FDL extension or server-side SQL endpoint is required. Run a single read-only query against tables in the catalog. Use `schema.table` for the release and `alias.schema.table` for a dependency in local preview.

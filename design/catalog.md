@@ -1,6 +1,16 @@
-# Browser SQL for the dataset catalog
+# Catalog reads and browser SQL
 
 [日本語](catalog.ja.md) · [Catalog requirements](../docs/reference/catalog.md) · [Release contract](../docs/spec/index.md)
+
+## Decision · use FDL.js for catalog reads
+
+Bundle the FDL.js reader in both preview and static sites. The UI gets table definitions, profiles and rows through the same reader available to independent web apps. Keep UI state and the SQL editor outside the library.
+
+1. On first load, FDL.js validates `datapackage.json` and pins the release. Fetch profiles and samples only for requested tables.
+2. Load the Iceberg and Parquet reader when actual rows are requested. Use it for column selection, filters, paging and table CSV downloads. Use SQL for global ordering and aggregation. Never present sorting a single page as a global sort.
+3. Give the SQL editor verified table names and Iceberg metadata references from that same release. The engine scans the tables directly. Do not materialize all rows in FDL.js or require an Icebird bridge for SQL.
+
+The current `@queria-io/fdl` reader uses DuckLake's `tables.json` and Parquet. Reading the new release format requires Data Package and Iceberg support. Evaluate Icebird's public API and the existing hyparquet reader against deletes and schema evolution before choosing how to combine them.
 
 ## Recommendation pending validation
 
@@ -33,5 +43,7 @@ Local Chromium experiments on 2026-12-17 used test tables, not an exported FDL s
 | C04 | Change a pinned descriptor, break a manifest, deny CORS, ignore Range, or serve an old profile | No version drift, fabricated statistics or silent repeated full downloads. Report affected reads. |
 | C05 | Try writes, multiple statements, external reads, escaping redirects and SQL in metadata | No mutation, unauthorized request or automatic execution. Inspect the network log. |
 | C06 | Cancel a large query, switch releases and retry across Chromium, Firefox and WebKit | Responsive catalog, no stale results, measured resource costs. |
+| C07 | Block SQL assets and select columns, filter, page and export CSV in both viewers | No SQL fetch. Results match the pinned release. Check page boundaries for omissions and duplicates using a stable test order. |
+| C08 | Measure initial load, row browsing and first SQL use separately | No row reader or SQL code fetched on first load. Record total exported bytes separately from bytes transferred at each step. |
 
 These tests are pending. Recheck relative paths, extension distribution and integrity enforcement on the selected build before shipping.
