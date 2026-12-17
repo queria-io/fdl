@@ -4,44 +4,27 @@ title: FDL · Frozen Data Lake
 
 FDL (Frozen Data Lake) helps you build and version datasets and share them as [static databases](/concepts/static-database).
 
-## Background
+Share the database itself so readers can query tables by name with SQL. You only need a place to host the files. Readers run their own queries, so you don’t have to operate a query server.
 
-You can distribute files, offer an API, or let readers connect directly to a database. Each approach affects which queries readers can run and what infrastructure you need to operate.
+## What you can do with FDL
 
-## Problems
+- Build tables from [CSV files](/guides/csv) or [dbt models](/guides/dbt) and [document tables and columns](/guides/metadata).
+- Distribute related tables as [one dataset](/concepts/datasets) and reproduce an analysis with [the same version](/guides/dependencies).
+- Publish a [static site with a built-in viewer](/guides/site) or open the dataset directly in [DuckDB](/integrations/duckdb).
 
-### Sharing files
+## Open the example in your browser
 
-- When importing CSV files, clients specify column types, date formats, and how to distinguish empty strings from `NULL`.
-- When a table spans multiple files, clients have to select the right files and register them as a single table for SQL queries.
-- Overwriting files one table at a time can expose a mix of old and new data during an update. To reproduce an analysis, clients also have to track which versions of the tables they used together.
+After [installing FDL](/getting-started), build the sample dataset and start the preview.
 
-### Sharing data through an API
+```sh
+fdl init --example
+cd coffee_shop
+fdl build
+fdl preview
+```
 
-- If the API lacks a filter, the publisher has to add a parameter or clients have to fetch extra rows and filter them locally.
-- To join data from several paginated endpoints, clients have to handle pagination and retry failed requests.
-- To keep response times predictable during traffic spikes, the publisher monitors database load and manages caching and rate limits.
+Open the URL printed by the CLI to browse tables and run SQL in your browser.
 
-### Direct database connections
+[Getting Started](/getting-started) walks you through calculating sales and exporting the same viewer as a static site.
 
-Readers can write their own SQL against the tables you share. Your database executes their queries.
-
-- You have to authenticate readers and manage permissions for tables and columns.
-- Once the database reaches its connection limit, new clients cannot connect.
-- Large joins and aggregations can slow down other workloads. You may need to monitor resource use, set query timeouts, or run a separate analytics environment.
-
-## Solution
-
-FDL lets you share the database itself. You build named tables with typed columns from CSV files or SQL models and version related tables together as one dataset.
-
-FDL uses a [static database](/concepts/static-database) to separate file delivery from query execution. You put the files in a shared folder or object storage. Readers run SQL in their browsers or local DuckDB sessions.
-
-Readers choose a version and join or aggregate tables by name without tracking individual files. They can change filters without asking you to extend an API, and their queries place no load on your source database.
-
-## Getting Started
-
-- [Build a static site with sample data](/getting-started) or [use a dbt project](/guides/dbt).
-- [Describe tables and columns](/guides/metadata) and [share a release](/guides/share).
-- [Install and update a dataset](/guides/dependencies) or [join two datasets](/guides/join).
-- [Learn how builds and releases work](/concepts/storage).
-- [Open a dataset directly in DuckDB](/integrations/duckdb).
+See [Why FDL?](/why-fdl) to compare FDL with sharing files, offering an API, or granting direct database access.
