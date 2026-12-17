@@ -53,7 +53,7 @@ The relative path `tables/main/places/metadata/00001.metadata.json` in a descrip
 
 Publish one authoritative reference per table. Pin the tables, descriptions and [profiles](/reference/profiles) together. Readers must never choose between a working catalog and a published copy, or discover rows by listing all the Parquet files in a directory. A listing can include replaced files and miss deletions.
 
-FDL uses DuckDB to build and update tables in DuckLake. A release fixes one DuckLake snapshot and publishes the resulting tables as Apache Iceberg. Readers open `datapackage.json` and never need the working catalog.
+See [builds and releases](/concepts/storage) for how DuckLake tables become Iceberg tables.
 
 Reuse immutable Parquet files only when column IDs, types, defaults, permissions and row visibility agree. Materialize inline rows and translate deletes or rewrite affected files. Reject publication if the Iceberg result differs. Protect every retained release from cleanup in both systems.
 

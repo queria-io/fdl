@@ -2,9 +2,17 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL turns data files into a static database. Give each table a name and share a versioned package. Readers run SQL locally without a database server.
+FDL turns data files and SQL models into a static database you can share. Readers query tables by name without running a database server.
 
-For example, an author gives `data/places.csv` the table name `main.places`. A reader [installs the package as geo](/guides/dependencies) and looks up a postal code.
+## How FDL works
+
+1. Give each table a name and define its columns. Build from a CSV or use your existing dbt models.
+2. Package the tables and their descriptions together, assign a version and share the files through a local folder or object storage.
+3. Install a version under a name you choose. Run SQL locally and decide when to update.
+
+## Query a table by name
+
+Suppose you install a town directory as `geo`. To look up a postal code, query the `places` table in the `main` schema.
 
 ```sql
 SELECT town
@@ -13,21 +21,11 @@ WHERE postal_code = '0012345'
 ORDER BY town
 ```
 
-The author handles the CSV delimiter, header and column types when preparing the table. As long as the table name and columns stay the same, the query works even if the author moves the source file or changes its delimiter. Readers decide when to update.
+In the example, version `1.0.0` returns East and West. The author corrects West’s postal code in `1.0.1`. The same query still returns both towns until you update. You never need the original CSV path or delimiter.
 
 ## Where to start
 
-- [Build your first package](/getting-started) from a CSV and check the result locally.
-- [Build tables with dbt](/guides/dbt) using existing models and tests.
-- [Describe your tables](/guides/metadata), [read a profile](/reference/profiles) and [export query results](/reference/storage).
-- [Share a release](/guides/share) with a colleague or serve it over HTTP.
-- [Install a dependency](/guides/dependencies) and decide when to accept corrections.
-- [Join two packages](/guides/join) using local names.
-
-## What travels with the data
-
-FDL uses DuckDB to build and update tables in DuckLake. A release fixes one DuckLake snapshot and publishes the resulting tables as Apache Iceberg. Readers open `datapackage.json` and never need the working catalog.
-
-A project contains your inputs and build instructions. A build can write data directly to a [remote store](/reference/storage) or produce a local package in `dist/`. Its descriptor lists the tables and files that belong together. Sharing a particular version makes it a release. Editing the project leaves existing releases intact.
-
-Look up [commands](/reference/cli) and [datapackage.json](/reference/project). For other tools that read or write FDL packages, see the [package format](/spec/) and [lock file](/spec/lock).
+- [Build your first package from a CSV](/getting-started) or [use a dbt project](/guides/dbt).
+- [Describe tables and columns](/guides/metadata) and [share a release](/guides/share).
+- [Install and update a package](/guides/dependencies) or [join two packages](/guides/join).
+- [Learn how builds and releases work](/concepts/storage).
