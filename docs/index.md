@@ -24,7 +24,7 @@ Version `1.0.0` returns `12`. The author publishes version `1.0.1` with 8 pens i
 
 ## Where to start
 
-- [Build your first package from a CSV](/getting-started) or [use a dbt project](/guides/dbt).
+- [Build a static site with sample data](/getting-started) or [use a dbt project](/guides/dbt).
 - [Describe tables and columns](/guides/metadata) and [share a release](/guides/share).
 - [Install and update a package](/guides/dependencies) or [join two packages](/guides/join).
 - [Learn how builds and releases work](/concepts/storage).

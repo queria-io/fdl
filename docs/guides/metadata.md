@@ -2,7 +2,7 @@
 title: Describe tables and columns
 ---
 
-In [Getting started](/getting-started), two towns share one postal code. A reader who joins on that code might accidentally count deliveries twice. Put this warning next to the column so it travels with the data.
+In [Build a table from CSV](/guides/csv), two towns share one postal code. A reader who joins on that code might accidentally count deliveries twice. Put this warning next to the column so it travels with the data.
 
 ## Edit datapackage.json
 

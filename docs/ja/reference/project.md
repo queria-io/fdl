@@ -2,7 +2,7 @@
 title: datapackage.json
 ---
 
-ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[はじめての FDL](/ja/getting-started) で CSV を追加すると、次の内容になります。
+ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV から表を作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
 
 ```json
 {
@@ -43,7 +43,7 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## 表
 
-表ごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。`format` は `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。
+表ごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。
 
 | 型 | 値 |
 | --- | --- |
@@ -53,6 +53,47 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 | `boolean` | 真偽値 |
 
 引用符のない空欄は null、引用符で囲んだ空欄は空文字列です。変換エラーにはファイル、行、列が表示されます。該当する値か宣言した型を修正して再ビルドしてください。
+
+## SQL モデル
+
+[サンプル](/ja/getting-started) の `main.sales` は `type: table`、`format: sql`、`path: models/sales.sql` として登録します。`schema.fields` には `product`（string）、`units`（integer）、`revenue`（integer）をこの順で定義します。
+
+`data/customers.csv`
+
+```csv
+customer_id,name
+1,Alex
+2,Sam
+```
+
+`data/products.csv`
+
+```csv
+product_id,product,price
+1,Latte,5
+2,Espresso,3
+```
+
+`data/orders.csv`
+
+```csv
+order_id,customer_id,product_id,quantity
+1,1,1,2
+2,2,2,4
+3,2,1,1
+```
+
+`models/sales.sql`
+
+```sql
+SELECT p.product, SUM(o.quantity) AS units,
+       SUM(o.quantity * p.price) AS revenue
+FROM main.orders AS o
+JOIN main.products AS p ON p.product_id = o.product_id
+GROUP BY p.product
+```
+
+ビルド時に FDL はプロジェクト内の CSV の表を対象に、SQL ファイルごとに読み取り専用のクエリを一つ実行します。結果を宣言したスキーマと照合し、表として配布します。利用者に SQL ファイルや dbt は不要です。
 
 ## 表ごとのファイルの記述ルール
 

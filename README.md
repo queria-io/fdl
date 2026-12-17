@@ -26,6 +26,18 @@ irm https://fdl.queria.io/install.ps1 | iex
 
 Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Getting started](docs/getting-started.md).
 
+## Try the coffee shop example
+
+```sh
+fdl init --example
+cd coffee_shop
+fdl build
+fdl sql "SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC"
+fdl preview
+```
+
+Stop the preview with Ctrl+C, then run `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.md) for the expected results.
+
 ## Build a package
 
 `fdl init inventory` creates an `inventory/` directory with `datapackage.json`, `README.md` and `.gitignore`. To start inside an existing directory, run [`fdl init`](docs/reference/cli.md#fdl-init) there and skip the directory change.

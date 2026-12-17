@@ -42,6 +42,10 @@ An invalid package name or an existing `datapackage.json` stops initialization b
 
 The initial `"resources": []` is a working state for an empty project. You can install and query dependencies immediately. Add at least one resource before building a [Data Package](/spec/).
 
+### Sample project
+
+`fdl init --example` creates [coffee_shop/](/getting-started) at version `1.0.0` with three CSV tables and the `main.sales` SQL model already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
+
 ## fdl add
 
 `fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`

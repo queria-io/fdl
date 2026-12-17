@@ -24,7 +24,7 @@ WHERE item = 'pen'
 
 ## 目的から探す
 
-- [CSV から初めてのパッケージを作る](/ja/getting-started) · [dbt で表を作る](/ja/guides/dbt)
+- [サンプルデータで静的サイトを作る](/ja/getting-started) · [dbt で表を作る](/ja/guides/dbt)
 - [表と列に説明を付ける](/ja/guides/metadata) · [リリースを配布する](/ja/guides/share)
 - [パッケージをインストール・更新する](/ja/guides/dependencies) · [パッケージを結合する](/ja/guides/join)
 - [ビルドとリリースの仕組みを知る](/ja/concepts/storage)

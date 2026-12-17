@@ -3,7 +3,7 @@ title: Share a release
 description: Save a versioned release and serve its files over HTTP.
 ---
 
-Start in the `places/` directory from [Getting started](/getting-started). Stop the preview with Ctrl+C if it is running.
+Start in the `places/` directory from [Build a table from CSV](/guides/csv). Stop the preview with Ctrl+C if it is running.
 
 ## Save a version
 

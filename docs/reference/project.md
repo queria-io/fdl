@@ -2,7 +2,7 @@
 title: datapackage.json
 ---
 
-The project root contains `datapackage.json`. You can [write it by hand or generate it](/guides/metadata). The following example is the result of adding the CSV in [Getting started](/getting-started).
+The project root contains `datapackage.json`. You can [write it by hand or generate it](/guides/metadata). The following example is the result of adding the CSV in [Build a table from CSV](/guides/csv).
 
 ```json
 {
@@ -43,7 +43,7 @@ Package names, dependency aliases, schemas and table components match `^[a-z_][a
 
 ## Tables
 
-Each table occupies one entry in `resources`. Resolve `path` relative to this file. Set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names.
+Each table occupies one entry in `resources`. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names.
 
 | Type | Value |
 | --- | --- |
@@ -53,6 +53,47 @@ Each table occupies one entry in `resources`. Resolve `path` relative to this fi
 | `boolean` | True or false |
 
 An unquoted empty field is null. A quoted empty field is an empty string. Conversion errors identify the file, row and column. Correct the value or change its declared type before rebuilding.
+
+## SQL models
+
+The [sample project](/getting-started) declares `main.sales` with `type: table`, `format: sql` and `path: models/sales.sql`. Its `schema.fields` lists `product` (string), `units` (integer) and `revenue` (integer) in that order.
+
+`data/customers.csv`
+
+```csv
+customer_id,name
+1,Alex
+2,Sam
+```
+
+`data/products.csv`
+
+```csv
+product_id,product,price
+1,Latte,5
+2,Espresso,3
+```
+
+`data/orders.csv`
+
+```csv
+order_id,customer_id,product_id,quantity
+1,1,1,2
+2,2,2,4
+3,2,1,1
+```
+
+`models/sales.sql`
+
+```sql
+SELECT p.product, SUM(o.quantity) AS units,
+       SUM(o.quantity * p.price) AS revenue
+FROM main.orders AS o
+JOIN main.products AS p ON p.product_id = o.product_id
+GROUP BY p.product
+```
+
+During the build, FDL runs one read-only query per SQL file against the project’s CSV tables. It checks the result against the declared schema and packages the resulting table. Readers need neither the SQL source nor dbt.
 
 ## Optional table files
 

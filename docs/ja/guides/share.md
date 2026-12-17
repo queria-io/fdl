@@ -3,7 +3,7 @@ title: リリースを配布する
 description: リリースをバージョンごとに保存し、HTTP で配布します。
 ---
 
-[はじめての FDL](/ja/getting-started) で作った `places/` ディレクトリで作業します。プレビューが起動中なら Ctrl+C で終了します。
+[CSV から表を作る](/ja/guides/csv) で作った `places/` ディレクトリで作業します。プレビューが起動中なら Ctrl+C で終了します。
 
 ## バージョンごとに保存する
 

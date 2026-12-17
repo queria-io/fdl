@@ -6,22 +6,20 @@ Share a URL where readers can browse tables and run SQL without installing FDL. 
 
 ## Check the viewer locally
 
-From the [places project](/getting-started), run:
+From the [coffee_shop project](/getting-started), run:
 
 ```sh
 fdl build
 fdl preview
 ```
 
-Open the printed URL. Select `main.places` to inspect the columns and sample rows. Run this query in the SQL editor.
+Open the printed URL. Select `main.sales` to inspect the columns and sample rows. Run this query in the SQL editor.
 
 ```sql
-SELECT town FROM main.places
-WHERE postal_code = '0012345'
-ORDER BY town
+SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
 ```
 
-Version `1.0.0` returns East and West. Stop the preview with Ctrl+C.
+Version `1.0.0` returns Latte and Espresso. Stop the preview with Ctrl+C.
 
 ## Export the page and data together
 
@@ -38,7 +36,7 @@ site/
     └── tables/
 ```
 
-Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat the query. The same two towns should appear with the preview stopped. Relative links also work under a path such as `/places/1.0.0/`.
+Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat the query. The same two products should appear with the preview stopped. Relative links also work under a path such as `/coffee_shop/1.0.0/`.
 
 The export includes the viewer, its query engine and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
 
@@ -47,7 +45,7 @@ The export includes the viewer, its query engine and the complete local release.
 For large datasets, [publish the release](/guides/share) first. Replace the example URL with its versioned descriptor.
 
 ```sh
-fdl export --site --from https://data.example.org/places/1.0.0/datapackage.json
+fdl export --site --from https://data.example.org/coffee_shop/1.0.0/datapackage.json
 ```
 
 The site records the URL and descriptor digest instead of bundling `package/`. Readers need access to the original release. Keep its files available. The viewer rejects a changed descriptor and never switches to a newer version on its own.

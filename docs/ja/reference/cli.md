@@ -42,6 +42,10 @@ fdl self update 1.2.0
 
 初期状態の `"resources": []` は作業中の空のプロジェクトを表します。依存先のインストールと検索はすぐにできます。[Data Package](/ja/spec/) をビルドするにはリソースを 1 件以上追加します。
 
+### サンプルプロジェクト
+
+`fdl init --example` はバージョン `1.0.0` の [coffee_shop/](/ja/getting-started) を作ります。CSV の表 3 件と SQL モデル `main.sales` は登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
+
 ## fdl add
 
 `fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`

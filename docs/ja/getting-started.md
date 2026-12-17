@@ -2,7 +2,7 @@
 title: はじめての FDL
 ---
 
-CSV から町名の表を作り、郵便番号を指定して SQL で検索します。用意するのは FDL のコマンドラインツールだけです。アカウント登録も、Python、Rust、データベースサーバーのインストールも不要です。
+コーヒーショップの売上を SQL で確認し、ブラウザーで検索できる静的サイトを作ります。サンプルデータは FDL に付属しています。アカウント登録も、Python、Rust、データベースサーバーのインストールも不要です。
 
 ## FDL をインストールする
 
@@ -42,91 +42,82 @@ fdl --version
 
 公式インストーラーで導入した CLI は [`fdl self update`](/ja/reference/cli#fdl-self-update) で更新できます。Homebrew で導入した場合は `brew upgrade fdl` を使います。
 
-## プロジェクトを作る
+## サンプルを作る
 
 ```sh
-fdl init places
+fdl init --example
+cd coffee_shop
 ```
 
-FDL は新しいディレクトリに次の 3 ファイルを作ります。
+すでに `coffee_shop/` がある場合は、別の場所で実行してください。次のファイルが作られます。
 
 ```text
-places/
+coffee_shop/
 ├── datapackage.json
 ├── README.md
-└── .gitignore
+├── .gitignore
+├── data/
+│   ├── customers.csv
+│   ├── products.csv
+│   └── orders.csv
+└── models/
+    └── sales.sql
 ```
 
-パッケージの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` と生成物の `dist/`、`site/` を Git の管理対象から除外します。
+[datapackage.json](/ja/reference/project) には、CSV の表が 3 件と SQL モデルが 1 件登録されています。`models/sales.sql` は注文と商品を結合し、商品ごとの販売数と売上を集計します。
 
-[datapackage.json](/ja/reference/project) には、パッケージ名、初期バージョン、空のリソース一覧が入ります。
-
-```json
-{
-  "name": "places",
-  "version": "1.0.0",
-  "resources": []
-}
-```
-
-既存のディレクトリで始める場合は、その中で [`fdl init`](/ja/reference/cli#fdl-init) を引数なしで実行します。ディレクトリ名がパッケージ名になります。次の手順の `cd places` は省略してください。
-
-## 表を追加する
-
-プロジェクトに移動し、CSV を置くためのディレクトリを作ります。
-
-```sh
-cd places
-mkdir data
-```
-
-テキストエディターで次の 3 行を `data/places.csv` に保存します。
-
-```csv
-postal_code,town
-0012345,East
-0012345,West
-```
-
-表に `main.places` という名前を付けます。郵便番号の先頭のゼロを残すため、型に `string` を指定します。
-
-```sh
-fdl add data/places.csv --table main.places --type postal_code=string
-```
-
-## ビルドして検索する
+## 売上が多い商品を調べる
 
 ```sh
 fdl build
-fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
+fdl sql "SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC"
 ```
 
-同じ郵便番号を持つ二つの町が表示されます。
+ビルドすると、4 つの表が `dist/` に出力されます。検索結果の `units` は販売数、`revenue` はドル単位の売上です。
 
 ```text
-town
-East
-West
+product   units  revenue
+Latte         3       15
+Espresso      4       12
 ```
 
-## ブラウザーで確認して静的サイトを作る
+販売数は Espresso のほうが多く、売上は Latte のほうが多いことが分かります。
+
+## ブラウザーで同じ結果を確認する
 
 ```sh
 fdl preview
 ```
 
-表示された URL を開き、表を選ぶと、ブラウザーでも同じ SQL を実行できます。Ctrl+C でプレビューを終了します。
+表示された URL を開き、`main.sales` を選んで SQL エディターで次のクエリを実行します。
+
+```sql
+SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
+```
+
+Latte が先頭に表示されたら、ターミナルで Ctrl+C を押してプレビューを終了します。
+
+## 静的サイトを出力する
 
 ```sh
 fdl export --site
 ```
 
-[プレビューと同じ画面](/ja/guides/site)とデータが `site/` に入ります。このディレクトリを静的サイトとして配信すれば、利用者もブラウザーで SQL を実行できます。
+プレビューと同じ画面と 4 つの表が `site/` に入ります。この時点ではまだ外部に公開されていません。
+
+```text
+site/
+├── index.html
+├── assets/
+└── package/
+    ├── datapackage.json
+    └── tables/
+```
+
+HTTP または HTTPS で `site/` の中身だけを配信します。プレビューを停止したままサイトを開き、同じ SQL で結果を確認できます。利用者は FDL をインストールせずに、4 つの表すべてを検索、ダウンロードできます。
 
 ## 次のステップ
 
-手元の `dist/` に配布用のパッケージができました。CSV を編集したら、もう一度 `fdl build` を実行すると変更が反映されます。
-
-- [表と列に説明を付ける](/ja/guides/metadata)
-- [リリースを配布する](/ja/guides/share)
-- [既存の dbt プロジェクトを使う](/ja/guides/dbt)（プロジェクトの Python 環境が必要です）
+- [自分の CSV から表を作る](/ja/guides/csv)
+- [既存の dbt プロジェクトを使う](/ja/guides/dbt)
+- [配布済みのリリースからサイトを作る](/ja/guides/site)

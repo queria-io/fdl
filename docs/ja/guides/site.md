@@ -6,22 +6,20 @@ URL を共有すると、利用者は FDL をインストールせずに表を�
 
 ## 手元で画面を確認する
 
-[はじめての FDL](/ja/getting-started) で作った `places/` で次のコマンドを実行します。
+[はじめての FDL](/ja/getting-started) で作った `coffee_shop/` で次のコマンドを実行します。
 
 ```sh
 fdl build
 fdl preview
 ```
 
-表示された URL を開き、`main.places` を選んで列とデータの先頭行を確認します。SQL エディターで次のクエリを実行します。
+表示された URL を開き、`main.sales` を選んで列とデータの先頭行を確認します。SQL エディターで次のクエリを実行します。
 
 ```sql
-SELECT town FROM main.places
-WHERE postal_code = '0012345'
-ORDER BY town
+SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
 ```
 
-バージョン `1.0.0` では East と West が返ります。Ctrl+C でプレビューを終了します。
+バージョン `1.0.0` では Latte と Espresso が返ります。Ctrl+C でプレビューを終了します。
 
 ## 画面とデータをまとめて出力する
 
@@ -38,7 +36,7 @@ site/
     └── tables/
 ```
 
-`site/` の中身をすべて HTTP または HTTPS で配信します。ページを開き、プレビューを停止したまま同じ SQL で 2 件が返ることを確認します。相対パスで参照するため、`/places/1.0.0/` のようなサブディレクトリにも配置できます。
+`site/` の中身をすべて HTTP または HTTPS で配信します。ページを開き、プレビューを停止したまま同じ SQL で 2 件が返ることを確認します。相対パスで参照するため、`/coffee_shop/1.0.0/` のようなサブディレクトリにも配置できます。
 
 出力には画面、SQL の実行に必要なファイル、ローカルのリリース一式が含まれます。ファイルを取得できる人は、画面で非表示にした列も含めて全データをダウンロードできます。共有前に再配布の条件とアクセス権を確認してください。コマンドを実行しただけでは外部に公開されません。
 
@@ -47,7 +45,7 @@ site/
 データが大きいときは、先に[リリースを配布](/ja/guides/share)します。次の URL を、バージョンを固定した目録の URL に置き換えます。
 
 ```sh
-fdl export --site --from https://data.example.org/places/1.0.0/datapackage.json
+fdl export --site --from https://data.example.org/coffee_shop/1.0.0/datapackage.json
 ```
 
 この場合、`package/` の同梱を省き、目録の URL とハッシュをサイトに記録します。利用者が元のリリースにアクセスできるように、参照先のファイルを保持してください。目録の内容が変わると読み込みを停止します。新しいバージョンに自動で切り替わることはありません。

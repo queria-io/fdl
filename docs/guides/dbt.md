@@ -14,7 +14,7 @@ fdl init
 
 Activate the project’s Python environment with dbt Core, dbt-duckdb and the project’s dependencies installed. Use a trusted project. FDL runs its macros and hooks.
 
-Suppose `stg_places` produces the town records from [Getting started](/getting-started). Save the following model as `models/town_counts.sql`.
+Suppose `stg_places` produces the town records from [Build a table from CSV](/guides/csv). Save the following model as `models/town_counts.sql`.
 
 ```sql
 {{ config(materialized='table') }}

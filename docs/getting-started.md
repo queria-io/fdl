@@ -2,7 +2,7 @@
 title: Getting started
 ---
 
-Build a town directory from a CSV file and look up a postal code with SQL. You need only the FDL CLI. No account, Python, Rust toolchain or database server is required.
+Build a coffee shop database, check sales with SQL and export a static site that readers can query in their browsers. The FDL CLI includes the sample data. You need no account, Python, Rust toolchain or database server.
 
 ## Install FDL
 
@@ -42,91 +42,82 @@ If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `wh
 
 To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for an installer-managed copy or `brew upgrade fdl` for Homebrew.
 
-## Create a project
+## Create the sample project
 
 ```sh
-fdl init places
+fdl init --example
+cd coffee_shop
 ```
 
-FDL creates a directory with three files.
+Run the command in a directory where `coffee_shop/` does not exist. FDL creates these files.
 
 ```text
-places/
+coffee_shop/
 ├── datapackage.json
 ├── README.md
-└── .gitignore
+├── .gitignore
+├── data/
+│   ├── customers.csv
+│   ├── products.csv
+│   └── orders.csv
+└── models/
+    └── sales.sql
 ```
 
-Describe the package in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and generated files in `dist/` and `site/` from Git.
+The [project file](/reference/project) registers three CSV tables and one SQL model. The model joins orders to products and calculates units sold and revenue per product.
 
-[datapackage.json](/reference/project) contains the package name, the initial version and an empty list of resources.
-
-```json
-{
-  "name": "places",
-  "version": "1.0.0",
-  "resources": []
-}
-```
-
-To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments. FDL uses the directory name as the package name. Skip `cd places` in the next step.
-
-## Add a table
-
-Enter the project and create a directory for the CSV file.
-
-```sh
-cd places
-mkdir data
-```
-
-Save these three lines as `data/places.csv` in a text editor.
-
-```csv
-postal_code,town
-0012345,East
-0012345,West
-```
-
-Give the table the name `main.places`. Set the postal code type to `string` to keep the leading zeros.
-
-```sh
-fdl add data/places.csv --table main.places --type postal_code=string
-```
-
-## Build and query
+## Which product earned more?
 
 ```sh
 fdl build
-fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
+fdl sql "SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC"
 ```
 
-Both towns share the same postal code. The query returns two rows.
+The build writes four tables to `dist/`. The query returns sales in dollars.
 
 ```text
-town
-East
-West
+product   units  revenue
+Latte         3       15
+Espresso      4       12
 ```
 
-## Preview and export a static site
+Espresso sold more units, but Latte earned more revenue.
+
+## Try the same query in a browser
 
 ```sh
 fdl preview
 ```
 
-Open the printed URL, select the table and try the same SQL in the browser. Stop the preview with Ctrl+C.
+Open the printed URL, select `main.sales` and run this query in the SQL editor.
+
+```sql
+SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
+```
+
+Check that Latte is first. Stop the preview with Ctrl+C in your terminal.
+
+## Export the static site
 
 ```sh
 fdl export --site
 ```
 
-The `site/` directory contains the [same viewer](/guides/site) and the data. Serve it as a static site so readers can run SQL in their browsers.
+The viewer and all four tables are now in `site/`. The command creates local files only.
 
-## What to do next
+```text
+site/
+├── index.html
+├── assets/
+└── package/
+    ├── datapackage.json
+    └── tables/
+```
 
-The local package is in `dist/`. If you edit the CSV, run `fdl build` again to see the changes.
+Serve only the contents of `site/` over HTTP or HTTPS. Open the site and repeat the query with the preview stopped. Readers can query and download all four tables without installing FDL.
 
-- [Describe the table and its columns](/guides/metadata).
-- [Share the release](/guides/share).
-- [Use an existing dbt project](/guides/dbt) with its own Python environment.
+## Next steps
+
+- [Build a table from your own CSV](/guides/csv)
+- [Use an existing dbt project](/guides/dbt)
+- [Build a site from a published release](/guides/site)

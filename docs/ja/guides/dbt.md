@@ -14,7 +14,7 @@ fdl init
 
 dbt Core、dbt-duckdb、プロジェクトの依存パッケージをインストールした Python 環境を有効にします。マクロやフックも実行されるため、信頼できるプロジェクトを使ってください。
 
-ここでは既存の `stg_places` が [はじめての FDL](/ja/getting-started) と同じ町名のデータを返すとします。次のモデルを `models/town_counts.sql` に保存します。
+ここでは既存の `stg_places` が [CSV から表を作る](/ja/guides/csv) と同じ町名のデータを返すとします。次のモデルを `models/town_counts.sql` に保存します。
 
 ```sql
 {{ config(materialized='table') }}
