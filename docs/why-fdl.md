@@ -6,46 +6,58 @@ sidebar:
 
 ## Background
 
-You can distribute files, offer an API, or let readers connect directly to a database. Each approach affects which queries readers can run and what infrastructure you need to operate.
+Suppose several teams use a dataset you publish every week. A correction comes in for last week’s data. Which files do you replace? Which totals need recalculating? Can you still reproduce the figures in a report you already sent?
+
+Sharing data over time means keeping track of which inputs went into a calculation, how it ran, and when each team adopted a correction.
 
 ## Problems
 
-### Sharing files
+### Different readers need different formats
 
-- When importing CSV files, clients specify column types, date formats, and how to distinguish empty strings from `NULL`.
-- When a table spans multiple files, clients have to select the right files and register them as a single table for SQL queries.
-- Overwriting files one table at a time can expose a mix of old and new data during an update. To reproduce an analysis, clients also have to track which versions of the tables they used together.
+Spreadsheet users may want CSV, application developers JSON, and analysts Parquet. If you publish a separate copy for each format, every correction means regenerating the copies and checking that they agree.
 
-### Sharing data through an API
+### Teams repeat the same preparation and aggregation every week
 
-- If the API lacks a filter, the publisher has to add a parameter or clients have to fetch extra rows and filter them locally.
-- To join data from several paginated endpoints, clients have to handle pagination and retry failed requests.
-- To keep response times predictable during traffic spikes, the publisher monitors database load and manages caching and rate limits.
+When each week arrives as a separate CSV, a monthly report starts with selecting files, parsing dates and numbers, and joining tables. If each team implements these steps independently, small differences in how they handle duplicates or missing values can change the totals.
 
-### Direct database connections
+### Filenames leave the authoritative copy in doubt
 
-Readers can write their own SQL against the tables you share. Your database executes their queries.
+Neither `data_final.csv` nor `data_final_v2.csv` tells you which file the publisher approved or which one went into last week’s report. Overwriting the file at a stable URL can make the original data unavailable.
 
-- You have to authenticate readers and manage permissions for tables and columns.
-- Once the database reaches its connection limit, new clients cannot connect.
-- Large joins and aggregations can slow down other workloads. You may need to monitor resource use, set query timeouts, or run a separate analytics environment.
+### Hosting ad hoc queries can be expensive
+
+When a search API lacks a filter, the publisher has to extend the API or readers have to fetch the underlying records and recalculate totals. Direct database access gives readers more freedom, but concurrent aggregations consume CPU and memory on the publisher’s infrastructure.
+
+Even if a read-only dataset changes once a week, keeping a database available around the clock can incur compute costs during idle periods. Publishers also have to monitor connections and respond to outages.
 
 ## Solution
 
-FDL lets you share the database itself. You build named tables with typed columns from CSV files or SQL models and version related tables together as one dataset.
+FDL groups related tables into a [dataset](/concepts/datasets). Publishers and readers can refer to the same data by dataset name and version.
 
-FDL uses a [static database](/concepts/static-database) to separate file delivery from query execution. You put the files in a shared folder or object storage. Readers run SQL in their browsers or local DuckDB sessions.
+### Share the calculations
 
-Readers choose a version and join or aggregate tables by name without tracking individual files. They can change filters without asking you to extend an API, and their queries place no load on your source database.
+Define column types and common aggregations in SQL or [dbt models](/guides/dbt) and reuse them in each weekly build. Publish summary tables alongside the underlying records so readers can use the totals directly or calculate their own.
+
+### Export different formats from one release
+
+Readers select rows and columns by table name and [use their own tools to export CSV, JSON, or Parquet](/reference/storage). The publisher maintains one authoritative release across formats.
+
+### Choose when to adopt corrections
+
+Keep `1.0.0` available and publish the correction as `1.0.1`. Readers can rerun the same SQL against `1.0.0` recorded in [datapackage.lock](/spec/lock), then [update the dependency](/guides/dependencies) to compare the corrected figures.
+
+### Run SQL on the reader’s device
+
+FDL distributes the dataset as a [static database](/concepts/static-database). A browser or local DuckDB session reads the files and runs SQL. Publishers can serve readers without operating a database server for their queries. Building, storing, and delivering the files still incur costs.
 
 ## Comparing sharing methods
 
-| Method | What readers specify | Where queries run |
+| Method | Changing a calculation | What you need to reproduce a result |
 | --- | --- | --- |
-| Individual files such as CSV | Files and import settings | Reader’s environment |
-| Query API | Endpoint and parameters | API provider’s infrastructure |
-| Direct database connection | Connection details and SQL | Source database |
-| FDL | Dataset version and SQL | Reader’s environment |
+| Individual files | Import the files and recalculate locally | Original files, import settings, and calculation steps |
+| Search API | Change parameters, extend the API, or recalculate locally | Saved response or a request that targets historical data |
+| Direct database access | Run SQL on the server | Original database snapshot and SQL |
+| FDL | Query named tables locally | Retained release, its version, and SQL |
 
 ## When to use FDL
 
