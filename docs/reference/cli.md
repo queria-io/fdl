@@ -2,7 +2,7 @@
 title: CLI
 ---
 
-Run `fdl init` from the parent directory. Run project commands in the directory containing [datapackage.json](/reference/project). Relative command arguments start there.
+Run project commands in the directory containing [datapackage.json](/reference/project). Relative command arguments start there.
 
 ## fdl --version
 
@@ -30,9 +30,15 @@ Both `fdl self` commands work outside a project. For Homebrew installations, use
 
 ## fdl init
 
-`fdl init NAME`
+`fdl init NAME` creates a directory named after the package. It fails if a file or directory with that name already exists.
 
-Create `NAME/datapackage.json` at version `1.0.0`. An existing directory or file at that path blocks creation. Choose another name to keep the existing project.
+`fdl init` uses the current directory. If its name violates the [package naming rules](/reference/project), supply a name with `fdl init --name sales_data`. The `--name` option applies only when initializing the current directory.
+
+An invalid package name or an existing `datapackage.json` stops initialization before any files change. The resulting project contains these three files.
+
+- `datapackage.json` records the package name, version `1.0.0` and an empty `resources` array.
+- FDL creates `README.md` with the package name as its heading if missing. It leaves an existing README untouched.
+- FDL creates `.gitignore` if missing and appends only the missing lines among `/.fdl/` and `/dist/`. It preserves existing lines.
 
 The initial `"resources": []` is a working state for an empty project. You can install and query dependencies immediately. Add at least one resource before building a [Data Package](/spec/).
 

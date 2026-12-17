@@ -48,12 +48,16 @@ fdl --version
 fdl init places
 ```
 
-FDL は新しいディレクトリを作り、その中にプロジェクトの定義ファイルを一つ置きます。
+FDL は新しいディレクトリに次の 3 ファイルを作ります。
 
 ```text
 places/
-└── datapackage.json
+├── datapackage.json
+├── README.md
+└── .gitignore
 ```
+
+パッケージの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` とビルド結果の `dist/` を Git の管理対象から除外します。
 
 [datapackage.json](/ja/reference/project) には、パッケージ名、初期バージョン、空のリソース一覧が入ります。
 
@@ -64,6 +68,8 @@ places/
   "resources": []
 }
 ```
+
+既存のディレクトリで始める場合は、その中で [`fdl init`](/ja/reference/cli#fdl-init) を引数なしで実行します。ディレクトリ名がパッケージ名になります。次の手順の `cd places` は省略してください。
 
 ## 表を追加する
 

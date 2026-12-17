@@ -28,6 +28,8 @@ Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl s
 
 ## Build a package
 
+`fdl init inventory` creates an `inventory/` directory with `datapackage.json`, `README.md` and `.gitignore`. To start inside an existing directory, run [`fdl init`](docs/reference/cli.md#fdl-init) there and skip the directory change.
+
 In a POSIX shell, create a CSV and query it by table name.
 
 ```sh

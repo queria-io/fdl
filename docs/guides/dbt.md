@@ -6,7 +6,13 @@ Use an existing dbt project to build the tables in a release. Keep your SQL, mac
 
 ## Build an existing model
 
-Start in an FDL project with `dbt_project.yml` beside `datapackage.json`. Activate the project’s Python environment with dbt Core, dbt-duckdb and the project’s dependencies installed. Use a trusted project. FDL runs its macros and hooks.
+To add FDL to an existing dbt project, run this command in the directory containing `dbt_project.yml`. Skip this step if `datapackage.json` already exists.
+
+```sh
+fdl init
+```
+
+Activate the project’s Python environment with dbt Core, dbt-duckdb and the project’s dependencies installed. Use a trusted project. FDL runs its macros and hooks.
 
 Suppose `stg_places` produces the town records from [Getting started](/getting-started). Save the following model as `models/town_counts.sql`.
 

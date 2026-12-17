@@ -6,7 +6,13 @@ title: dbt で表を作る
 
 ## 既存のモデルをビルドする
 
-`datapackage.json` と同じ場所に `dbt_project.yml` がある FDL プロジェクトで作業します。dbt Core、dbt-duckdb、プロジェクトの依存パッケージをインストールした Python 環境を有効にします。マクロやフックも実行されるため、信頼できるプロジェクトを使ってください。
+初めて FDL を使う場合は、`dbt_project.yml` があるディレクトリで次のコマンドを実行します。すでに `datapackage.json` があれば、この手順は省略します。
+
+```sh
+fdl init
+```
+
+dbt Core、dbt-duckdb、プロジェクトの依存パッケージをインストールした Python 環境を有効にします。マクロやフックも実行されるため、信頼できるプロジェクトを使ってください。
 
 ここでは既存の `stg_places` が [はじめての FDL](/ja/getting-started) と同じ町名のデータを返すとします。次のモデルを `models/town_counts.sql` に保存します。
 

@@ -48,12 +48,16 @@ To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for a
 fdl init places
 ```
 
-FDL creates a directory with a single project file.
+FDL creates a directory with three files.
 
 ```text
 places/
-└── datapackage.json
+├── datapackage.json
+├── README.md
+└── .gitignore
 ```
+
+Describe the package in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and build output `dist/` from Git.
 
 [datapackage.json](/reference/project) contains the package name, the initial version and an empty list of resources.
 
@@ -64,6 +68,8 @@ places/
   "resources": []
 }
 ```
+
+To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments. FDL uses the directory name as the package name. Skip `cd places` in the next step.
 
 ## Add a table
 
