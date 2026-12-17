@@ -8,6 +8,16 @@ Every official build backend must support the [dbt workflow](docs/guides/dbt.md)
 - Update a selected incremental model twice with the same keyed input. Check that the result matches a full refresh and that an unrelated output remains unchanged.
 - Fail a data test after one output succeeds. Verify that readers still see the previous complete release. Fix the input, retry and check both the new release and the retained one.
 
+## Replacing DuckLake in the builder
+
+Keep DuckLake as the baseline. An Iceberg-only builder must pass the local SQL and dbt checks above and the following comparisons using identical inputs and changes.
+
+- Measure a large append, a known partition replacement and repeated corrections and deletes across partitions. Include change detection, publication and subsequent reads. Report elapsed time, peak memory, temporary disk, bytes transferred and request counts.
+- Interrupt publication before and after the release becomes visible. Retry the same batch and race two writers against the same parent. Verify that readers see complete releases, no rows are duplicated and no accepted update is silently lost.
+- Compact after repeated updates, then run cleanup. Compare schemas and rows including duplicates for the current release and each retained release. Restore an older release and repeat the checks.
+
+Document which operations use supported library APIs, which require FDL code and which need manual recovery. Compare that ongoing work with maintaining the DuckLake-to-Iceberg conversion. Switch only if the replacement reduces overall maintenance without requiring FDL to implement a database engine.
+
 ## Prerequisites
 
 - Python 3.10 or later
