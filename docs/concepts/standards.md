@@ -1,5 +1,7 @@
 ---
-title: FDL architecture
+title: FDL Architecture
+sidebar:
+  label: Architecture
 ---
 
 FDL lets authors build tables in one environment and readers query them in another. A [release](/concepts/versioning) connects the two through a dataset descriptor and the files it references.

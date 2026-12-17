@@ -18,6 +18,6 @@ With [open data](/use-cases/open-data), readers can group records by region or y
 
 FDL is one tool for building and distributing static databases. Run `fdl build` to turn CSV files or SQL models into a [dataset with Iceberg tables](/concepts/storage). Use `fdl export --site` to include a [browser viewer](/guides/site).
 
-See [FDL architecture](/concepts/standards) for the file formats and how readers open a table.
+See [FDL Architecture](/concepts/standards) for the file formats and how readers open a table.
 
 Visit [staticdatabase.org](https://staticdatabase.org/) for examples built without FDL and an explanation of what makes this architecture practical today.
