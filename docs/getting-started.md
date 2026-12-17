@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-Build a coffee shop database, check sales with SQL and export a static site that readers can query in their browsers. The FDL CLI includes the sample data. You need no account, Python, Rust toolchain or database server.
+Build a catalog from the coffee shop data bundled with FDL. Explore the tables and columns in your browser, then export the catalog and data together as a static site. You need no account, Python, Rust toolchain or database server.
 
 ## Install FDL
 
@@ -74,13 +74,29 @@ fdl build
 
 The [generated descriptor](/concepts/datasets) at `dist/datapackage.json` lists all four tables in `resources`, including `main.sales`. It contains no build instructions.
 
-## Which product earned more?
+## Open the dataset catalog
 
 ```sh
 fdl preview
 ```
 
-Open the printed URL in your browser, select `main.sales` and run this query in the SQL editor. You can follow this tutorial without installing DuckDB or its FDL extension.
+Open the URL printed in your terminal. The catalog lists the four tables in version `1.0.0` of `coffee_shop`.
+
+Select `main.sales` and check what each row represents. Each product has one row. The columns show the product name (`product`), cups sold (`units`), and sales in dollars (`revenue`).
+
+You can inspect column names, types, and any [table and column descriptions](/guides/metadata) without writing SQL. When [statistics and previews](/reference/profiles) are available, you can also see row counts, null counts, and the first few rows.
+
+### Read the same descriptor with an AI agent or another tool
+
+Try this prompt with an AI agent that can read local files.
+
+> Read `dist/datapackage.json`. List the tables and show the column names and types for `main.sales`. Include column descriptions where available.
+
+In your own code, find the table in `resources` and read the column definitions from `schema.fields`. The descriptor contains this information without requiring a scan of the data files.
+
+### Try a SQL query (optional)
+
+Use the browser’s SQL editor to sort products by revenue. You don’t need to install DuckDB or its FDL extension.
 
 ```sql
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
@@ -94,9 +110,9 @@ Latte         3       15
 Espresso      4       12
 ```
 
-Espresso sold more cups, but Latte earned more revenue. Stop the preview with Ctrl+C in your terminal.
+## Export the catalog as a static site
 
-## Export the static site
+Stop the preview with Ctrl+C in your terminal, then run the following command.
 
 ```sh
 fdl export --site
@@ -113,7 +129,9 @@ site/
     └── tables/
 ```
 
-Serve only the contents of `site/` over HTTP or HTTPS. Open the site and repeat the query with the preview stopped. Readers can query and download all four tables without installing FDL.
+Serve only the contents of `site/` over HTTP or HTTPS. Open the site in a browser and check that the same four tables appear. Readers can query and download them without installing FDL.
+
+For tools or AI agents that can read the descriptor, append `dataset/datapackage.json` to the site’s base URL.
 
 ## Next steps
 

@@ -25,6 +25,6 @@ fdl preview
 
 Open the URL printed by the CLI to browse tables and run SQL in your browser.
 
-[Getting Started](/getting-started) walks you through calculating sales and exporting the same viewer as a static site.
+[Getting Started](/getting-started) walks you through exploring the dataset catalog and exporting it as a static site.
 
 See [Why FDL?](/why-fdl) to compare FDL with sharing files, offering an API, or granting direct database access.
