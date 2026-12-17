@@ -40,6 +40,14 @@ Open the file in the project root. Keep the SQL names stable and use `title` for
 
 Run `fdl build` and inspect `dist/datapackage.json`. The table still has the SQL name `main.places`. Its path points to Parquet and the warning stays with `postal_code`. A catalog can show it without downloading the table.
 
+## Write by hand or generate from source files
+
+For a small project, edit `datapackage.json` directly. The example above needs no other metadata file.
+
+For a large project, maintain descriptions next to the tables they describe. For example, a project script can read column descriptions from a dbt manifest and collect table guides from Markdown. Run the script before `fdl build` to produce the root `datapackage.json`. Keep the guide text separate from the short description readers see in a table list.
+
+Give each field one source. If dbt owns the description of `postal_code`, edit it in the model definition. Keep manually written package metadata outside the files that your script replaces. Check the generated diff before building. Readers use the same release descriptor either way.
+
 ## Where each fact belongs
 
 | Scope | What to record |

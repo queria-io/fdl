@@ -2,7 +2,7 @@
 title: datapackage.json
 ---
 
-Edit the project’s only package definition, `datapackage.json`. The following example is the result of adding the CSV in [Getting started](/getting-started).
+The project root contains `datapackage.json`. You can [write it by hand or generate it](/guides/metadata). The following example is the result of adding the CSV in [Getting started](/getting-started).
 
 ```json
 {
@@ -56,4 +56,4 @@ An unquoted empty field is null. A quoted empty field is an empty string. Conver
 
 ## Build output
 
-`fdl build` leaves the project definition intact. It generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. Make changes in the project root and rebuild.
+`fdl build` leaves the project definition intact. It generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.

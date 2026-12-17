@@ -2,7 +2,7 @@
 title: datapackage.json
 ---
 
-プロジェクトの定義はルートの `datapackage.json` にまとめます。[はじめての FDL](/ja/getting-started) で CSV を追加すると、次の内容になります。
+ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[はじめての FDL](/ja/getting-started) で CSV を追加すると、次の内容になります。
 
 ```json
 {
@@ -56,4 +56,4 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## ビルド結果
 
-`fdl build` はルートの定義を変更せず、[dist/datapackage.json](/ja/spec/) を生成します。パッケージ名、バージョン、説明、表名、列定義を引き継ぎ、各表の参照先を Parquet に変更して出力のハッシュを記録します。修正はルートの定義に加えて再ビルドします。
+`fdl build` はルートの定義を変更せず、[dist/datapackage.json](/ja/spec/) を生成します。パッケージ名、バージョン、説明、表名、列定義を引き継ぎ、各表の参照先を Parquet に変更して出力のハッシュを記録します。生成した定義を修正する場合は、生成元を編集してから定義を作り直し、再ビルドします。
