@@ -78,10 +78,11 @@ Print a loopback URL and serve the same tables as `fdl sql` read-only until inte
 
 ## fdl export --site
 
-`fdl export --site [--from URL]`
+`fdl export --site [--base-url URL | --from URL]`
 
 Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This command does not build tables, start a server or upload files.
 
+- `--base-url` sets the final HTTPS site directory, ending in `/`. Bundle the local release, resolve Iceberg references under `package/` for that destination and recompute affected hashes. Fail on unresolved local paths. Re-export for a different location.
 - By default, bundle the last successful local build under `site/package/`. The viewer maps references in the pinned snapshot to relative paths within the site. Leave `dist/` unchanged. Fail if any required file cannot be bundled.
 - With `--from`, pin the HTTPS URL and SHA-256 of a published descriptor without copying data files. Reject embedded credentials and signed URLs.
 
@@ -93,11 +94,23 @@ Replace previous output only after generation and validation succeed. Refuse to 
 
 Publish the verified build at `PREFIX/VERSION/`. Skip uploads of verified identical objects at the destination. Include the package directory in the prefix. Identical retries succeed. Conflicting bytes require a new version. Access settings and registry entries stay unchanged. See [distribution](/guides/share).
 
+`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR`
+
+Register a public release on [Queria](/guides/queria). Require publisher authorization and a matching package name and version in the project and remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
+
+## fdl clone
+
+`fdl clone DESCRIPTOR DIRECTORY`
+
+Create a new project in a new directory named with a valid package name. Install the selected release under its package name and pin it in the lockfile. Reject an existing destination. This operation does not copy the publisher’s build project or guarantee offline access to remote data.
+
 ## fdl install
 
 `fdl install DESCRIPTOR --as ALIAS`
 
 Bind a local descriptor or HTTPS URL to an unused SQL alias. Verify the dependency graph and retain verified local files by digest under `.fdl/`. Record the selection in [datapackage.lock](/spec/lock).
+
+For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `@HANDLE/NAME@VERSION`. Resolve the exact version via Queria and verify the descriptor against the registered digest before changing the lock.
 
 ## fdl update
 

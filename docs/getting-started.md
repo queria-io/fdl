@@ -118,6 +118,7 @@ Serve only the contents of `site/` over HTTP or HTTPS. Open the site and repeat 
 
 ## Next steps
 
+- [Publish the site and register it on Queria](/guides/queria)
 - [Build a table from your own CSV](/guides/csv)
 - [Use an existing dbt project](/guides/dbt)
 - [Build a site from a published release](/guides/site)

@@ -40,6 +40,8 @@ Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat 
 
 The export includes the viewer, its query engine and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
 
+To let other projects install the bundled package over HTTPS, set `--base-url` when exporting. [Publish the site and register it on Queria](/guides/queria).
+
 ## Reuse a published release
 
 For large datasets, [publish the release](/guides/share) first. Replace the example URL with its versioned descriptor.
