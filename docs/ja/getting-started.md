@@ -46,3 +46,5 @@ dist/
 ルートの `datapackage.json` は CSV を参照します。生成された `dist/datapackage.json` は同じ表の `places.parquet` を参照します。CSV の町名を書き換えてもう一度検索しても、直前にビルドした結果が返ります。次に進む前に CSV を元に戻してください。変更を反映する場合は `fdl build` を実行します。
 
 [このバージョンを配布する](/ja/guides/share) · [プロジェクト設定を確認する](/ja/reference/project)
+
+配布する前に、[表と列に説明を付ける](/ja/guides/metadata) で郵便番号を使うときの注意点を伝えましょう。

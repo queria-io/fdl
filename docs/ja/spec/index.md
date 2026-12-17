@@ -4,6 +4,8 @@ title: パッケージ形式
 
 この仕様は持ち運べるリリースの形式を定めます。読み取りの起点は `datapackage.json` です。同梱された表の読み取りにはプロジェクトファイルもレジストリへの接続も必要ありません。
 
+以下は Parquet を同梱する形式です。[統計](/ja/reference/profiles)、ガイド、添付ファイルを配布するときは、同じリリースの配下に置いて目録より先に転送し、公開後は変更しません。外部スナップショットを保持する条件は [テーブルの保存形式](/ja/reference/storage) を参照してください。
+
 ## 目録
 
 UTF-8 の [Data Package](https://datapackage.org/standard/data-package/) オブジェクトを使います。JSON キーの重複は拒否します。`name`、`version`、空でない `resources` 配列を必須とし、[プロジェクトの命名規則](/ja/reference/project) を適用します。出典とライセンスの適用範囲を保持し、秘密情報、ビルドスクリプト、作業用カタログは含めません。

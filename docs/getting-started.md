@@ -46,3 +46,5 @@ dist/
 Edit the root `datapackage.json` to change the CSV input. The generated `dist/datapackage.json` points to `places.parquet`. The Parquet file holds its rows. Change a town in the CSV and repeat the query. You still see the last successful build. Restore the example CSV before continuing, or run `fdl build` to use your edit.
 
 [Share this version](/guides/share) or [check the project settings](/reference/project).
+
+[Add descriptions to your columns](/guides/metadata) before sharing the package.

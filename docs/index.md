@@ -7,6 +7,7 @@ FDL turns tables into a package you can copy, host and query with SQL. The autho
 ## Where to start
 
 - [Build your first package](/getting-started) from a CSV and check the result locally.
+- [Describe your tables](/guides/metadata), [read a profile](/reference/profiles) and [choose how to share the data](/reference/storage).
 - [Share a release](/guides/share) with a colleague or serve it over HTTP.
 - [Install a dependency](/guides/dependencies) and decide when to accept corrections.
 - [Join two packages](/guides/join) using local names.

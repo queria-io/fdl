@@ -4,6 +4,8 @@ title: Package format
 
 This specification defines a portable release. Readers start at `datapackage.json`. No project files or registry access are required to read its local tables.
 
+The portable format below includes Parquet files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. See [table storage](/reference/storage) for the retention requirements of external snapshots.
+
 ## Descriptor
 
 Use a UTF-8 [Data Package](https://datapackage.org/standard/data-package/) object. Reject duplicate JSON keys. Require `name`, `version` and a nonempty `resources` array. Apply the [project naming rules](/reference/project). Preserve source attribution and license scope. Exclude secrets, build scripts and working catalogs.
