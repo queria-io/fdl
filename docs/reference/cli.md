@@ -2,19 +2,21 @@
 title: CLI
 ---
 
-Run `fdl init` from the parent directory. Run all other commands in the directory containing [fdl.toml](/reference/project). Relative command arguments start there.
+Run `fdl init` from the parent directory. Run all other commands in the directory containing [datapackage.json](/reference/project). Relative command arguments start there.
 
 ## fdl init
 
 `fdl init NAME`
 
-Create `NAME/fdl.toml` at version `1.0.0`. An existing directory or file at that path blocks creation. Choose another name to keep the existing project.
+Create `NAME/datapackage.json` at version `1.0.0`. An existing directory or file at that path blocks creation. Choose another name to keep the existing project.
+
+The initial `"resources": []` is a working state for an empty project. You can install and query dependencies immediately. Add at least one resource before building a [Data Package](/spec/).
 
 ## fdl add
 
 `fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`
 
-Register a CSV in the project. Repeat `--type` for each override. FDL records the remaining inferred types. Duplicate table names fail. To change a source, edit its existing entry.
+Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each override. FDL writes explicit and inferred types to `schema.fields`. Duplicate table names fail. To change a source, edit its existing entry.
 
 ## fdl build
 

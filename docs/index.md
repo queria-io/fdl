@@ -15,4 +15,4 @@ FDL turns tables into a package you can copy, host and query with SQL. The autho
 
 A project contains your inputs and build instructions. A build creates a package in `dist/`. Its descriptor lists the tables and files that belong together. Sharing a particular version makes it a release. Editing the project leaves existing releases intact.
 
-Look up [commands](/reference/cli) and [fdl.toml](/reference/project). For other tools that read or write FDL packages, see the [package format](/spec/) and [lock file](/spec/lock).
+Look up [commands](/reference/cli) and [datapackage.json](/reference/project). For other tools that read or write FDL packages, see the [package format](/spec/) and [lock file](/spec/lock).

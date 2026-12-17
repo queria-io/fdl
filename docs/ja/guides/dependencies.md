@@ -19,11 +19,11 @@ fdl sql "SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY
 
 結果は `East` と `West` です。`geo` はこのプロジェクトで付けた別名です。スキーマ名 `main` とテーブル名 `places` はリリース側で決まっています。`report` 自身にテーブルがなくても、すぐに SQL を実行できます。
 
-`datapackage.lock` を `fdl.toml` と一緒にバージョン管理します。ロックファイルには選択したリリースと `datapackage.json` のハッシュが記録されます。検証済みのローカルファイルは `.fdl/` に保存されます。このディレクトリはバージョン管理から除外します。新しい環境でインストールできるように、配布元のリリースを残してください。
+`datapackage.lock` を `datapackage.json` と一緒にバージョン管理します。ロックファイルには選択したリリースと `datapackage.json` のハッシュが記録されます。検証済みのローカルファイルは `.fdl/` に保存されます。このディレクトリはバージョン管理から除外します。新しい環境でインストールできるように、配布元のリリースを残してください。
 
 ## 郵便番号を訂正する
 
-`../places/fdl.toml` の `[package]` にある `version` を `"1.0.1"` に変更します。`../places/data/places.csv` の `0012345,West` を `0012346,West` に書き換えます。`report/` から次のコマンドを実行します。
+`../places/datapackage.json` の最上位の `version` を `"1.0.1"` に変更します。`../places/data/places.csv` の `0012345,West` を `0012346,West` に書き換えます。`report/` から次のコマンドを実行します。
 
 ```sh
 cd ../places

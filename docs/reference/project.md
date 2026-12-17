@@ -1,23 +1,31 @@
 ---
-title: fdl.toml
+title: datapackage.json
 ---
 
-Keep `fdl.toml` and any `datapackage.lock` under version control. Exclude `.fdl/` (installed data and temporary files). Share the contents of `dist/` as a unit.
+Edit the project’s only package definition, `datapackage.json`. The following example is the result of adding the CSV in [Getting started](/getting-started).
 
-```toml
-[package]
-name = "places"
-version = "1.0.0"
-
-[[tables]]
-name = "main.places"
-source = "data/places.csv"
-format = "csv"
-
-[tables.columns]
-postal_code = "string"
-town = "string"
+```json
+{
+  "name": "places",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.places",
+      "type": "table",
+      "path": "data/places.csv",
+      "format": "csv",
+      "schema": {
+        "fields": [
+          {"name": "postal_code", "type": "string"},
+          {"name": "town", "type": "string"}
+        ]
+      }
+    }
+  ]
+}
 ```
+
+Keep `datapackage.json` and any `datapackage.lock` in version control. The lock records exact dependency selections. Exclude `.fdl/` and generated output in `dist/`.
 
 ## Names and versions
 
@@ -25,7 +33,7 @@ Package names, dependency aliases, schemas and table components match `^[a-z_][a
 
 ## Tables
 
-Repeat `[[tables]]` for each table. Each entry has a unique name, a project-relative source, a format and a column map. Use a UTF-8 CSV with a header and unique column names. Preserve header order. A project that only queries dependencies can omit tables.
+Each table occupies one entry in `resources`. Resolve `path` relative to this file. Set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names.
 
 | Type | Value |
 | --- | --- |
@@ -35,3 +43,7 @@ Repeat `[[tables]]` for each table. Each entry has a unique name, a project-rela
 | `boolean` | True or false |
 
 An unquoted empty field is null. A quoted empty field is an empty string. Conversion errors identify the file, row and column. Correct the value or change its declared type before rebuilding.
+
+## Build output
+
+`fdl build` leaves the project definition intact. It generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. Make changes in the project root and rebuild.

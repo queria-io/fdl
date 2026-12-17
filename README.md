@@ -18,7 +18,7 @@ fdl build
 fdl sql "SELECT sum(quantity) FROM main.stock"
 ```
 
-The result is `12`. Share the entire `dist/` directory. It contains a Data Package descriptor and Parquet data. The recipient needs no access to your source files or account.
+The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or package metadata. Building generates `dist/datapackage.json` with paths to the packaged files. Share the entire `dist/` directory. It contains a Data Package descriptor and Parquet data. The recipient needs no access to your source files or account.
 
 ## Use a package
 
@@ -38,6 +38,6 @@ The result is `pen`. Keep `datapackage.lock` with the report to record the exact
 
 - [Share a release](docs/guides/share.md)
 - [Install and update dependencies](docs/guides/dependencies.md)
-- [CLI](docs/reference/cli.md) · [Project configuration](docs/reference/project.md)
+- [CLI](docs/reference/cli.md) · [datapackage.json](docs/reference/project.md)
 - [Package format](docs/spec/index.md) · [Dependency lock](docs/spec/lock.md)
 - [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

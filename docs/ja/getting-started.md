@@ -12,7 +12,7 @@ fdl init places
 cd places
 ```
 
-`fdl.toml` を開くと、パッケージ名が `places`、バージョンが `1.0.0` になっています。続きはこのディレクトリで実行します。
+`datapackage.json` を開くと、パッケージ名が `places`、バージョンが `1.0.0` になっています。続きはこのディレクトリで実行します。
 
 ## 表を追加する
 
@@ -26,7 +26,7 @@ CSV
 fdl add data/places.csv --table main.places --type postal_code=string
 ```
 
-同じ郵便番号に町が二つあります。`string` を指定すると先頭のゼロを保持できます。`fdl.toml` で、町名の列 `town` も文字列と判定されたことを確認します。
+同じ郵便番号に町が二つあります。`string` を指定すると先頭のゼロを保持できます。[datapackage.json](/ja/reference/project) の `resources[0].schema.fields` で、町名の列 `town` も文字列と判定されたことを確認します。
 
 ## ビルドして結果を確かめる
 
@@ -43,6 +43,6 @@ dist/
   places.parquet
 ```
 
-目録には表の名前が、Parquet ファイルには各行のデータが入ります。CSV の町名を書き換えてもう一度検索しても、直前にビルドした結果が返ります。次に進む前に CSV を元に戻してください。変更を反映する場合は `fdl build` を実行します。
+ルートの `datapackage.json` は CSV を参照します。生成された `dist/datapackage.json` は同じ表の `places.parquet` を参照します。CSV の町名を書き換えてもう一度検索しても、直前にビルドした結果が返ります。次に進む前に CSV を元に戻してください。変更を反映する場合は `fdl build` を実行します。
 
 [このバージョンを配布する](/ja/guides/share) · [プロジェクト設定を確認する](/ja/reference/project)

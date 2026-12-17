@@ -16,10 +16,38 @@ UTF-8 の [Data Package](https://datapackage.org/standard/data-package/) オブ�
 | `type` | `table` |
 | `format` | `parquet` |
 | `path` | 目録のディレクトリを基準にした一意の相対ファイルパス |
+| `schema.fields` | Parquet の列と同じ順序の列名と論理型 |
 | `hash` | `sha256:` にファイル全体の SHA-256 を小文字の 16 進数 64 桁で続けた値 |
 | `bytes` | 任意。指定時は実際のバイト数と一致 |
 
 正規化の前に絶対パス、空の区間、`.`、`..` を拒否します。デコードやシンボリックリンクによる配布先の外への参照も拒否します。列順、型、null、重複行を保持し、空の表でもスキーマを保持します。矛盾するスキーマ宣言は拒否します。行順は保証しません。
+
+## 配布用の目録の例
+
+[入力の定義](/ja/reference/project) から `dist/datapackage.json` を生成します。以下のバイト数とハッシュはサンプルを Parquet に変換した一例です。実際の出力ファイルから計算してください。
+
+```json
+{
+  "name": "places",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.places",
+      "type": "table",
+      "path": "places.parquet",
+      "format": "parquet",
+      "schema": {
+        "fields": [
+          {"name": "postal_code", "type": "string"},
+          {"name": "town", "type": "string"}
+        ]
+      },
+      "hash": "sha256:9b45c6848a7f8bcfae1f3dd4ea9b6798e331216462933fe2277e05ce5cba5046",
+      "bytes": 376
+    }
+  ]
+}
+```
 
 ## 配布と読み取り
 

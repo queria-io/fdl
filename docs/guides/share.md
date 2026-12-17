@@ -37,6 +37,6 @@ Look for status `206` and a `Content-Range` starting with `bytes 0-3/`. A `200` 
 
 ## Retry an interrupted push
 
-Repeat the same `fdl push` with the same build. FDL accepts identical files and refuses to overwrite different content. If the data changed, assign a new version in [fdl.toml](/reference/project) and rebuild. Keep older releases available to projects that depend on them.
+Repeat the same `fdl push` with the same build. FDL accepts identical files and refuses to overwrite different content. If the data changed, assign a new version in [datapackage.json](/reference/project) and rebuild. Keep older releases available to projects that depend on them.
 
 Next, [install this release in another project](/guides/dependencies).

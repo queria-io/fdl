@@ -12,7 +12,7 @@ fdl init places
 cd places
 ```
 
-Open `fdl.toml`. The package is named `places` and starts at version `1.0.0`. Run the remaining commands here.
+Open `datapackage.json`. The package is named `places` and starts at version `1.0.0`. Run the remaining commands here.
 
 ## Add a table
 
@@ -26,7 +26,7 @@ CSV
 fdl add data/places.csv --table main.places --type postal_code=string
 ```
 
-Two towns share a code. Specifying `string` keeps the leading zeros. Check the inferred type of `town` in `fdl.toml` before building.
+Two towns share a code. Specifying `string` keeps the leading zeros. Check the inferred type of `town` in [datapackage.json](/reference/project) under `resources[0].schema.fields` before building.
 
 ## Build and check the result
 
@@ -43,6 +43,6 @@ dist/
   places.parquet
 ```
 
-The descriptor names the table. The Parquet file holds its rows. Change a town in the CSV and repeat the query. You still see the last successful build. Restore the example CSV before continuing, or run `fdl build` to use your edit.
+Edit the root `datapackage.json` to change the CSV input. The generated `dist/datapackage.json` points to `places.parquet`. The Parquet file holds its rows. Change a town in the CSV and repeat the query. You still see the last successful build. Restore the example CSV before continuing, or run `fdl build` to use your edit.
 
 [Share this version](/guides/share) or [check the project settings](/reference/project).

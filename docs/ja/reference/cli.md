@@ -2,19 +2,21 @@
 title: コマンド一覧
 ---
 
-`fdl init` は親ディレクトリで実行します。他のコマンドは [fdl.toml](/ja/reference/project) があるディレクトリで実行し、相対パスはそこを起点に指定します。
+`fdl init` は親ディレクトリで実行します。他のコマンドは [datapackage.json](/ja/reference/project) があるディレクトリで実行し、相対パスはそこを起点に指定します。
 
 ## fdl init
 
 `fdl init NAME`
 
-`NAME/fdl.toml` を作り、バージョンを `1.0.0` にします。`NAME` がすでに存在すると失敗します。既存のプロジェクトを残すには別の名前を指定します。
+`NAME/datapackage.json` を作り、バージョンを `1.0.0` にします。`NAME` がすでに存在すると失敗します。既存のプロジェクトを残すには別の名前を指定します。
+
+初期状態の `"resources": []` は作業中の空のプロジェクトを表します。依存先のインストールと検索はすぐにできます。[Data Package](/ja/spec/) をビルドするにはリソースを 1 件以上追加します。
 
 ## fdl add
 
 `fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`
 
-プロジェクト内の CSV を登録します。型を指定する列ごとに `--type` を繰り返します。他の列には推論した型を記録します。表名が重複すると失敗します。入力を変更するには既存の設定を編集します。
+`datapackage.json` の `resources` に CSV を追加します。型を指定する列ごとに `--type` を繰り返します。指定した型と他の列の推論結果を `schema.fields` に記録します。表名が重複すると失敗します。入力を変更するには既存の設定を編集します。
 
 ## fdl build
 

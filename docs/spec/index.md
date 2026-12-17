@@ -16,10 +16,38 @@ Each resource describes one table.
 | `type` | `table` |
 | `format` | `parquet` |
 | `path` | Unique relative file path from the descriptor directory |
+| `schema.fields` | Ordered field names and logical types matching the Parquet columns |
 | `hash` | `sha256:` followed by 64 lowercase hex digits over the file bytes |
 | `bytes` | Optional exact byte length |
 
 Reject absolute paths, empty segments, `.` and `..` before normalization. Reject escapes through decoding or symlinks. Preserve column order, types, nulls and duplicate rows, including the schema of an empty table. Reject conflicting schema declarations. Row order is unspecified.
+
+## Example release
+
+Building the [source descriptor](/reference/project) produces `dist/datapackage.json`. The byte count and digest below refer to one encoding of the example data. Recompute both from the actual output.
+
+```json
+{
+  "name": "places",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.places",
+      "type": "table",
+      "path": "places.parquet",
+      "format": "parquet",
+      "schema": {
+        "fields": [
+          {"name": "postal_code", "type": "string"},
+          {"name": "town", "type": "string"}
+        ]
+      },
+      "hash": "sha256:9b45c6848a7f8bcfae1f3dd4ea9b6798e331216462933fe2277e05ce5cba5046",
+      "bytes": 376
+    }
+  ]
+}
+```
 
 ## Publication and reads
 

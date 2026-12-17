@@ -19,11 +19,11 @@ fdl sql "SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY
 
 The query returns `East` and `West`. The alias `geo` belongs to this project. The release supplies the schema `main` and table `places`. You can query them immediately, even when `report` has no tables of its own.
 
-Commit `datapackage.lock` with `fdl.toml`. The lock records the selected release and descriptor digest. FDL retains the verified local files in `.fdl/`. Exclude that directory from version control. Keep the source release available for new installations.
+Commit `datapackage.lock` with `datapackage.json`. The lock records the selected release and descriptor digest. FDL retains the verified local files in `.fdl/`. Exclude that directory from version control. Keep the source release available for new installations.
 
 ## Correct a postal code
 
-In `../places/fdl.toml`, change `version` under `[package]` to `"1.0.1"`. In `../places/data/places.csv`, replace the line `0012345,West` with `0012346,West`. Run these commands from `report/`.
+In `../places/datapackage.json`, change the top-level `version` to `"1.0.1"`. In `../places/data/places.csv`, replace the line `0012345,West` with `0012346,West`. Run these commands from `report/`.
 
 ```sh
 cd ../places
