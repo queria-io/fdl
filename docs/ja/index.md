@@ -25,6 +25,6 @@ fdl preview
 
 表示された URL を開くと、ブラウザーで表を閲覧し、SQL を実行できます。
 
-[はじめての FDL](/ja/getting-started) では、サンプルの売上を集計し、同じ画面を静的サイトとして出力します。
+[Getting Started](/ja/getting-started) では、サンプルの売上を集計し、同じ画面を静的サイトとして出力します。
 
 ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) で比較できます。

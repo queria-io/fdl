@@ -6,7 +6,7 @@ URL を共有すると、利用者は FDL をインストールせずに表を�
 
 ## 手元で画面を確認する
 
-[はじめての FDL](/ja/getting-started) で作った `coffee_shop/` で次のコマンドを実行します。
+[Getting Started](/ja/getting-started) で作った `coffee_shop/` で次のコマンドを実行します。
 
 ```sh
 fdl build

@@ -1,5 +1,5 @@
 ---
-title: Getting started
+title: Getting Started
 ---
 
 Build a coffee shop database, check sales with SQL and export a static site that readers can query in their browsers. The FDL CLI includes the sample data. You need no account, Python, Rust toolchain or database server.

@@ -8,7 +8,7 @@ title: Queria
 
 ## コーヒーショップのサイトを公開する
 
-[はじめての FDL](/ja/getting-started) でビルドした `coffee_shop/` で、バージョン `1.0.0` の公開先を決めます。以下のドメインと公開者名は自分のものに置き換えてください。
+[Getting Started](/ja/getting-started) でビルドした `coffee_shop/` で、バージョン `1.0.0` の公開先を決めます。以下のドメインと公開者名は自分のものに置き換えてください。
 
 ```sh
 fdl export --site --base-url https://example.org/coffee_shop/1.0.0/
