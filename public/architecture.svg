@@ -1,33 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 536" width="640" height="536" role="img" aria-labelledby="title">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 624" width="640" height="624" role="img" aria-labelledby="title">
   <title id="title">Authors build tables and distribute a release. Readers run SQL locally.</title>
-  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff;text-anchor:start}</style>
-  <rect width="640" height="536" rx="16" fill="#101824"/>
-  <text class="stage" x="22" y="34">01   Author   /   fdl build</text>
-  <text class="note" x="320" y="69">Inputs   ·   CSV, SQL models, dbt projects</text>
-  <rect x="22" y="88" width="288" height="66" rx="9" fill="#233650"/>
-  <text class="label" x="166" y="114">DuckDB</text>
-  <text class="note" x="166" y="139">Run SQL</text>
-  <rect x="330" y="88" width="288" height="66" rx="9" fill="#233650"/>
-  <text class="label" x="474" y="114">DuckLake</text>
-  <text class="note" x="474" y="139">Manage working tables</text>
-  <path d="M166 154v14h308v-14" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M320 168v24m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="stage" x="22" y="217">02   Distribution   /   Shared folder or object storage</text>
-  <rect x="22" y="234" width="596" height="66" rx="9" fill="#17454b"/>
-  <text class="label" x="320" y="260">datapackage.json</text>
-  <text class="note" x="320" y="285">Data Package 2.0   ·   Dataset descriptor</text>
-  <path d="M320 300v10H162v14m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <rect x="22" y="326" width="280" height="66" rx="9" fill="#17454b"/>
-  <text class="label" x="162" y="352">Apache Iceberg</text>
-  <text class="note" x="162" y="377">Track table state</text>
-  <rect x="338" y="326" width="280" height="66" rx="9" fill="#17454b"/>
-  <text class="label" x="478" y="352">Apache Parquet</text>
-  <text class="note" x="478" y="377">Store data by column</text>
-  <path d="M302 359h34m-6 -6 6 6 -6 6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M478 392v12H320v18m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="stage" x="22" y="446">03   Reader   /   Run SQL locally</text>
-  <rect x="22" y="465" width="288" height="46" rx="9" fill="#39345d"/>
-  <text class="label" x="166" y="494">Browser · FDL.js + Icebird</text>
-  <rect x="330" y="465" width="288" height="46" rx="9" fill="#39345d"/>
-  <text class="label" x="474" y="494">Native DuckDB</text>
+  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff;text-anchor:middle}</style>
+  <rect width="640" height="624" rx="16" fill="#101824"/>
+  <text class="stage" x="320" y="33">01   Author   /   fdl build</text>
+  <text class="note" x="320" y="62">Inputs   ·   CSV, SQL models, dbt projects</text>
+  <rect x="22" y="78" width="596" height="66" rx="9" fill="#233650"/>
+  <text class="label" x="171" y="104">DuckDB</text>
+  <text class="note" x="171" y="129">Run SQL</text>
+  <text class="label" x="469" y="104">DuckLake</text>
+  <text class="note" x="469" y="129">Manage working tables</text>
+  <path d="M320 149v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <text class="stage" x="320" y="198">02   Distribution   /   Shared folder or object storage</text>
+  <rect x="22" y="215" width="596" height="66" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="241">datapackage.json</text>
+  <text class="note" x="320" y="266">Data Package 2.0   ·   Dataset descriptor</text>
+  <path d="M320 286v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="22" y="313" width="596" height="66" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="339">Apache Iceberg</text>
+  <text class="note" x="320" y="364">Track table state</text>
+  <path d="M320 384v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="22" y="411" width="596" height="66" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="437">Apache Parquet</text>
+  <text class="note" x="320" y="462">Store data by column</text>
+  <path d="M320 482v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
+  <text class="stage" x="320" y="531">03   Reader   /   Run SQL locally</text>
+  <rect x="22" y="548" width="596" height="52" rx="9" fill="#39345d"/>
+  <text class="label" x="171" y="580">Browser · FDL.js + Icebird</text>
+  <text class="label" x="469" y="580">Native DuckDB</text>
+  <path d="M320 91v40 M320 559v30" stroke="#ffffff" stroke-opacity=".25"/>
 </svg>
