@@ -33,3 +33,9 @@ When rebuilding part of a package, keep unselected tables from the last successf
 - Use dbt’s incremental models and keys to define how to update rows. Selection controls which models run. It does not identify which source records changed. Use `--full-refresh` to rebuild selected incremental models from scratch.
 - FDL reads the current run’s manifest and results to resolve names, dependencies and [descriptions](/guides/metadata). It checks actual column types against the output. Views used as release tables are evaluated at build time. Ephemeral models can supply inputs. They have no standalone table to export.
 - If a required model or test fails, FDL exits with an error and preserves the previous successful package. Correct the input and rerun the build. Verify the results before [sharing the release](/guides/share).
+
+## Where dbt writes
+
+This workflow runs dbt Core with dbt-duckdb against a local DuckLake catalog. FDL publishes the selected outputs as Iceberg tables. You can build and test locally without an Iceberg REST endpoint.
+
+[dbt v2 also supports writing directly to Iceberg](https://docs.getdbt.com/docs/build/iceberg/adapters/duckdb-iceberg-support) with DuckDB for `table` and `incremental` models. That workflow uses a configured catalog. A table managed through a REST endpoint can change independently of an FDL release. To reproduce the release, read the metadata pinned in [datapackage.json](/spec/).

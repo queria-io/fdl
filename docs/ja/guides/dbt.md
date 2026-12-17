@@ -33,3 +33,9 @@ fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"
 - 行の更新方法は dbt の incremental モデルとキーで定義します。モデルの実行範囲を選択しても、入力の変更行までは特定できません。選択した差分モデルを作り直すには `--full-refresh` を付けます。
 - FDL は今回の実行で生成したマニフェストと実行結果から名前、依存関係、[説明](/ja/guides/metadata) を取得し、出力表の実際の列型を確認します。配布対象のビューはビルド時に実体化します。ephemeral モデルは入力に使えますが、単独で配布する表は持ちません。
 - 必要なモデルやテストが失敗すると、FDL はエラーで終了し、直前に成功したパッケージを保持します。入力を修正して再実行し、結果を確認してから [配布](/ja/guides/share) します。
+
+## dbt の書き込み先
+
+この手順では dbt Core と dbt-duckdb を使い、手元の DuckLake に書き込みます。FDL が選択した出力を Iceberg の表として配布するため、ローカルのビルドやテストに Iceberg REST カタログへの接続は不要です。
+
+[dbt v2 では DuckDB から Iceberg に直接書き込む方法](https://docs.getdbt.com/docs/build/iceberg/adapters/duckdb-iceberg-support) もあり、`table` と `incremental` に対応しています。この方法では書き込み先のカタログを設定します。REST カタログ上の表は FDL のリリースとは独立に更新されるため、リリースを再現する場合は [datapackage.json](/ja/spec/) が固定したメタデータを参照します。
