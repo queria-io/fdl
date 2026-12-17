@@ -88,33 +88,47 @@ Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This
 
 Replace previous output only after generation and validation succeed. Refuse to write into a nonempty directory unless it is a recognized FDL site output.
 
+## Registry selection
+
+For named packages, [configure the registry](/reference/configuration) or use `--registry URL` for one command. Paths and direct URLs bypass registry lookup.
+
+### fdl config
+
+```text
+fdl config set KEY URL
+fdl config get KEY
+fdl config unset KEY
+```
+
+Use `registry` or `@HANDLE:registry` as the key. The commands save a user setting, display the effective origin or remove the setting, respectively.
+
 ## fdl push
 
 `fdl push PREFIX`
 
 Publish the verified build at `PREFIX/VERSION/`. Skip uploads of verified identical objects at the destination. Include the package directory in the prefix. Identical retries succeed. Conflicting bytes require a new version. Access settings and registry entries stay unchanged. See [distribution](/guides/share).
 
-`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR`
+`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
 
-Register a public release on [Queria](/guides/queria). Require publisher authorization and a matching package name and version in the project and remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
+Register a hosted release in a [registry](/guides/registry). Require publisher authorization and a matching package name and version in the project and remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
 
 ## fdl clone
 
-`fdl clone DESCRIPTOR DIRECTORY`
+`fdl clone DESCRIPTOR DIRECTORY [--registry URL]`
 
 Create a new project in a new directory named with a valid package name. Install the selected release under its package name and pin it in the lockfile. Reject an existing destination. This operation does not copy the publisher’s build project or guarantee offline access to remote data.
 
 ## fdl install
 
-`fdl install DESCRIPTOR --as ALIAS`
+`fdl install DESCRIPTOR --as ALIAS [--registry URL]`
 
 Bind a local descriptor or HTTPS URL to an unused SQL alias. Verify the dependency graph and retain verified local files by digest under `.fdl/`. Record the selection in [datapackage.lock](/spec/lock).
 
-For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `@HANDLE/NAME@VERSION`. Resolve the exact version via Queria and verify the descriptor against the registered digest before changing the lock.
+For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `@HANDLE/NAME@VERSION`. Resolve the exact version via the configured registry and verify the descriptor against the registered digest before changing the lock.
 
 ## fdl update
 
-`fdl update ALIAS --from DESCRIPTOR`
+`fdl update ALIAS --from DESCRIPTOR [--registry URL]`
 
 Replace an installed selection explicitly. A missing alias fails. Other roots keep their versions. See [dependency management](/guides/dependencies).
 

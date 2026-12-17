@@ -1,0 +1,51 @@
+---
+title: Registry API
+---
+
+[プロトコル](/ja/spec/registry)の例には架空のレジストリを使います。ハッシュは実際の目録のバイト列から計算した SHA-256 に置き換えてください。リクエストと成功応答の本文には `application/json` を使います。
+
+## PUT
+
+レジストリで認証し、参照情報を送ります。公開者 ID はレジストリが割り当てます。
+
+```text
+PUT /v1/packages/example/coffee_shop/versions/1.0.0 HTTP/1.1
+Host: registry.example.org
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "descriptor": "https://data.example.org/coffee_shop/1.0.0/datapackage.json",
+  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+## GET
+
+```text
+GET /v1/packages/example/coffee_shop/versions/1.0.0 HTTP/1.1
+Host: registry.example.org
+```
+
+どちらのメソッドも成功時には同じ形式の登録情報を返します。
+
+```json
+{
+  "publisher": "https://registry.example.org/publishers/p42",
+  "name": "coffee_shop",
+  "version": "1.0.0",
+  "descriptor": "https://data.example.org/coffee_shop/1.0.0/datapackage.json",
+  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+```
+
+## エラー
+
+| HTTP | 意味 |
+| --- | --- |
+| 400 | 参照情報が不正、または検証に失敗 |
+| 401 / 403 | 認証が必要、または権限不足 |
+| 404 / 410 | 未登録、または撤回済み |
+| 409 | 登録済みのバージョンと内容または URL が異なる |
+
+タイムアウトした場合は同じ PUT を再試行するか、GET で URL とハッシュの両方が一致することを確認してから登録成功と判断します。

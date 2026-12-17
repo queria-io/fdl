@@ -61,7 +61,7 @@ For large datasets, [write data directly to remote storage](docs/reference/stora
 
 Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
 
-A static site can also host the package for other FDL clients. [Publish it on your own host and optionally register its URL on Queria](docs/guides/queria.md).
+A static site can also host the package for other FDL clients. [Publish it on your own host and optionally register its URL on Queria](docs/integrations/queria.md).
 
 ## Use a package
 

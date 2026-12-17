@@ -2,6 +2,6 @@ import { defineMeta } from "blume";
 
 export default defineMeta({
   title: "Specification",
-  order: 4,
-  pages: ["index", "lock"],
+  order: 6,
+  pages: ["index", "lock", "registry"],
 });

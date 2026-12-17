@@ -26,6 +26,8 @@ export default defineConfig({
     },
   },
   redirects: [
+    { from: "/guides/queria", to: "/integrations/queria" },
+    { from: "/ja/guides/queria", to: "/ja/integrations/queria" },
     { from: "/cli", to: "/reference/cli" },
   ],
 });

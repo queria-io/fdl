@@ -1,0 +1,26 @@
+---
+title: Configuration
+---
+
+[datapackage.json](/reference/project) describes what to build. Registry selection is local to the CLI. It is never required for a local path or a direct descriptor URL.
+
+## Selecting a registry
+
+For a named package, use the first applicable setting. A registry URL is an HTTPS origin without credentials, path, query or fragment.
+
+1. The command’s `--registry URL` option.
+2. A user setting for the exact handle, such as `@example`.
+3. The user’s default registry.
+4. The official CLI default, [Queria](/integrations/queria).
+
+```sh
+fdl config set registry https://registry.example.org
+fdl config set @team:registry https://internal.example.org
+fdl config get @team:registry
+fdl config unset @team:registry
+fdl config unset registry
+```
+
+`set` persists a user setting. `get` prints the effective origin for the given key. `unset` removes just that override. No command writes credentials into the project. Use the selected service’s authentication flow.
+
+A failed request never falls back to a different registry. Changing settings does not rewrite a [lockfile](/spec/lock). Use an explicit update to change a dependency.

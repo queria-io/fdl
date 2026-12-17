@@ -88,33 +88,47 @@ DuckDB から DuckLake の表を作成・更新します。完了時のスナッ
 
 既存の出力を置き換えるのは、生成と検証が成功したときだけです。FDL が生成したと確認できない空でないディレクトリには書き込みません。
 
+## レジストリの選択
+
+名前でパッケージを指定するときは[接続先の設定](/ja/reference/configuration)を使います。コマンドごとに `--registry URL` で指定できます。パスや URL の直接指定にはレジストリを使いません。
+
+### fdl config
+
+```text
+fdl config set KEY URL
+fdl config get KEY
+fdl config unset KEY
+```
+
+キーには `registry` または `@HANDLE:registry` を指定します。順にユーザー設定の保存、適用される接続先の表示、設定の削除を行います。
+
 ## fdl push
 
 `fdl push PREFIX`
 
 検証済みの成果物を `PREFIX/VERSION/` に配布します。配布先に同じ内容のファイルがあることを検証できた場合は再転送しません。配布先にはパッケージ名のディレクトリまで含めます。内容が同じなら再試行できます。内容が異なる場合は新しいバージョンが必要です。権限やレジストリの登録は変わりません。[配布手順](/ja/guides/share) を参照してください。
 
-`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR`
+`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
 
-公開済みのリリースを [Queria に登録](/ja/guides/queria)します。公開者の権限と、プロジェクトと配布先の目録で名前とバージョンが一致することを確認します。検証した URL とハッシュを一括で登録します。同じ登録は再試行できます。登録済みのバージョンで URL やハッシュが異なる場合は失敗します。
+配布先にあるリリースを [レジストリに登録](/ja/guides/registry)します。公開者の権限と、プロジェクトと配布先の目録で名前とバージョンが一致することを確認します。検証した URL とハッシュを一括で登録します。同じ登録は再試行できます。登録済みのバージョンで URL やハッシュが異なる場合は失敗します。
 
 ## fdl clone
 
-`fdl clone DESCRIPTOR DIRECTORY`
+`fdl clone DESCRIPTOR DIRECTORY [--registry URL]`
 
 パッケージ名として使える名前のディレクトリを新しく作り、そこでプロジェクトを初期化します。指定したリリースを元のパッケージ名でインストールし、ロックファイルに固定します。既存のディレクトリには作成できません。公開者の開発プロジェクトは複製しません。リモートデータのオフライン利用は保証しません。
 
 ## fdl install
 
-`fdl install DESCRIPTOR --as ALIAS`
+`fdl install DESCRIPTOR --as ALIAS [--registry URL]`
 
 ローカルの目録または HTTPS URL に未使用の SQL 名を付けます。依存関係を検証し、ローカルのファイルは検証後にハッシュ単位で `.fdl/` に保持します。選択結果を [datapackage.lock](/ja/spec/lock) に記録します。
 
-`install`、`clone`、`update` の `DESCRIPTOR` には `@HANDLE/NAME@VERSION` も指定できます。Queria で指定のバージョンを解決し、登録済みのハッシュと目録を照合してからロックを変更します。
+`install`、`clone`、`update` の `DESCRIPTOR` には `@HANDLE/NAME@VERSION` も指定できます。設定したレジストリで指定のバージョンを解決し、登録済みのハッシュと目録を照合してからロックを変更します。
 
 ## fdl update
 
-`fdl update ALIAS --from DESCRIPTOR`
+`fdl update ALIAS --from DESCRIPTOR [--registry URL]`
 
 指定した依存先を明示的に変更します。未登録の名前を指定すると失敗します。他の直接依存のバージョンは維持します。[依存関係の管理](/ja/guides/dependencies) を参照してください。
 

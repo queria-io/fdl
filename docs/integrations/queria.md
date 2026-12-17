@@ -1,6 +1,8 @@
 ---
-title: Register a self-hosted site on Queria
+title: Queria
 ---
+
+The official CLI uses Queria for names by default. Check your [registry settings](/reference/configuration) before publishing. For another provider, follow the [registry guide](/guides/registry).
 
 One static site can serve both readers and FDL clients. The publisher hosts the files. Queria lists a name, a version and a link to the verified release. Registration is optional.
 

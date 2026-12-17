@@ -14,7 +14,7 @@ Another chart would answer that question. Sharing the CSV files lets readers exp
 
 ## What is a static database?
 
-A static database packages data and table definitions from a point in time as files. The reader’s device runs the queries. The host only serves files, so you can share queryable data without operating a database server.
+A [static database](/concepts/static-database) packages data and table definitions from a point in time as files. The reader’s device runs the queries. The host only serves files, so you can share queryable data without operating a database server.
 
 The data stays fixed for each release. Readers can ask as many different questions as they like.
 
