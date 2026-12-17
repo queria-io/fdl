@@ -55,3 +55,9 @@ Replace an installed selection explicitly. A missing alias fails. Other roots ke
 ## Exit status
 
 Success returns zero. Failure returns a nonzero status and reports the cause on standard error. Distinguish bad configuration, missing input, unsupported features, denied access, integrity failure and release conflicts. A failed query never counts as an empty result.
+
+## Rust core and CLI
+
+The official `fdl` command and the FDL core are written in Rust. The CLI handles arguments, output and exit status. The core validates package metadata, resolves dependencies and verifies release contents. These operations can run without launching a CLI process.
+
+The [package format](/spec/) and [dependency lock](/spec/lock) define interoperability. A Python or JavaScript reader can read the files directly. For example, resolving `geo.main.places` must select the same pinned release as the CLI, even after a newer release appears.

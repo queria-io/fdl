@@ -4,6 +4,8 @@ FDL turns data files into a static database. Give each table a name, build a ver
 
 [Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 
+The FDL core and official CLI are written in Rust. The [package format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
+
 ## Build a package
 
 Run these commands in a shell with Python and pip. The CSV header supplies the column names.
