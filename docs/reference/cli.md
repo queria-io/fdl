@@ -8,6 +8,26 @@ Run `fdl init` from the parent directory. Run project commands in the directory 
 
 Print the installed CLI version and exit. This works outside a project.
 
+## fdl self update
+
+`fdl self update [VERSION]`
+
+Update the CLI installed by the official installer. Omit the version to get the latest stable release. Specify a version to switch to that release, including an earlier one.
+
+```sh
+fdl self update 1.2.0
+```
+
+If checksum verification fails, the current executable stays in place. This command leaves datasets and lockfiles unchanged. Use `fdl update` to update a dataset dependency.
+
+## fdl self uninstall
+
+`fdl self uninstall`
+
+Remove the CLI installed by the official installer. Projects, data and lockfiles remain on disk.
+
+Both `fdl self` commands work outside a project. For Homebrew installations, use `brew upgrade fdl` or `brew uninstall fdl`. For a manual installation, replace or remove the executable yourself.
+
 ## fdl init
 
 `fdl init NAME`

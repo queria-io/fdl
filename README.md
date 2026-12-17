@@ -12,14 +12,19 @@ The FDL core and official CLI are written in Rust. The [package format](docs/spe
 
 ## Install FDL
 
-On macOS or Linux with Homebrew, run these commands.
+On macOS or Linux, use the shell installer.
 
 ```sh
-brew install queria-io/tap/fdl
-fdl --version
+curl -fsSL https://fdl.queria.io/install.sh | sh
 ```
 
-For Windows or a direct download, see [Getting started](docs/getting-started.md). The CLI runs without Python or a Rust toolchain.
+On Windows, run this command in PowerShell.
+
+```powershell
+irm https://fdl.queria.io/install.ps1 | iex
+```
+
+Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Getting started](docs/getting-started.md).
 
 ## Build a package
 

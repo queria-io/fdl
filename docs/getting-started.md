@@ -6,21 +6,41 @@ Build a town directory from a CSV file and look up a postal code with SQL. You n
 
 ## Install FDL
 
-On macOS or Linux with Homebrew, run the following command.
+Choose one method. The official installer detects your OS and processor, downloads the matching binary and verifies its checksum before installing it in a user directory. It requires no administrator privileges.
+
+### macOS and Linux
+
+```sh
+curl -fsSL https://fdl.queria.io/install.sh | sh
+```
+
+### Windows (PowerShell)
+
+```powershell
+irm https://fdl.queria.io/install.ps1 | iex
+```
+
+### Homebrew
 
 ```sh
 brew install queria-io/tap/fdl
 ```
 
-On Windows or without Homebrew, download the archive for your operating system and processor from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest). Extract it to a permanent folder. Add the directory containing `fdl` (`fdl.exe` on Windows) to your `PATH` and open a new terminal.
+### Manual installation
 
-Check that the terminal can find FDL.
+Download the archive for your OS and processor from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest). Extract it and add the directory containing `fdl` (`fdl.exe` on Windows) to your `PATH`.
+
+### Verify the installation
+
+Open a new terminal if you changed your `PATH`. Check that the terminal can find FDL.
 
 ```sh
 fdl --version
 ```
 
 If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `where.exe fdl` on Windows, to check which executable runs first.
+
+To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for an installer-managed copy or `brew upgrade fdl` for Homebrew.
 
 ## Create a project
 
