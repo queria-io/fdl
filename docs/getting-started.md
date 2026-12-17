@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-Build a catalog from the coffee shop data bundled with FDL. Explore the tables and columns in your browser, then export the catalog and data together as a static site. You need no account, Python, Rust toolchain or database server.
+Build a catalog from the coffee shop data bundled with FDL. Explore the tables and columns in your browser, then share the dataset by URL with people who don’t have FDL installed. You need no account, Python, Rust toolchain or database server.
 
 ## Install FDL
 
@@ -110,7 +110,9 @@ Latte         3       15
 Espresso      4       12
 ```
 
-## Export the catalog as a static site
+## Share the dataset by URL
+
+The preview URL works only on your device. To let others open the same catalog, distribute the viewer and the data together.
 
 Stop the preview with Ctrl+C in your terminal, then run the following command.
 
@@ -129,9 +131,12 @@ site/
     └── tables/
 ```
 
-Serve only the contents of `site/` over HTTP or HTTPS. Open the site in a browser and check that the same four tables appear. Readers can query and download them without installing FDL.
+Host only the contents of `site/` on a static host such as [GitHub Pages](/integrations/github-pages). If your site lives at `https://data.example.org/coffee_shop/`, share the URL that fits how the recipient will use the data.
 
-For tools or AI agents that can read the descriptor, append `dataset/datapackage.json` to the site’s base URL.
+- Send `https://data.example.org/coffee_shop/` to people using a browser. They can read table and column descriptions, run SQL, and download data.
+- Give `https://data.example.org/coffee_shop/dataset/datapackage.json` to analysis tools or AI agents that can read the descriptor. They can retrieve the table names and column definitions for the same four tables.
+
+Before sharing the link, open the hosted site with the local preview stopped and check that all four tables appear.
 
 ## Next steps
 

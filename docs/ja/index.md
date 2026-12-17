@@ -25,6 +25,6 @@ fdl preview
 
 表示された URL を開くと、ブラウザーで表を閲覧し、SQL を実行できます。
 
-[Getting Started](/ja/getting-started) では、データセットのカタログを開き、表や列の定義を確認してから、カタログを静的サイトとして出力します。
+[Getting Started](/ja/getting-started) では、データセットのカタログを開き、表や列の定義を確認してから、データセットを URL で共有する方法を紹介します。
 
 ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) で比較できます。
