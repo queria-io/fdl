@@ -4,17 +4,19 @@ title: FDL · Frozen Data Lake
 
 FDL (Frozen Data Lake) helps you build and version datasets and distribute them as [static databases](/concepts/static-database).
 
-## The challenge of sharing data
+## Every team repeats the same work to prepare your CSV files
 
-Suppose you send out a product catalog and an order history as CSV files every month. Readers also need to know which columns join the tables and whether prices include tax.
+Suppose you send a product catalog and an order history to three teams every month. Before any team can calculate sales, it has to import product codes as text to preserve leading zeros, then join the two tables on that code.
 
-When you send a correction to last month’s orders, which product catalog goes with it? Anyone reproducing last month’s report also needs to know which pair of files you used before the correction.
+What if you could do that work once and give every team a sales table they could query immediately?
 
-## Share tables and descriptions together
+## Distribute a database as files
 
-With FDL, you distribute the catalog, orders, and descriptions of the tables and columns as one dataset. Run `fdl build` to create tables from CSV files or SQL models, then use `fdl push` to share each version through a shared folder or object storage.
+With FDL, you define the column types and write the SQL that joins orders to products. Run `fdl build` to create a dataset containing both source tables and the resulting sales table.
 
-When you correct an order, release a new version. Readers can use the original version for last month’s report and adopt the correction for the next one. They can choose a single dataset version instead of matching individual files by hand.
+Use `fdl push` to distribute the dataset through a shared folder or object storage. Each team can query the sales table by name in DuckDB on their own machines. You don’t need to run a database server.
+
+When you correct an order, release a new version of the dataset. Each team can reproduce last month’s report with the original version and use the correction for the next one.
 
 [Build your first dataset with sample data](/getting-started)
 
