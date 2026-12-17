@@ -64,7 +64,7 @@ coffee_shop/
     └── sales.sql
 ```
 
-Open the [project file](/reference/project). The three CSV inputs are in `resources`. The `fdl:build` section points to `models/sales.sql`, which joins orders to products and calculates sales by product.
+The [project file](/reference/project) lists the input CSV files in `resources` and the SQL model in `fdl:build.models`.
 
 ## Build the dataset
 
@@ -72,7 +72,24 @@ Open the [project file](/reference/project). The three CSV inputs are in `resour
 fdl build
 ```
 
-The [generated descriptor](/concepts/datasets) at `dist/datapackage.json` lists all four tables in `resources`, including `main.sales`. It contains no build instructions.
+The three CSV files become four tables. The fourth, `main.sales`, contains the results of a SQL query that runs during the build.
+
+1. FDL reads the CSV files using the column types in `resources` and creates `main.customers`, `main.products`, and `main.orders`.
+2. DuckDB runs `models/sales.sql`. It joins orders to products on `product_id`, totals units sold and revenue for each product, and saves the results in `main.sales`.
+3. FDL prepares Iceberg tables for distribution from a [single DuckLake snapshot](/concepts/storage). It verifies the schemas and data of all four tables before updating `dist/`.
+
+### Inspect the build output
+
+Open `dist/` to find the following files and directories.
+
+| Path | Contents |
+| --- | --- |
+| `dist/datapackage.json` | Dataset name and version, table names, column definitions, and references to the tables |
+| `dist/tables/` | Iceberg metadata identifying the files for each table and Parquet files containing the data |
+
+Compare the [project and release copies of datapackage.json](/concepts/datasets). The project defines `main.sales` under `fdl:build.models`. The release lists it alongside the other three tables in `resources`. Readers can open the results without running `sales.sql`.
+
+The original CSV files, SQL, and project configuration stay unchanged. In this example the build output is still local.
 
 ## Open the dataset catalog
 

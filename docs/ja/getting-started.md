@@ -64,7 +64,7 @@ coffee_shop/
     └── sales.sql
 ```
 
-[開発用の datapackage.json](/ja/reference/project) を開くと、`resources` に入力 CSV が 3 件あります。`fdl:build` が指す `models/sales.sql` で注文と商品を結合し、商品ごとの販売数と売上を集計します。
+プロジェクト直下の [datapackage.json](/ja/reference/project) には、入力する CSV を `resources` に、実行する SQL ファイルを `fdl:build.models` に指定します。
 
 ## データセットをビルドする
 
@@ -72,7 +72,24 @@ coffee_shop/
 fdl build
 ```
 
-[配布用の dist/datapackage.json](/ja/concepts/datasets) が生成されます。`resources` には `main.sales` を含む 4 件の表が並び、ビルド手順は含まれません。
+このサンプルでは、3 つの CSV から 4 つの表ができます。4 つ目の `main.sales` は、ビルド時に SQL で作る集計表です。
+
+1. FDL は `datapackage.json` の `resources` に指定した列の型で CSV を読み込み、`main.customers`（顧客）、`main.products`（商品）、`main.orders`（注文）を作ります。
+2. DuckDB で `models/sales.sql` を実行します。注文と商品を `product_id` で結合し、商品ごとに販売数と売上を集計して `main.sales` に保存します。
+3. FDL は [DuckLake で管理している 4 つの表](/ja/concepts/storage)を同じ時点で取り出し、配布用の Iceberg テーブルを準備します。すべての表の列定義とデータを検証してから、`dist/` を更新します。
+
+### ビルド結果を確認する
+
+`dist/` を開くと、次のファイルとディレクトリがあります。
+
+| 出力先 | 内容 |
+| --- | --- |
+| `dist/datapackage.json` | データセット名、バージョン、各表の名前、列の定義、表の参照先 |
+| `dist/tables/` | 各表を構成するファイルを示す Iceberg メタデータと、データ本体を保存した Parquet ファイル |
+
+[開発用と配布用の datapackage.json](/ja/concepts/datasets) を見比べてみましょう。開発用では `fdl:build.models` にあった `main.sales` が、配布用ではほかの 3 表と並んで `resources` に載っています。受け取った人は `sales.sql` を実行せずに集計結果を読めます。
+
+元の CSV、SQL、開発用の設定はそのまま残ります。このサンプルでは、ビルドしたデータはまだ手元にしかありません。
 
 ## データセットのカタログを開く
 
