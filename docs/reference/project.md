@@ -56,4 +56,4 @@ An unquoted empty field is null. A quoted empty field is an empty string. Conver
 
 ## Build output
 
-`fdl build` leaves the project definition intact. It generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.
+`fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.

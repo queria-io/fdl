@@ -23,6 +23,30 @@ Use your query tool to export the result as CSV for a spreadsheet, JSON for an a
 
 In the [portable example](/spec/), the descriptor points to a complete Parquet file. Read postal codes as text when reopening a CSV export to preserve the leading zeros.
 
+## Working files and remote data
+
+Keep the project definition and dependency lock with your source code. FDL records the base version, pending changes and local caches under `.fdl/`. Exclude this directory from version control and releases. Keep pending changes until publication succeeds.
+
+```text
+places/
+  datapackage.json
+  datapackage.lock
+  .fdl/
+```
+
+For a local handoff, build a self-contained copy in `dist/`. With a writable remote store, the builder can write new data files directly there. A complete local copy is optional. If direct writes are unavailable, stage new files locally until upload.
+
+For example, a remote release can contain these objects. The paths are relative to its release directory.
+
+```text
+places/1.0.0/
+  datapackage.json
+  profiles/main/places.json
+  places.parquet
+```
+
+The relative path `places.parquet` in a descriptor at `https://data.example.org/places/1.0.0/datapackage.json` points to a remote object in that directory. Readers never need the author’s `.fdl/`.
+
 ## Publish one consistent state
 
 Publish one authoritative reference per table. Pin the tables, descriptions and [profiles](/reference/profiles) together. Readers must never choose between a working catalog and a published copy, or discover rows by listing all the Parquet files in a directory. A listing can include replaced files and miss deletions.

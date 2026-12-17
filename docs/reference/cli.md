@@ -20,7 +20,7 @@ Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each ov
 
 ## fdl build
 
-Validate sources and locked dependencies. Stage and verify every table before replacing `dist/`. A failed build preserves the previous output. A rebuild uses the recorded types.
+Validate sources and locked dependencies. Verify every table before replacing the previous build. Local builds use `dist/`. A [remote build](/reference/storage) can stage data in the destination store. A failed build preserves the previous output. A rebuild uses the recorded types.
 
 ## fdl sql
 
@@ -36,7 +36,7 @@ Print a loopback URL and serve the same tables as `fdl sql` read-only until inte
 
 `fdl push PREFIX`
 
-Copy the verified build to `PREFIX/VERSION/`. Include the package directory in the prefix. Identical retries succeed. Conflicting bytes require a new version. Access settings and registry entries stay unchanged. See [distribution](/guides/share).
+Publish the verified build at `PREFIX/VERSION/`. Skip uploads of verified identical objects at the destination. Include the package directory in the prefix. Identical retries succeed. Conflicting bytes require a new version. Access settings and registry entries stay unchanged. See [distribution](/guides/share).
 
 ## fdl install
 

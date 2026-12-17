@@ -18,7 +18,9 @@ fdl build
 fdl sql "SELECT sum(quantity) FROM main.stock"
 ```
 
-The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or package metadata. Building generates `dist/datapackage.json` with paths to the packaged files. Share the entire `dist/` directory. It contains a Data Package descriptor and Parquet data. The recipient needs no access to your source files or account.
+The result is `12`. Edit `datapackage.json` in the project root to change the input, column types or package metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Share the entire `dist/` directory. It contains a Data Package descriptor and Parquet data. The recipient needs no access to your source files or account.
+
+For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
 
 ## Use a package
 

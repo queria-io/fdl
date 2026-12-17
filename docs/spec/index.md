@@ -26,7 +26,7 @@ Reject absolute paths, empty segments, `.` and `..` before normalization. Reject
 
 ## Example release
 
-Building the [source descriptor](/reference/project) produces `dist/datapackage.json`. The byte count and digest below refer to one encoding of the example data. Recompute both from the actual output.
+A local build of the [source descriptor](/reference/project) produces `dist/datapackage.json`. The byte count and digest below refer to one encoding of the example data. Recompute both from the actual output.
 
 ```json
 {
@@ -53,6 +53,6 @@ Building the [source descriptor](/reference/project) produces `dist/datapackage.
 
 ## Publication and reads
 
-Verify the complete build before replacing local output. At `PREFIX/VERSION/`, create resources first and conditionally create the descriptor last. A competing writer can succeed only with identical bytes. Fail if the destination cannot enforce that condition. Retry incomplete uploads without changing earlier releases.
+A local directory and a remote prefix use the same relative paths. Verify the complete build before replacing local output. For direct writes, verify existing objects and transfer only missing files. Writing data before the descriptor delays discovery through the package. It does not restrict direct access to objects. Set permissions before writing. At `PREFIX/VERSION/`, create resources first and conditionally create the descriptor last. A competing writer can succeed only with identical bytes. Fail if the destination cannot enforce that condition. Retry incomplete uploads without changing earlier releases.
 
 Resolve any mutable pointer once per session. Verify descriptor and file digests separately. Partial reads cannot establish a whole-file digest. Roll back by selecting a retained release. Protect files reachable from any retained release during cleanup.
