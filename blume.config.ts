@@ -2,6 +2,7 @@ import { defineConfig } from "blume";
 
 export default defineConfig({
   title: "FDL",
+  logo: { text: "❄️ FDL" },
   description: "Build, share and query versioned data packages with FDL",
   theme: {
     accent: "#673ab7",
