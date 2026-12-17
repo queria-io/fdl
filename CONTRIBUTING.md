@@ -1,5 +1,9 @@
 # Contributing to fdl
 
+## Engineering design
+
+See the [design index](design/README.md) and [build acceptance cases](design/build.md). When changing behavior, update the public contract, the related internal decisions and the acceptance cases together. Link executable tests when available and mark cases that still need automation.
+
 ## dbt compatibility
 
 Every official build backend must support the [dbt workflow](docs/guides/dbt.md) locally without a catalog server. With dependencies installed and local inputs, verify that the build, dbt tests and SQL queries succeed with network access and socket listening disabled. A temporary loopback catalog also fails this requirement. Before changing the storage backend, run the same project against both backends and check that it can:
@@ -38,7 +42,8 @@ uv run pytest
 
 ```
 docs/                 — the documentation site (Blume); docs/spec/ is the specification, docs/ja/ the Japanese mirror
-cases/                — gc.json and expire.json, the cases every implementation of collection and expiry must pass
+design/               — implementation decisions, open questions and acceptance cases outside the docs site
+cases/                — collection and expiry fixtures for the existing Python implementation
 src/fdl/
 ├── layout.py         — where each file of a dataset sits
 ├── version.py        — version.json and version IDs
