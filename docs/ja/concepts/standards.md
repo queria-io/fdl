@@ -10,6 +10,8 @@ FDL では、作成者が表を作る環境と、利用者が表を読む環境�
 
 例えば [Getting Started](/ja/getting-started) の `main.sales` は、作成者が注文と商品を結合して作った売上表です。利用者は作成者の DuckLake に接続せず、配布された表をその名前で検索できます。
 
+ブラウザーの[カタログ](/ja/reference/catalog)では、FDL.js がリリースと表名を対応付け、Icebird が表を読み取って SQL を実行します。図の DuckDB は、同じリリースを[手元の DuckDB から直接読む](/ja/integrations/duckdb)場合の経路です。
+
 ## 名前から表を開くまで
 
 ![レジストリまたは URL から目録を開き、Iceberg を経由して Parquet を読む。](/lookup-ja.svg)

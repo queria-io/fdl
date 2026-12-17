@@ -6,7 +6,7 @@ title: 静的データベース
 
 1. オープンなデータ形式（Open Data Formats）で保存します。例えば、行を Parquet ファイルに保存し、Iceberg や DuckLake で複数のファイルを一つの表として管理します。
 2. オブジェクトストレージ（Object Storage）から配信します。Amazon S3 や Cloudflare R2 などにファイルを置き、HTTP で読み取れるようにします。
-3. 組み込み型クエリエンジン（Embedded Query Engines）で検索・集計します。例えば、アプリ内の DuckDB やブラウザー上の DuckDB-Wasm がファイルを直接読み、SQL を実行します。
+3. 組み込み型クエリエンジン（Embedded Query Engines）で検索・集計します。例えば、アプリ内の DuckDB やFDL のカタログに組み込まれた Icebird がファイルを直接読み、SQL を実行します。
 
 利用者は、同じファイルを使って自由に集計方法を変えられます。公開者は集計ごとに API を追加する必要がなく、利用者全員の SQL を処理するデータベースサーバーも不要です。
 

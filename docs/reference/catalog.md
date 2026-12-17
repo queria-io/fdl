@@ -24,19 +24,23 @@ Show [statistics and sample rows](/reference/profiles) only for the selected rel
 
 ## Browse rows without SQL
 
-The catalog includes the FDL.js reader. Open a table, choose columns, filter rows and page through the results. These operations and table CSV downloads work without loading the SQL engine.
+Select columns, filter rows and page through the results. The catalog uses the same bundled FDL.js and Icebird libraries for browsing rows, downloading CSV files and running SQL.
 
 Some filters require scanning the entire table even if few rows match. Use the SQL editor to sort the full table or join multiple tables.
 
 ## Query the release
 
-Open the SQL editor to load the browser query engine. No separate DuckDB installation, FDL extension or server-side SQL endpoint is required. Run a single read-only query against tables in the catalog. Use `schema.table` for the release and `alias.schema.table` for a dependency in local preview.
+In both local preview and the exported site, FDL.js resolves table names and Icebird runs the query in the browser. No SQL server or separate installation is required.
 
 ```sql
 SELECT product, units, revenue
 FROM main.sales
 ORDER BY revenue DESC
 ```
+
+`main.sales` identifies a table in this release’s `datapackage.json`. Local preview also accepts an [installed dependency alias](/guides/dependencies), as in `geo.main.places`. Neither form requires quotes around the entire name. Unregistered names fail.
+
+The editor supports Icebird’s SQL syntax and functions. Unsupported queries return an error. The catalog has no DuckDB-Wasm option. For DuckDB-specific features, [open the same release in native DuckDB](/integrations/duckdb).
 
 Results show column names, types and rows. Distinguish an empty result from an error. Readers can cancel a query, edit the SQL and run it again. If the display limits rows, show that the result is partial. A display limit does not limit network traffic.
 
@@ -54,5 +58,5 @@ The viewer does not enforce row permissions. Anyone who can fetch a file can rea
 
 - If the descriptor fails validation or its pinned digest changes, stop opening the release. Never silently switch to a newer release.
 - If a table is missing or cannot be read correctly, identify the affected table. Never substitute a scan of every Parquet file.
-- If the SQL engine fails to load, keep the verified catalog available. Report the failure and allow retry.
+- If Icebird fails to load, keep the verified catalog available. Report the failure and allow retry.
 - Cross-origin data hosts must allow the site to read the referenced files. Check [CORS and HTTP Range](/guides/share) when requests fail or downloads are unexpectedly large.

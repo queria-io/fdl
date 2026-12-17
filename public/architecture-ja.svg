@@ -27,7 +27,7 @@
   <path d="M478 392v12H320v18m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
   <text class="stage" x="22" y="446">03   利用者   /   手元で SQL を実行</text>
   <rect x="22" y="465" width="288" height="46" rx="9" fill="#39345d"/>
-  <text class="label" x="166" y="494">ブラウザー</text>
+  <text class="label" x="166" y="494">ブラウザー · FDL.js + Icebird</text>
   <rect x="330" y="465" width="288" height="46" rx="9" fill="#39345d"/>
-  <text class="label" x="474" y="494">DuckDB</text>
+  <text class="label" x="474" y="494">手元の DuckDB</text>
 </svg>

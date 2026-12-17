@@ -113,7 +113,7 @@ fdl preview
 
 ### SQL でデータを確認する（任意）
 
-ブラウザーの [SQL エディター](/ja/reference/catalog)で、売上順に商品を並べてみます。DuckDB や拡張機能のインストールは不要です。
+ブラウザーの [SQL エディター](/ja/reference/catalog)で、売上順に商品を並べてみます。FDL.js が表名を解決し、ブラウザー上の Icebird が SQL を実行します。
 
 ```sql
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC

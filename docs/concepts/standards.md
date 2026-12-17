@@ -10,6 +10,8 @@ FDL lets authors build tables in one environment and readers query them in anoth
 
 In [Getting Started](/getting-started), the author joins orders and products to build the sales table, `main.sales`. Readers query the published table by name without connecting to the author’s DuckLake catalog.
 
+In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL. The DuckDB reader in the diagram is a separate way to [open that release in native DuckDB](/integrations/duckdb).
+
 ## From a name to a table
 
 ![Open the descriptor through a registry or URL and follow Iceberg metadata to Parquet.](/lookup.svg)

@@ -38,7 +38,7 @@ site/
 
 Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat the query. The same two products should appear with the preview stopped. Relative links also work under a path such as `/coffee_shop/1.0.0/`.
 
-The export includes the viewer, its query engine and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
+The export includes the viewer, [FDL.js and Icebird](/reference/catalog), and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
 
 To let other projects install the bundled dataset over HTTPS, set `--base-url` when exporting. [Register a published dataset by name](/guides/registry).
 
