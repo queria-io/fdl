@@ -54,6 +54,17 @@ Each table occupies one entry in `resources`. Resolve `path` relative to this fi
 
 An unquoted empty field is null. A quoted empty field is an empty string. Conversion errors identify the file, row and column. Correct the value or change its declared type before rebuilding.
 
+## Optional table files
+
+For a resource named `SCHEMA.TABLE`, use at most one of these paths relative to the project root.
+
+- `SCHEMA/TABLE.fdl.yml` contains a YAML mapping.
+- `SCHEMA/TABLE.fdl.md` uses the same mapping as YAML front matter. The remaining Markdown is the guide at `docs/SCHEMA/TABLE.md` in the release.
+
+The mapping names the table with `name: TABLE`. Its optional `title` and `description` apply to the resource. Each entry in `columns` names an existing field and supplies its optional `title` and `description`. Match by name and preserve the field order and types in `schema.fields`.
+
+Fail the build on unknown tables or fields, mismatched names, duplicate keys or column entries, both file variants for one table, or a guide path collision. Equal declarations in JSON and YAML are accepted. Conflicting values fail with both source paths and the field name. These files are FDL authoring inputs. The release stores the merged descriptions in standard Data Package fields.
+
 ## Build output
 
 `fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same package identity, descriptions, table names and field definitions. Each resource now points to its Parquet file and records the output digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.

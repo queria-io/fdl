@@ -40,13 +40,52 @@ Open the file in the project root. Keep the SQL names stable and use `title` for
 
 Run `fdl build` and inspect `dist/datapackage.json`. The table still has the SQL name `main.places`. Its path points to Parquet and the warning stays with `postal_code`. A catalog can show it without downloading the table.
 
-## Write by hand or generate from source files
+## Write one file per table
 
-For a small project, edit `datapackage.json` directly. The example above needs no other metadata file.
+Keep the package title, package description and resource declarations in `datapackage.json`. Move the table and field titles and descriptions from the example into `main/places.fdl.yml`. Keep the field names and types in the resource so the CSV remains readable on its own.
 
-For a large project, maintain descriptions next to the tables they describe. For example, a project script can read column descriptions from a dbt manifest and collect table guides from Markdown. Run the script before `fdl build` to produce the root `datapackage.json`. Keep the guide text separate from the short description readers see in a table list.
+```yaml
+name: places
+title: Towns
+description: One row per town.
+columns:
+  - name: postal_code
+    title: Postal code
+    description: Keep leading zeros. Multiple towns can share a code.
+  - name: town
+    title: Town name
+```
 
-Give each field one source. If dbt owns the description of `postal_code`, edit it in the model definition. Keep manually written package metadata outside the files that your script replaces. Check the generated diff before building. Readers use the same release descriptor either way.
+Run `fdl build` directly. It matches `main/places` to `main.places` and matches columns by name. The release contains the same descriptions as the inline example. Your source files stay intact.
+
+## Include a Markdown guide
+
+To keep the table definition and a longer guide together, use `main/places.fdl.md` instead of the YAML file. Put the same YAML between the two delimiters.
+
+```markdown
+---
+name: places
+title: Towns
+description: One row per town.
+columns:
+  - name: postal_code
+    title: Postal code
+    description: Keep leading zeros. Multiple towns can share a code.
+  - name: town
+    title: Town name
+---
+
+# Looking up a town
+
+A lookup for `0012345` returns both East and West.
+Check the town name before joining delivery records.
+```
+
+The body becomes `docs/main/places.md` in the release. The catalog uses the short `description` for the table list. Readers need only the published descriptor and guide.
+
+## Combine with generated metadata
+
+If a script generates the root descriptor from dbt, keep descriptions already supplied by dbt there. Add only missing details in the table file. If two sources disagree, the build reports the conflicting field. See the [authoring rules](/reference/project).
 
 ## Where each fact belongs
 

@@ -40,13 +40,52 @@ title: 表と列に説明を付ける
 
 `fdl build` を実行し、`dist/datapackage.json` を開きます。SQL 名は `main.places` のまま、参照先は Parquet に変わり、`postal_code` の説明が残ります。カタログは表本体をダウンロードせずに注意点を表示できます。
 
-## 手書きと自動生成を使い分ける
+## 表ごとに YAML を書く
 
-表が少ない場合は `datapackage.json` を直接編集できます。上の例に追加のメタデータファイルは必要ありません。
+パッケージの名前と概要、各表の入力ファイル、列名、型は `datapackage.json` に残します。上の例から表と列の表示名・説明を取り出し、`main/places.fdl.yml` に移します。
 
-表が多い場合は、表ごとに説明を管理できます。例えば dbt のマニフェストから列の説明を読み、Markdown から表ごとのガイドを集めるスクリプトをプロジェクトに用意します。`fdl build` の前にスクリプトを実行して、ルートの `datapackage.json` を生成します。表の一覧に載せる短い説明と、ガイドの本文は分けておきます。
+```yaml
+name: places
+title: Towns
+description: One row per town.
+columns:
+  - name: postal_code
+    title: Postal code
+    description: Keep leading zeros. Multiple towns can share a code.
+  - name: town
+    title: Town name
+```
 
-項目ごとに編集場所を一つに決めます。例えば `postal_code` の説明を dbt から取得する場合は、モデルの定義で修正します。手書きの概要はスクリプトが上書きするファイルの外に残し、生成後の差分を確認してからビルドします。どちらの方法でも、利用者が読む配布用の目録は同じ形式です。
+このまま `fdl build` を実行します。FDL は `main/places` を `main.places` に対応付け、列名で説明を結び付けます。入力ファイルは書き換えず、配布用の目録には JSON に直接書いた場合と同じ説明が入ります。
+
+## ガイドも一緒に書く
+
+表の定義と長い説明を一緒に管理する場合は、YAML ファイルに代えて `main/places.fdl.md` を使います。冒頭の二つの `---` の間に同じ YAML を書きます。
+
+```markdown
+---
+name: places
+title: Towns
+description: One row per town.
+columns:
+  - name: postal_code
+    title: Postal code
+    description: Keep leading zeros. Multiple towns can share a code.
+  - name: town
+    title: Town name
+---
+
+# Looking up a town
+
+A lookup for `0012345` returns both East and West.
+Check the town name before joining delivery records.
+```
+
+本文は配布物の `docs/main/places.md` に入ります。表の一覧には短い `description` を使います。利用者は配布用の目録とガイドから説明を読めます。
+
+## 自動生成と組み合わせる
+
+dbt からルートの目録を生成するスクリプトがある場合は、dbt にある説明をそのまま使い、足りない項目だけを表ごとのファイルに書きます。二つの定義が食い違うと、ビルド時に該当項目が表示されます。[記述のルール](/ja/reference/project) も参照してください。
 
 ## 情報の書き分け
 
