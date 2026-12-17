@@ -25,7 +25,7 @@ title: datapackage.json
 }
 ```
 
-`datapackage.json` と、依存先を固定した `datapackage.lock` をバージョン管理します。手元の `.fdl/` と生成物の `dist/` は除外します。
+`datapackage.json` と、依存先を固定した `datapackage.lock` をバージョン管理します。手元の `.fdl/` と生成物の `dist/`、`site/` は除外します。
 
 ## Table Schema と Data Package の関係
 

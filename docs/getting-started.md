@@ -57,7 +57,7 @@ places/
 └── .gitignore
 ```
 
-Describe the package in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and build output `dist/` from Git.
+Describe the package in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and generated files in `dist/` and `site/` from Git.
 
 [datapackage.json](/reference/project) contains the package name, the initial version and an empty list of resources.
 
@@ -109,7 +109,19 @@ East
 West
 ```
 
-Run `fdl preview` to open the table in a browser. Stop the preview with Ctrl+C.
+## Preview and export a static site
+
+```sh
+fdl preview
+```
+
+Open the printed URL, select the table and try the same SQL in the browser. Stop the preview with Ctrl+C.
+
+```sh
+fdl export --site
+```
+
+The `site/` directory contains the [same viewer](/guides/site) and the data. Serve it as a static site so readers can run SQL in their browsers.
 
 ## What to do next
 

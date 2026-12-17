@@ -38,7 +38,7 @@ An invalid package name or an existing `datapackage.json` stops initialization b
 
 - `datapackage.json` records the package name, version `1.0.0` and an empty `resources` array.
 - FDL creates `README.md` with the package name as its heading if missing. It leaves an existing README untouched.
-- FDL creates `.gitignore` if missing and appends only the missing lines among `/.fdl/` and `/dist/`. It preserves existing lines.
+- FDL creates `.gitignore` if missing and appends only the missing lines among `/.fdl/`, `/dist/` and `/site/`. It preserves existing lines.
 
 The initial `"resources": []` is a working state for an empty project. You can install and query dependencies immediately. Add at least one resource before building a [Data Package](/spec/).
 
@@ -71,6 +71,17 @@ Run one read-only query against the last successful build and installed packages
 ## fdl preview
 
 Print a loopback URL and serve the same tables as `fdl sql` read-only until interrupted. Access is local to the machine.
+
+## fdl export --site
+
+`fdl export --site [--from URL]`
+
+Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This command does not build tables, start a server or upload files.
+
+- By default, bundle the last successful local build under `site/package/`. The viewer maps references in the pinned snapshot to relative paths within the site. Leave `dist/` unchanged. Fail if any required file cannot be bundled.
+- With `--from`, pin the HTTPS URL and SHA-256 of a published descriptor without copying data files. Reject embedded credentials and signed URLs.
+
+Replace previous output only after generation and validation succeed. Refuse to write into a nonempty directory unless it is a recognized FDL site output.
 
 ## fdl push
 

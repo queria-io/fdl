@@ -57,7 +57,7 @@ places/
 └── .gitignore
 ```
 
-パッケージの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` とビルド結果の `dist/` を Git の管理対象から除外します。
+パッケージの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` と生成物の `dist/`、`site/` を Git の管理対象から除外します。
 
 [datapackage.json](/ja/reference/project) には、パッケージ名、初期バージョン、空のリソース一覧が入ります。
 
@@ -109,7 +109,19 @@ East
 West
 ```
 
-ブラウザーで表を確認するには `fdl preview` を実行し、表示された URL を開きます。終了するときは Ctrl+C を押します。
+## ブラウザーで確認して静的サイトを作る
+
+```sh
+fdl preview
+```
+
+表示された URL を開き、表を選ぶと、ブラウザーでも同じ SQL を実行できます。Ctrl+C でプレビューを終了します。
+
+```sh
+fdl export --site
+```
+
+[プレビューと同じ画面](/ja/guides/site)とデータが `site/` に入ります。このディレクトリを静的サイトとして配信すれば、利用者もブラウザーで SQL を実行できます。
 
 ## 次のステップ
 

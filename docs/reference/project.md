@@ -25,7 +25,7 @@ The project root contains `datapackage.json`. You can [write it by hand or gener
 }
 ```
 
-Keep `datapackage.json` and any `datapackage.lock` in version control. The lock records exact dependency selections. Exclude `.fdl/` and generated output in `dist/`.
+Keep `datapackage.json` and any `datapackage.lock` in version control. The lock records exact dependency selections. Exclude `.fdl/` and generated output in `dist/` and `site/`.
 
 ## How Table Schema fits in
 

@@ -3,5 +3,5 @@ import { defineMeta } from "blume";
 export default defineMeta({
   title: "Guides",
   order: 2,
-  pages: ["metadata", "dbt", "share", "dependencies", "join"],
+  pages: ["metadata", "dbt", "site", "share", "dependencies", "join"],
 });

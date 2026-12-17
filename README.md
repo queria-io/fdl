@@ -45,6 +45,10 @@ The result is `12`. Edit `datapackage.json` in the project root to change the in
 
 For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
 
+## Share a browser viewer
+
+Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
+
 ## Use a package
 
 Leave the inventory directory and create a report that depends on the inventory.
