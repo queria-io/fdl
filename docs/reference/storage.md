@@ -58,3 +58,11 @@ FDL uses DuckDB to build and update tables in DuckLake. A release fixes one Duck
 Reuse immutable Parquet files only when column IDs, types, defaults, permissions and row visibility agree. Materialize inline rows and translate deletes or rewrite affected files. Reject publication if the Iceberg result differs. Protect every retained release from cleanup in both systems.
 
 Check access using the recipient’s permissions. Keep credentials outside the package. Offline use requires all referenced files and metadata to be available locally.
+
+## Using an Iceberg REST catalog
+
+A static release needs no catalog server. A query engine can also use a managed Iceberg REST catalog to discover tables by name. Uploading files to the catalog’s bucket does not guarantee registration. Before sharing files, check whether the provider accepts existing metadata, supports the table’s format version and applies its deletes correctly.
+
+The catalog’s current table can advance independently. To reproduce a release, follow the metadata pinned in `datapackage.json` for every table. Check both catalog permissions and access to the underlying objects.
+
+Choose one writer for each table. Before enabling snapshot expiration or cleanup, verify that maintenance protects every file required by retained releases. If the catalog cannot protect those files, isolate its managed tables from the release files.
