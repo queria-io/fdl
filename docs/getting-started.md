@@ -46,13 +46,33 @@ To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for a
 
 ```sh
 fdl init places
+```
+
+FDL creates a directory with a single project file.
+
+```text
+places/
+└── datapackage.json
+```
+
+[datapackage.json](/reference/project) contains the package name, the initial version and an empty list of resources.
+
+```json
+{
+  "name": "places",
+  "version": "1.0.0",
+  "resources": []
+}
+```
+
+## Add a table
+
+Enter the project and create a directory for the CSV file.
+
+```sh
 cd places
 mkdir data
 ```
-
-FDL creates [datapackage.json](/reference/project) with the name `places` and version `1.0.0`. Run the remaining commands in `places/`.
-
-## Add a table
 
 Save these three lines as `data/places.csv` in a text editor.
 

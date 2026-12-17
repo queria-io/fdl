@@ -46,13 +46,33 @@ fdl --version
 
 ```sh
 fdl init places
+```
+
+FDL は新しいディレクトリを作り、その中にプロジェクトの定義ファイルを一つ置きます。
+
+```text
+places/
+└── datapackage.json
+```
+
+[datapackage.json](/ja/reference/project) には、パッケージ名、初期バージョン、空のリソース一覧が入ります。
+
+```json
+{
+  "name": "places",
+  "version": "1.0.0",
+  "resources": []
+}
+```
+
+## 表を追加する
+
+プロジェクトに移動し、CSV を置くためのディレクトリを作ります。
+
+```sh
 cd places
 mkdir data
 ```
-
-FDL が [datapackage.json](/ja/reference/project) を作り、名前を `places`、バージョンを `1.0.0` に設定します。以降のコマンドは `places/` で実行します。
-
-## 表を追加する
 
 テキストエディターで次の 3 行を `data/places.csv` に保存します。
 
