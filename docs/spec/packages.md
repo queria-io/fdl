@@ -100,7 +100,7 @@ An FDL [version ID](/spec/versions) identifies a metadata commit. A branch moves
 
 ## Exporting an existing store
 
-Follow the [source layout](/spec/layout) when reading a store. In `tables.json`, resolve file paths under the dataset's `tables/`, never against the package descriptor. Apply the source reader's data path override at a mirror. Require explicit mappings for identifiers outside this profile. Never silently rename a relation.
+Follow the [source layout](/spec/layout) when reading a store. Before resolving any source data file path, the exporter must reject absolute paths and paths with empty, `.` or `..` segments. Check the original path before normalization. In `tables.json`, resolve file paths under the dataset's `tables/`, never against the package descriptor. Apply the source reader's data path override at a mirror. Require explicit mappings for identifiers outside this profile. Never silently rename a relation.
 
 Export the logical snapshot, including empty tables, defaults for added columns, field IDs across renames and delete files. Materialize the visible rows if necessary. Refuse a lossy export. Resolve all dependencies at export time and record pins. Package readers must never use the [storage reader's fallback](/spec/reading) to `HEAD` for missing, expired or withdrawn dependencies.
 
