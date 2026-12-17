@@ -2,25 +2,37 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL turns data files and SQL models into a static database you can share. Readers query tables by name without running a database server.
+FDL (Frozen Data Lake) turns CSV files and SQL models into a database you can share as files. Host it on a static site and anyone with access to the URL can run SQL in their browser.
 
-## How FDL works
+[Build your first database with sample data](/getting-started)
 
-1. Give each table a name and define its columns. Build from a CSV or use your existing dbt models.
-2. Package the tables and their descriptions together, assign a version and share the files through a local folder or object storage.
-3. Install a version under a name you choose. Run SQL locally and decide when to update.
+## What happens when a reader has a new question?
 
-## Query a table by name
+You publish a chart ranking coffee shop drinks by revenue. A reader asks which drink sold the most cups.
 
-Suppose you install an inventory package as `warehouse`. To find out how many pens are in stock, query the `stock` table in the `main` schema.
+Another chart would answer that question. Sharing the CSV files lets readers explore further, but they also need to know how to join orders to products and which version of the data you used.
+
+## What is a static database?
+
+A static database packages data and table definitions from a point in time as files. The reader’s device runs the queries. The host only serves files, so you can share queryable data without operating a database server.
+
+The data stays fixed for each release. Readers can ask as many different questions as they like.
+
+## Share a sales table with FDL
+
+Write the SQL that joins orders to products once. `fdl build` saves the result as `main.sales` and packages it with the source tables and column descriptions in a versioned release.
+
+Run `fdl export --site` to generate the viewer and package together. Readers can open the published page and use its SQL editor to rank drinks by units sold.
 
 ```sql
-SELECT quantity
-FROM warehouse.main.stock
-WHERE item = 'pen'
+SELECT product, units, revenue
+FROM main.sales
+ORDER BY units DESC
 ```
 
-Version `1.0.0` returns `12`. The author publishes version `1.0.1` with 8 pens in stock. The same query still returns `12` until you update to `1.0.1`, when it returns `8`.
+In the [sample](/getting-started), Latte leads in revenue at $15, while Espresso leads in sales volume at four cups.
+
+Readers can also [install the same package](/guides/dependencies) in another project, join it to their own tables and keep using the original version to reproduce the analysis after new sales data arrives.
 
 ## Where to start
 
