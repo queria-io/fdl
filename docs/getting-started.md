@@ -86,13 +86,13 @@ Select `main.sales` and check what each row represents. Each product has one row
 
 You can inspect column names, types, and any [table and column descriptions](/guides/metadata) without writing SQL. When [statistics and previews](/reference/profiles) are available, you can also see row counts, null counts, and the first few rows.
 
-### Read the same descriptor with an AI agent or another tool
+### Explore tables and columns with an AI agent or another tool
 
-Try this prompt with an AI agent that can read local files.
+The table list and column definitions you saw in the catalog are also in `dist/datapackage.json`. Try this prompt with an AI agent that can read local files.
 
 > Read `dist/datapackage.json`. List the tables and show the column names and types for `main.sales`. Include column descriptions where available.
 
-In your own code, find the table in `resources` and read the column definitions from `schema.fields`. The descriptor contains this information without requiring a scan of the data files.
+In your own code, find the entry in `resources` whose `name` is `main.sales`. Read its `schema.fields` to get column names and types without opening the data files.
 
 ### Try a SQL query (optional)
 
@@ -134,7 +134,7 @@ site/
 Host only the contents of `site/` on a static host such as [GitHub Pages](/integrations/github-pages). If your site lives at `https://data.example.org/coffee_shop/`, share the URL that fits how the recipient will use the data.
 
 - Send `https://data.example.org/coffee_shop/` to people using a browser. They can read table and column descriptions, run SQL, and download data.
-- Give `https://data.example.org/coffee_shop/dataset/datapackage.json` to analysis tools or AI agents that can read the descriptor. They can retrieve the table names and column definitions for the same four tables.
+- Give `https://data.example.org/coffee_shop/dataset/datapackage.json` to analysis tools or AI agents that can read JSON from a URL. They can retrieve the table names and column definitions for the same four tables.
 
 Before sharing the link, open the hosted site with the local preview stopped and check that all four tables appear.
 

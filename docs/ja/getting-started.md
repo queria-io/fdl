@@ -86,13 +86,13 @@ fdl preview
 
 列名と型は、SQL を書かずに確認できます。[表や列に付けた説明](/ja/guides/metadata)もここに表示されます。[統計とプレビュー](/ja/reference/profiles)があれば、行数や欠損値の数、実際のデータの先頭数行も確認できます。
 
-### 同じ目録を AI エージェントやツールから読む
+### AI エージェントやツールで表と列を調べる
 
-ファイルを読める AI エージェントに、次のように依頼してみてください。
+カタログに表示された表の一覧や列の定義は、`dist/datapackage.json` にも記録されています。ローカルファイルを読める AI エージェントに、次のように依頼してみましょう。
 
 > `dist/datapackage.json` を読み、表の一覧と、`main.sales` の列名・型を教えてください。列に説明があれば、それも表示してください。
 
-プログラムからは、目録の `resources` で表を探し、`schema.fields` から列の定義を取得できます。ここまでの情報はデータ本体を読み込まずに取得できます。
+プログラムから調べる場合は、JSON の `resources` から `name` が `main.sales` の項目を探します。その中の `schema.fields` を読むと、データ本体を開かずに列名や型がわかります。
 
 ### SQL でデータを確認する（任意）
 
@@ -134,7 +134,7 @@ site/
 [GitHub Pages](/ja/integrations/github-pages) などの静的サイトの配信先に、`site/` の中身だけを配置します。例えば、配信先が `https://data.example.org/coffee_shop/` なら、用途に応じて次の URL を共有します。
 
 - ブラウザーで閲覧する人には `https://data.example.org/coffee_shop/` を渡します。表や列の説明を読み、SQL で検索したり、データをダウンロードしたりできます。
-- 目録を読み取れる分析ツールや AI エージェントには `https://data.example.org/coffee_shop/dataset/datapackage.json` を指定します。カタログと同じ 4 つの表の名前や列の定義を取得できます。
+- URL から JSON を読める分析ツールや AI エージェントには `https://data.example.org/coffee_shop/dataset/datapackage.json` を指定します。カタログと同じ 4 つの表の名前や列の定義を取得できます。
 
 共有する前に、プレビューを停止したまま配信先の URL を開き、4 つの表が表示されることを確認します。
 
