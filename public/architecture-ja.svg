@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 624" width="640" height="624" role="img" aria-labelledby="title">
-  <title id="title">作成者が表をビルドし、リリースを配布する。利用者は手元で SQL を実行する。</title>
+  <title id="title">作成者が表をビルドし、リリースを配布する。利用者はブラウザーで SQL を実行する。</title>
   <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff;text-anchor:middle}</style>
   <rect width="640" height="624" rx="16" fill="#101824"/>
   <text class="stage" x="320" y="33">01   作成者   /   fdl build</text>
-  <text class="note" x="320" y="62">入力   ·   CSV、SQL モデル、dbt プロジェクト</text>
+  <text class="note" x="320" y="62">FDL が内部で使うエンジンと保存形式</text>
   <rect x="22" y="78" width="596" height="66" rx="9" fill="#233650"/>
   <text class="label" x="171" y="104">DuckDB</text>
   <text class="note" x="171" y="129">SQL を実行</text>
   <text class="label" x="469" y="104">DuckLake</text>
   <text class="note" x="469" y="129">作業中の表を管理</text>
   <path d="M320 149v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="stage" x="320" y="198">02   配布先   /   共有フォルダー・オブジェクトストレージ</text>
+  <text class="stage" x="320" y="198">02   配布するリリース</text>
   <rect x="22" y="215" width="596" height="66" rx="9" fill="#17454b"/>
   <text class="label" x="320" y="241">datapackage.json</text>
   <text class="note" x="320" y="266">Data Package 2.0   ·   データセットの目録</text>
@@ -23,9 +23,8 @@
   <text class="label" x="320" y="437">Apache Parquet</text>
   <text class="note" x="320" y="462">データを列ごとに保存</text>
   <path d="M320 482v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="stage" x="320" y="531">03   利用者   /   手元で SQL を実行</text>
+  <text class="stage" x="320" y="531">03   利用者   /   ブラウザーで SQL を実行</text>
   <rect x="22" y="548" width="596" height="52" rx="9" fill="#39345d"/>
-  <text class="label" x="171" y="580">ブラウザー · FDL.js + Icebird</text>
-  <text class="label" x="469" y="580">手元の DuckDB</text>
-  <path d="M320 91v40 M320 559v30" stroke="#ffffff" stroke-opacity=".25"/>
+  <text class="label" x="320" y="580">FDL.js + Icebird</text>
+  <path d="M320 91v40" stroke="#ffffff" stroke-opacity=".25"/>
 </svg>

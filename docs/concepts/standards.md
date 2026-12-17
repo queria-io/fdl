@@ -6,11 +6,11 @@ sidebar:
 
 FDL lets authors build tables in one environment and readers query them in another. A [release](/concepts/versioning) connects the two through a dataset descriptor and the files it references.
 
-![Authors build tables and distribute a release. Readers run SQL locally.](/architecture.svg)
+![Authors build tables and distribute a release. Readers run SQL in the browser.](/architecture.svg)
 
 In [Getting Started](/getting-started), the author joins orders and products to build the sales table, `main.sales`. Readers query the published table by name without connecting to the author’s DuckLake catalog.
 
-In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL. The DuckDB reader in the diagram is a separate way to [open that release in native DuckDB](/integrations/duckdb).
+In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL.
 
 ## From a name to a table
 
