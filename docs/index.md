@@ -4,19 +4,19 @@ title: FDL · Frozen Data Lake
 
 FDL (Frozen Data Lake) helps you build and version datasets and share them as [static databases](/concepts/static-database).
 
-## Different teams report different sales totals from the same CSV files
+## Every new set of files means more work for readers
 
-In your database, you can query the sales table to see revenue by product. If you share a product catalog and an order history as CSV files, each team has to reconstruct that sales table first.
+In your database, you can query tables by name. When you export those tables as separate CSV files, each reader has to check the column types and work out which columns to join before they can run the same queries.
 
-Should product code `0012` keep its leading zeros? Which columns link orders to products? Do canceled orders count toward sales? Teams that answer these questions differently can report different totals from the same files.
+With every update, readers also have to track which files belong together and which ones they used for their last analysis.
 
 ## Share the database itself
 
-With FDL, you define the column types and the rules for calculating sales. You publish the product catalog, order history, and sales table as one dataset. Everyone can query the sales table you built directly with SQL.
+With FDL, you define column types, join tables, and calculate summaries once. You can distribute the resulting tables alongside the originals as one dataset. Readers can open it and run SQL using the same table names you use.
+
+Each version covers the entire dataset. Selecting a previous version brings back all the tables used in that analysis.
 
 A shared folder or object storage can host the files. Queries run in each reader’s browser or local DuckDB session, so you can share the database without running a database server or building an API for each calculation.
-
-When you correct an order, publish a new version of the dataset. Readers can select the version they used for last month’s report to reopen all three tables together.
 
 [Build your first dataset with sample data](/getting-started)
 
