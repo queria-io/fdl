@@ -2,11 +2,17 @@
 title: Builds and releases
 ---
 
-A project is where you edit data and models. A release is a fixed version of the dataset that readers can use independently. Both can use the same storage. What matters is which state the reader opens.
+[`fdl build`](/reference/cli#fdl-build) creates and validates tables. By default it saves the result in `dist/`. Each successful build replaces that output.
+
+[`fdl push`](/guides/share) saves the build at the destination under its version number. This is the release you share. Rebuilding leaves previous releases intact.
 
 ## Build with DuckDB and DuckLake
 
 `fdl build` runs SQL through DuckDB. [DuckLake](https://ducklake.select/docs/stable/specification/introduction) tracks the tables, their schemas and the files that make up each table. Its working catalog lets you update rows and run [dbt models and tests](/guides/dbt) locally without a catalog server.
+
+FDL stores the working catalog in a local DuckDB file. Only one process can update a catalog at a time. A single dbt process can run multiple models in parallel.
+
+During a build, `fdl preview` and `fdl push` use the last successful build. Wait for the new build to succeed before running `fdl push` to share your changes.
 
 A snapshot records the state of the database at one point in time. FDL selects one DuckLake snapshot for the release so a table and its totals reflect the same changes.
 

@@ -8,6 +8,14 @@ Scope: [project definition](../docs/reference/project.md), [build command](../do
 
 Keep one editable `datapackage.json`. Reuse Data Package fields so a CSV description is useful outside FDL. Put SQL recipes under `fdl:build.models`. A path to SQL identifies a query, while the output table exists only after execution. Building a fresh release descriptor from verified results prevents a source path or command from leaking into a reader’s data references.
 
+## Working catalog concurrency
+
+Use a local DuckDB file for the DuckLake catalog. SQLite is not a default dependency. DuckLake handles incremental updates and transactions. FDL converts the completed state to Iceberg and reuses compatible Parquet files to limit rewrites.
+
+- Acquire a per-catalog OS lock for builds, finalization and maintenance, including dbt launched by FDL. Wait for the lock and abort without writing on timeout. Inspect state before resuming writes after abnormal termination.
+- Allow one writer process per catalog. Run independent models in parallel within that process and coordinate conflicting writes to the same row. Use separate catalogs for parallel development. Direct writes outside FDL bypass the lock.
+- Reads and pushes pin the last verified output at their start and retain its files throughout the operation. They never open the working catalog in another process. Remote pointer updates require separate conditional writes at the destination.
+
 ## Build sequence
 
 1. Read the root definition and lock. Reject duplicate JSON keys before converting objects into maps. Allow an empty input list in a working draft, including dbt-only projects. The release must have at least one output. A table with no rows is still an output.
@@ -36,6 +44,9 @@ Start failure tests with a known good release. Save its descriptor digest and qu
 | B03 | Rename the sales model to `main.orders`. | Reject the duplicate before replacing any output. |
 | B04 | Install two dependencies and declare one for distribution. Change its requested version without updating the lock. | Only the declared pin appears on the first build. The mismatch fails the next build. |
 | B05 | Fail a required dbt test after one model completes. | No partial set of tables becomes visible. A successful retry includes each row once per source occurrence. |
+| B06 | Start maintenance and a second build on a busy catalog. | Both wait and leave no changes on timeout. |
+| B07 | Start preview and push during a rebuild that completes mid-read. | Both finish using only the previous output. |
+| B08 | Kill a writer and retry. | Inspect state before writing and never expose unverified output. |
 
 ## Open decisions
 
