@@ -24,7 +24,7 @@ Three standards connect the release descriptor to the values in the table.
 
 | Standard | Role |
 | --- | --- |
-| [Frictionless Data Package 2.0](https://datapackage.org/standard/data-package/) | The dataset descriptor lists the tables and where to open them. |
+| [Data Package 2.0](https://datapackage.org/standard/data-package/) | The dataset descriptor lists the tables and where to open them. |
 | [Apache Iceberg](https://iceberg.apache.org/spec/) | The table format identifies the files and deletions that apply to a particular snapshot. |
 | [Apache Parquet](https://parquet.apache.org/docs/overview/) | The data file format groups values by column. |
 

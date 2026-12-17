@@ -24,7 +24,7 @@ FDL では、作成者が表を作る環境と、利用者が表を読む環境�
 
 | 仕様 | 役割 |
 | --- | --- |
-| [Frictionless Data Package 2.0](https://datapackage.org/standard/data-package/) | データセットの目録。どんな表があり、どこから開けるかを記述します。 |
+| [Data Package 2.0](https://datapackage.org/standard/data-package/) | データセットの目録。どんな表があり、どこから開けるかを記述します。 |
 | [Apache Iceberg](https://iceberg.apache.org/spec/) | 表の形式。指定した時点の表を構成するファイルや、削除済みの行を特定します。 |
 | [Apache Parquet](https://parquet.apache.org/docs/overview/) | データファイルの形式。表の値を列ごとにまとめて保存します。 |
 
