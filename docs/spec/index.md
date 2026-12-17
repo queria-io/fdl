@@ -2,8 +2,14 @@
 title: Specification
 sidebar:
   label: Overview
-description: The normative description of FDL 0.1 (draft) - what it decides, what it leaves to hosts, and the terms it uses.
+description: Project specification · DuckLake storage
 ---
+
+## Static databases
+
+[Build and share a static database](/guides/static-database) · [Project specification](/spec/projects)
+
+## DuckLake storage
 
 This is the specification of FDL 0.1, a draft. Tools are written against this specification, and where a tool and this text disagree, the text is changed first and the tool follows.
 

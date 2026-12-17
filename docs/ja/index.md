@@ -1,11 +1,15 @@
 ---
-title: FDL
+title: FDL · Frozen Data Lake
 sidebar:
   label: はじめに
-description: DuckLake のメタデータのバージョンを、Git がコミットを残すのと同じ形でオブジェクトストレージに残します。
+description: FDL は静的データベースを作成し、バージョンを固定してファイルとして配布するツールです。
 ---
 
-今後の開発手順は[静的データベースの設計](/ja/concepts/static-database)で説明します。このページの例では配布中の CLI を使います。
+FDL は静的データベースを作成し、バージョンを固定してファイルとして配布するツールです。
+
+[静的データベースを作成して配布する](/ja/guides/static-database) · [プロジェクト仕様](/ja/spec/projects)
+
+## DuckLake の保存形式
 
 FDL は、[DuckLake](https://ducklake.select/) のメタデータの履歴をバケットやフォルダに残します。バージョンはそれぞれ、メタデータを固めたファイルと、親・作者・メッセージの記録でできています。読み手がどのバージョンを読むかは、`refs/heads/main` のような ref が決めます。Parquet ファイルはバージョンの間で共有し、書き換えません。
 
