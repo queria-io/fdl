@@ -96,7 +96,7 @@ In your own code, find the entry in `resources` whose `name` is `main.sales`. Re
 
 ### Try a SQL query (optional)
 
-Use the browser’s SQL editor to sort products by revenue. You don’t need to install DuckDB or its FDL extension.
+Use the [browser’s SQL editor](/reference/catalog) to sort products by revenue. You don’t need to install DuckDB or its FDL extension.
 
 ```sql
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC

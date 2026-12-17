@@ -54,8 +54,6 @@ The site records the URL and descriptor digest instead of bundling `dataset/`. R
 
 For cross-origin reads, allow the site origin to fetch the descriptor and all referenced files via CORS. Check [HTTP Range responses](/guides/share) on the data host. A query may still scan the entire table.
 
-## What readers see
+## Catalog features
 
-Both views show the dataset name and version, table list, column types, sample rows and a read-only SQL editor. They show descriptions and [statistics](/reference/profiles) when the release provides them. Full-text search requires a compatible index for that release.
-
-Local preview can also query installed dependencies. Export includes only the selected release. To share a join, build its result as a table in the release. Local credentials, working files and SQL editor history stay on your machine.
+See the [catalog reference](/reference/catalog) for metadata, SQL, downloads and error handling. To share a join with a local dependency, build the result as a table in the release.

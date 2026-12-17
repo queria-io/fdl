@@ -68,6 +68,8 @@ Run a [dbt build](/guides/dbt) with the given selector. Repeat `--table` for eac
 
 ## fdl preview
 
+See the [dataset catalog](/reference/catalog) for available metadata and SQL restrictions.
+
 Start a local web server and print a loopback URL. Run read-only SQL in the browser against the last successful build (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
 
 ## fdl export --site

@@ -68,6 +68,8 @@ DuckDB から DuckLake の表を作成・更新します。完了時のスナッ
 
 ## fdl preview
 
+表示項目と SQL の制約は[データセットのカタログ](/ja/reference/catalog)を参照してください。
+
 ローカル Web サーバーを起動し、同じ端末から開ける URL を表示します。ブラウザーで最後に成功したビルドの表（`schema.table`）とインストール済みの依存先（`alias.schema.table`）に対して読み取り専用の SQL を実行できます。依存先だけを読む場合はビルド不要です。Ctrl+C で停止します。DuckDB を使う場合は[拡張でリリースを直接開きます](/ja/integrations/duckdb)。
 
 ## fdl export --site
