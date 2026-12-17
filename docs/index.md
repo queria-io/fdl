@@ -2,37 +2,21 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL (Frozen Data Lake) builds static databases from CSV files and SQL models. Publish the data and viewer together on a static site so readers can open a URL and run SQL in their browsers.
+FDL (Frozen Data Lake) helps you build and version datasets and distribute them as [static databases](/concepts/static-database).
 
-[Build your first database with sample data](/getting-started)
+## The challenge of sharing data
 
-## What happens when a reader has a new question?
+Suppose you send out a product catalog and an order history as CSV files every month. Readers also need to know which columns join the tables and whether prices include tax.
 
-You publish a chart ranking coffee shop drinks by revenue. A reader asks which drink sold the most cups.
+When you send a correction to last month’s orders, which product catalog goes with it? Anyone reproducing last month’s report also needs to know which pair of files you used before the correction.
 
-Another chart would answer that question. Sharing the CSV files lets readers explore further, but they also need to know how to join orders to products and which version of the data you used.
+## Share tables and descriptions together
 
-## What is a static database?
+With FDL, you distribute the catalog, orders, and descriptions of the tables and columns as one dataset. Run `fdl build` to create tables from CSV files or SQL models, then use `fdl push` to share each version through a shared folder or object storage.
 
-In a [static database](/concepts/static-database), publishers serve files in open formats from object storage. A query engine embedded in the reader’s application searches and aggregates the data.
+When you correct an order, release a new version. Readers can use the original version for last month’s report and adopt the correction for the next one. They can choose a single dataset version instead of matching individual files by hand.
 
-Publish one table with revenue and units sold, and readers can rank drinks by either measure in their browsers. You don't need to run a server to process their SQL.
-
-## Share a sales table with FDL
-
-Write the SQL that joins orders to products once. `fdl build` saves the result as `main.sales` and bundles it with the source tables and column descriptions in a versioned release.
-
-Run `fdl export --site` to generate the viewer and dataset together. Readers can open the published page and use its SQL editor to rank drinks by units sold.
-
-```sql
-SELECT product, units, revenue
-FROM main.sales
-ORDER BY units DESC
-```
-
-In the [sample](/getting-started), Latte leads in revenue at $15, while Espresso leads in sales volume at four cups.
-
-Readers can also [install the same dataset](/guides/dependencies) in another project, join it to their own tables and keep using the original version to reproduce the analysis after new sales data arrives.
+[Build your first dataset with sample data](/getting-started)
 
 ## Where to start
 
