@@ -2,7 +2,7 @@ import { defineConfig } from "blume";
 
 export default defineConfig({
   title: "FDL",
-  description: "Versions of a DuckLake catalog on object storage, kept the way Git keeps commits",
+  description: "Build, share and query versioned data packages with FDL",
   theme: {
     accent: "#673ab7",
   },
@@ -26,7 +26,5 @@ export default defineConfig({
   },
   redirects: [
     { from: "/cli", to: "/reference/cli" },
-    { from: "/concepts/working-catalogs", to: "/concepts/working-metadata" },
-    { from: "/ja/concepts/working-catalogs", to: "/ja/concepts/working-metadata" },
   ],
 });

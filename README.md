@@ -1,81 +1,43 @@
 # FDL · Frozen Data Lake
 
-**Build, version, and distribute databases like static websites.**
+FDL builds databases you can share as files. Describe your tables once, build a versioned package and query it with SQL. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
 
-FDL turns a directory of data and build instructions into a database you can serve as static files. Query it locally, send a release to a colleague, or host it in your own bucket. Readers run queries on their own machines. No database server or registry account is required.
+[Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 
-[Getting started](docs/guides/static-database.md) · [日本語ガイド](docs/ja/guides/static-database.md) · [Project specification](docs/spec/projects.md) · [日本語仕様](docs/ja/spec/projects.md)
+## Build a package
 
-## Build your first database
-
-Two towns share a postal code. Store the code as a string to keep the leading zeros.
+Run these commands in a shell with Python and pip. The CSV header supplies the column names.
 
 ```sh
 pip install fdl-cli
-fdl init places
-cd places
-mkdir -p data
-cat > data/places.csv <<'CSV'
-postal_code,town
-0012345,East
-0012345,West
-CSV
-fdl add data/places.csv --table main.places --type postal_code=string
+fdl init inventory
+cd inventory
+printf 'item,quantity\npen,12\n' > stock.csv
+fdl add stock.csv --table main.stock
 fdl build
+fdl sql "SELECT sum(quantity) FROM main.stock"
 ```
 
-Query the built table:
+The result is `12`. Share the entire `dist/` directory. It contains a Data Package descriptor and Parquet data. The recipient needs no access to your source files or account.
+
+## Use a package
+
+Leave the inventory directory and create a report that depends on the inventory.
 
 ```sh
-fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
+cd ..
+fdl init report
+cd report
+fdl install ../inventory/dist/datapackage.json --as warehouse
+fdl sql "SELECT item FROM warehouse.main.stock WHERE quantity > 0"
 ```
 
-```text
-town
-East
-West
-```
+The result is `pen`. Keep `datapackage.lock` with the report to record the exact release.
 
-Run `fdl preview` to browse the data locally. Press Ctrl+C to stop the preview.
+## Documentation
 
-## Share a release
-
-Everything a reader needs is in `dist/`.
-
-```text
-dist/
-├── datapackage.json
-└── places.parquet
-```
-
-Copy this directory to another machine or upload it to your bucket:
-
-```sh
-fdl push s3://my-bucket/places/
-```
-
-The first release lives at `s3://my-bucket/places/1.0.0/datapackage.json`. Uploading leaves access permissions unchanged. You can also [read the Parquet file directly](docs/guides/static-database.md#read-with-duckdb).
-
-## Use it in another project
-
-From the parent directory of `places/`, create a second project and install the local release.
-
-```sh
-fdl init directory
-cd directory
-fdl install ../places/dist/datapackage.json --as places
-fdl sql "SELECT count(*) FROM places.main.places WHERE postal_code = '0012345'"
-```
-
-The result is `2`. The alias `places` identifies the database, `main` the schema, and `places` the table. The consumer records the exact release in `datapackage.lock`. A new upstream release leaves this result unchanged until you update the dependency.
-
-## Learn more
-
-- [Build, inspect, distribute and update a table](docs/guides/static-database.md)
-- [Project files, command behavior and failure handling](docs/spec/projects.md)
-- [DuckLake storage format](docs/spec/index.md)
-- [Contributing](CONTRIBUTING.md)
-
-## License
-
-MIT
+- [Share a release](docs/guides/share.md)
+- [Install and update dependencies](docs/guides/dependencies.md)
+- [CLI](docs/reference/cli.md) · [Project configuration](docs/reference/project.md)
+- [Package format](docs/spec/index.md) · [Dependency lock](docs/spec/lock.md)
+- [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

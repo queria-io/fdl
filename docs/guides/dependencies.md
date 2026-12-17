@@ -1,0 +1,51 @@
+---
+title: Install and update dependencies
+description: Pin a release, query its tables by name and apply a correction.
+---
+
+If someone sent you a release directory, put it at `releases/places/1.0.0/` under your current directory. Skip the first `cd ..` below. For a different package, substitute its descriptor path and table names.
+
+Start in `places/` after [saving release 1.0.0](/guides/share). Create a project called `report` alongside `places` and `releases`.
+
+## Query an installed table
+
+```sh
+cd ..
+fdl init report
+cd report
+fdl install ../releases/places/1.0.0/datapackage.json --as geo
+fdl sql "SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town"
+```
+
+The query returns `East` and `West`. The alias `geo` belongs to this project. The release supplies the schema `main` and table `places`. You can query them immediately, even when `report` has no tables of its own.
+
+Commit `datapackage.lock` with `fdl.toml`. The lock records the selected release and descriptor digest. FDL retains the verified local files in `.fdl/`. Exclude that directory from version control. Keep the source release available for new installations.
+
+## Correct a postal code
+
+In `../places/fdl.toml`, change `version` under `[package]` to `"1.0.1"`. In `../places/data/places.csv`, replace the line `0012345,West` with `0012346,West`. Run these commands from `report/`.
+
+```sh
+cd ../places
+fdl build
+fdl push ../releases/places
+cd ../report
+fdl sql "SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town"
+```
+
+The result still contains both towns. The report uses the release pinned to `1.0.0`.
+
+## Apply the correction
+
+```sh
+fdl update geo --from ../releases/places/1.0.1/datapackage.json
+fdl sql "SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town"
+```
+
+Only `East` remains. Review the change to `datapackage.lock` before committing it. If verification fails, FDL keeps the previous selection. Check the release path and file hashes before retrying.
+
+To reproduce the earlier report, select the retained release explicitly.
+
+```sh
+fdl update geo --from ../releases/places/1.0.0/datapackage.json
+```

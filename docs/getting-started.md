@@ -1,141 +1,48 @@
 ---
 title: Getting started
-description: Make a dataset, write a first version with DuckDB, and read it back.
 ---
 
-This page makes a dataset in a folder, writes a table into it and reads the result as a reader would. The same commands work on S3 and R2: pass `s3://bucket/prefix/` instead of a folder.
+Build a table of towns and look up a postal code. You need Python, pip and a POSIX shell. After installation, the exercise runs offline.
 
-## Install
+## Create a project
 
-```bash
-pip install 'fdl-cli[s3]'
+```sh
+pip install fdl-cli
+fdl init places
+cd places
 ```
 
-The package installs the `fdl` command and the `fdl` Python package. Python 3.10 or later is needed. Leave out `[s3]` if you only use folders.
+Open `fdl.toml`. The package is named `places` and starts at version `1.0.0`. Run the remaining commands here.
 
-## Make a dataset
+## Add a table
 
-```bash
-fdl init ./towns/
+```sh
+mkdir -p data
+cat > data/places.csv <<'CSV'
+postal_code,town
+0012345,East
+0012345,West
+CSV
+fdl add data/places.csv --table main.places --type postal_code=string
 ```
 
-`init` writes two files and nothing else:
+Two towns share a code. Specifying `string` keeps the leading zeros. Check the inferred type of `town` in `fdl.toml` before building.
 
-```
-towns/
-  fdl.json      {"fdl": "0.1"}
-  HEAD          ref: refs/heads/main
-```
+## Build and check the result
 
-`HEAD` names the default branch, `main`. The branch itself does not exist yet: there is no version for it to point at.
-
-`fdl init` makes the dataset where readers will find it, as `git init --bare` does on a server. Your own place to write is the working metadata, made next.
-
-## Clone a working metadata file
-
-You never write to the dataset directly. You write to a working metadata file, a DuckLake metadata file in a SQLite file on your own disk, and turn it into a version when you are done.
-
-```bash
-mkdir work && cd work
-fdl clone ../towns/ lake.sqlite
+```sh
+fdl build
+fdl sql "SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town"
 ```
 
-Before the first version, `clone` makes an empty metadata. Later it copies the metadata of the version `main` holds. It prints the statement to attach the working metadata with:
+You should see two rows, `East` then `West`. Run `fdl preview` to inspect the same table in a browser. Stop the preview with Ctrl+C.
 
-```sql
-ATTACH 'ducklake:lake.sqlite' AS lake (
-  DATA_PATH '/abs/path/towns/tables/', OVERRIDE_DATA_PATH true,
-  META_TYPE 'sqlite', DATA_INLINING_ROW_LIMIT 0,
-  META_JOURNAL_MODE 'WAL', BUSY_TIMEOUT 5000
-);
+```text
+dist/
+  datapackage.json
+  places.parquet
 ```
 
-Beside the working metadata, the folder `lake.sqlite.fdl/` remembers the dataset, the branch and the version the clone was made from.
+The descriptor names the table. The Parquet file holds its rows. Change a town in the CSV and repeat the query. You still see the last successful build. Restore the example CSV before continuing, or run `fdl build` to use your edit.
 
-## Write
-
-Use any DuckDB client. The Parquet files go straight into the dataset's `tables/` folder.
-
-```sql
-CREATE TABLE lake.main.towns AS
-SELECT * FROM '../towns.csv';
-```
-
-`DATA_INLINING_ROW_LIMIT 0` makes DuckLake write every row to Parquet. Left at its default, DuckLake keeps small tables inside the metadata, and a version has to carry its rows in data files that a reader can fetch.
-
-## Declare
-
-Tell FDL which columns identify a row. A merge matches rows by the primary key, and readers can look rows up by it:
-
-```bash
-fdl table lake.sqlite main.towns --primary-key code
-```
-
-Declarations stay with the working metadata until the commit, which checks them against the tables (see [Declarations](/spec/versions#declarations)). They are optional: a version without them holds the tables alone.
-
-## Commit and push
-
-```bash
-fdl commit lake.sqlite -m "First towns" --author alice
-fdl push lake.sqlite
-```
-
-`commit` freezes the working metadata into a version on your disk. `push` measures each table into a small summary (a profile) that readers can show without reading the data, uploads the version with them and moves `main` to it, and prints `refs/heads/main -> 019a3c4e-… (version 1)`. The dataset now holds:
-
-```
-towns/
-  fdl.json
-  HEAD
-  refs/heads/main                       019a3c4e-…
-  versions/019a3c4e-…/
-    metadata.db
-    tables.json
-    profiles/main/towns.json
-    version.json
-  tables/main/towns/ducklake-….parquet
-```
-
-```bash
-fdl log ../towns/
-```
-
-```
-   1  019a3c4e-…  2026-11-01T09:00:00Z  alice
-      First towns
-```
-
-## Read
-
-```bash
-fdl url ../towns/
-```
-
-prints the metadata of the version `main` holds. Attach it read-only, and tell DuckDB where the data files are:
-
-```sql
-ATTACH 'ducklake:../towns/versions/019a3c4e-…/metadata.db' AS towns (
-  DATA_PATH '../towns/tables/', OVERRIDE_DATA_PATH true, READ_ONLY
-);
-SELECT count(*) FROM towns.main.towns;
-```
-
-A version's metadata never changes, so a reader may cache it forever. Only `HEAD` and the files under `refs/` change.
-
-## Make a second version
-
-```bash
-fdl clone ../towns/ lake.sqlite
-```
-
-```sql
-INSERT INTO lake.main.towns SELECT * FROM '../towns-2026.csv';
-```
-
-```bash
-fdl commit lake.sqlite -m "Add 2026" --author alice
-fdl push lake.sqlite
-```
-
-The new version lists the first as its parent. Both metadata files name the first Parquet file; only the second names the new one.
-
-If someone else pushed in between, the push is refused, because the new version would not be built on what `main` holds now. Clone again and redo the change. [Versions and refs](/concepts/versions-and-refs) explains why.
+[Share this version](/guides/share) or [check the project settings](/reference/project).
