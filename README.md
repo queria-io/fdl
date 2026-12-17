@@ -8,6 +8,8 @@ FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache 
 
 The FDL core and official CLI are written in Rust. The [package format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
+[Building from dbt](docs/guides/dbt.md) is a required capability of the official FDL builder. CSV projects and package readers can run without dbt.
+
 ## Build a package
 
 Run these commands in a shell with Python and pip. The CSV header supplies the column names.

@@ -1,0 +1,35 @@
+---
+title: dbt で表を作る
+---
+
+既存の dbt プロジェクトから配布用の表を作れます。SQL、マクロ、ソース、テストは dbt で管理します。FDL は作業用データベースを管理し、指定したモデルの結果を Iceberg の表にまとめます。dbt の実行環境が必要なのは、dbt モデルをビルドする作成者だけです。
+
+## 既存のモデルをビルドする
+
+`datapackage.json` と同じ場所に `dbt_project.yml` がある FDL プロジェクトで作業します。dbt Core、dbt-duckdb、プロジェクトの依存パッケージをインストールした Python 環境を有効にします。マクロやフックも実行されるため、信頼できるプロジェクトを使ってください。
+
+ここでは既存の `stg_places` が [はじめての FDL](/ja/getting-started) と同じ町名のデータを返すとします。次のモデルを `models/town_counts.sql` に保存します。
+
+```sql
+{{ config(materialized='table') }}
+
+select postal_code, count(*) as towns
+from {{ ref('stg_places') }}
+group by postal_code
+```
+
+```sh
+fdl build --dbt --select +town_counts --table main.town_counts
+fdl sql "SELECT towns FROM main.town_counts WHERE postal_code = '0012345'"
+```
+
+結果は `2` です。先頭の `+` で上流モデルもビルドします。配布する表は `main.town_counts` だけです。この例ではスキーマ名を `main`、表名をモデル名としています。dbt で別名やカスタムスキーマを指定している場合は、生成後の表名を `--table` に渡します。
+
+パッケージの一部を更新する場合、選択していない表には前回成功した結果を使います。初回は必要な出力をすべて含めてください。選択したモデルが失敗したときは、過去の結果で代用しません。
+
+## 更新と検証
+
+- FDL は dbt-duckdb にローカルの DuckLake を出力先として渡します。外部ソースの認証情報はプロジェクトの環境に置きます。常駐カタログは不要です。
+- 行の更新方法は dbt の incremental モデルとキーで定義します。モデルの実行範囲を選択しても、入力の変更行までは特定できません。選択した差分モデルを作り直すには `--full-refresh` を付けます。
+- FDL は今回の実行で生成したマニフェストと実行結果から名前、依存関係、[説明](/ja/guides/metadata) を取得し、出力表の実際の列型を確認します。配布対象のビューはビルド時に実体化します。ephemeral モデルは入力に使えますが、単独で配布する表は持ちません。
+- 必要なモデルやテストが失敗すると、FDL はエラーで終了し、直前に成功したパッケージを保持します。入力を修正して再実行し、結果を確認してから [配布](/ja/guides/share) します。

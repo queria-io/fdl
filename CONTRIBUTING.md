@@ -1,5 +1,13 @@
 # Contributing to fdl
 
+## dbt compatibility
+
+Every official build backend must support the [dbt workflow](docs/guides/dbt.md) locally without a catalog server. Before changing the storage backend, run the same project against both backends and check that it can:
+
+- Build a source, a staging view and two dependent outputs using macros and `ref`. Check column types, descriptions and row multiplicity through the published Iceberg tables.
+- Update a selected incremental model twice with the same keyed input. Check that the result matches a full refresh and that an unrelated output remains unchanged.
+- Fail a data test after one output succeeds. Verify that readers still see the previous complete release. Fix the input, retry and check both the new release and the retained one.
+
 ## Prerequisites
 
 - Python 3.10 or later

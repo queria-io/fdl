@@ -18,6 +18,7 @@ The author handles the CSV delimiter, header and column types when preparing the
 ## Where to start
 
 - [Build your first package](/getting-started) from a CSV and check the result locally.
+- [Build tables with dbt](/guides/dbt) using existing models and tests.
 - [Describe your tables](/guides/metadata), [read a profile](/reference/profiles) and [export query results](/reference/storage).
 - [Share a release](/guides/share) with a colleague or serve it over HTTP.
 - [Install a dependency](/guides/dependencies) and decide when to accept corrections.

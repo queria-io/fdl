@@ -26,6 +26,12 @@ Merge [optional table descriptions](/guides/metadata) into the release descripto
 
 Validate sources and locked dependencies. Verify every table before replacing the previous build. Local builds use `dist/`. A [remote build](/reference/storage) can stage data in the destination store. A failed build preserves the previous output. A rebuild uses the recorded types.
 
+### dbt
+
+`fdl build --dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh]`
+
+Run a [dbt build](/guides/dbt) with the given selector. Repeat `--table` for each output in the release. Require each output to resolve to a successfully built relation. Reject missing outputs, name collisions and failed tests before replacing any part of the package.
+
 ## fdl sql
 
 `fdl sql QUERY`

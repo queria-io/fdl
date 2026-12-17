@@ -85,7 +85,7 @@ The body becomes `docs/main/places.md` in the release. The catalog uses the shor
 
 ## Combine with generated metadata
 
-If a script generates the root descriptor from dbt, keep descriptions already supplied by dbt there. Add only missing details in the table file. If two sources disagree, the build reports the conflicting field. See the [authoring rules](/reference/project).
+[Building with dbt](/guides/dbt) imports model and column descriptions from the manifest. Add missing details in the table file. Conflicting descriptions fail the build. See the [authoring rules](/reference/project).
 
 ## Where each fact belongs
 
