@@ -61,17 +61,19 @@ FDL distributes the dataset as a [static database](/concepts/static-database). A
 
 ## When to use FDL
 
-### Add search to a static documentation site without running a search server
+FDL works well when you publish data on a schedule and many readers want to search or aggregate it in different ways.
 
-A reader can find every setup article with “printer” in the title and open the matching pages. To build this [manual search](/use-cases/search), publish a table of titles, categories, and URLs alongside the site. The browser filters the rows, so you can skip the search API and the always-on database.
+### Building an open data catalog
 
-### Publish once for residents and researchers
+Give each [published dataset](/use-cases/open-data) a browser viewer and a descriptor that analysis tools can open directly. You can serve both audiences from the same release without maintaining separate copies.
 
-When a city publishes its [public library directory](/use-cases/open-data), residents can find branches in their district from a browser. Researchers can join the same directory with population data to calculate branches per 10,000 residents. The city can support both uses without preparing a new summary for each research question.
+### Adding search to a static site
 
-### Collaborate with partners without granting access to your internal database
+Serve the data alongside the site and [filter it in the browser](/use-cases/search) by keyword or category. You can add filters without building a search API.
 
-Use [existing dbt models](/guides/dbt) to build monthly summaries approved for sharing and distribute them through a restricted folder. Partners can join the tables with their own data without setting up dbt. By referencing [the same release](/guides/dependencies), both teams can check the figures from a meeting even after next month’s update.
+### Sharing data across teams
+
+Share tables built with [dbt models](/guides/dbt) without granting access to the source database. Teams can [record the version used for each report](/use-cases/internal-catalog) and reproduce the figures after the data changes.
 
 ## When to use another approach
 
