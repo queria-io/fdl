@@ -1,6 +1,6 @@
 # FDL · Frozen Data Lake
 
-FDL builds databases you can share as files. Describe your tables once, build a versioned package and query it with SQL. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
+FDL turns data files into a static database. Give each table a name, build a versioned package and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
 
 [Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 

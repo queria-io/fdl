@@ -2,7 +2,18 @@
 title: FDL · Frozen Data Lake
 ---
 
-FDL turns tables into a package you can copy, host and query with SQL. The author chooses what to release. Each reader chooses when to update. All you need to share a package is a directory that both parties can read.
+FDL turns data files into a static database. Give each table a name and share a versioned package. Readers run SQL locally without a database server.
+
+For example, an author gives `data/places.csv` the table name `main.places`. A reader [installs the package as geo](/guides/dependencies) and looks up a postal code.
+
+```sql
+SELECT town
+FROM geo.main.places
+WHERE postal_code = '0012345'
+ORDER BY town
+```
+
+The author handles the CSV delimiter, header and column types when preparing the table. As long as the table name and columns stay the same, the query works even if the author moves the source file or changes its delimiter. Readers decide when to update.
 
 ## Where to start
 
