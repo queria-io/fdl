@@ -14,7 +14,9 @@ Another chart would answer that question. Sharing the CSV files lets readers exp
 
 ## What is a static database?
 
-A [static database](/concepts/static-database) distributes data as files. Readers run queries on their own devices. Publish one table with revenue and units sold, and readers can rank drinks by either measure without you having to run a database server.
+In a [static database](/concepts/static-database), publishers serve files in open formats from object storage. A query engine embedded in the reader’s application searches and aggregates the data.
+
+Publish one table with revenue and units sold, and readers can rank drinks by either measure in their browsers. You don't need to run a server to process their SQL.
 
 ## Share a sales table with FDL
 
