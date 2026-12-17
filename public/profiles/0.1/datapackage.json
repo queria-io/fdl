@@ -1,0 +1,41 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://fdl.queria.io/profiles/0.1/datapackage.json",
+  "title": "FDL Package 0.1 descriptor",
+  "allOf": [{ "$ref": "https://datapackage.org/profiles/2.0/datapackage.json" }],
+  "type": "object",
+  "required": ["$schema", "name", "resources"],
+  "properties": {
+    "$schema": { "const": "https://fdl.queria.io/profiles/0.1/datapackage.json" },
+    "name": { "$ref": "fdl-package.json#/definitions/text" },
+    "version": { "$ref": "fdl-package.json#/definitions/text" },
+    "fdlPackage": { "$ref": "fdl-package.json" },
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "hash"],
+        "properties": {
+          "name": { "$ref": "fdl-package.json#/definitions/text" },
+          "path": { "$ref": "fdl-package.json#/definitions/text" },
+          "hash": { "$ref": "fdl-package.json#/definitions/digest" }
+        },
+        "if": { "required": ["type"] },
+        "then": {
+          "required": ["format"],
+          "properties": {
+            "type": { "const": "table" },
+            "name": { "$ref": "fdl-package.json#/definitions/relation" },
+            "format": { "const": "parquet" },
+            "schema": {
+              "type": "object",
+              "required": ["fields"],
+              "properties": { "fieldsMatch": { "const": "exact" } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

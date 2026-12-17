@@ -11,6 +11,8 @@ FDL is a storage layout for keeping versions of [DuckLake](https://ducklake.sele
 
 "Must" is required. "May" is optional. "Should" is recommended, and a tool that does otherwise has a reason.
 
+The optional [dataset package profile](/spec/packages) defines how to distribute a release independently of the storage layout.
+
 ## What it decides
 
 - the layout of a dataset, and the name and content of each file ([Layout](/spec/layout))
