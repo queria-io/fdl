@@ -4,7 +4,7 @@ title: datapackage.json
 
 [開発用の定義](/ja/concepts/datasets)には Data Package 2.0 の標準項目を使います。ビルド手順などの [FDL 独自の拡張項目](https://datapackage.org/standard/glossary/) にだけ `fdl:` を付けます。`fdl.yml` は不要です。
 
-ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV から表を作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
+ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV からテーブルを作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
 
 ```json
 {
@@ -36,15 +36,15 @@ title: datapackage.json
 
 - [Data Package](https://datapackage.org/standard/data-package/) はデータセット全体の定義です。名前、バージョン、リソースの一覧を記述します。
 - `resources` の各要素が [Data Resource](https://datapackage.org/standard/data-resource/) です。この例では `main.places` の元になる CSV を指定しています。
-- その中の `schema` が [Table Schema](https://datapackage.org/standard/table-schema/) です。表一つの構造を記述します。例では `fields` で `postal_code` を文字列に指定し、`0012345` の先頭のゼロを保持します。制約、主キー、外部キーも定義できます。
+- その中の `schema` が [Table Schema](https://datapackage.org/standard/table-schema/) です。一つのテーブルの構造を記述します。例では `fields` で `postal_code` を文字列に指定し、`0012345` の先頭のゼロを保持します。制約、主キー、外部キーも定義できます。
 
-Table Schema は単独でも使えます。Data Resource の仕様では、この例のように直接書く方法と、別ファイルのパスや URL を指定する方法があります。なお、SQL でいうスキーマは `main.places` の `main` のように表をまとめる名前空間を指します。
+Table Schema は単独でも使えます。Data Resource の仕様では、この例のように直接書く方法と、別ファイルのパスや URL を指定する方法があります。なお、SQL でいうスキーマは `main.places` の `main` のようにテーブルをまとめる名前空間を指します。
 
 ## 名前とバージョン
 
-データセット名、依存先の別名、スキーマ名、表名はそれぞれ `^[a-z_][a-z0-9_]*$` に従います。表の指定にはスキーマ名と表名が必要です。バージョンは `^[A-Za-z0-9][A-Za-z0-9._-]*$` に従い、完全一致で比較します。`1.0` と `1.0.0` は別の値です。
+データセット名、依存先の別名、スキーマ名、テーブル名はそれぞれ `^[a-z_][a-z0-9_]*$` に従います。テーブルの指定にはスキーマ名とテーブル名が必要です。バージョンは `^[A-Za-z0-9][A-Za-z0-9._-]*$` に従い、完全一致で比較します。`1.0` と `1.0.0` は別の値です。
 
-## 表
+## テーブル
 
 入力 CSV ごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。
 
@@ -61,7 +61,7 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## SQL モデル
 
-[サンプル](/ja/getting-started) の `resources` には入力の表を 3 件登録します。4 番目の表を作る SQL は `fdl:build` の `models` に記述します。出力する表の名前をキーに、プロジェクトからの相対パスと結果の Table Schema を指定します。入力と出力を通して表名の重複は認めません。
+[サンプル](/ja/getting-started) の `resources` には入力のテーブルを 3 件登録します。4 番目のテーブルを作る SQL は `fdl:build` の `models` に記述します。出力するテーブル名をキーに、プロジェクトからの相対パスと結果の Table Schema を指定します。入力と出力を通してテーブル名の重複は認めません。
 
 ```json
 {
@@ -147,9 +147,9 @@ JOIN main.products AS p ON p.product_id = o.product_id
 GROUP BY p.product
 ```
 
-ビルド時に FDL はプロジェクト内の CSV の表を対象に、SQL ファイルごとに読み取り専用のクエリを一つ実行します。結果を宣言したスキーマと照合し、表として配布します。利用者に SQL ファイルや dbt は不要です。
+ビルド時に FDL はプロジェクト内の CSV のテーブルを対象に、SQL ファイルごとに読み取り専用のクエリを一つ実行します。結果を宣言したスキーマと照合し、テーブルとしてデータセットに含めます。利用者に SQL ファイルや dbt は不要です。
 
-ローカルビルドで生成した `dist/datapackage.json` の `resources` から、4 表のうち売上表を抜粋します。ハッシュは例示用です。実際の値は参照先のメタデータファイルから計算します。
+ローカルビルドで生成した `dist/datapackage.json` の `resources` から、4 つのテーブルのうち売上テーブルを抜粋します。ハッシュは例示用です。実際の値は参照先のメタデータファイルから計算します。
 
 ```json
 {
@@ -180,17 +180,17 @@ GROUP BY p.product
 
 上の例は定義の一部です。ビルド時に各項目を [datapackage.lock](/ja/spec/lock) と照合し、未解決や不一致があれば停止します。配布用には解決済みの識別情報、不変の HTTPS 目録 URL とハッシュを記録します。他のインストール済みデータセットは含めません。
 
-## 表ごとのファイルの記述ルール
+## テーブルごとのファイルの記述ルール
 
 `SCHEMA.TABLE` に対して、プロジェクトのルートから次のどちらか一つを任意で追加できます。
 
 - `SCHEMA/TABLE.fdl.yml` に YAML で記述します。
 - `SCHEMA/TABLE.fdl.md` の冒頭に同じ YAML を frontmatter として記述します。残りの本文は配布物の `docs/SCHEMA/TABLE.md` に入ります。
 
-`name: TABLE` で表名を指定します。任意項目の `title` と `description` は表の表示名と説明です。`columns` の各要素では既存の列を `name` で指定し、必要に応じて `title` と `description` を付けます。`schema.fields` の列順と型は維持します。
+`name: TABLE` でテーブル名を指定します。任意項目の `title` と `description` はテーブルの表示名と説明です。`columns` の各要素では既存の列を `name` で指定し、必要に応じて `title` と `description` を付けます。`schema.fields` の列順と型は維持します。
 
-表や列が存在しない、表名が一致しない、キーや列指定が重複する、同じ表に両形式がある、ガイドの出力先が重複する場合はビルドに失敗します。JSON と YAML に同じ項目があっても、値が同じなら受け付けます。値が異なる場合は両方のパスと項目名を示して停止します。表ごとのファイルは FDL の作成用の拡張です。配布時は Data Package の標準項目に説明をまとめます。
+テーブルや列が存在しない、テーブル名が一致しない、キーや列指定が重複する、同じテーブルに両形式がある、ガイドの出力先が重複する場合はビルドに失敗します。JSON と YAML に同じ項目があっても、値が同じなら受け付けます。値が異なる場合は両方のパスと項目名を示して停止します。テーブルごとのファイルは FDL の作成用の拡張です。配布時は Data Package の標準項目に説明をまとめます。
 
 ## ビルド結果
 
-`fdl build` はルートの定義を変更せず、ローカル出力の場合は [dist/datapackage.json](/ja/spec/) を生成します。データセット名、バージョン、説明、表名、列定義を引き継ぎ、各表の参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。生成した定義を修正する場合は、生成元を編集してから定義を作り直し、再ビルドします。
+`fdl build` はルートの定義を変更せず、ローカル出力の場合は [dist/datapackage.json](/ja/spec/) を生成します。データセット名、バージョン、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。生成した定義を修正する場合は、生成元を編集してから定義を作り直し、再ビルドします。

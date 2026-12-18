@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-コーヒーショップのサンプルデータでカタログを作り、URL で共有します。受け取った人は FDL をインストールせずに、ブラウザーで表や列の説明を読めます。カタログの作成にアカウント登録や Python、Rust、データベースサーバーのインストールは不要です。
+コーヒーショップのサンプルデータでカタログを作り、URL で共有します。受け取った人は FDL をインストールせずに、ブラウザーでテーブルや列の説明を読めます。カタログの作成にアカウント登録や Python、Rust、データベースサーバーのインストールは不要です。
 
 ## FDL をインストールする
 
@@ -72,11 +72,11 @@ coffee_shop/
 fdl build
 ```
 
-FDL は 3 つの CSV と 1 つの SQL モデルから 4 つの表を作ります。
+FDL は 3 つの CSV と 1 つの SQL モデルから 4 つのテーブルを作ります。
 
 1. FDL は `datapackage.json` の `resources` に指定した列の型で CSV を読み込み、`main.customers`（顧客）、`main.products`（商品）、`main.orders`（注文）を作ります。
 2. DuckDB で `models/sales.sql` を実行します。注文と商品を `product_id` で結合し、商品ごとに販売数と売上を集計して `main.sales` に保存します。
-3. [DuckLake の同じスナップショット](/ja/concepts/storage)から 4 表を取り出し、配布用の Iceberg テーブルを作ります。全表の列定義とデータを検証してから `dist/` を更新します。
+3. [DuckLake の同じスナップショット](/ja/concepts/storage)から 4 つのテーブルを Iceberg 形式で書き出します。列定義とデータを検証してから `dist/` を更新します。
 
 ### ビルド結果を確認する
 
@@ -84,10 +84,10 @@ FDL は 3 つの CSV と 1 つの SQL モデルから 4 つの表を作ります
 
 | 出力先 | 内容 |
 | --- | --- |
-| `dist/datapackage.json` | データセット名、バージョン、各表の名前、列の定義、表の参照先 |
-| `dist/tables/` | 各表を構成するファイルを示す Iceberg メタデータと、データ本体を保存した Parquet ファイル |
+| `dist/datapackage.json` | データセット名、バージョン、各テーブル名、列の定義、テーブルの参照先 |
+| `dist/tables/` | 各テーブルを構成するファイルを示す Iceberg メタデータと、データ本体を保存した Parquet ファイル |
 
-[開発用と配布用の datapackage.json](/ja/concepts/datasets) で `main.sales` の位置を比べてください。開発用では `fdl:build.models` に、配布用ではほかの 3 表と一緒に `resources` に載っています。利用者は `sales.sql` を実行せずに集計結果を読めます。
+[開発用と配布用の datapackage.json](/ja/concepts/datasets) で `main.sales` の位置を比べてください。開発用では `fdl:build.models` に、配布用ではほかの 3 つのテーブルと一緒に `resources` に載っています。利用者は `sales.sql` を実行せずに集計結果を読めます。
 
 このビルドでは元の CSV、SQL、設定を変更せず、結果を手元にだけ保存します。
 
@@ -97,23 +97,23 @@ FDL は 3 つの CSV と 1 つの SQL モデルから 4 つの表を作ります
 fdl preview
 ```
 
-ターミナルに表示された URL をブラウザーで開くと、`coffee_shop` のバージョン `1.0.0` に含まれる 4 表が並びます。
+ターミナルに表示された URL をブラウザーで開くと、`coffee_shop` のバージョン `1.0.0` に含まれる 4 つのテーブルが並びます。
 
 `main.sales` を選びます。商品ごとに 1 行あり、`product` は商品名、`units` は販売数、`revenue` はドル単位の売上です。
 
-カタログには列名、型、[表や列の説明](/ja/guides/metadata)が表示されます。[統計とプレビュー](/ja/reference/profiles)があれば、行数、欠損値の数、先頭の数行も確認できます。
+カタログには列名、型、[テーブルや列の説明](/ja/guides/metadata)が表示されます。[統計とプレビュー](/ja/reference/profiles)があれば、行数、欠損値の数、先頭の数行も確認できます。
 
-### AI エージェントやツールで表と列を調べる
+### AI エージェントやツールでテーブルと列を調べる
 
 ローカルファイルを読める AI エージェントには、カタログと同じ情報を `dist/datapackage.json` から取得するよう依頼できます。
 
-> `dist/datapackage.json` を読み、表の一覧と、`main.sales` の列名・型を教えてください。列に説明があれば、それも表示してください。
+> `dist/datapackage.json` を読み、テーブルの一覧と、`main.sales` の列名・型を教えてください。列に説明があれば、それも表示してください。
 
 プログラムでは `resources` から `name` が `main.sales` の項目を探し、`schema.fields` を読みます。データ本体を開かずに列名と型がわかります。
 
 ### SQL でデータを確認する（任意）
 
-ブラウザーの [SQL エディター](/ja/reference/catalog)で商品を売上順に並べます。FDL.js が表名を解決し、Icebird が SQL を実行します。
+ブラウザーの [SQL エディター](/ja/reference/catalog)で商品を売上順に並べます。FDL.js がテーブル名を解決し、Icebird が SQL を実行します。
 
 ```sql
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
@@ -135,7 +135,7 @@ Espresso      4       12
 fdl export --site
 ```
 
-`site/` にプレビューと同じ画面と 4 表が保存されます。このコマンドでは外部に公開されません。
+`site/` にプレビューと同じ画面と 4 つのテーブルが保存されます。このコマンドでは外部に公開されません。
 
 ```text
 site/
@@ -148,15 +148,15 @@ site/
 
 [GitHub Pages](/ja/integrations/github-pages) などに `site/` の中身だけを配置します。配信先が `https://data.example.org/coffee_shop/` の場合、共有する URL は次のとおりです。
 
-- ブラウザーで閲覧する人には `https://data.example.org/coffee_shop/` を渡します。表や列の説明を読み、SQL で検索したり、データをダウンロードしたりできます。
-- URL から JSON を読める分析ツールや AI エージェントには `https://data.example.org/coffee_shop/dataset/datapackage.json` を指定します。カタログと同じ 4 つの表の名前や列の定義を取得できます。
+- ブラウザーで閲覧する人には `https://data.example.org/coffee_shop/` を渡します。テーブルや列の説明を読み、SQL で検索したり、データをダウンロードしたりできます。
+- URL から JSON を読める分析ツールや AI エージェントには `https://data.example.org/coffee_shop/dataset/datapackage.json` を指定します。カタログと同じ 4 つのテーブル名や列の定義を取得できます。
 
-共有する前に、プレビューを停止したまま配信先の URL を開き、4 つの表が表示されることを確認します。
+共有する前に、プレビューを停止したまま配信先の URL を開き、4 つのテーブルが表示されることを確認します。
 
 ## 次のステップ
 
 - [公開したデータセットをレジストリに登録する](/ja/guides/registry)
-- [自分の CSV から表を作る](/ja/guides/csv)
+- [自分の CSV からテーブルを作る](/ja/guides/csv)
 - [既存の dbt プロジェクトを使う](/ja/guides/dbt)
 - [配布済みのリリースからサイトを作る](/ja/guides/site)
 - [DuckDB からデータセットを直接参照する](/ja/integrations/duckdb)

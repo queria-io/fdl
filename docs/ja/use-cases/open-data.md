@@ -6,7 +6,7 @@ title: オープンデータの公開
 
 ## 毎月の一覧を公開する
 
-1. [CSV を取り込み](/ja/guides/csv)、表に `main.libraries` と名前を付けます。図書館コードは先頭のゼロを残すため文字列にします。
+1. [CSV を取り込み](/ja/guides/csv)、テーブルに `main.libraries` と名前を付けます。図書館コードは先頭のゼロを残すため文字列にします。
 2. [列に説明を付けます](/ja/guides/metadata)。分館の数え方、調査日、出典、再利用のライセンスを明記します。
 3. バージョンを含む URL で[リリースを配布](/ja/guides/share)し、閲覧画面と `datapackage.json` の両方の URL を案内します。
 

@@ -1,5 +1,5 @@
 ---
-title: CSV から表を作る
+title: CSV からテーブルを作る
 ---
 
 新しいプロジェクトで、郵便番号の先頭のゼロを残して CSV を取り込みます。サンプルを試した場合は、先に `coffee_shop/` の親ディレクトリに戻ります。
@@ -35,7 +35,7 @@ places/
 
 `resources` が空の間は Data Package 2.0 の要件を満たしません。最初の CSV を追加すると、`fdl add` が `resources` に入力を記録し、`$schema` に [2.0 のプロファイル](https://datapackage.org/profiles/2.0/datapackage.json)を設定します。
 
-## 表を追加する
+## テーブルを追加する
 
 プロジェクトに移動し、CSV 用のディレクトリを作ります。
 
@@ -52,7 +52,7 @@ postal_code,town
 0012345,West
 ```
 
-表に `main.places` という名前を付けます。郵便番号の先頭のゼロを残すため、型に `string` を指定します。
+テーブルに `main.places` という名前を付けます。郵便番号の先頭のゼロを残すため、型に `string` を指定します。
 
 ```sh
 fdl add data/places.csv --table main.places --type postal_code=string
@@ -85,6 +85,6 @@ West
 
 配布用のデータセットは `dist/` にあります。CSV を編集したら、`fdl build` を再実行して変更を反映します。
 
-- [表と列に説明を付ける](/ja/guides/metadata)
+- [テーブルと列に説明を付ける](/ja/guides/metadata)
 - [リリースを配布する](/ja/guides/share)
 - [既存の dbt プロジェクトを使う](/ja/guides/dbt)（プロジェクトの Python 環境が必要です）

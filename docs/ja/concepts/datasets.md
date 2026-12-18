@@ -2,17 +2,19 @@
 title: データセット
 ---
 
-データセットは、関連する表とその説明を一つの名前でまとめたものです。[Getting Started](/ja/getting-started) の `coffee_shop` をインストールすると、顧客、商品、注文、売上の 4 表を SQL で参照できます。
+データセットは、関連するテーブルとその説明を一つの名前で管理・配布する単位です。[Getting Started](/ja/getting-started) の `coffee_shop` には、顧客、商品、注文、売上の 4 つのテーブルがあります。
 
-バージョンを付けて配布したデータセットを[リリース](/ja/concepts/versioning)と呼びます。
+- テーブルは、行と列で構成されるデータのまとまりです。売上テーブル `main.sales` には商品ごとに 1 行あります。
+- データは、商品名 `Latte` や販売数 `3` など、テーブルに記録する値です。
+- [リリース](/ja/concepts/versioning)は、バージョンを付けて配布したデータセットです。例えば `coffee_shop` の `1.0.0` です。
 
 ## Data Package と datapackage.json
 
-FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に沿って、データセット名、バージョン、表の一覧を `datapackage.json` に記録します。
+FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に沿って、データセット名、バージョン、テーブルの一覧を `datapackage.json` に記録します。
 
-配布用の `datapackage.json` で売上表 `main.sales` の保存場所と列の型を確認できます。
+配布用の `datapackage.json` で売上テーブル `main.sales` の保存場所と列の型を確認できます。
 
-- `resources` の各項目（[Data Resource](https://datapackage.org/standard/data-resource/)）が一つの表に対応します。`name` が `main.sales` の項目を探すと、`path` に Iceberg メタデータの場所が書かれています。
+- `resources` の各項目（[Data Resource](https://datapackage.org/standard/data-resource/)）が一つのテーブルに対応します。`name` が `main.sales` の項目を探すと、`path` に Iceberg メタデータの場所が書かれています。
 - `schema`（[Table Schema](https://datapackage.org/standard/table-schema/)）は列と制約を定義します。`schema.fields` で `product`、`units`、`revenue` の型を確認できます。
 
 [開発用のファイル](/ja/reference/project)では、[Table Dialect](https://datapackage.org/standard/table-dialect/) で入力 CSV の区切り文字なども指定できます。この設定はビルド時にだけ使います。
@@ -24,16 +26,16 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 | 項目 | [開発用](/ja/reference/project) | [配布用（ローカルビルド）](/ja/spec/) |
 | --- | --- | --- |
 | 場所 | `datapackage.json` | `dist/datapackage.json` |
-| 役割 | 表をどう作るか | 完成した表をどう開くか |
-| サンプルの `resources` | 入力の CSV 3 件 | 完成した Iceberg の表 4 件 |
-| 売上表 `main.sales` | `fdl:build` で `models/sales.sql` を指定 | `path` で Iceberg メタデータを指定 |
+| 役割 | テーブルをどう作るか | 完成したテーブルをどう開くか |
+| サンプルの `resources` | 入力の CSV 3 件 | 完成した Iceberg のテーブル 4 件 |
+| 売上テーブル `main.sales` | `fdl:build` で `models/sales.sql` を指定 | `path` で Iceberg メタデータを指定 |
 | 共有方法 | 定義とソースを Git で管理 | `datapackage.json` と参照先のファイルを配布 |
 
 配布用のファイルには、データセット名、バージョン、説明を引き継ぎます。訂正する場合は、開発用の定義や元データを修正して新しいバージョンをビルドします。
 
 ### 開発用の `datapackage.json`
 
-`coffee_shop` の `resources` には顧客、商品、注文の CSV を指定します。売上表を作る SQL と出力列は `fdl:build` に定義します。
+`coffee_shop` の `resources` には顧客、商品、注文の CSV を指定します。売上テーブルを作る SQL と出力列は `fdl:build` に定義します。
 
 ```json
 {
@@ -56,7 +58,7 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 
 ### 配布用の `dist/datapackage.json`
 
-`fdl build` が SQL を実行し、`resources` に売上表を追加します。以下は売上表の抜粋です。`hash` は例示用です。
+`fdl build` が SQL を実行し、`resources` に売上テーブルを追加します。以下は売上テーブルの抜粋です。`hash` は例示用です。
 
 ```json
 {
@@ -77,14 +79,14 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 }
 ```
 
-`path` はビルド済みの表の Iceberg メタデータを指します。利用者は SQL モデルを実行せずに、同じ列名と型で `main.sales` を開けます。
+`path` はビルド済みのテーブルの Iceberg メタデータを指します。利用者は SQL モデルを実行せずに、同じ列名と型で `main.sales` を開けます。
 
-## SQL での表の名前
+## SQL でのテーブル名
 
-作成元では売上表を `main.sales` と書きます。別のプロジェクトに `coffee_shop` を `cafe` という名前で[インストール](/ja/guides/dependencies)すると、表名の前に `cafe.` を付けて参照できます。
+作成元では売上テーブルを `main.sales` と書きます。別のプロジェクトに `coffee_shop` を `cafe` という名前で[インストール](/ja/guides/dependencies)すると、テーブル名の前に `cafe.` を付けて参照できます。
 
 ```sql
 SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC
 ```
 
-`cafe` は利用者が選ぶ別名です。スキーマ名 `main` と表名 `sales` は作成者が決めます。[複数のデータセットを結合](/ja/guides/join)するときも、別名で同名の表を区別できます。
+`cafe` は利用者が選ぶ別名です。スキーマ名 `main` とテーブル名 `sales` は作成者が決めます。[複数のデータセットを結合](/ja/guides/join)するときも、別名で同名のテーブルを区別できます。

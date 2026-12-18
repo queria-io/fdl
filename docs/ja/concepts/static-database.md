@@ -4,7 +4,7 @@ title: 静的データベース
 
 静的データベース（Static Database）では、公開者がデータをファイルとして配信し、利用者の端末で検索や集計を行います。
 
-1. 公開者はオープンな形式でデータを保存します。例えば、Parquet ファイルを Iceberg や DuckLake で一つの表として管理します。
+1. 公開者はオープンな形式でデータを保存します。例えば、Parquet ファイルを Iceberg や DuckLake で一つのテーブルとして管理します。
 2. Amazon S3 や Cloudflare R2 などのオブジェクトストレージにファイルを置き、HTTP で配信します。
 3. 利用者のアプリに組み込んだクエリエンジンがファイルを読み、SQL を実行します。FDL のカタログでは Icebird を使います。
 
@@ -16,7 +16,7 @@ title: 静的データベース
 
 ## FDL の役割
 
-`fdl build` で CSV や SQL モデルから [Iceberg の表を含むデータセット](/ja/concepts/storage)を作ります。`fdl export --site` で[閲覧画面](/ja/guides/site)とデータを一緒に出力できます。
+`fdl build` で CSV や SQL モデルから [Iceberg のテーブルを含むデータセット](/ja/concepts/storage)を作ります。`fdl export --site` で[閲覧画面](/ja/guides/site)とデータを一緒に出力できます。
 
 [FDL のアーキテクチャ](/ja/concepts/standards)では、ファイル形式と読み取りの流れを説明します。
 

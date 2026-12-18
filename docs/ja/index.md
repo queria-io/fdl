@@ -4,12 +4,12 @@ title: FDL · Frozen Data Lake
 
 FDL（Frozen Data Lake）は、データセットを開発・バージョン管理し、[静的データベース](/ja/concepts/static-database)として配布するツールです。
 
-利用者は表名を指定して、手元で SQL を実行できます。公開者はファイルの配布先を用意すれば、クエリ用のサーバーを運用せずに済みます。
+利用者はテーブル名を指定して、手元で SQL を実行できます。公開者はファイルの配布先を用意すれば、クエリ用のサーバーを運用せずに済みます。
 
 ## FDL でできること
 
-- [CSV](/ja/guides/csv) や [dbt モデル](/ja/guides/dbt)から表を作り、[表や列に説明を付ける](/ja/guides/metadata)。
-- 関連する表を[一つのデータセット](/ja/concepts/datasets)として配布し、[同じバージョン](/ja/guides/dependencies)で分析を再現する。
+- [CSV](/ja/guides/csv) や [dbt モデル](/ja/guides/dbt)からテーブルを作り、[テーブルや列に説明を付ける](/ja/guides/metadata)。
+- 関連するテーブルを[一つのデータセット](/ja/concepts/datasets)として配布し、[同じバージョン](/ja/guides/dependencies)で分析を再現する。
 - [閲覧画面付きの静的サイト](/ja/guides/site)を公開したり、[DuckDB](/ja/integrations/duckdb) からデータセットを直接開いたりする。
 
 ## サンプルをブラウザーで開く
@@ -23,8 +23,8 @@ fdl build
 fdl preview
 ```
 
-表示された URL をブラウザーで開くと、表を閲覧したり SQL を実行したりできます。
+表示された URL をブラウザーで開くと、テーブルを閲覧したり SQL を実行したりできます。
 
-[Getting Started](/ja/getting-started) では、カタログで表や列の定義を確認し、データセットを URL で共有します。
+[Getting Started](/ja/getting-started) では、カタログでテーブルや列の定義を確認し、データセットを URL で共有します。
 
 ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) をご覧ください。

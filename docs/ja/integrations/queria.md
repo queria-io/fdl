@@ -73,7 +73,7 @@ fdl preview
 SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-新しいプロジェクトは指定したリリースを依存先として固定します。自分の表も追加できます。公開者の元の CSV、SQL モデル、Git 履歴は含みません。ビルド手順を編集するにはソースリポジトリを取得してください。
+新しいプロジェクトは指定したリリースを依存先として固定します。自分のテーブルも追加できます。公開者の元の CSV、SQL モデル、Git 履歴は含みません。ビルド手順を編集するにはソースリポジトリを取得してください。
 
 ## データを更新する
 
@@ -83,4 +83,4 @@ SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 fdl update cafe --from @example/coffee_shop@1.0.1
 ```
 
-`report/` で `fdl preview` を再起動し、更新した `cafe` の表を確認します。`cafe_analysis/` は引き続き `1.0.0` を参照します。
+`report/` で `fdl preview` を再起動し、更新した `cafe` のテーブルを確認します。`cafe_analysis/` は引き続き `1.0.0` を参照します。
