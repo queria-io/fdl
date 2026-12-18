@@ -4,21 +4,42 @@ sidebar:
   label: Overview
 ---
 
-FDL（Frozen Data Lake）は、データセットのパッケージマネージャーです。npm でライブラリを使うように、名前とバージョンを指定して、公開されたデータセットを自分のプロジェクトに追加できます。
+FDL（Frozen Data Lake）は、データを共有して手元で分析するためのツールです。複数のテーブルとその説明を一つのデータセットにまとめ、バージョンを付けて配布できます。
 
-FDL はデータセットを[静的データベース](/ja/concepts/static-database)として配布します。利用者は手元で SQL を実行でき、公開者はクエリ用のサーバーを運用せずに済みます。
+例えば、コーヒーショップが注文履歴、商品一覧、集計済みの売上を一つの[データセット](/ja/concepts/datasets)にまとめて公開したとします。受け取った人は商品ごとの売上をすぐに確認でき、必要に応じて注文の明細までさかのぼれます。
 
-[Vision — データセットをライブラリのように使う](/ja/vision) · [データセットの公開から利用までの仕組み](/ja/concepts/standards)
+FDL はデータセットのパッケージマネージャーとして、プロジェクトごとに使うデータとバージョンを管理します。
 
-## FDL でできること
+## 公開データを使う
 
-- [CSV を取り込む](/ja/guides/csv)か、[スクリプトでデータを作成](/ja/guides/scripts)して、[テーブルや列に説明を付ける](/ja/guides/metadata)。
-- 関連するテーブルを[一つのデータセット](/ja/concepts/datasets)として配布し、[同じバージョン](/ja/guides/dependencies)で分析を再現する。
-- [閲覧画面付きの静的サイト](/ja/guides/site)を公開したり、[DuckDB](/ja/integrations/duckdb) からデータセットを直接開いたりする。
-- [レジストリに公開](/ja/guides/registry)して、カタログからデータセットを探せるようにする。
+[FDL をインストール](/ja/installation)したら、空のディレクトリで次のコマンドを実行します。
 
-## FDL を試す
+```sh
+fdl install example/coffee_shop
+fdl duckdb --ui
+```
 
-[Getting Started](/ja/getting-started) では、売上と原価のデータセットを取得し、DuckDB で結合して商品ごとの粗利益を計算します。
+最初のコマンドで [queria.io](/ja/integrations/queria) に公開された `coffee_shop` を取得します。次のコマンドでブラウザーに [DuckDB](/ja/integrations/duckdb) の画面が開き、顧客、商品、注文、売上の 4 つのテーブルを SQL で使えます。
 
-ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) をご覧ください。
+[Getting Started](/ja/getting-started) では、別のデータセットから原価を取得し、売上と組み合わせて商品ごとの粗利益を計算します。
+
+## 同じデータで分析を再現する
+
+お店が注文の誤りを訂正して新しいバージョンを公開しても、先月のレポートには当時のデータを使えます。
+
+訂正の影響を調べたいときは、[新旧のバージョンを別名で追加](/ja/guides/install#同じデータセットのバージョンを比較する)して、同じ SQL で集計した結果を比べます。
+
+## 自分のデータを共有する
+
+お店の担当者は、[CSV からデータセットを作成](/ja/guides/create)し、[テーブルや列に説明を付けます](/ja/guides/metadata)。例えば、売上の列に通貨や消費税の扱いを書いておくと、利用者が金額の意味を確認できます。
+
+- [queria.io に公開する](/ja/guides/registry)と、利用者はカタログでデータセットを探し、名前を指定して取得できます。
+- [自分のサイトで配布する](/ja/guides/site)と、URL を受け取った人は FDL をインストールせずにブラウザーでデータを閲覧・集計できます。
+
+どちらの場合も、SQL は利用者の端末で実行されます。公開者はデータをファイルとして配信でき、集計用のサーバーを運用する必要がありません。この仕組みを[静的データベース](/ja/concepts/static-database)と呼びます。
+
+## さらに詳しく
+
+- [Why FDL?](/ja/why-fdl) — CSV の共有や API での配信とどう違うか
+- [Vision](/ja/vision) — データセットをソフトウェアのライブラリのように使う
+- [アーキテクチャ](/ja/concepts/standards) — 公開したデータを手元の SQL で読める仕組み

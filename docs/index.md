@@ -4,21 +4,42 @@ sidebar:
   label: Overview
 ---
 
-FDL (Frozen Data Lake) is a package manager for datasets. You can add a published dataset to a project by name and version, much like installing a library with npm.
+FDL (Frozen Data Lake) is a tool for sharing data and analyzing it locally. You can package related tables and their descriptions as a dataset and publish it with a version number.
 
-FDL distributes datasets as [static databases](/concepts/static-database). Readers run SQL locally, so publishers don’t have to operate a query server.
+Suppose you want to analyze sales at a coffee shop. The shop can publish its orders, product list and sales totals as one [dataset](/concepts/datasets). You can start with the totals and look up individual orders when you need the details.
 
-[Vision — Use datasets like libraries](/vision) · [How datasets get from publishers to projects](/concepts/standards)
+As a package manager for datasets, FDL tracks which datasets and versions each project uses.
 
-## What you can do with FDL
+## Use a published dataset
 
-- Use [CSV files](/guides/csv) or [generate data with scripts](/guides/scripts) and [document tables and columns](/guides/metadata).
-- Distribute related tables as [one dataset](/concepts/datasets) and reproduce an analysis with [the same version](/guides/dependencies).
-- Publish a [static site with a built-in viewer](/guides/site) or open the dataset directly in [DuckDB](/integrations/duckdb).
-- [Publish to a registry](/guides/registry) so readers can find the dataset in its catalog.
+After [installing FDL](/installation), run these commands in an empty directory.
 
-## Try FDL
+```sh
+fdl install example/coffee_shop
+fdl duckdb --ui
+```
 
-In [Getting Started](/getting-started), join sales and cost datasets in DuckDB to calculate gross profit by product.
+The first command adds the `coffee_shop` dataset from [queria.io](/integrations/queria) to your project. The second opens [DuckDB](/integrations/duckdb) in your browser with four tables ready to query in SQL — customers, products, orders and sales.
 
-See [Why FDL?](/why-fdl) to compare FDL with sharing files, offering an API, or granting direct database access.
+In [Getting Started](/getting-started), you’ll add a second dataset with costs and join it with sales to calculate gross profit by product.
+
+## Reproduce an analysis
+
+If the shop corrects an order and publishes a new version, you can still run last month’s report against the original data.
+
+To see how the correction affects the totals, [install both versions under different names](/guides/install#compare-two-versions-of-a-dataset) and compare the results of the same query.
+
+## Share your own data
+
+The shop can [create a dataset from CSV files](/guides/create) and [document its tables and columns](/guides/metadata). For example, a description of the revenue column can tell readers which currency the shop uses and whether the amounts include tax.
+
+- [Publish on queria.io](/guides/registry) so people can find the dataset in the catalog and install it by name.
+- [Host a site yourself](/guides/site) so anyone with access to the URL can browse and query the data in a browser without installing FDL.
+
+In both cases, SQL runs on the reader’s device. The publisher serves files and has no query server to maintain. This is how a [static database](/concepts/static-database) works.
+
+## Learn more
+
+- [Why FDL?](/why-fdl) — How FDL compares with sharing CSV files or serving data through an API
+- [Vision](/vision) — Using datasets like software libraries
+- [Architecture](/concepts/standards) — How a local SQL query reads published data
