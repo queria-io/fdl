@@ -72,71 +72,23 @@ Now publish the `main.sales` table you just queried. Build `coffee_shop` from th
 
 ### Create a project
 
-`fdl init --example` puts the sample CSV files and project settings in `coffee_shop/`.
+Run these commands in a directory that doesn't already contain `coffee_shop/`. FDL creates the project with four sample CSV files and a configuration file.
 
 ```sh
 fdl init --example
 cd coffee_shop
 ```
 
-Run the command in a directory where `coffee_shop/` does not exist. FDL creates these files.
+### Build and preview the dataset
 
-```text
-coffee_shop/
-├── datapackage.json
-├── README.md
-├── .gitignore
-└── data/
-    ├── customers.csv
-    ├── products.csv
-    ├── orders.csv
-    └── sales.csv
-```
-
-The [project file](/reference/project) lists four CSV files in `resources`. The sample includes ready-made totals for units sold and revenue per product in `sales.csv`.
-
-### Build the dataset
-
-`fdl build` converts the four CSV files into tables, validates them and saves them together in a local commit. This step keeps the sample on your machine.
+[`fdl build`](/concepts/storage) converts the four CSV files into tables, validates them and saves a local commit. Nothing has been published yet.
 
 ```sh
 fdl build
-```
-
-1. FDL reads each CSV using the column types in `resources`.
-2. It creates four tables named `main.customers`, `main.products`, `main.orders` and `main.sales`.
-3. FDL prepares Iceberg tables for distribution from a [single DuckLake snapshot](/concepts/storage). It verifies the schemas and data of all four tables before updating `dist/`.
-
-#### Inspect the build output
-
-A successful build saves a commit and prints its ID. Open `dist/` to inspect the latest result.
-
-| Path | Contents |
-| --- | --- |
-| `dist/datapackage.json` | Dataset name, table names, column definitions, and references to the tables |
-| `dist/tables/` | Iceberg metadata identifying the files for each table and Parquet files containing the data |
-
-Compare the `path` for `main.sales` in the [project and build copies of datapackage.json](/concepts/datasets). It points to `data/sales.csv` in the project and to Iceberg metadata in the build. The original CSV files and project settings stay unchanged.
-
-### Open the dataset catalog
-
-```sh
 fdl preview
 ```
 
-Open the URL printed in your terminal. The catalog shows the commit ID and four tables in `coffee_shop`.
-
-Select `main.sales` and check what each row represents. Each product has one row. The columns show the product name (`product`), cups sold (`units`), and sales in dollars (`revenue`).
-
-You can inspect column names, types, and any [table and column descriptions](/guides/metadata) without writing SQL. When [statistics and previews](/reference/profiles) are available, you can also see row counts, null counts, and the first few rows.
-
-#### Explore tables and columns with an AI agent or another tool
-
-The table list and column definitions you saw in the catalog are also in `dist/datapackage.json`. Try this prompt with an AI agent that can read local files.
-
-> Read `dist/datapackage.json`. List the tables and show the column names and types for `main.sales`. Include column descriptions where available.
-
-In your own code, find the entry in `resources` whose `name` is `main.sales`. Read its `schema.fields` to get column names and types without opening the data files.
+Open the displayed URL. In the [catalog](/reference/catalog), check that `main.sales` has the columns `product`, `units` and `revenue`.
 
 ### Choose a version to share
 

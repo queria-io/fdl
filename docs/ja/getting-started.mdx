@@ -70,71 +70,23 @@ Espresso      4       12
 
 ### プロジェクトを作成する
 
-`fdl init --example` で、サンプルの CSV と設定ファイルを `coffee_shop/` に用意します。
+`coffee_shop/` がないディレクトリで実行します。サンプルの CSV 4 件と設定ファイルが `coffee_shop/` に作られます。
 
 ```sh
 fdl init --example
 cd coffee_shop
 ```
 
-すでに `coffee_shop/` がある場合は、別の場所で実行してください。次のファイルが作られます。
+### ビルドして公開前に確認する
 
-```text
-coffee_shop/
-├── datapackage.json
-├── README.md
-├── .gitignore
-└── data/
-    ├── customers.csv
-    ├── products.csv
-    ├── orders.csv
-    └── sales.csv
-```
-
-[datapackage.json](/ja/reference/project) の `resources` に 4 つの CSV が並びます。`sales.csv` には商品ごとの販売数と売上を集計した結果が入っています。
-
-### データセットをビルドする
-
-`fdl build` は、4 つの CSV をテーブルに変換し、検証した結果を一つのコミットとして手元に保存します。この段階では外部にデータを送りません。
+[`fdl build`](/ja/concepts/storage) は 4 つの CSV をテーブルに変換し、検証したテーブルを一つのコミットとして手元に保存します。まだ外部には公開されません。
 
 ```sh
 fdl build
-```
-
-1. FDL は `resources` で指定した列の型に従って CSV を読み込みます。
-2. `main.customers`（顧客）、`main.products`（商品）、`main.orders`（注文）、`main.sales`（売上）の 4 つのテーブルを作ります。
-3. [DuckLake の同じスナップショット](/ja/concepts/storage)から 4 つのテーブルを Iceberg 形式で書き出します。列定義とデータを検証してから `dist/` を更新します。
-
-#### ビルド結果を確認する
-
-ビルドに成功すると、FDL は結果をコミットとして保存し、ID を表示します。最新の結果は `dist/` にあります。
-
-| 出力先 | 内容 |
-| --- | --- |
-| `dist/datapackage.json` | データセット名、各テーブル名、列の定義、テーブルの参照先 |
-| `dist/tables/` | 各テーブルを構成するファイルを示す Iceberg メタデータと、データ本体を保存した Parquet ファイル |
-
-[ビルド前後の datapackage.json](/ja/concepts/datasets) で `main.sales` の `path` を比べてください。開発用では `data/sales.csv`、ビルド後は Iceberg メタデータを指します。元の CSV と設定は変わりません。
-
-### データセットのカタログを開く
-
-```sh
 fdl preview
 ```
 
-ターミナルに表示された URL をブラウザーで開くと、`coffee_shop` のコミット ID と 4 つのテーブルが並びます。
-
-`main.sales` を選びます。商品ごとに 1 行あり、`product` は商品名、`units` は販売数、`revenue` はドル単位の売上です。
-
-カタログには列名、型、[テーブルや列の説明](/ja/guides/metadata)が表示されます。[統計とプレビュー](/ja/reference/profiles)があれば、行数、欠損値の数、先頭の数行も確認できます。
-
-#### AI エージェントやツールでテーブルと列を調べる
-
-ローカルファイルを読める AI エージェントには、カタログと同じ情報を `dist/datapackage.json` から取得するよう依頼できます。
-
-> `dist/datapackage.json` を読み、テーブルの一覧と、`main.sales` の列名・型を教えてください。列に説明があれば、それも表示してください。
-
-プログラムでは `resources` から `name` が `main.sales` の項目を探し、`schema.fields` を読みます。データ本体を開かずに列名と型がわかります。
+表示された URL を開き、[カタログ](/ja/reference/catalog)で `main.sales` に `product`、`units`、`revenue` の 3 列があることを確認します。
 
 ### 共有するバージョンを決める
 

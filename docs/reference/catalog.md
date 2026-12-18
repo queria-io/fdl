@@ -56,6 +56,10 @@ Download the selected table’s visible rows, including duplicates, with the rel
 
 The viewer does not enforce row permissions. Anyone who can fetch a file can read its contents. Exclude private data before distribution and restrict file access at the host. Exports exclude local credentials, query history, working files and installed dependencies.
 
+After building the [Getting Started](/getting-started) sample, try this prompt with an AI agent that can read local files.
+
+> Read `dist/datapackage.json`. List the tables and show the column names and types for `main.sales`. Include column descriptions where available.
+
 ## When a read fails
 
 - If the descriptor fails validation or its pinned digest changes, stop opening the release. Never silently switch to a newer release.
