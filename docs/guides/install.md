@@ -92,3 +92,5 @@ SELECT * FROM population_v1.main.population;
 ```
 
 If the population of a district rose from 100 to 105, the result includes the row with 105. Swap the two queries to see the old row with 100 and any deleted rows. `EXCEPT ALL` preserves differences in duplicate counts.
+
+Both installs specify a version, so [bulk and individual updates](/guides/dependencies) leave both versions in place.

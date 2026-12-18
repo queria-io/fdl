@@ -37,6 +37,15 @@ Verify immutability, digest, reader compatibility and retention before reusing P
 
 Protect references from both namespaces during writes, reads, compaction and cleanup. Trace all retained commits, tags, releases, managed dependency pins and active operations through Iceberg metadata, manifests, delete files and attachments. An external lockfile alone cannot guarantee retention. Delete only after a grace period and a second reachability check under a reclamation lock shared with writers. Stop collection on incomplete inventories. If the stores cannot coordinate retention, keep independent copies.
 
+## Dependency updates
+
+Keep [lockfile](../docs/spec/lock.md) tracking per alias. Two aliases pointing at the same release may have different update policies.
+
+1. Select every entry in `tracking` for `fdl update` or just the named entry for `fdl update ALIAS`. Reject unknown aliases. Skip pins. If nothing qualifies, succeed without network requests or writes.
+2. Fetch each stored listing URL once, regardless of registry configuration changes. Match the locked publisher ID and dataset name. Require one active default. Never infer it from version ordering.
+3. Require an alias with `--from`. Resolve the new source as for installation. Record the listing URL for an unversioned registry reference. Remove the alias from `tracking` for an exact version, URL or path. Apply this change even if the resolved release stays the same.
+4. Repoint only selected roots. Preserve shared nodes and follow each release’s exact transitive pins. Replace the lock atomically after verifying the entire graph and hashes. A missing default or failed check leaves the original bytes intact.
+
 ## Pending acceptance cases
 
 | ID | Operation | Expected result |
@@ -52,3 +61,7 @@ Protect references from both namespaces during writes, reads, compaction and cle
 | S09 | Merge changes to distinct datasets in a registry. | Both survive with valid hashes up to the root. |
 | S10 | Change the same dataset on both sides. | Identical changes merge. Different changes leave references intact. |
 | S11 | Pull a named proposal on a second machine. | Switch to the local namesake without moving main. Invalid names and divergent histories leave checkout unchanged. |
+| S12 | Start [the guide](../docs/guides/dependencies.md) with monthly and daily sharing one release. Change both defaults and test each command independently. | Bulk updates daily and coffee_costs. Targeting daily updates only daily. The monthly version and hash stay intact. |
+| S13 | Update pinned monthly, then an unknown alias. | Skip the pin successfully. Reject the unknown alias. Neither requests nor writes occur. |
+| S14 | Fail publisher ID or hash validation for the second bulk update. | Preserve the original lock including the first dependency. |
+| S15 | Use `--from` to follow the default and then pin again without changing the resolved version. | The alias becomes eligible and then ineligible. Other aliases stay unchanged. |

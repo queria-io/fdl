@@ -64,7 +64,7 @@ Fetch `GET /HANDLE/NAME/datapackage.json` directly without requesting the root. 
 2. Resolve `path` and verify the release descriptor digest, name and version. Reject embedded credentials and signed URLs. Never forward registry credentials to another origin.
 3. When installing, validate all dependencies before writing the [lockfile](/spec/lock). Store `fdl:publisher` as `publisher`, along with the name, version, resolved URL and hash.
 
-Only unversioned [DuckDB attachments](/integrations/duckdb) use the default. Resolve it once at attach time. Require an explicit version if there is no unique active default.
+For unversioned installs and [eligible updates](/reference/cli#fdl-update), select the single active entry with `fdl:default` set to `true` and apply the same checks. Fail if there is no unique active default. Unversioned [DuckDB attachments](/integrations/duckdb) resolve the default once at attach time.
 
 ## Registry history and visibility
 

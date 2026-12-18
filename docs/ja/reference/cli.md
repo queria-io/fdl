@@ -279,9 +279,19 @@ fdl config unset KEY
 
 ## fdl update
 
-`fdl update ALIAS --from DESCRIPTOR [--registry URL]`
+```text
+fdl update
+fdl update ALIAS
+fdl update ALIAS --from DESCRIPTOR [--registry URL]
+```
 
-指定した依存先を更新します。未登録の名前を指定すると失敗します。他の直接依存のバージョンは変わりません。[依存関係の管理](/ja/guides/dependencies) を参照してください。
+引数を省略すると、バージョンを指定せずにレジストリから取得した依存先をまとめて更新します。`ALIAS` を指定すると、その別名だけを更新します。どちらも取得元のレジストリで公開者が指定した既定のバージョンを使います。
+
+`@VERSION`、HTTPS URL、ローカルパスで取得した依存先は固定されます。別名を指定しても固定中はスキップします。未登録の別名はエラーです。
+
+固定した版を切り替えるには `--from` で取得先を指定します。`HANDLE/NAME@VERSION` なら指定した版に固定し、`HANDLE/NAME` なら次回から通常の更新対象に戻します。
+
+検証に失敗した場合は全件の変更を取り消します。[依存関係の更新例](/ja/guides/dependencies)も参照してください。
 
 ## 終了ステータス
 

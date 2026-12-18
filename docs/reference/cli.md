@@ -279,9 +279,19 @@ For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `HANDLE/NAME@VERS
 
 ## fdl update
 
-`fdl update ALIAS --from DESCRIPTOR [--registry URL]`
+```text
+fdl update
+fdl update ALIAS
+fdl update ALIAS --from DESCRIPTOR [--registry URL]
+```
 
-Replace an installed selection explicitly. A missing alias fails. Other roots keep their versions. See [dependency management](/guides/dependencies).
+With no arguments, update all direct dependencies installed from a registry without a version. Pass an alias to update only that dependency. Both forms use the publisher’s default version at the original registry.
+
+Both forms skip dependencies pinned by `@VERSION`, HTTPS URL or local path, even when named explicitly. An unknown alias is an error.
+
+Use `--from` to change a pin. Pass `HANDLE/NAME@VERSION` to pin a specific version or `HANDLE/NAME` to resume following the default.
+
+If verification fails, the entire lockfile stays unchanged. See [dependency updates](/guides/dependencies).
 
 ## Exit status
 
