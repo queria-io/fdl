@@ -20,10 +20,10 @@ DuckLake は行の追加や訂正をトランザクションで管理します�
 
 データセット名とバージョンを指定すると、FDL は[レジストリ](/ja/concepts/registries)でそのデータセットのバージョン一覧を開き、該当するリリースの `datapackage.json` を探します。URL やパスから直接開くこともできます。インストール時に、FDL は選んだリリースを [datapackage.lock](/ja/spec/lock) に記録します。
 
-## 採用している仕様
+## 配布ファイルの中身
 
-| 仕様 | 役割 |
-| --- | --- |
-| [Data Package 2.0](https://datapackage.org/standard/data-package/) | テーブル名と参照先を `datapackage.json` に記録します。 |
-| [Apache Iceberg](https://iceberg.apache.org/spec/) | 指定した時点のテーブルを構成するファイルと削除済みの行を特定します。 |
-| [Apache Parquet](https://parquet.apache.org/docs/overview/) | データを列ごとに保存します。 |
+| ファイル | 内容 | 規格 |
+| --- | --- | --- |
+| `datapackage.json` | テーブル名と、各テーブルの Iceberg メタデータの場所。 | [Data Package 2.0](https://datapackage.org/standard/data-package/) |
+| Iceberg メタデータ | 読み込むファイルと削除済みの行を特定する情報。 | [Apache Iceberg](https://iceberg.apache.org/spec/) |
+| Parquet ファイル | 商品名や売上金額など、列ごとに保存したデータ。 | [Apache Parquet](https://parquet.apache.org/docs/overview/) |

@@ -20,10 +20,10 @@ In the [browser catalog](/reference/catalog), FDL.js binds table names to a rele
 
 The [registry](/concepts/registries) keeps a version list for each dataset. FDL looks up the version there to locate the release’s `datapackage.json`. Readers who know the URL or path can open it directly. Installing the dataset in a project records the selected release in [datapackage.lock](/spec/lock).
 
-## Standards used by FDL
+## What each release file contains
 
-| Standard | Role |
-| --- | --- |
-| [Data Package 2.0](https://datapackage.org/standard/data-package/) | The dataset descriptor lists the tables and where to open them. |
-| [Apache Iceberg](https://iceberg.apache.org/spec/) | The table format identifies the files and deletions that apply to a particular snapshot. |
-| [Apache Parquet](https://parquet.apache.org/docs/overview/) | The data file format groups values by column. |
+| File | Contents | Standard |
+| --- | --- | --- |
+| `datapackage.json` | Table names and the location of each table’s Iceberg metadata. | [Data Package 2.0](https://datapackage.org/standard/data-package/) |
+| Iceberg metadata | References to the data files and deletion information for this version. | [Apache Iceberg](https://iceberg.apache.org/spec/) |
+| Parquet files | Values such as product names and sales amounts, stored by column. | [Apache Parquet](https://parquet.apache.org/docs/overview/) |
