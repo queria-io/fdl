@@ -144,65 +144,54 @@ Ctrl+C でプレビューを終了し、`coffee_shop/` で確認したコミッ�
 fdl tag 1.0.0
 ```
 
-タグを付けたデータセットは、レジストリに公開したり、カタログを URL で共有したりできます。
+公開前に、4 つのテーブルと添付ファイルを配布してよいか、ライセンスも含めて確認します。
 
-### queria.io に公開する
+### 自分のサイトで公開する
 
-[queria.io](/ja/integrations/queria) に公開すると、ほかの人がこのデータセットをカタログで見つけて、冒頭と同じ `fdl install` で使えます。
-
-公開権限のあるアカウントで認証し、4 つのテーブルと添付ファイルを配布できるか、ライセンスも含めて確認します。以下の `@example` はすべて自分の公開者名に置き換えます。
-
-```sh
-fdl publish @example/coffee_shop --tag 1.0.0 --registry https://queria.io
-```
-
-`fdl publish` はタグで選んだリリースを送ります。`pending` とコミット ID が返った場合は[レビュー待ち](/ja/guides/registry)です。承認と配信が済んでから次に進みます。
-
-#### 別のプロジェクトから使う
-
-`coffee_shop/` の隣に確認用のプロジェクトを作ります。
-
-```sh
-cd ..
-mkdir check_release
-cd check_release
-fdl install @example/coffee_shop@1.0.0 --registry https://queria.io
-fdl duckdb --ui
-```
-
-DuckDB UI で `coffee_shop` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
-
-```sql
-SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
-```
-
-Ctrl+C で DuckDB UI を終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。
-
-### カタログを URL で共有する（任意）
-
-ブラウザーで見てもらう場合は、`coffee_shop/` で同じタグからカタログとデータを出力します。queria.io への公開は不要です。
+カタログとデータを一緒に公開すれば、受け取った人は URL を開くだけでテーブルを閲覧し、SQL を実行できます。queria.io のアカウントは不要です。
 
 ```sh
 fdl export --site --tag 1.0.0
 ```
 
-`site/dataset/datapackage.json` の `version` は `1.0.0` です。`site/` にプレビューと同じ画面と 4 つのテーブルが保存されます。このコマンドでは外部に公開されません。
+このコマンドは手元に `site/` を作ります。`site/` の中身だけを [GitHub Pages](/ja/integrations/github-pages) などの静的サイトや、HTTPS で配信できるオブジェクトストレージに配置します。
 
-```text
-site/
-├── index.html
-├── assets/
-└── dataset/
-    ├── datapackage.json
-    └── tables/
+例えば `https://data.example.org/coffee_shop/1.0.0/` に配置したら、プレビューを停止したままその URL を開き、4 つのテーブルが表示されることを確認します。この URL を相手に送れば共有は完了です。
+
+データだけを配布する場合は、[Amazon S3](/ja/integrations/amazon-s3) や [Cloudflare R2](/ja/integrations/cloudflare-r2) に[リリースを配置](/ja/guides/share)できます。
+
+#### 別のプロジェクトから使う
+
+手元の DuckDB で分析する人には、`datapackage.json` の URL を渡します。次の例の URL を実際の配信先に置き換え、空のディレクトリで実行します。
+
+```sh
+fdl install https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json
+fdl duckdb --ui
 ```
 
-[GitHub Pages](/ja/integrations/github-pages) などに `site/` の中身だけを配置します。配信先が `https://data.example.org/coffee_shop/` の場合、共有する URL は次のとおりです。
+最初と同じ SQL を実行すると、Latte、Espresso の順に並びます。
 
-- ブラウザーで閲覧する人には `https://data.example.org/coffee_shop/` を渡します。テーブルや列の説明を読み、SQL で検索したり、データをダウンロードしたりできます。
-- URL から JSON を読める分析ツールや AI エージェントには `https://data.example.org/coffee_shop/dataset/datapackage.json` を指定します。カタログと同じ 4 つのテーブル名や列の定義を取得できます。
+```sql
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
+```
 
-共有する前に、プレビューを停止したまま配信先の URL を開き、4 つのテーブルが表示されることを確認します。
+### queria.io のカタログに載せる（任意）
+
+[queria.io](/ja/integrations/queria) に掲載すると、利用者はカタログでデータセットを探し、`fdl install @example/coffee_shop` で取得できます。保存先に合わせて、どちらか一方を選びます。
+
+#### 自分のサイトにデータを置いたまま登録する
+
+queria.io で公開者を選び、先ほどの `datapackage.json` の URL を登録します。データは引き続き自分のサイトから配信します。登録したバージョンのファイルは上書きせずに残してください。
+
+#### queria.io に直接保存する
+
+自分で配信先を用意せずに公開する場合は、タグを付けた時点からこの手順に進めます。公開権限のあるアカウントで認証し、`coffee_shop/` で `@example` を自分の公開者名に置き換えて実行します。
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0
+```
+
+queria.io がデータを保存し、カタログに掲載します。`pending` が返った場合は[レビューと配信](/ja/guides/registry)が済むまで待ちます。
 
 ## 次のステップ
 

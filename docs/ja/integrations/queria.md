@@ -4,6 +4,12 @@ title: queria.io
 
 公式 CLI の既定のレジストリは queria.io です。[タグを付けて公開](/ja/guides/registry)すると、queria.io がデータを保存し、公開者のカタログに掲載します。事前に[接続先の設定](/ja/reference/configuration)を確認してください。
 
+## 自分のサイトで公開したデータセットを登録する
+
+queria.io で公開者を選び、[公開済みのリリース](/ja/guides/share)の `datapackage.json` を指す固定 HTTPS URL を登録します。サイトのトップページや `latest` は指定できません。
+
+queria.io はリリースを検証し、URL とハッシュを記録します。データは元のサイトから配信します。新しいバージョンは別の URL で登録します。掲載の審査中も、元のサイトの公開範囲は変わりません。
+
 ## 新しいバージョンを公開する
 
 `@example/coffee_shop@1.0.0` の公開後に `coffee_shop/` のデータを修正したとします。`@example` は自分の公開者名に置き換えます。

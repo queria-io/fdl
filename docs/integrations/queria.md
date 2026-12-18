@@ -4,6 +4,12 @@ title: queria.io
 
 The official CLI uses queria.io by default. [Publish a tagged dataset](/guides/registry) to store its files on queria.io and list it in the publisher’s catalog. Check [registry settings](/reference/configuration) first.
 
+## Register a dataset hosted on your site
+
+Select a publisher on queria.io and register the fixed HTTPS URL of the [published release](/guides/share)’s `datapackage.json`. A site homepage or `latest` cannot identify a fixed release.
+
+queria.io verifies the release and records its URL and hash. Your site serves the data. Register each new version at a separate URL. Listing review does not affect access to the original site.
+
 ## Publish an update
 
 After publishing `@example/coffee_shop@1.0.0`, edit the data in `coffee_shop/`. Use your own handle.

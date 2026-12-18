@@ -28,6 +28,12 @@ Pin a local tag using the [build rules](build.md). Verify the dataset name. Stag
 
 A registry commit records listing metadata and pinned release references. Reserve one permanent publisher ID per handle before creating proposals. Serialize first allocation in the authoritative registry and distribute that mapping to working copies before concurrent submissions. Never mint independent IDs on proposal branches. Retain the referenced objects independently of dataset history and tags. Keep pending objects and references private even if their URLs are guessed.
 
+### Register an already public release by URL
+
+The publisher submits one release descriptor through queria.io. Verify publishing rights and control of the hosting origin. Accept fixed URLs only on approved public HTTPS origins. Validate downstream references without forwarding registry credentials. Check the release name, version, descriptor digest and readability of each table.
+
+Use the normal listing workflow, recording the external URL as `path` and its verified digest as `hash` in the version list. This neither mirrors the data nor harvests a registry. Review covers the listing. The host retains the already public files. Revalidate before listing and reject replacement of an existing version.
+
 ### Branch protection and review
 
 FDL creates branches, merges changes and detects conflicting ref updates. A fast-forward check cannot establish permission or approval. Keep protection rules and approval records out of the distributed `datapackage.json`.
@@ -96,3 +102,4 @@ Omission alone does not withdraw a release. A matching withdrawal record in the 
 | F20 | An editor submits a proposal and attempts direct writes to shared main and public storage. | Only submission succeeds. Operator permissions reject both writes. |
 | F21 | Replace a proposal after approval under mandatory review. | The service or integration job waits for approval of the new ID. Published files stay unchanged. |
 | F22 | Export from personal main without a proposal branch or CI. | Local files are generated. The published site stays unchanged until deployment. |
+| F23 | Register a public descriptor URL and change its contents before approval. | Digest mismatch blocks listing. Access on the original site stays unchanged. |
