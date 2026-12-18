@@ -28,7 +28,7 @@ On Windows, run this command in PowerShell.
 irm https://fdl.queria.io/install.ps1 | iex
 ```
 
-Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Getting started](docs/getting-started.mdx).
+Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Installation](docs/installation.mdx).
 
 ## Try the coffee shop example
 
@@ -39,7 +39,7 @@ fdl build
 fdl preview
 ```
 
-Stop the preview with Ctrl+C, then run `fdl tag 1.0.0` followed by `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.mdx) for the expected results.
+Stop the preview with Ctrl+C, then run `fdl tag 1.0.0` followed by `fdl export --site --tag 1.0.0` to save the viewer and all four tables in `site/`. See [Publish a dataset](docs/guides/publish.md) for the expected results.
 
 ## Build a dataset
 

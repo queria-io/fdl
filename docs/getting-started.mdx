@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-When you share a dataset with FDL, others can query it directly with SQL. Try both sides of that exchange with the `coffee_shop` sample.
+Get sales and costs from two published datasets and calculate gross profit by product in DuckDB.
 
 ## Install FDL
 
@@ -24,13 +24,9 @@ brew install queria-io/tap/fdl
 
 See [Installation](/installation) for manual setup, version checks and updates.
 
-## Analyze published data locally
+## Get a dataset
 
-The `main.sales` table in `coffee_shop` contains units sold and revenue by product. You can open it directly in DuckDB without importing the original CSV files or repeating the calculations.
-
-### Get the dataset
-
-Run the following command in an empty directory.
+In an empty directory, get the `coffee_shop` dataset containing sales by product.
 
 <CodeGroup>
 
@@ -44,7 +40,7 @@ fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 
 </CodeGroup>
 
-### Analyze data in DuckDB
+## Analyze data in DuckDB
 
 ```sh
 fdl duckdb --ui
@@ -64,94 +60,49 @@ Latte         3       15
 Espresso      4       12
 ```
 
-In `coffee_shop.main.sales`, the three parts are the dataset, schema and table. Press Ctrl+C in the terminal to stop DuckDB UI.
+Latte leads with $15 in sales. Does it still lead after costs?
 
-## Share your own data
+## Join a second dataset
 
-Now publish the `main.sales` table you just queried. Build `coffee_shop` from the sample CSV files, then run the same query from another project.
+Press Ctrl+C in the terminal to stop DuckDB UI. In the same directory, add `coffee_costs`, which lists the cost per cup (`unit_cost`) in dollars.
 
-### Create a project
+<CodeGroup>
 
-Run these commands in a directory that doesn't already contain `coffee_shop/`. FDL creates the project with four sample CSV files and a configuration file.
-
-```sh
-fdl init --example
-cd coffee_shop
+```sh queria.io
+fdl install @example/coffee_costs
 ```
 
-### Build and preview the dataset
-
-[`fdl build`](/concepts/storage) converts the four CSV files into tables, validates them and saves a local commit. Nothing has been published yet.
-
-```sh
-fdl build
-fdl preview
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_costs/1.0.0/datapackage.json
 ```
 
-Open the displayed URL. In the [catalog](/reference/catalog), check that `main.sales` has the columns `product`, `units` and `revenue`.
+</CodeGroup>
 
-### Choose a version to share
-
-Stop the preview with Ctrl+C. In `coffee_shop/`, [tag the commit](/concepts/versioning) you reviewed.
+Reopen DuckDB UI to connect to both datasets.
 
 ```sh
-fdl tag 1.0.0
-```
-
-Before publishing, check that the license and permissions allow you to share all four tables and any attachments.
-
-### Publish on your own site
-
-Share the catalog and data together so anyone with the URL can browse the tables and run SQL. You don't need a queria.io account.
-
-```sh
-fdl export --site --tag 1.0.0
-```
-
-This creates `site/` locally. Deploy only its contents to a static host such as [GitHub Pages](/integrations/github-pages) or to object storage that serves files over HTTPS.
-
-For example, if you deploy to `https://data.example.org/coffee_shop/1.0.0/`, open that URL with the preview stopped and check that all four tables appear. Share the URL with your readers.
-
-To share just the data, [host the release](/guides/share) on [Amazon S3](/integrations/amazon-s3) or [Cloudflare R2](/integrations/cloudflare-r2).
-
-#### Use the release in another project
-
-Give readers who use DuckDB locally the URL of `datapackage.json`. Replace the example URL with your own and run these commands in an empty directory.
-
-```sh
-fdl install https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json
 fdl duckdb --ui
 ```
 
-Run the same query as before. You should see Latte followed by Espresso.
+Product names are unique in this sample, so join the tables on `product`. Subtract the cost per cup times the number of cups sold from revenue to get gross profit.
 
 ```sql
-SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
+SELECT s.product, s.revenue - s.units * c.unit_cost AS profit
+FROM coffee_shop.main.sales AS s
+JOIN coffee_costs.main.costs AS c USING (product)
+ORDER BY profit DESC
 ```
 
-### List your dataset on queria.io (optional)
-
-A listing on [queria.io](/integrations/queria) lets readers find the dataset in the catalog and run `fdl install @example/coffee_shop`. Choose one option based on where you want to store the data.
-
-#### Keep the data on your site
-
-Select your publisher on queria.io and register the `datapackage.json` URL from the previous step. Your site continues to serve the data. Keep the files for the registered version available and unchanged.
-
-#### Store the data directly on queria.io
-
-To skip hosting your own site, go straight from tagging the release to this step. Authenticate with an account that can publish. In `coffee_shop/`, replace `@example` with your publisher handle and run:
-
-```sh
-fdl publish @example/coffee_shop --tag 1.0.0
+```text
+product   profit
+Espresso       8
+Latte          6
 ```
 
-queria.io stores the data and lists the dataset in its catalog. If you receive `pending`, wait for [review and deployment](/guides/registry).
+Espresso leads on gross profit with $8, compared to $6 for Latte. Press Ctrl+C in the terminal to exit.
 
 ## Next steps
 
-- [Registry publishing and self-hosting](/guides/registry)
-- [Build a table from your own CSV](/guides/csv)
-- [Generate data with external tools](/guides/scripts)
-- [Use an existing dbt project](/integrations/dbt)
-- [Build a site from a published release](/guides/site)
-- [Query a dataset directly from DuckDB](/integrations/duckdb)
+- [Choose a version or alias](/guides/install)
+- [Create a dataset](/guides/create)
+- [Publish a dataset](/guides/publish)

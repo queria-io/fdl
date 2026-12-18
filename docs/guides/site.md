@@ -6,7 +6,7 @@ Share a URL where readers can browse tables and run SQL without installing FDL. 
 
 ## Check the viewer locally
 
-Preview the current commit in the [coffee_shop project](/getting-started).
+Preview the current commit in the [coffee_shop project](/guides/create).
 
 ```sh
 fdl preview

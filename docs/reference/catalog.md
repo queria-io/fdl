@@ -56,7 +56,7 @@ Download the selected table’s visible rows, including duplicates, with the rel
 
 The viewer does not enforce row permissions. Anyone who can fetch a file can read its contents. Exclude private data before distribution and restrict file access at the host. Exports exclude local credentials, query history, working files and installed dependencies.
 
-After building the [Getting Started](/getting-started) sample, try this prompt with an AI agent that can read local files.
+After building the [Create a dataset](/guides/create) sample, try this prompt with an AI agent that can read local files.
 
 > Read `dist/datapackage.json`. List the tables and show the column names and types for `main.sales`. Include column descriptions where available.
 

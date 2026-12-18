@@ -35,7 +35,7 @@ Edit the file at the project root. `fdl build` reads it and generates a descript
 
 ### Project file `datapackage.json`
 
-The `coffee_shop` example in [Getting Started](/getting-started) lists four CSV files in `resources`. Here is the entry for `main.sales`.
+The `coffee_shop` example in [Create a dataset](/guides/create) lists four CSV files in `resources`. Here is the entry for `main.sales`.
 
 ```json
 {

@@ -6,7 +6,7 @@ title: プレビューを静的サイトとして出力する
 
 ## 手元で画面を確認する
 
-[Getting Started](/ja/getting-started) でビルドした `coffee_shop/` で、現在のコミットを確認します。
+[データセットを作成する](/ja/guides/create) でビルドした `coffee_shop/` で、現在のコミットを確認します。
 
 ```sh
 fdl preview

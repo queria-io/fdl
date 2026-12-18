@@ -46,7 +46,7 @@ With `"resources": []`, this is a working draft. Omit `$schema` until the first 
 
 ### Sample project
 
-`fdl init --example` creates [coffee_shop/](/getting-started) with four CSV tables, including the precomputed `data/sales.csv`, already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
+`fdl init --example` creates [coffee_shop/](/guides/create) with four CSV tables, including the precomputed `data/sales.csv`, already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
 
 ### Registry
 

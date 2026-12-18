@@ -19,6 +19,6 @@ FDL distributes datasets as [static databases](/concepts/static-database). Reade
 
 ## Try FDL
 
-[Getting Started](/getting-started) shows how to add a published dataset with `fdl install`, explore its tables in your browser and build a dataset of your own.
+In [Getting Started](/getting-started), join sales and cost datasets in DuckDB to calculate gross profit by product.
 
 See [Why FDL?](/why-fdl) to compare FDL with sharing files, offering an API, or granting direct database access.

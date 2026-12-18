@@ -46,7 +46,7 @@ fdl self update 1.2.0
 
 ### サンプルプロジェクト
 
-`fdl init --example` は [coffee_shop/](/ja/getting-started) を作ります。集計済みの `data/sales.csv` を含む CSV 4 件が登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
+`fdl init --example` は [coffee_shop/](/ja/guides/create) を作ります。集計済みの `data/sales.csv` を含む CSV 4 件が登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
 
 ### レジストリ
 

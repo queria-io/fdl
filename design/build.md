@@ -60,7 +60,7 @@ Start failure tests with a known good release. Save its descriptor digest and qu
 
 | Case | Operation | Expected outcome |
 | --- | --- | --- |
-| B01 | Build the [coffee shop](../docs/getting-started.mdx) without scripts. | Four CSV files including precomputed `data/sales.csv` yield four tables. Latte revenue is 15. The root file is unchanged. |
+| B01 | Build the [coffee shop](../docs/guides/create.md) without scripts. | Four CSV files including precomputed `data/sales.csv` yield four tables. Latte revenue is 15. The root file is unchanged. |
 | B02 | Build an empty project, then declare a zero-row Parquet file. | The first build fails. The second commits the table with its schema. |
 | B03 | Rename the sales resource to `main.orders`. | Reject the duplicate before executing scripts. |
 | B04 | Install two dependencies and declare one for distribution. Change its requested version without updating the lock. | Only the declared pin appears on the first build. The mismatch fails the next build. |

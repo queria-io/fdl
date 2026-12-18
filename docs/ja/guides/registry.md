@@ -6,7 +6,7 @@ title: レジストリに公開する
 
 ## サンプルを公開する
 
-[Getting Started](/ja/getting-started) で `1.0.0` のタグを付けた `coffee_shop/` を使います。配布するテーブル、ファイル、ライセンスを確認します。公開権限のあるアカウントで認証し、`@example` を自分の公開者名に置き換えてください。[既定のレジストリ](/ja/reference/configuration)は [queria.io](/ja/integrations/queria) です。
+[データセットを公開する](/ja/guides/publish) で `1.0.0` のタグを付けた `coffee_shop/` を使います。配布するテーブル、ファイル、ライセンスを確認します。公開権限のあるアカウントで認証し、`@example` を自分の公開者名に置き換えてください。[既定のレジストリ](/ja/reference/configuration)は [queria.io](/ja/integrations/queria) です。
 
 ```sh
 fdl publish @example/coffee_shop --tag 1.0.0

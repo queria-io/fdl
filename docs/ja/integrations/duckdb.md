@@ -17,7 +17,7 @@ LOAD fdl;
 
 ## 手元のリリースを開く
 
-[Getting Started](/ja/getting-started) の `coffee_shop/` で `fdl publish ../releases/coffee_shop --tag 1.0.0` を実行します。同じディレクトリで DuckDB を起動し、[配布用の目録](/ja/spec/)を指定します。
+[データセットを作成する](/ja/guides/create) の `coffee_shop/` で `fdl publish ../releases/coffee_shop --tag 1.0.0` を実行します。同じディレクトリで DuckDB を起動し、[配布用の目録](/ja/spec/)を指定します。
 
 ```sql
 ATTACH '../releases/coffee_shop/versions/1.0.0/datapackage.json' AS cafe (TYPE fdl);

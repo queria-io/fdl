@@ -19,6 +19,6 @@ FDL はデータセットを[静的データベース](/ja/concepts/static-datab
 
 ## FDL を試す
 
-[Getting Started](/ja/getting-started) では、公開されたデータセットを `fdl install` でプロジェクトに追加し、ブラウザーでテーブルを開きます。自分でデータセットを作る手順も紹介します。
+[Getting Started](/ja/getting-started) では、売上と原価のデータセットを取得し、DuckDB で結合して商品ごとの粗利益を計算します。
 
 ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) をご覧ください。

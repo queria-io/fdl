@@ -6,7 +6,7 @@ title: Publish to a registry
 
 ## Publish the sample
 
-Start with the [coffee shop project](/getting-started) tagged `1.0.0`. Check the license and every table and file included in the release. Authenticate with publishing rights for your handle and replace `@example` below. The [default registry](/reference/configuration) is [queria.io](/integrations/queria).
+Start with the [coffee shop project](/guides/publish) tagged `1.0.0`. Check the license and every table and file included in the release. Authenticate with publishing rights for your handle and replace `@example` below. The [default registry](/reference/configuration) is [queria.io](/integrations/queria).
 
 ```sh
 fdl publish @example/coffee_shop --tag 1.0.0
