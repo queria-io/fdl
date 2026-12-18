@@ -4,11 +4,11 @@ title: Datasets
 
 A dataset groups related tables and their descriptions under one name. For example, `coffee_shop` contains customers, products, orders and sales. Install the dataset once to query all four tables with SQL.
 
-A [release](/concepts/versioning) is a specific version of a dataset made available to readers.
+A commit records a dataset under a unique ID. A [tag](/concepts/versioning) gives that commit a name such as `1.0.0`.
 
 ## Data Package and datapackage.json
 
-[Data Package 2.0](https://datapackage.org/standard/data-package/) defines how to describe a dataset. FDL uses this standard to record the dataset name, version and list of tables in `datapackage.json`.
+[Data Package 2.0](https://datapackage.org/standard/data-package/) defines how to describe a dataset. FDL uses this standard to record the dataset name and list of tables in `datapackage.json`.
 
 For example, the release descriptor for `coffee_shop` tells you where to find the sales table, `main.sales`, and which columns it contains.
 
@@ -19,17 +19,17 @@ The [project descriptor](/reference/project) uses the same standard. For CSV inp
 
 ## Which datapackage.json do I edit?
 
-Edit the file at the project root. `fdl build` reads it and generates a second file for readers. You only maintain one definition.
+Edit the file at the project root. `fdl build` reads it and generates a descriptor for the completed tables. You only maintain one definition.
 
-| | [Project](/reference/project) | [Local release](/spec/) |
+| | [Project](/reference/project) | Build output |
 | --- | --- | --- |
 | File | `datapackage.json` | `dist/datapackage.json` |
 | Purpose | How to build the tables | How to open the finished tables |
 | `resources` in the sample | Three CSV inputs | Four Iceberg tables |
 | `main.sales` | `fdl:build` points to `models/sales.sql` | A resource points to Iceberg metadata |
-| Sharing | Commit the definition and sources to Git | Distribute the descriptor with its referenced files |
+| Storage | Keep the definition and sources in Git | FDL saves a commit |
 
-The dataset name, version and descriptions carry over. To correct a release, edit the project and build a new version.
+`dist/datapackage.json` omits `version`. Give the commit a name with `fdl tag 1.0.0`. Running `fdl push ../releases/coffee_shop --tag 1.0.0` or `fdl export --site --tag 1.0.0` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
 
 ### Project file `datapackage.json`
 
@@ -54,7 +54,7 @@ Follow the sales table, `main.sales`, through the `coffee_shop` example from [Ge
 
 This excerpt shows only the sales model. See the [complete project descriptor and SQL](/reference/project#sql-models) for the inputs and query.
 
-### Release file `dist/datapackage.json`
+### Build output `dist/datapackage.json`
 
 After `fdl build` runs the SQL, the sales table appears as the fourth entry in `resources`. This excerpt shows only that entry, with an illustrative hash.
 

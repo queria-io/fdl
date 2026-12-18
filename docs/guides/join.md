@@ -11,8 +11,10 @@ cd deliveries
 printf 'town,items\nEast,4\nWest,7\n' > totals.csv
 fdl add totals.csv --table main.totals --type items=integer
 fdl build
+fdl tag 1.0.0
+fdl push ../releases/deliveries --tag 1.0.0
 cd ../report
-fdl install ../deliveries/dist/datapackage.json --as orders
+fdl install ../releases/deliveries/1.0.0/datapackage.json --as orders
 fdl preview
 ```
 

@@ -15,12 +15,12 @@ INSTALL fdl FROM community;
 LOAD fdl;
 ```
 
-## 手元のビルド結果を開く
+## 手元のリリースを開く
 
-ビルド後の `coffee_shop/` で DuckDB を起動し、`dist/` にある[配布用の目録](/ja/spec/)を指定します。ルートの定義はビルド用です。
+[Getting Started](/ja/getting-started) の `coffee_shop/` で `fdl push ../releases/coffee_shop --tag 1.0.0` を実行します。同じディレクトリで DuckDB を起動し、[配布用の目録](/ja/spec/)を指定します。
 
 ```sql
-ATTACH 'dist/datapackage.json' AS cafe (TYPE fdl);
+ATTACH '../releases/coffee_shop/1.0.0/datapackage.json' AS cafe (TYPE fdl);
 SELECT product, units, revenue
 FROM cafe.main.sales
 ORDER BY revenue DESC;

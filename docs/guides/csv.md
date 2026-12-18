@@ -21,12 +21,11 @@ places/
 
 Describe the dataset in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and generated files in `dist/` and `site/` from Git.
 
-[datapackage.json](/reference/project) contains the dataset name, the initial version and an empty list of resources.
+[datapackage.json](/reference/project) contains the dataset name and an empty list of resources.
 
 ```json
 {
   "name": "places",
-  "version": "1.0.0",
   "resources": []
 }
 ```
@@ -83,7 +82,7 @@ Stop the preview with Ctrl+C in your terminal.
 
 ## What to do next
 
-The local dataset is in `dist/`. If you edit the CSV, run `fdl build` again to see the changes.
+A successful build saves a commit. Find the latest result in `dist/`. If you edit the CSV, run `fdl build` again to see the changes.
 
 - [Describe the table and its columns](/guides/metadata).
 - [Share the release](/guides/share).

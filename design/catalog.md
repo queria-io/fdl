@@ -7,12 +7,13 @@
 Use the same FDL.js and Icebird stack in `fdl preview` and `fdl export --site`. Icebird is the only catalog SQL engine. Do not bundle, download, offer or fall back to DuckDB-Wasm. DuckDB and DuckLake still handle builds. The [native DuckDB extension](duckdb.md) remains a separate client.
 
 - The UI gets definitions, profiles, rows and SQL results from FDL.js. Start with the descriptor and requested profiles. Load Icebird on first row access, CSV download or SQL execution. Bundle all required JS with the site and require no external CDN.
+- In preview verify the [commit](build.md) ID and its unversioned descriptor. For a bundled site validate the tagged release. Scope caches to the commit ID or release digest.
 - FDL.js verifies releases, resolves names and restricts file access. Register installed dependencies only in local preview. Keep the same reader usable by independent apps.
 - Icebird reads Iceberg and executes SQL through public APIs. Use the same table bindings for browsing and SQL. Never substitute a page-local sort for a global sort.
 
 ## Name resolution in FDL.js
 
-1. At release open, build a binding map from verified `resources[].name` entries. Resolve `main.sales` in the current release and `geo.main.places` as `main.places` in the release locked under `geo`. Reject duplicate, unknown or expired bindings. Never guess an alias or fall back to the latest release.
+1. When opening a commit or release, build a binding map from verified `resources[].name` entries. Resolve `main.sales` in the current commit or release and `geo.main.places` as `main.places` in the release locked under `geo`. Reject duplicate, unknown or expired bindings. Never guess an alias or fall back to the latest release.
 2. Use SQL tokenization and syntax-aware scope handling to identify relation references in FROM and JOIN clauses before Icebird parses dotted names. Map only registered relations to collision-free internal identifiers. Never use global regex replacement. Preserve column references, aliases, comments, literals, CTEs and subquery scopes. Reject syntax that cannot be resolved safely.
 3. For each referenced table, pass verified metadata and a restricted resolver to `icebergDataSource` and await initialization. Supply the resulting sources under their internal identifiers in the `tables` map of `icebergQuery`. For example, map `FROM main.sales AS s` to `FROM fdl_t0 AS s` and leave `s.revenue` unchanged. Report errors using the original names.
 4. Report unsupported syntax, functions, delete semantics and types explicitly. Keep verified metadata available after query errors.
@@ -25,7 +26,7 @@ The test JS bundle weighed 172,732 bytes gzipped. A separate DuckDB-Wasm EH meas
 
 ## Implementation gates
 
-1. Verify release identity and the exact metadata bytes used for scans. Route all reads through a constrained loader. Validate nested manifest, data and delete references against allowed release locations, including redirects. A separate verified fetch followed by an unchecked refetch is insufficient. Never discover a newer snapshot, glob files or ignore deletes.
+1. Verify commit or release identity and the exact metadata bytes used for scans. Route all reads through a constrained loader. Validate nested manifest, data and delete references against allowed release locations, including redirects. A separate verified fetch followed by an unchecked refetch is insufficient. Never discover a newer snapshot, glob files or ignore deletes.
 2. Keep trusted setup separate from reader SQL. Require a parsed single read-only statement and restrict bound functions and relations. Enforce network and filesystem limits outside the SQL text check. A Worker alone is not a sandbox for data access. If the reader cannot enforce these restrictions, leave SQL unavailable. Treat metadata as untrusted text.
 3. Cancel by interrupting work or replacing the Worker. Discard stale results on release changes. Scope caches to release digest and authorization context. Record cold asset bytes, startup time, requests, transferred data, memory and cancellation latency separately. Choose limits after measuring representative browsers.
 
@@ -34,7 +35,7 @@ The test JS bundle weighed 172,732 bytes gzipped. A separate DuckDB-Wasm EH meas
 | ID | Input and action | Expected result |
 | --- | --- | --- |
 | C01 | Block Icebird and open the sample | Four table definitions remain readable even when row access and SQL fail. |
-| C02 | Preview, then export under a subpath and stop preview. Block external CDNs and run the example in both modes. | Same two rows, Latte 15 and Espresso 12. Dependencies appear only in preview. |
+| C02 | Preview, tag the same commit, then export under a subpath and stop preview. Block external CDNs and run the example in both modes. | Same two rows, Latte 15 and Espresso 12. Dependencies appear only in preview. |
 | C03 | Compare actual builds with native DuckDB across rename, nulls, duplicates, empty tables, deletes and a join | Identical schemas and row multisets in SQL and table CSV after typed parsing. Unsupported semantics fail explicitly. |
 | C04 | Change a pinned descriptor, break a manifest, deny CORS, ignore Range, or serve an old profile | No version drift, fabricated statistics or silent repeated full downloads. Report affected reads. |
 | C05 | Try writes, multiple statements, external reads, escaping redirects and SQL in metadata | No mutation, unauthorized request or automatic execution. Inspect the network log. |

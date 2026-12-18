@@ -6,6 +6,10 @@ This specification defines a portable release. Readers start at `datapackage.jso
 
 Each published table uses Apache Iceberg with Parquet data files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
 
+This specification applies to a tagged commit distributed by `fdl push` or `fdl export --site`. The tag supplies `version`. Local `dist/datapackage.json` and review copies transferred with `--commit` omit `version`. Neither is a versioned dependency or eligible for registry submission.
+
+Include only the profiles, sample rows and indexes saved in the selected commit. Adding them later requires a new commit and tag. Adapt destination-specific references and hashes while preserving the data and generated content.
+
 ## Descriptor
 
 Use a UTF-8 [Data Package 2.0](https://datapackage.org/standard/data-package/) object. Reject duplicate JSON keys. Require `name`, `version` and a nonempty `resources` array. Apply the [project naming rules](/reference/project). Preserve source attribution and license scope. Exclude secrets, build scripts and working catalogs.
@@ -38,7 +42,7 @@ Finalize all referenced locations for the destination. Validate access to manife
 
 ## Example release
 
-A local build of the [source descriptor](/reference/project) produces `dist/datapackage.json`. The digest and size below are placeholders. Compute both from the exact Iceberg metadata file bytes.
+This example shows the distribution copy after building the [source descriptor](/reference/project), tagging the commit `1.0.0` and pushing it. The digest and size below are placeholders. Compute both from the exact Iceberg metadata file bytes.
 
 ```json
 {

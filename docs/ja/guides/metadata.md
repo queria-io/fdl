@@ -4,6 +4,24 @@ title: テーブルと列に説明を付ける
 
 [CSV からテーブルを作る](/ja/guides/csv) の例では、二つの町が同じ郵便番号を使います。郵便番号だけで配達記録を結合すると件数を二重に数えるおそれがあるので、列の説明に明記します。
 
+## 既存のテーブルから説明の雛形を作る
+
+`fdl run` の実行後、または保存済みのコミットから、テーブルごとに説明用のファイルを作れます。
+
+```sh
+fdl docs init main.places
+```
+
+FDL は列名と型を確認し、既存のコメントや dbt の説明を利用して `main/places.fdl.yml` を作ります。定義済みの項目は重複させません。テーブル名を省略すると全テーブルが対象です。既存の `.fdl.yml` や `.fdl.md` はそのまま残します。
+
+説明を編集したら、整合性を確認して新しいコミットに保存します。
+
+```sh
+fdl docs validate
+fdl commit
+fdl preview
+```
+
 ## datapackage.json を編集する
 
 プロジェクト直下の `datapackage.json` を開きます。SQL で使う名前は変えずに、表示名を `title` に書きます。この例では英語を使いますが、日本語でも書けます。
@@ -12,7 +30,6 @@ title: テーブルと列に説明を付ける
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
-  "version": "1.0.0",
   "title": "Town directory",
   "description": "Example towns grouped by postal code.",
   "resources": [
@@ -57,7 +74,7 @@ columns:
     title: Town name
 ```
 
-`fdl build` を実行すると、FDL は `main/places` をテーブル名 `main.places` に対応付け、列名を使って説明を追加します。入力ファイルは変わりません。配布用の目録には JSON に直接書いた場合と同じ説明が入ります。
+`fdl commit` 時に FDL は `main/places` をテーブル名 `main.places` に対応付け、列名を使って説明を追加します。入力ファイルは変わりません。配布用の目録には JSON に直接書いた場合と同じ説明が入ります。
 
 ## ガイドも一緒に書く
 

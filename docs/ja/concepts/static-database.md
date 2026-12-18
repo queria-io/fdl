@@ -16,7 +16,7 @@ title: 静的データベース
 
 ## FDL の役割
 
-`fdl build` で CSV や SQL モデルから [Iceberg のテーブルを含むデータセット](/ja/concepts/storage)を作ります。`fdl export --site` で[閲覧画面](/ja/guides/site)とデータを一緒に出力できます。
+`fdl build` で CSV や SQL モデルから [Iceberg のテーブルを含むデータセット](/ja/concepts/storage)を作ります。`fdl tag 1.0.0` でバージョンを付けると、`fdl export --site` で[閲覧画面](/ja/guides/site)とデータを一緒に出力できます。
 
 [FDL のアーキテクチャ](/ja/concepts/standards)では、ファイル形式と読み取りの流れを説明します。
 

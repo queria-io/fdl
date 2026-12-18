@@ -6,11 +6,12 @@ title: データセット
 
 - テーブルは、行と列で構成されるデータのまとまりです。売上テーブル `main.sales` には商品ごとに 1 行あります。
 - データは、商品名 `Latte` や販売数 `3` など、テーブルに記録する値です。
-- [リリース](/ja/concepts/versioning)は、バージョンを付けて配布したデータセットです。例えば `coffee_shop` の `1.0.0` です。
+- コミットは、データセットの状態を ID 付きで保存したものです。
+- [タグ](/ja/concepts/versioning)は、コミットに付けた名前です。例えば `1.0.0` です。
 
 ## Data Package と datapackage.json
 
-FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に沿って、データセット名、バージョン、テーブルの一覧を `datapackage.json` に記録します。
+FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に沿って、データセット名やテーブルの一覧を `datapackage.json` に記録します。
 
 配布用の `datapackage.json` で売上テーブル `main.sales` の保存場所と列の型を確認できます。
 
@@ -21,17 +22,17 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 
 ## どちらの datapackage.json を編集する？
 
-プロジェクト直下の `datapackage.json` を編集します。`fdl build` がこの定義から配布用の `dist/datapackage.json` を生成します。
+プロジェクト直下の `datapackage.json` を編集します。`fdl build` がこの定義からビルド結果の `dist/datapackage.json` を生成します。
 
-| 項目 | [開発用](/ja/reference/project) | [配布用（ローカルビルド）](/ja/spec/) |
+| 項目 | [開発用](/ja/reference/project) | ビルド結果 |
 | --- | --- | --- |
 | 場所 | `datapackage.json` | `dist/datapackage.json` |
 | 役割 | テーブルをどう作るか | 完成したテーブルをどう開くか |
 | サンプルの `resources` | 入力の CSV 3 件 | 完成した Iceberg のテーブル 4 件 |
 | 売上テーブル `main.sales` | `fdl:build` で `models/sales.sql` を指定 | `path` で Iceberg メタデータを指定 |
-| 共有方法 | 定義とソースを Git で管理 | `datapackage.json` と参照先のファイルを配布 |
+| 保存方法 | 定義とソースを Git で管理 | FDL がコミットとして保存 |
 
-配布用のファイルには、データセット名、バージョン、説明を引き継ぎます。訂正する場合は、開発用の定義や元データを修正して新しいバージョンをビルドします。
+`dist/datapackage.json` に `version` は入りません。`fdl tag 1.0.0` でコミットに名前を付け、`fdl push ../releases/coffee_shop --tag 1.0.0` または `fdl export --site --tag 1.0.0` を実行すると、[配布用のファイル](/ja/spec/)に `"version": "1.0.0"` が入ります。
 
 ### 開発用の `datapackage.json`
 
@@ -56,7 +57,7 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 
 [入力 CSV を含む定義と SQL の全文](/ja/reference/project#sql-モデル)
 
-### 配布用の `dist/datapackage.json`
+### ビルド後の `dist/datapackage.json`
 
 `fdl build` が SQL を実行し、`resources` に売上テーブルを追加します。以下は売上テーブルの抜粋です。`hash` は例示用です。
 

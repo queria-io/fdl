@@ -8,10 +8,10 @@ One static site can serve both readers and FDL clients. The publisher hosts the 
 
 ## Publish the coffee shop site
 
-Start with the [coffee shop build](/getting-started). Choose a permanent HTTPS directory for version `1.0.0`. Replace the example origin and publisher handle below with your own.
+Use the [coffee shop project](/getting-started) tagged `1.0.0`. Choose a permanent HTTPS directory for version `1.0.0`. Replace the example origin and publisher handle below with your own.
 
 ```sh
-fdl export --site --base-url https://example.org/coffee_shop/1.0.0/
+fdl export --site --tag 1.0.0 --base-url https://example.org/coffee_shop/1.0.0/
 ```
 
 Deploy the contents of `site/` to that directory using your static host’s deployment process. Keep the directory intact on later deployments. The export command itself makes no network writes.
@@ -77,7 +77,7 @@ The new project pins the release as a dependency. Add your own tables there. Clo
 
 ## Publish an update
 
-Build a new version, export and deploy it under a new URL, then register that URL. If registration fails, fix the error and retry without redeploying unchanged files. Keep older versions available. To change the selection in `report/`, run:
+Build and tag a new commit, export and deploy it under a new URL, then register that URL. If registration fails, fix the error and retry without redeploying unchanged files. Keep older versions available. To change the selection in `report/`, run:
 
 ```sh
 fdl update cafe --from @example/coffee_shop@1.0.1

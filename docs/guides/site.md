@@ -6,10 +6,9 @@ Share a URL where readers can browse tables and run SQL without installing FDL. 
 
 ## Check the viewer locally
 
-From the [coffee_shop project](/getting-started), run:
+Preview the current commit in the [coffee_shop project](/getting-started).
 
 ```sh
-fdl build
 fdl preview
 ```
 
@@ -19,12 +18,14 @@ Open the printed URL. Select `main.sales` to inspect the columns and sample rows
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
 ```
 
-Version `1.0.0` returns Latte and Espresso. Stop the preview with Ctrl+C in your terminal.
+The sample returns Latte and Espresso. Stop the preview with Ctrl+C in your terminal.
 
-## Export the page and data together
+## Bundle the viewer and data
+
+If the reviewed commit has no tag yet, run `fdl tag 1.0.0`. The export writes the selected tag to `version` in `site/dataset/datapackage.json`.
 
 ```sh
-fdl export --site
+fdl export --site --tag 1.0.0
 ```
 
 ```text

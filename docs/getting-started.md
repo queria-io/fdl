@@ -80,14 +80,14 @@ The three CSV files become four tables. The fourth, `main.sales`, contains the r
 
 ### Inspect the build output
 
-Open `dist/` to find the following files and directories.
+A successful build saves a commit and prints its ID. Open `dist/` to inspect the latest result.
 
 | Path | Contents |
 | --- | --- |
-| `dist/datapackage.json` | Dataset name and version, table names, column definitions, and references to the tables |
+| `dist/datapackage.json` | Dataset name, table names, column definitions, and references to the tables |
 | `dist/tables/` | Iceberg metadata identifying the files for each table and Parquet files containing the data |
 
-Compare the [project and release copies of datapackage.json](/concepts/datasets). The project defines `main.sales` under `fdl:build.models`. The release lists it alongside the other three tables in `resources`. Readers can open the results without running `sales.sql`.
+Compare the [project and build copies of datapackage.json](/concepts/datasets). The project defines `main.sales` under `fdl:build.models`. The build lists it alongside the other three tables in `resources`. Readers can open the results without running `sales.sql`.
 
 The original CSV files, SQL, and project configuration stay unchanged. In this example the build output is still local.
 
@@ -97,7 +97,7 @@ The original CSV files, SQL, and project configuration stay unchanged. In this e
 fdl preview
 ```
 
-Open the URL printed in your terminal. The catalog lists the four tables in version `1.0.0` of `coffee_shop`.
+Open the URL printed in your terminal. The catalog shows the commit ID and four tables in `coffee_shop`.
 
 Select `main.sales` and check what each row represents. Each product has one row. The columns show the product name (`product`), cups sold (`units`), and sales in dollars (`revenue`).
 
@@ -131,10 +131,11 @@ Espresso      4       12
 
 The preview URL works only on your device. To let others open the same catalog, distribute the viewer and the data together.
 
-Stop the preview with Ctrl+C in your terminal, then run the following command.
+Stop the preview with Ctrl+C. [Tag the commit](/concepts/versioning) you reviewed as `1.0.0` and export the catalog and data.
 
 ```sh
-fdl export --site
+fdl tag 1.0.0
+fdl export --site --tag 1.0.0
 ```
 
 The viewer and all four tables are now in `site/`. The command creates local files only.

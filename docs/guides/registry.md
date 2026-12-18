@@ -10,7 +10,7 @@ A [registry](/concepts/registries) lets readers use a name instead of a URL. You
 
 ## Register the URL
 
-Replace both example hosts and the handle below. Authenticate with a registry that grants you publishing rights for that handle. From the project for version `1.0.0`, run:
+Replace both example hosts and the handle below. Authenticate with a registry that grants you publishing rights for that handle. Run the command from `coffee_shop/`. The registry reads the version from the hosted `datapackage.json`.
 
 ```sh
 fdl push @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org

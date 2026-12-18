@@ -29,12 +29,13 @@ Commit `datapackage.lock` with `datapackage.json`. The lock records the selected
 
 ## Correct a postal code
 
-In `../places/datapackage.json`, change the top-level `version` to `"1.0.1"`. In `../places/data/places.csv`, replace the line `0012345,West` with `0012346,West`. Run these commands from `report/`.
+In `../places/data/places.csv`, replace the line `0012345,West` with `0012346,West`. Run these commands from `report/`.
 
 ```sh
 cd ../places
 fdl build
-fdl push ../releases/places
+fdl tag 1.0.1
+fdl push ../releases/places --tag 1.0.1
 cd ../report
 fdl preview
 ```

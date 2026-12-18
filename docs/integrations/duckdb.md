@@ -15,12 +15,12 @@ INSTALL fdl FROM community;
 LOAD fdl;
 ```
 
-## Open a local build
+## Open a local release
 
-Start DuckDB in the built `coffee_shop/` directory. Point to the [release descriptor](/spec/) in `dist/`. The project definition at the root is for the builder.
+Run `fdl push ../releases/coffee_shop --tag 1.0.0` in the `coffee_shop/` project from [Getting Started](/getting-started). Start DuckDB in the same directory and attach the [release descriptor](/spec/).
 
 ```sql
-ATTACH 'dist/datapackage.json' AS cafe (TYPE fdl);
+ATTACH '../releases/coffee_shop/1.0.0/datapackage.json' AS cafe (TYPE fdl);
 SELECT product, units, revenue
 FROM cafe.main.sales
 ORDER BY revenue DESC;

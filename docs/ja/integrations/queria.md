@@ -8,10 +8,10 @@ title: Queria
 
 ## コーヒーショップのサイトを公開する
 
-[Getting Started](/ja/getting-started) でビルドした `coffee_shop/` で、バージョン `1.0.0` の公開先を決めます。以下のドメインと公開者名は自分のものに置き換えてください。
+[Getting Started](/ja/getting-started) でタグ `1.0.0` を付けた `coffee_shop/` で、バージョン `1.0.0` の公開先を決めます。以下のドメインと公開者名は自分のものに置き換えてください。
 
 ```sh
-fdl export --site --base-url https://example.org/coffee_shop/1.0.0/
+fdl export --site --tag 1.0.0 --base-url https://example.org/coffee_shop/1.0.0/
 ```
 
 `site/` の中身をこの URL で公開します。出力コマンドでは外部に書き込みません。次回のデプロイでもこのディレクトリを残してください。
@@ -77,7 +77,7 @@ SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 
 ## データを更新する
 
-新しいバージョンをビルドし、別の URL に出力・配置してから、その URL を登録します。登録だけが失敗した場合は原因を解消して再試行できます。内容が同じなら再配置は不要です。以前のバージョンも残しておきます。`report/` で新しいバージョンに切り替えるときは、次のコマンドを実行します。
+変更をビルドして新しいタグを付け、別の URL に出力・配置してから、その URL を登録します。登録だけが失敗した場合は原因を解消して再試行できます。内容が同じなら再配置は不要です。以前のバージョンも残しておきます。`report/` で新しいバージョンに切り替えるときは、次のコマンドを実行します。
 
 ```sh
 fdl update cafe --from @example/coffee_shop@1.0.1

@@ -21,12 +21,11 @@ places/
 
 データセットの説明は `README.md` に書きます。`.gitignore` は作業用の `.fdl/` と生成物の `dist/`、`site/` を Git の管理対象から除外します。
 
-[datapackage.json](/ja/reference/project) には、データセット名、初期バージョン、空のリソース一覧が入ります。
+[datapackage.json](/ja/reference/project) には、データセット名と空のリソース一覧が入ります。
 
 ```json
 {
   "name": "places",
-  "version": "1.0.0",
   "resources": []
 }
 ```
@@ -83,7 +82,7 @@ West
 
 ## 次のステップ
 
-配布用のデータセットは `dist/` にあります。CSV を編集したら、`fdl build` を再実行して変更を反映します。
+ビルドに成功すると、FDL がコミットを作成します。最新の結果は `dist/` にあります。CSV を編集したら、`fdl build` を再実行して変更を反映します。
 
 - [テーブルと列に説明を付ける](/ja/guides/metadata)
 - [リリースを配布する](/ja/guides/share)

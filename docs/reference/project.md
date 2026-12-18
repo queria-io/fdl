@@ -10,7 +10,6 @@ The project root contains `datapackage.json`. You can [write it by hand or gener
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
-  "version": "1.0.0",
   "resources": [
     {
       "name": "main.places",
@@ -34,7 +33,7 @@ Keep `datapackage.json` and any `datapackage.lock` in version control. The lock 
 
 Read the example from the outside in.
 
-- [Data Package](https://datapackage.org/standard/data-package/) describes the whole dataset, including its name, version and list of resources.
+- [Data Package](https://datapackage.org/standard/data-package/) describes the whole dataset, including its name and list of resources.
 - Each entry in `resources` is a [Data Resource](https://datapackage.org/standard/data-resource/). Here it identifies the CSV for `main.places`.
 - The `schema` object inside that resource is a [Table Schema](https://datapackage.org/standard/table-schema/). It describes one table. Its `fields` array declares `postal_code` as a string so that `0012345` keeps its leading zeros. It can also describe constraints, primary keys and foreign keys.
 
@@ -42,7 +41,9 @@ Table Schema can stand alone. The Data Resource standard allows an inline object
 
 ## Names and versions
 
-Dataset names, dependency aliases, schemas and table components match `^[a-z_][a-z0-9_]*$`. A table has exactly two components. The version matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Labels compare exactly, so `1.0` and `1.0.0` differ.
+Dataset names, dependency aliases, schemas and table components match `^[a-z_][a-z0-9_]*$`. A table has exactly two components.
+
+Omit `version` from the project descriptor. FDL ignores any existing value when distributing the dataset. Use [`fdl tag`](/concepts/versioning) to name a commit. A tag matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Labels compare exactly, so `1.0` and `1.0.0` differ.
 
 ## Tables
 
@@ -67,7 +68,6 @@ In the [sample project](/getting-started), `resources` lists three input tables.
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "coffee_shop",
-  "version": "1.0.0",
   "resources": [
     {
       "name": "main.customers", "type": "table", "format": "csv",
@@ -193,4 +193,6 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
 
 ## Build output
 
-`fdl build` leaves the project definition intact. For a local build it generates [dist/datapackage.json](/spec/) with the same dataset identity, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest. If a tool generates the descriptor, edit its source and regenerate it before rebuilding.
+`fdl build` runs `run`, `test` and `commit` in sequence. The local `dist/datapackage.json` omits `version` and keeps the dataset name, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest.
+
+`fdl tag 1.0.0` names the commit. Selecting that tag with `fdl push` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).

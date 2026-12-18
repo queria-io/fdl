@@ -2,7 +2,7 @@
 title: Table profiles and previews
 ---
 
-A profile summarizes one table in one release. A reader can open the profile to preview a large table without scanning its rows. Descriptions and column meanings come from [datapackage.json](/guides/metadata).
+A profile summarizes one table in one commit. A reader can open the profile to preview a large table without scanning its rows. Descriptions and column meanings come from [datapackage.json](/guides/metadata).
 
 ## Read a profile
 
@@ -34,6 +34,18 @@ There are two towns and one postal code. After [the correction](/guides/dependen
 
 ## Build and reuse
 
-Generate profiles during the build and upload them before publishing the descriptor. Reuse a profile only when the underlying table state, schema and calculation rules match. File statistics can save a scan if they account for the visible rows, including deletions. Distinct counts across files cannot simply be added. Omit expensive optional statistics when exact values are unavailable.
+By default, `fdl build` and `fdl commit` include profiles and configured search indexes. Use `--no-profile` to exclude statistics and sample rows, or `--no-index` to exclude search indexes. Both options exclude previously generated files as well.
+
+This example skips profiles in the first commit and adds them in the second.
+
+```sh
+fdl build --no-profile
+fdl profile
+fdl commit
+```
+
+`fdl profile` generates profiles and `fdl index` builds configured indexes in the working dataset. `fdl commit` fills in missing outputs and saves a new commit. Existing commits and tags stay unchanged. Give the new commit a new tag before distribution.
+
+Reuse a profile only when the underlying table state, schema and calculation rules match. File statistics can save a scan if they account for the visible rows, including deletions. Distinct counts across files cannot simply be added. Omit expensive optional statistics when exact values are unavailable.
 
 If the profile is missing or stale, omit the preview or query the pinned table with permission. Keep the release fixed throughout the read.

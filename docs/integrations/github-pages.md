@@ -6,10 +6,10 @@ Use GitHub Pages for a small public site. Check the [site size and bandwidth lim
 
 ## Publish under a project path
 
-After the [coffee shop build](/guides/site), replace the example host and repository path with your own.
+After tagging the [coffee shop example](/guides/site) as `1.0.0`, replace the example host and repository path with your own.
 
 ```sh
-fdl export --site --base-url https://example.github.io/reports/coffee_shop/1.0.0/
+fdl export --site --tag 1.0.0 --base-url https://example.github.io/reports/coffee_shop/1.0.0/
 ```
 
 Copy the contents of `site/` into `coffee_shop/1.0.0/` under the Pages artifact root. The repository path `reports/` is already in the site URL. Keep earlier releases in the same [deployment artifact](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).

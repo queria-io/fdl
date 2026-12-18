@@ -8,10 +8,11 @@ Start in the `places/` directory from [Build a table from CSV](/guides/csv). Sto
 ## Save a version
 
 ```sh
-fdl push ../releases/places
+fdl tag 1.0.0
+fdl push ../releases/places --tag 1.0.0
 ```
 
-FDL appends the version of the built dataset to the destination. You can rebuild `dist/` while readers continue to use the saved release.
+`fdl tag` names the current commit. `fdl push` transfers only the files needed for that commit and writes `datapackage.json` last with `version` set to `1.0.0`. It skips model execution and leaves commit history behind. You can rebuild `dist/` while readers continue to use the saved release.
 
 ```text
 ../releases/places/1.0.0/
@@ -25,6 +26,12 @@ FDL appends the version of the built dataset to the destination. You can rebuild
 ```
 
 Give readers the path to `datapackage.json`. In this example, the entry for `main.places` pins `tables/main/places/metadata/00001.metadata.json` relative to the descriptor. Readers open that Iceberg table without access to the working DuckLake catalog.
+
+## Send a commit for review
+
+Destination permissions control access. For review, use a private destination and replace `ID` in `fdl push ../review/places --commit ID` with the ID of the single commit to transfer.
+
+To distribute the approved commit, replace the tag command above with `fdl tag 1.0.0 --commit ID`. Even if another build finishes during review, the tag still selects the reviewed commit.
 
 ## Serve files over HTTP
 
@@ -42,6 +49,6 @@ Look for status `206` and a `Content-Range` starting with `bytes 0-3/`. A `200` 
 
 ## Retry an interrupted push
 
-Repeat the same `fdl push` with the same build. FDL accepts identical files and refuses to overwrite different content. If the data changed, assign a new version in [datapackage.json](/reference/project) and rebuild. Keep older releases available to projects that depend on them.
+Repeat `fdl push` with the same tag. FDL accepts identical files and refuses to overwrite different content. If the data changed, rebuild and assign a [new tag](/concepts/versioning). Keep older releases available to projects that depend on them.
 
 Next, [install this release in another project](/guides/dependencies).

@@ -29,12 +29,13 @@ SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town;
 
 ## 郵便番号を訂正する
 
-`../places/datapackage.json` の最上位の `version` を `"1.0.1"` に変更します。`../places/data/places.csv` の `0012345,West` を `0012346,West` に書き換えます。`report/` から次のコマンドを実行します。
+`../places/data/places.csv` の `0012345,West` を `0012346,West` に書き換えます。`report/` から次のコマンドを実行します。
 
 ```sh
 cd ../places
 fdl build
-fdl push ../releases/places
+fdl tag 1.0.1
+fdl push ../releases/places --tag 1.0.1
 cd ../report
 fdl preview
 ```

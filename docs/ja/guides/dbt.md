@@ -24,7 +24,7 @@ from {{ ref('stg_places') }}
 group by postal_code
 ```
 
-dbt だけでテーブルを作る場合は、開発用の `resources` を空にし、モデルは dbt で定義します。配布用の `resources` には選択したテーブルが入ります。FDL は dbt の `ref` を配布用の依存先に自動で追加しません。
+dbt だけでテーブルを作る場合は、開発用の `resources` を空にし、モデルは dbt で定義します。ビルド後の `resources` には選択したテーブルが入ります。FDL は dbt の `ref` を配布用の依存先に自動で追加しません。
 
 ```sh
 fdl build --dbt --select +town_counts --table main.town_counts
@@ -44,6 +44,8 @@ SELECT towns FROM main.town_counts WHERE postal_code = '0012345'
 初回は必要なテーブルをすべて指定します。次回からは、指定しなかったテーブルに前回成功時の結果を使います。指定したモデルが失敗しても、過去の結果で代用しません。
 
 ## 更新と検証
+
+`fdl build` は `fdl run` でモデルを実行し、`fdl test` で検証してから `fdl commit` で結果を保存します。
 
 - FDL は dbt-duckdb の出力先にローカルの DuckLake を指定します。dbt-duckdb が作業用カタログを直接開くため、カタログサーバーは不要です。外部ソースの認証情報はプロジェクトの環境に置きます。
 - 行の更新方法は dbt の incremental モデルとキーで定義します。モデルの実行範囲を選択しても、入力の変更行までは特定できません。選択した差分モデルを作り直すには `--full-refresh` を付けます。

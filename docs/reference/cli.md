@@ -36,7 +36,7 @@ Both `fdl self` commands work outside a project. For Homebrew installations, use
 
 An invalid dataset name or an existing `datapackage.json` stops initialization before any files change. The resulting project contains these three files.
 
-- `datapackage.json` records the dataset name, version `1.0.0` and an empty `resources` array.
+- `datapackage.json` records the dataset name and an empty `resources` array.
 - FDL creates `README.md` with the dataset name as its heading if missing. It leaves an existing README untouched.
 - FDL creates `.gitignore` if missing and appends only the missing lines among `/.fdl/`, `/dist/` and `/site/`. It preserves existing lines.
 
@@ -44,7 +44,7 @@ With `"resources": []`, this is a working draft. Omit `$schema` until the first 
 
 ### Sample project
 
-`fdl init --example` creates [coffee_shop/](/getting-started) at version `1.0.0` with three CSV tables and the `main.sales` SQL model already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
+`fdl init --example` creates [coffee_shop/](/getting-started) with three CSV tables and the `main.sales` SQL model already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
 
 ## fdl add
 
@@ -54,19 +54,68 @@ Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each ov
 
 ## fdl build
 
-On success, save a commit and print its ID. The build does not publish it.
+`fdl build [--no-profile] [--no-index]`
 
-Run the build in DuckLake through DuckDB. Freeze the completed snapshot and prepare an Iceberg release. Resolve destination-specific paths during publication.
-
-Merge [optional table descriptions](/guides/metadata) into the release descriptor. Conflicting definitions stop the build.
-
-Validate sources and locked dependencies. Verify every table before replacing the previous build. Local builds use `dist/`. A [remote build](/reference/storage) can stage data in the destination store. A failed build preserves the previous output. A rebuild uses the recorded types.
+Run `run`, `test` and `commit` in order. On success, print the new commit ID and refresh `dist/` for local builds. Failure preserves the previous commit. Writing data to [remote storage](/reference/storage) during a build does not publish a release.
 
 ### dbt
 
-`fdl build --dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh]`
+`fdl build --dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh] [--no-profile] [--no-index]`
 
 Run a [dbt build](/guides/dbt) with the given selector. Repeat `--table` for each output in the release. Require each output to resolve to a successfully built relation. Reject missing outputs, name collisions and failed tests before replacing any part of the dataset.
+
+## fdl run
+
+`fdl run [--dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh]]`
+
+Check inputs and pinned dependencies, then import CSV files and run SQL models in the working DuckLake catalog. Reuse declared column types. For dbt, select outputs as in [build](#fdl-build). This step creates no commit.
+
+## fdl test
+
+Check working tables against their schemas and run applicable dbt tests. Report failed tables and causes. Testing neither commits nor distributes the result.
+
+## fdl docs
+
+- `fdl docs init [SCHEMA.TABLE]` generates missing [description files](/guides/metadata) from working tables or, if absent, the current commit. Reuse existing comments and dbt descriptions and preserve handwritten definitions.
+- `fdl docs validate` checks table and column names and reports duplicate or conflicting definitions without aggregating data.
+
+## fdl profile
+
+Compute [statistics and sample rows](/reference/profiles) for the current data. Keep the results in the workspace until the next commit.
+
+## fdl index
+
+Generate configured search indexes from the working data after applying deletes. With no configured indexes, this command has no effect.
+
+## fdl commit
+
+`fdl commit [-m MESSAGE] [--no-profile] [--no-index]`
+
+Validate and save the current data and descriptions, including Iceberg metadata and referenced files. On success, print the ID, select the new commit and refresh the local `dist/` output. Run `fdl run` first if inputs or models changed. Description edits alone require no model run.
+
+Reuse valid test results and run missing checks. Include profiles and configured indexes by default, generating only what cannot be reused. `--no-profile` excludes statistics and samples, and `--no-index` excludes indexes, even if already generated. Required checks still run.
+
+## fdl status
+
+Report unsaved changes to data, descriptions, profiles and indexes.
+
+## fdl diff
+
+`fdl diff [ID]` compares the workspace with the given commit, defaulting to the current commit.
+
+## fdl log
+
+List commit IDs, messages and tags.
+
+## fdl restore
+
+`fdl restore ID` restores data, descriptions, profiles and indexes to the workspace. Unsaved changes block restoration. Source CSV, SQL, project files and history stay intact. Use `fdl commit` to save the restored state.
+
+## fdl tag
+
+`fdl tag VERSION [--commit ID]`
+
+Assign a [version name](/reference/project) to the selected commit, defaulting to the current commit. A name cannot move to a different commit. Tagging leaves data and `dist/datapackage.json` unchanged.
 
 ## fdl preview
 
@@ -76,16 +125,20 @@ Use `--commit` to inspect a saved [commit](/concepts/versioning). An unknown ID 
 
 See the [dataset catalog](/reference/catalog) for available metadata and SQL restrictions.
 
-Start a local web server and print a loopback URL. Run read-only SQL in the browser against the selected commit (by default, the last successful build) (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
+Start a local web server and print a loopback URL. Run read-only SQL in the browser against the selected commit (by default, the current commit) (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
 
 ## fdl export --site
 
-`fdl export --site [--base-url URL | --from URL]`
+`fdl export --site [--tag VERSION] [--base-url URL]`
+
+`fdl export --site --from URL`
+
+Local export selects a tag as in [push](#fdl-push) and writes it as the release `version`.
 
 Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This command does not build tables, start a server or upload files.
 
 - `--base-url` sets the final HTTPS site directory, ending in `/`. Bundle the local release, resolve Iceberg references under `dataset/` for that destination and recompute affected hashes. Fail on unresolved local paths. Re-export for a different location.
-- By default, bundle the last successful local build under `site/dataset/`. The viewer maps references in the pinned snapshot to relative paths within the site. Leave `dist/` unchanged. Fail if any required file cannot be bundled.
+- By default, bundle the selected commit under `site/dataset/`. The viewer maps references in the pinned snapshot to relative paths within the site. Leave `dist/` unchanged. Fail if any required file cannot be bundled.
 - With `--from`, pin the HTTPS URL and SHA-256 of a published descriptor without copying data files. Reject embedded credentials and signed URLs.
 
 Replace previous output only after generation and validation succeed. Refuse to write into a nonempty directory unless it is a recognized FDL site output.
@@ -106,15 +159,17 @@ Use `registry` or `@HANDLE:registry` as the key. The commands save a user settin
 
 ## fdl push
 
-`fdl push PREFIX [--commit ID]`
+`fdl push PREFIX [--tag VERSION | --commit ID]`
 
-For reviewed releases, supply the reviewed commit ID. The default is the last successful build at command start. An unavailable commit stops the command before transfer.
+- `--tag VERSION` transfers the tagged commit to `PREFIX/VERSION/` with the tag name as `version` in the release `datapackage.json`.
+- With only `PREFIX`, use the sole tag on the current commit. Fail if untagged and require explicit selection if multiple tags exist.
+- `--commit ID` transfers only that commit to `PREFIX/commits/ID/` for review, without a version or history. Choose a private destination.
 
-Publish the verified build at `PREFIX/VERSION/`. Skip uploads of verified identical objects at the destination. Include the dataset directory in the prefix. Identical retries succeed. Conflicting bytes require a new version. Access settings and registry entries stay unchanged. See [distribution](/guides/share).
+Include the dataset name in the prefix. Pin the selection at startup and fail on missing files. Reuse verified identical objects, adjust destination references and hashes and write `datapackage.json` last. Identical retries succeed. Never overwrite an existing version or change access settings or registry entries. See [distribution](/guides/share).
 
 `fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
 
-Register a hosted release in a [registry](/guides/registry). Require publisher authorization and a matching dataset name and version in the project and remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
+Register a hosted release in a [registry](/guides/registry). Require publisher authorization and a matching dataset name and a valid `version` in the remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
 
 ## fdl clone
 

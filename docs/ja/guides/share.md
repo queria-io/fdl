@@ -8,10 +8,11 @@ description: リリースをバージョンごとに保存し、HTTP で配布�
 ## バージョンごとに保存する
 
 ```sh
-fdl push ../releases/places
+fdl tag 1.0.0
+fdl push ../releases/places --tag 1.0.0
 ```
 
-FDL は保存先の末尾にデータセットのバージョンを追加します。`dist/` を再ビルドしても、保存済みのリリースは変わりません。
+`fdl tag` は現在のコミットに名前を付けます。`fdl push` はそのコミットに必要なファイルだけを転送し、`version` が `1.0.0` の `datapackage.json` を最後に書き込みます。モデルの再実行や履歴の転送はありません。`dist/` を再ビルドしても、保存済みのリリースは変わりません。
 
 ```text
 ../releases/places/1.0.0/
@@ -25,6 +26,12 @@ FDL は保存先の末尾にデータセットのバージョンを追加しま�
 ```
 
 利用者に `datapackage.json` のパスを伝えます。この例では `main.places` の参照先を目録からの相対パス `tables/main/places/metadata/00001.metadata.json` に固定しています。利用者は作業用の DuckLake カタログにアクセスせずに Iceberg テーブルを読めます。
+
+## レビュー用に転送する
+
+アクセス範囲は保存先の権限で決まります。レビュー用に特定のコミットだけを転送するには、非公開の保存先を用意し、`fdl push ../review/places --commit ID` の `ID` を対象のコミット ID に置き換えます。
+
+承認されたコミットを配布する場合は、上のタグ付けを `fdl tag 1.0.0 --commit ID` に置き換えます。レビュー中に別のビルドが完了しても、対象は変わりません。
 
 ## HTTP で配布する
 
@@ -42,6 +49,6 @@ curl -sS -D - -o /dev/null -r 0-3 https://data.example.org/places/1.0.0/tables/m
 
 ## 中断した転送を再開する
 
-同じビルド結果で同じ `fdl push` を再実行します。すでに同じ内容のファイルがあればそのまま使い、内容が違えば上書きせずに停止します。データを変更した場合は [datapackage.json](/ja/reference/project) で新しいバージョンを指定してビルドします。古いリリースは依存するプロジェクトのために残します。
+同じタグを指定して `fdl push` を再実行します。すでに同じ内容のファイルがあればそのまま使い、内容が違えば上書きせずに停止します。データを変更した場合は、再ビルドして[新しいタグ](/ja/concepts/versioning)を付けます。古いリリースは依存するプロジェクトのために残します。
 
 次に、[別のプロジェクトでリリースを使います](/ja/guides/dependencies)。

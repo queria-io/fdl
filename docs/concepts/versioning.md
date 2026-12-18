@@ -2,26 +2,44 @@
 title: Versioning
 ---
 
-A commit saves the current dataset under a unique ID. A release makes a selected commit available to readers under a version number. You can make several commits before publishing a release.
+A commit saves a dataset under an ID. Changing data, descriptions, profiles or indexes requires a new commit.
 
-## Publish the reviewed commit
+A tag names a commit with a version. A release is a distribution copy of a tagged commit. Storage permissions control access.
 
-Consider a municipality publishing a directory of public facilities.
+## Distribute a reviewed commit
 
-1. An editor runs [`fdl build`](/concepts/storage). A successful build creates a commit. Assume its ID is `a1b2c3`.
-2. A reviewer runs `fdl preview --commit a1b2c3` in the internal review environment and checks the tables and descriptions.
-3. After approval, the publisher runs `fdl push ../releases/facilities --commit a1b2c3` to [save the files](/guides/share) and makes them available to readers.
+An editor builds a municipal facilities directory and sends the printed commit ID to the reviewer. Assume the ID is `a1b2c3`.
 
-New commits during review leave the selected commit unchanged. If the data needs corrections, review the new commit separately.
+```sh
+fdl build
+fdl preview --commit a1b2c3
+```
 
-Keep unpublished files private. Record the commit ID with the approval and restrict write access to the publication destination to publishers. Your organization manages approvals outside FDL.
+The reviewer opens that ID in an environment with access to the same history and records it with the approval. To share just the selected commit, use `fdl push ../private/facilities --commit a1b2c3`. Restrict access to the destination first.
 
-## Publish a correction
+After approval, the publisher tags the reviewed ID and [transfers the release](/guides/share).
 
-The `version` in [datapackage.json](/reference/project) identifies the intended release. Multiple unpublished commits can share that version. To add a missing order after publishing `coffee_shop` version `1.0.0`, change `version` to `1.0.1` and rebuild. Keep all files referenced by `1.0.0` to reproduce the original report.
+```sh
+fdl tag 2026-12 --commit a1b2c3
+fdl push ../releases/facilities --tag 2026-12
+```
+
+Even if the editor makes more commits, `2026-12` still points to `a1b2c3`. Review corrections under a new ID and assign a new tag.
+
+## Add profiles later
+
+```sh
+fdl build --no-profile
+fdl tag 1.0.0
+fdl profile
+fdl commit -m "Add profiles"
+fdl tag 1.0.1
+```
+
+`fdl profile` generates statistics in the workspace. `fdl commit` reuses unchanged data files and saves a new commit with profiles. Version `1.0.0` remains unchanged. Use `fdl index` and `fdl commit` to add configured indexes the same way.
 
 ## Choose when to update
 
-The report stays on `1.0.0` until its author explicitly [updates the dependency](/guides/dependencies). The SQL can keep using `cafe.main.sales`. The selected version lives in [datapackage.lock](/spec/lock), which belongs in version control with the report.
+After an order correction ships in `coffee_shop` version `1.0.1`, the monthly report still uses `1.0.0` until you [update the dependency](/guides/dependencies). The SQL can still refer to `cafe.main.sales`. Track [datapackage.lock](/spec/lock) with the report.
 
 If the original release becomes unavailable, FDL reports an error when it cannot retrieve the pinned files. It never silently substitutes the corrected release. A lockfile records what to read. Keeping the data available requires retaining the release itself.

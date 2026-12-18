@@ -80,14 +80,14 @@ FDL は 3 つの CSV と 1 つの SQL モデルから 4 つのテーブルを作
 
 ### ビルド結果を確認する
 
-ビルド結果は `dist/` にあります。
+ビルドに成功すると、FDL は結果をコミットとして保存し、ID を表示します。最新の結果は `dist/` にあります。
 
 | 出力先 | 内容 |
 | --- | --- |
-| `dist/datapackage.json` | データセット名、バージョン、各テーブル名、列の定義、テーブルの参照先 |
+| `dist/datapackage.json` | データセット名、各テーブル名、列の定義、テーブルの参照先 |
 | `dist/tables/` | 各テーブルを構成するファイルを示す Iceberg メタデータと、データ本体を保存した Parquet ファイル |
 
-[開発用と配布用の datapackage.json](/ja/concepts/datasets) で `main.sales` の位置を比べてください。開発用では `fdl:build.models` に、配布用ではほかの 3 つのテーブルと一緒に `resources` に載っています。利用者は `sales.sql` を実行せずに集計結果を読めます。
+[ビルド前後の datapackage.json](/ja/concepts/datasets) で `main.sales` の位置を比べてください。開発用では `fdl:build.models` に、ビルド後はほかの 3 つのテーブルと一緒に `resources` に載っています。利用者は `sales.sql` を実行せずに集計結果を読めます。
 
 このビルドでは元の CSV、SQL、設定を変更せず、結果を手元にだけ保存します。
 
@@ -97,7 +97,7 @@ FDL は 3 つの CSV と 1 つの SQL モデルから 4 つのテーブルを作
 fdl preview
 ```
 
-ターミナルに表示された URL をブラウザーで開くと、`coffee_shop` のバージョン `1.0.0` に含まれる 4 つのテーブルが並びます。
+ターミナルに表示された URL をブラウザーで開くと、`coffee_shop` のコミット ID と 4 つのテーブルが並びます。
 
 `main.sales` を選びます。商品ごとに 1 行あり、`product` は商品名、`units` は販売数、`revenue` はドル単位の売上です。
 
@@ -129,13 +129,14 @@ Espresso      4       12
 
 プレビューの URL は手元の端末でのみ使えます。ほかの人と共有するには、カタログとデータを一緒に配布します。
 
-ターミナルで Ctrl+C を押してプレビューを終了し、次のコマンドを実行します。
+Ctrl+C でプレビューを終了します。確認したコミットに [タグ](/ja/concepts/versioning) `1.0.0` を付けて、カタログとデータを出力します。
 
 ```sh
-fdl export --site
+fdl tag 1.0.0
+fdl export --site --tag 1.0.0
 ```
 
-`site/` にプレビューと同じ画面と 4 つのテーブルが保存されます。このコマンドでは外部に公開されません。
+`site/dataset/datapackage.json` の `version` は `1.0.0` です。`site/` にプレビューと同じ画面と 4 つのテーブルが保存されます。このコマンドでは外部に公開されません。
 
 ```text
 site/

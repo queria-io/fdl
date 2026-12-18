@@ -1,12 +1,12 @@
 # FDL · Frozen Data Lake
 
-FDL turns data files into a static database. Give each table a name, build a versioned dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
+FDL turns data files into a static database. Give each table a name, build and tag a dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
 
 [Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
 
 FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
 
-Edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build generates [`dist/datapackage.json`](docs/spec/index.md) for readers with finished tables and no build instructions. See [how the two files differ](docs/concepts/datasets.md).
+Edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build runs `fdl run`, `fdl test` and `fdl commit`. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. A tagged push or site export writes that name as the release version.
 
 The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
@@ -37,7 +37,7 @@ fdl build
 fdl preview
 ```
 
-Stop the preview with Ctrl+C, then run `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.md) for the expected results.
+Stop the preview with Ctrl+C, then run `fdl tag 1.0.0` followed by `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.md) for the expected results.
 
 ## Build a dataset
 
@@ -56,6 +56,13 @@ fdl preview
 
 In the browser, run `SELECT sum(quantity) FROM main.stock` to get `12`. Stop the preview with Ctrl+C. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
 
+Tag and [transfer the commit](docs/guides/share.md) to a local directory. This does not change access permissions.
+
+```sh
+fdl tag 1.0.0
+fdl push ../releases/inventory --tag 1.0.0
+```
+
 For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
 
 ## Share a browser viewer
@@ -72,7 +79,7 @@ Leave the inventory directory and create a report that depends on the inventory.
 cd ..
 fdl init report
 cd report
-fdl install ../inventory/dist/datapackage.json --as warehouse
+fdl install ../releases/inventory/1.0.0/datapackage.json --as warehouse
 fdl preview
 ```
 
@@ -83,7 +90,7 @@ Run `SELECT item FROM warehouse.main.stock WHERE quantity > 0` in the browser to
 The [FDL extension for DuckDB](docs/integrations/duckdb.md) connects directly to a release without an FDL project. The extension is not yet published. With it loaded, run the following in DuckDB from the inventory directory.
 
 ```sql
-ATTACH 'dist/datapackage.json' AS warehouse (TYPE fdl);
+ATTACH '../releases/inventory/1.0.0/datapackage.json' AS warehouse (TYPE fdl);
 SELECT item FROM warehouse.main.stock WHERE quantity > 0;
 ```
 

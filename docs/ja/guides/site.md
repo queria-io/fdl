@@ -6,10 +6,9 @@ title: プレビューを静的サイトとして出力する
 
 ## 手元で画面を確認する
 
-[Getting Started](/ja/getting-started) で作った `coffee_shop/` で次のコマンドを実行します。
+[Getting Started](/ja/getting-started) でビルドした `coffee_shop/` で、現在のコミットを確認します。
 
 ```sh
-fdl build
 fdl preview
 ```
 
@@ -19,12 +18,14 @@ fdl preview
 SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
 ```
 
-バージョン `1.0.0` では Latte と Espresso が返ります。ターミナルで Ctrl+C を押してプレビューを終了します。
+サンプルでは Latte と Espresso が返ります。ターミナルで Ctrl+C を押してプレビューを終了します。
 
 ## 画面とデータをまとめて出力する
 
+確認したコミットにまだタグがなければ、`fdl tag 1.0.0` を実行します。出力時にタグを指定すると、`site/dataset/datapackage.json` の `version` にその値が入ります。
+
 ```sh
-fdl export --site
+fdl export --site --tag 1.0.0
 ```
 
 ```text

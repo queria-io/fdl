@@ -6,10 +6,10 @@ GitHub Pages で小規模なサイトを公開できます。閲覧画面と全�
 
 ## リポジトリのパスを含めて公開する
 
-[コーヒーショップのビルド](/ja/guides/site)を終えたら、例のホスト名とリポジトリ名を自分のものに置き換えます。
+[コーヒーショップの例](/ja/guides/site)でタグ `1.0.0` を付けたら、例のホスト名とリポジトリ名を自分のものに置き換えます。
 
 ```sh
-fdl export --site --base-url https://example.github.io/reports/coffee_shop/1.0.0/
+fdl export --site --tag 1.0.0 --base-url https://example.github.io/reports/coffee_shop/1.0.0/
 ```
 
 Pages の配布用ディレクトリの直下に `coffee_shop/1.0.0/` を作り、`site/` の中身をコピーします。`reports/` はサイトの URL にすでに含まれています。以前のリリースも同じ[デプロイ用の成果物](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)に残します。

@@ -6,6 +6,10 @@ title: データセットの配布形式
 
 配布するテーブルは Apache Iceberg 形式で、データファイルには Parquet を使います。[統計](/ja/reference/profiles)、ガイド、添付ファイルを配布するときは、同じリリースの配下に置いて目録より先に転送し、公開後は変更しません。各テーブルの[配布用の参照先](/ja/reference/storage)を一つに固定します。
 
+この仕様はタグ付きのコミットを `fdl push` または `fdl export --site` で配布用に書き出した結果に適用します。`version` はタグ名です。ローカルの `dist/datapackage.json` とレビュー用の `--commit` 出力には `version` がありません。これらをバージョン付きの依存先としてインストールしたり、レジストリに登録したりすることはできません。
+
+統計、サンプル行、検索索引はコミットに含めたものだけを配布します。後から追加する場合は、新しいコミットに別のタグを付けます。配布時は保存先に依存する参照とハッシュを更新し、データと生成物の内容を維持します。
+
 ## 目録
 
 UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オブジェクトを使います。JSON キーの重複は拒否します。`name`、`version`、空でない `resources` 配列を必須とし、[プロジェクトの命名規則](/ja/reference/project) を適用します。出典とライセンスの適用範囲を保持し、秘密情報、ビルドスクリプト、作業用カタログは含めません。
@@ -38,7 +42,7 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 ## 配布用の目録の例
 
-ローカルビルドでは [入力の定義](/ja/reference/project) から `dist/datapackage.json` を生成します。例のハッシュとサイズは仮の値です。実際の値は Iceberg メタデータファイルのバイト列から計算します。
+[開発用の定義](/ja/reference/project)からビルドしたコミットに `1.0.0` のタグを付け、転送した例です。例のハッシュとサイズは仮の値です。実際の値は Iceberg メタデータファイルのバイト列から計算します。
 
 ```json
 {

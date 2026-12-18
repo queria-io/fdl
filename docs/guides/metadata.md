@@ -4,6 +4,24 @@ title: Describe tables and columns
 
 In [Build a table from CSV](/guides/csv), two towns share one postal code. A reader who joins on that code might accidentally count deliveries twice. Put this warning next to the column so it travels with the data.
 
+## Generate a template from an existing table
+
+After `fdl run` or from a saved commit, generate a table description file.
+
+```sh
+fdl docs init main.places
+```
+
+FDL checks column names and types and uses existing comments and dbt descriptions to create `main/places.fdl.yml`. It avoids duplicating definitions. Omit the table name to cover all tables. Existing `.fdl.yml` and `.fdl.md` files stay intact.
+
+After editing, validate the descriptions, save a new commit and open the catalog.
+
+```sh
+fdl docs validate
+fdl commit
+fdl preview
+```
+
 ## Edit datapackage.json
 
 Open the file in the project root. Keep the SQL names stable and use `title` for display labels. This example uses English labels. You can write them in your readers’ language.
@@ -12,7 +30,6 @@ Open the file in the project root. Keep the SQL names stable and use `title` for
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
-  "version": "1.0.0",
   "title": "Town directory",
   "description": "Example towns grouped by postal code.",
   "resources": [
@@ -57,7 +74,7 @@ columns:
     title: Town name
 ```
 
-Run `fdl build` directly. It matches `main/places` to `main.places` and matches columns by name. The release contains the same descriptions as the inline example. Your source files stay intact.
+`fdl commit` matches `main/places` to `main.places` and matches columns by name. The release contains the same descriptions as the inline example. Your source files stay intact.
 
 ## Include a Markdown guide
 

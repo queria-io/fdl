@@ -10,7 +10,7 @@ title: レジストリに登録する
 
 ## URL を登録する
 
-次の例では、二つのドメインと公開者名を自分のものに置き換えます。公開者名の登録権限を持つアカウントでレジストリに認証し、バージョン `1.0.0` のプロジェクトで実行します。
+次の例では、二つのドメインと公開者名を自分のものに置き換えます。公開者名の登録権限を持つアカウントでレジストリに認証し、`coffee_shop/` で実行します。バージョンは配布先の `datapackage.json` から読み取ります。
 
 ```sh
 fdl push @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org

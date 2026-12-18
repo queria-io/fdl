@@ -10,7 +10,6 @@ title: datapackage.json
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "places",
-  "version": "1.0.0",
   "resources": [
     {
       "name": "main.places",
@@ -34,7 +33,7 @@ title: datapackage.json
 
 上の例では、次の 3 つの仕様を使っています。
 
-- [Data Package](https://datapackage.org/standard/data-package/) はデータセット全体の定義です。名前、バージョン、リソースの一覧を記述します。
+- [Data Package](https://datapackage.org/standard/data-package/) はデータセット全体の定義です。名前やリソースの一覧を記述します。
 - `resources` の各要素が [Data Resource](https://datapackage.org/standard/data-resource/) です。この例では `main.places` の元になる CSV を指定しています。
 - その中の `schema` が [Table Schema](https://datapackage.org/standard/table-schema/) です。一つのテーブルの構造を記述します。例では `fields` で `postal_code` を文字列に指定し、`0012345` の先頭のゼロを保持します。制約、主キー、外部キーも定義できます。
 
@@ -42,7 +41,9 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## 名前とバージョン
 
-データセット名、依存先の別名、スキーマ名、テーブル名はそれぞれ `^[a-z_][a-z0-9_]*$` に従います。テーブルの指定にはスキーマ名とテーブル名が必要です。バージョンは `^[A-Za-z0-9][A-Za-z0-9._-]*$` に従い、完全一致で比較します。`1.0` と `1.0.0` は別の値です。
+データセット名、依存先の別名、スキーマ名、テーブル名はそれぞれ `^[a-z_][a-z0-9_]*$` に従います。テーブルの指定にはスキーマ名とテーブル名が必要です。
+
+開発用の `version` は省略します。既存の値も配布時のバージョンには使いません。[`fdl tag`](/ja/concepts/versioning) でコミットにバージョンを付けます。タグは `^[A-Za-z0-9][A-Za-z0-9._-]*$` に従い、完全一致で比較します。`1.0` と `1.0.0` は別の値です。
 
 ## テーブル
 
@@ -67,7 +68,6 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "coffee_shop",
-  "version": "1.0.0",
   "resources": [
     {
       "name": "main.customers", "type": "table", "format": "csv",
@@ -193,4 +193,6 @@ GROUP BY p.product
 
 ## ビルド結果
 
-`fdl build` はルートの定義を変更せず、ローカル出力の場合は [dist/datapackage.json](/ja/spec/) を生成します。データセット名、バージョン、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。生成した定義を修正する場合は、生成元を編集してから定義を作り直し、再ビルドします。
+`fdl build` は `run`、`test`、`commit` を順に実行します。ローカルの `dist/datapackage.json` には `version` を含めません。データセット名、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。
+
+`fdl tag 1.0.0` はコミットに名前を付けるだけです。`fdl push` や `fdl export --site` でタグを指定すると、[配布用のデータセット](/ja/spec/)の `datapackage.json` に `"version": "1.0.0"` が入ります。

@@ -25,7 +25,7 @@ Read postal codes as text when reopening a CSV export to preserve the leading ze
 
 ## Working files and remote data
 
-Keep the project definition and dependency lock with your source code. FDL records the base version, pending changes and local caches under `.fdl/`. Exclude this directory from version control and releases. Keep pending changes until publication succeeds.
+Keep the project definition and dependency lock with your source code. FDL stores the working catalog, commit history, tags and caches in `.fdl/`. Keep this directory locally to preserve history, but exclude it from Git and releases. Retain remote files for as long as a commit references them.
 
 ```text
 places/
@@ -34,7 +34,7 @@ places/
   .fdl/
 ```
 
-For a local handoff, build a self-contained copy in `dist/`. With a writable remote store, the builder can write new data files directly there. A complete local copy is optional. If direct writes are unavailable, stage new files locally until upload.
+For a local handoff, [tag the commit and push to a shared folder](/guides/share). With a writable remote store, the builder can write new data files directly there. A complete local copy is optional. If direct writes are unavailable, stage new files locally until upload.
 
 For example, a remote release can contain these objects. The paths are relative to its release directory.
 

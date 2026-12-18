@@ -2,13 +2,13 @@
 title: Dataset catalog
 ---
 
-The catalog is a browser interface to one [dataset release](/spec/). It lets readers explore tables, inspect columns, run SQL and download data. A [registry](/concepts/registries) helps people find releases by name. The catalog can open a release without a registry.
+The catalog is a browser interface to a saved commit or [dataset release](/spec/). It lets readers explore tables, inspect columns, run SQL and download data. A [registry](/concepts/registries) helps people find releases by name. The catalog can open a release without a registry.
 
 ## What the catalog opens
 
 | Entry point | Tables available in SQL | Where the data lives |
 | --- | --- | --- |
-| `fdl preview` | Selected commit (defaulting to the last successful build) and installed dependencies | Project output and locked references |
+| `fdl preview` | Selected commit (defaulting to the current commit) and installed dependencies | Saved commit and locked references |
 | `fdl export --site` | Exported release only | Bundled under `site/dataset/` |
 | `fdl export --site --from URL` | Referenced release only | Original host, with the descriptor URL and digest pinned |
 
@@ -16,7 +16,7 @@ The local preview also works with installed dependencies alone. Export writes fi
 
 ## Browse tables and columns
 
-The first screen shows the dataset name, version and table list. Readers can open the distribution copy of `datapackage.json` from this screen and copy its URL when hosted. Show the description, sources and licenses when supplied, including any terms specific to a table.
+The first screen shows the dataset name, commit ID (version for a release) and table list. Readers can open the distribution copy of `datapackage.json` from this screen and copy its URL when hosted. Show the description, sources and licenses when supplied, including any terms specific to a table.
 
 Select a table to see its qualified name, description and columns in schema order. Show each column’s name, type and any description or declared constraints. The catalog reads this information from the descriptor without loading a SQL engine or scanning data files.
 
