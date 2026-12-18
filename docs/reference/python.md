@@ -23,6 +23,22 @@ for version in repo.log(store):
 | `fdl.layout` | where each file of a dataset sits |
 | `fdl.store`, `fdl.stores` | what a store has to do, and the folder and S3 stores |
 
+## write_tables
+
+[Write local text tables](/reference/cli#fdl-write-tables) and get the resulting Version.
+
+```python
+from fdl.build import write_tables
+
+version = write_tables(
+    "./data",
+    {"items": [{"code": "001", "name": "Tea"}]},
+    author={"name": "editor"},
+    message="Update catalog",
+)
+print(version.id)
+```
+
 ## Stores
 
 `open_store(url)` returns a folder store, an S3 store, or an HTTP store for a host that takes [pushes over HTTP](/spec/http). Any object with these methods works in their place:

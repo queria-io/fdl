@@ -23,6 +23,22 @@ for version in repo.log(store):
 | `fdl.layout` | データセットの各ファイルの場所 |
 | `fdl.store`、`fdl.stores` | 置き場に求めることと、フォルダ・S3 の置き場 |
 
+## write_tables
+
+[ローカルの文字列表を書き込み](/ja/reference/cli#fdl-write-tables)、結果の Version を受け取ります。
+
+```python
+from fdl.build import write_tables
+
+version = write_tables(
+    "./data",
+    {"items": [{"code": "001", "name": "Tea"}]},
+    author={"name": "editor"},
+    message="Update catalog",
+)
+print(version.id)
+```
+
 ## 置き場
 
 `open_store(url)` は、フォルダの置き場、S3 の置き場、[HTTP で push を受け付ける](/ja/spec/http)ホストの置き場のどれかを返します。次のメソッドを持つオブジェクトなら、代わりに使えます。

@@ -94,6 +94,28 @@ def _store(remote: str):
         raise _fail(exc) from exc
 
 
+@app.command("write-tables")
+def write_tables(
+    folder: str = typer.Argument(help="A local dataset folder"),
+    message: str = typer.Option(..., "-m", "--message", help="What changed"),
+    author: str | None = typer.Option(None, help="Who made it"),
+) -> None:
+    """Read text tables as JSON from stdin and print the resulting version ID."""
+    import sys
+
+    import duckdb
+
+    from . import build
+
+    try:
+        version = build.write_tables(
+            folder, build.read_json(sys.stdin), author=config.author(author), message=message
+        )
+    except ERRORS + (ValueError, OSError, duckdb.Error) as exc:
+        raise _fail(exc) from exc
+    typer.echo(version.id)
+
+
 @app.command()
 def init(
     remote: str = Remote,
