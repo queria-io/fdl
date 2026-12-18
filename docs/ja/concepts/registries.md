@@ -2,22 +2,16 @@
 title: レジストリ
 ---
 
-レジストリは、データセット名とバージョンから配布用の `datapackage.json` を探す仕組みです。公開者はデータを自分のサイトに置いたまま[リリースを登録](/ja/guides/registry)できます。
+レジストリはデータセットをバージョンごとに保管し、[静的データベース](/ja/concepts/static-database)として配布します。公開したデータセットは、そのレジストリの[カタログ](/ja/concepts/catalogs)に自動で載ります。
 
-## レジストリが必要になるとき
+## 名前とバージョンで共有する
 
-データセットを名前で共有するときに使います。例えば `@example/coffee_shop@1.0.0` は、公開者 `@example` のデータセット `coffee_shop` のバージョン `1.0.0` を指します。`datapackage.json` のローカルパスや HTTPS URL から直接開く場合は不要です。
+例えば `@example/coffee_shop@1.0.0` は、公開者 `@example` が配布する `coffee_shop` のバージョン `1.0.0` です。[公開者](/ja/guides/registry)が新しいバージョンを追加しても、この名前で元のリリースを取得できます。
 
-公式 CLI は既定で [Queria](/ja/integrations/queria) を使います。社内用など他の互換レジストリは [`--registry`](/ja/reference/configuration) で指定します。同じ名前でも、レジストリによって公開者が異なる場合があります。
+公式 CLI は既定で [queria.io](/ja/integrations/queria) を使います。組織が運営する FDL 互換レジストリを使う場合は、公開時と取得時に同じ[レジストリを指定](/ja/reference/configuration)します。同じ名前でも公開元が異なる場合があります。
 
-## 登録と同期
+インストールすると、FDL は公開者 ID、バージョン、配布用 `datapackage.json` の URL とハッシュを[ロックファイル](/ja/spec/lock)に記録します。
 
-`fdl publish` はリリースを配布先に書き出します。名前で共有するには、`fdl registry publish` で[リリースを登録](/ja/guides/registry)します。
+## 直接配布する場合
 
-[データカタログ](/ja/concepts/catalogs)を公開している組織は、Queria にその URL を登録して自動同期を有効にできます。同期には公開者の許可が必要です。カタログを公開するだけで同期が始まることはありません。
-
-## インストールした後
-
-FDL は `datapackage.json` の URL とハッシュを [datapackage.lock](/ja/spec/lock) に記録します。レジストリを切り替えても、インストール済みのバージョンは変わりません。公開者がファイルを削除すると、登録が残っていても再取得できません。
-
-レジストリを実装する場合は、[レジストリのプロトコル](/ja/spec/registry)を参照してください。
+共有フォルダーやストレージに[直接配布](/ja/guides/share)したリリースは URL やパスで開けます。レジストリのカタログには載りません。

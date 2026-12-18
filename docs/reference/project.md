@@ -2,7 +2,7 @@
 title: datapackage.json
 ---
 
-Dataset projects define tables. Separate [catalog projects](#catalog-definition) list releases. Both use `datapackage.json` at the project root.
+Each project defines one dataset.
 
 Edit the [project descriptor](/concepts/datasets) here. FDL uses Data Package 2.0 fields for data and metadata. It reserves the `fdl:` prefix for [extensions](https://datapackage.org/standard/glossary/) such as build instructions. No separate `fdl.yml` is needed.
 
@@ -77,7 +77,7 @@ To generate input files with external tools, define command names and command st
 
 `fdl build` invokes only `build` automatically. Declare the files a [script](/guides/scripts) produces in `resources` using `path`. Here, `fdl run test` runs the project’s unit tests. Scripts cannot replace FDL schema checks.
 
-Commands run in the platform shell from the project root. Install the tools yourself and review commands and referenced code before building someone else’s project. Catalog projects never run scripts. Release descriptors omit `fdl:scripts`.
+Commands run in the platform shell from the project root. Install the tools yourself and review commands and referenced code before building someone else’s project. Release descriptors omit `fdl:scripts`.
 
 ## Built table example
 
@@ -128,32 +128,3 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
 `fdl build` optionally generates files, then imports, validates and commits the dataset. The local `dist/datapackage.json` omits `version` and keeps the dataset name, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest.
 
 `fdl tag 1.0.0` names the commit. Selecting that tag with `fdl publish` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
-
-## Catalog definition
-
-`fdl init city-catalog --catalog` creates a draft. Each `fdl add URL` records the release URL and the SHA-256 of the retrieved file in `resources`. The digest below is a placeholder.
-
-```json
-{
-  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
-  "profile": "data-package-catalog",
-  "name": "city-catalog",
-  "title": "City data",
-  "resources": [
-    {
-      "name": "population-1",
-      "profile": "data-package",
-      "format": "json",
-      "path": "https://data.example.org/population/versions/1.1.0/datapackage.json",
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-    }
-  ]
-}
-```
-
-- `$schema` selects [Data Package 2.0](https://datapackage.org/standard/data-package/). The initial `resources: []` is a draft. FDL sets `$schema` when you add the first release. A build requires at least one entry.
-- Following the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/), set `profile` to `data-package-catalog` at the root and `data-package` on each reference. FDL validates this combination separately.
-- `path` is the immutable HTTPS URL of a release’s `datapackage.json`. The `hash` covers that entire file. A mismatch fails the build.
-- Each resource `name` is a unique local alias. If `population-1` and `population-2` refer to distinct versions of `population`, the [DCAT 3 listing](/spec/catalog) groups them under that dataset. Conflicting URLs or digests for the same dataset name and version fail validation.
-
-To delist a release, remove its entry and rebuild. The hosted files and registry entry remain available.

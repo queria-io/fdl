@@ -8,7 +8,7 @@ A supplier offers a regional price survey. Visitors can try a public sample befo
 
 Build two independent datasets. Use a small set of approved records for the sample and keep the same column names, types and units as the full survey. Buyers can test their SQL on the sample.
 
-[Export the sample site](/guides/site) and [register the sample](/guides/registry). Inspect its tables, statistics, indexes and attachments for restricted content. Anyone who can fetch the site files can read the bundled data, including hidden columns.
+Inspect its tables, statistics, indexes and attachments for restricted content. [Export the sample site](/guides/site) and [publish the sample to a registry](/guides/registry). Anyone who can fetch the site files can read the bundled data, including hidden columns.
 
 ## Deliver the full survey
 

@@ -10,7 +10,7 @@ DuckDB owns SQL parsing, planning, execution and result formatting. The compatib
 
 ## Attachment lifetime
 
-1. Classify the source as a local release path, HTTPS descriptor or registry reference. Direct sources perform no registry lookup. For names, use the explicit registry origin or Queria. Do not import CLI settings or the current project lock implicitly. Reject a registry option on a direct source.
+1. Classify the source as a local release path, HTTPS descriptor or registry reference. Direct sources perform no registry lookup. For names, use the explicit registry origin or queria.io. Do not import CLI settings or the current project lock implicitly. Reject a registry option on a direct source.
 2. Resolve a name once using the [registry protocol](../docs/spec/registry.md). Check the returned identity and descriptor digest. Read the release through the shared FDL resolver. Never run build instructions or fall back to a different release. Keep registry credentials separate from storage credentials.
 3. Validate the descriptor and construct the alias, schema and table mapping before exposing the catalog. Reject collisions without altering existing attachments. Bind identifiers and locations as data. Never interpolate untrusted names or paths into executable SQL. Register only the selected release’s tables.
 4. Resolve each scan against its exact Iceberg metadata and verify its hash before use. Honor field IDs, schema changes and deletes. Fail on a missing pinned object or unsupported semantics. Never scan an entire directory of Parquet files as a substitute. Keep the alias read-only without restricting writes to unrelated DuckDB tables.

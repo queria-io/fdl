@@ -20,7 +20,7 @@ Update the affected pages and tests together in the same PR. Keep the English an
 | DuckLake and Iceberg | [Storage boundaries](../docs/concepts/storage.md) and [storage acceptance criteria](storage.md) | File reuse checks, delete conversion and rewrite cost |
 | Repository and Distribution | [Storage and publication](storage.md) | Backend support for conditional writes and garbage collection |
 | Dataset catalog | [FDL.js and Icebird](catalog.md) | Name resolution, access controls and exported-site validation |
-| Multi-dataset catalogs | [DCAT and registry sync](federation.md) | Source verification and polling policy |
+| Registry | [Publication and catalog harvesting](federation.md) | Upload transport, source verification and polling policy |
 | DuckDB extension | [Attachment and reads](duckdb.md) | Extension API, Rust bindings and distribution |
 | Dependencies | [Lockfile](../docs/spec/lock.md) and [registry](../docs/spec/registry.md) | Cache eviction and offline verification |
 

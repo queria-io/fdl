@@ -4,7 +4,7 @@ title: 設定
 
 ビルドの内容は [datapackage.json](/ja/reference/project) に記述し、レジストリは CLI で設定します。ローカルパスや目録の URL を直接指定する場合、レジストリの設定は不要です。
 
-[DuckDB 拡張](/ja/integrations/duckdb)は CLI の設定を読みません。既定の Queria 以外を使う場合は、接続時に `REGISTRY` を指定します。
+[DuckDB 拡張](/ja/integrations/duckdb)は CLI の設定を読みません。既定の queria.io 以外を使う場合は、接続時に `REGISTRY` を指定します。
 
 ## 接続先の決まり方
 
@@ -13,7 +13,7 @@ title: 設定
 1. コマンドの `--registry URL` オプション
 2. `@example` など、公開者名に完全一致するユーザー設定
 3. ユーザーが設定した既定のレジストリ
-4. 公式 CLI の初期設定である [Queria](/ja/integrations/queria)
+4. 公式 CLI の初期設定である [queria.io](/ja/integrations/queria)
 
 ```sh
 fdl config set registry https://registry.example.org

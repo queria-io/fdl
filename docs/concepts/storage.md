@@ -7,7 +7,8 @@ title: Builds and releases
 | Destination | Command | Contents |
 | --- | --- | --- |
 | Repository | `fdl push` | The current commit and its reachable history for collaborators |
-| Distribution | [`fdl publish`](/guides/share) | The tagged release and the files readers need |
+| Registry | [`fdl publish @HANDLE/NAME`](/guides/registry) | The tagged release and its catalog entry |
+| Storage | [`fdl publish PREFIX`](/guides/share) | The tagged release and the files readers need |
 
 ## Publish directly from a local project
 
@@ -27,7 +28,9 @@ fdl publish ../releases/coffee_shop --tag 1.0.0
 
 `fdl tag` names the commit. `fdl publish` writes the [release](/concepts/versioning) to `../releases/coffee_shop/versions/1.0.0/` with the tag as `version` in `datapackage.json`. Destination permissions determine who can read it.
 
-The last step updates `latest` to point to `versions/1.0.0/datapackage.json`. Use `--no-latest` when adding older releases to keep the current selection. [Registering the release by name](/guides/registry) is a separate step.
+The last step updates `latest` to point to `versions/1.0.0/datapackage.json`. Use `--no-latest` when adding older releases to keep the current selection.
+
+To share by name, [publish to a registry](/guides/registry) using `@example/coffee_shop` as the destination. The dataset appears in its catalog automatically.
 
 ## Build steps
 

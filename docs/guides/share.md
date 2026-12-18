@@ -20,7 +20,7 @@ fdl publish ../releases/places --tag 1.0.0
 
 `fdl tag` names the current commit. `fdl publish` transfers only the files needed for that commit and writes the release descriptor `datapackage.json` with `version` set to `1.0.0`. It skips script execution and leaves commit history behind. You can rebuild `dist/` while readers continue to use the saved release.
 
-After the release is complete, `fdl publish` writes `versions/1.0.0/datapackage.json` to `latest`. Use `--no-latest` when adding an older release. Set access permissions at the destination. [Registry registration](/guides/registry) is a separate step.
+After the release is complete, `fdl publish` writes `versions/1.0.0/datapackage.json` to `latest`. Use `--no-latest` when adding an older release. Set access permissions at the destination. To list the dataset in a catalog, [publish to a registry](/guides/registry) using its name.
 
 This example uses a standalone copy. Even on shared storage, [reuse a data file](/spec/storage) only if readers may access the entire file and its contents and retention are guaranteed.
 

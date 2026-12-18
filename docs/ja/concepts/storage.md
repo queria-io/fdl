@@ -7,7 +7,8 @@ title: ビルドとリリースの仕組み
 | 共有先 | コマンド | 共有するもの |
 | --- | --- | --- |
 | 開発用リポジトリ（Repository） | `fdl push` | 現在のコミットとそこからたどれる開発履歴 |
-| 配布先（Distribution） | [`fdl publish`](/ja/guides/share) | タグで選んだリリースと、その利用に必要なファイル |
+| レジストリ | [`fdl publish @HANDLE/NAME`](/ja/guides/registry) | タグで選んだリリースを配布し、カタログに掲載 |
+| ストレージ | [`fdl publish PREFIX`](/ja/guides/share) | タグで選んだリリースと、その利用に必要なファイル |
 
 ## ローカルから直接配布する
 
@@ -27,7 +28,9 @@ fdl publish ../releases/coffee_shop --tag 1.0.0
 
 `fdl tag` はコミットに名前を付けます。`fdl publish` は [リリース](/ja/concepts/versioning)を `../releases/coffee_shop/versions/1.0.0/` に書き出し、`datapackage.json` の `version` にタグ名を記録します。閲覧できる人は配布先の権限で決まります。
 
-最後に `latest` が `versions/1.0.0/datapackage.json` を指すように更新します。過去のリリースを追加するときは `--no-latest` で現在の参照を維持できます。[レジストリへの登録](/ja/guides/registry)は別の操作です。
+最後に `latest` が `versions/1.0.0/datapackage.json` を指すように更新します。過去のリリースを追加するときは `--no-latest` で現在の参照を維持できます。
+
+名前で共有する場合は、配布先に `@example/coffee_shop` を指定して[レジストリに公開](/ja/guides/registry)します。カタログにも自動で掲載されます。
 
 ## ビルドの流れ
 

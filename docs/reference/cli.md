@@ -42,10 +42,6 @@ An invalid dataset name or an existing `datapackage.json` stops initialization b
 
 With `"resources": []`, this is a working draft. Omit `$schema` until the first input resource is added. You can install dependencies and query them immediately. The generated [release](/spec/) must contain at least one table.
 
-### Catalog project
-
-`fdl init NAME --catalog` creates a directory for a [data catalog](/concepts/catalogs). Its `datapackage.json` starts with `"profile": "data-package-catalog"` and an empty `resources` array. This empty draft cannot be built. Adding the first release sets `$schema` for Data Package 2.0.
-
 ### Sample project
 
 `fdl init --example` creates [coffee_shop/](/getting-started) with four CSV tables, including the precomputed `data/sales.csv`, already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
@@ -56,15 +52,7 @@ With `"resources": []`, this is a working draft. Omit `$schema` until the first 
 
 Append the CSV or Parquet file to `resources` in `datapackage.json`. Repeat `--type` for each override. FDL writes explicit and inferred types to `schema.fields`. Duplicate table names fail. To change a source, edit its existing entry.
 
-`fdl add URL`
-
-In a catalog, supply the permanent HTTPS URL of a release’s `datapackage.json`. FDL assigns a unique local alias to each release and records it in `resources` with `profile` (`data-package`), `format` (`json`), `path` (URL) and `hash` (SHA-256 of the fetched file). Repeating an identical addition has no effect. A different URL or digest for the same dataset name and version fails.
-
 ## fdl build
-
-In a catalog, `fdl build` verifies the references and digests in `resources` and uses each release descriptor’s `name` and `version` to generate a [DCAT 3 listing](/spec/catalog). It saves a local commit and writes `dist/catalog.jsonld`.
-
-### Dataset builds
 
 `fdl build [--no-profile] [--no-index]`
 
@@ -131,17 +119,11 @@ Assign a [version name](/reference/project) to the selected commit, defaulting t
 
 Use `--commit` to inspect a saved [commit](/concepts/versioning). An unknown ID fails the command.
 
-In a catalog project, browse the datasets listed in the selected commit. The following SQL features apply to dataset projects.
-
 See the [dataset catalog](/reference/catalog) for available metadata and SQL restrictions.
 
 Start a local web server and print a loopback URL. Run read-only SQL in the browser against the selected commit (by default, the current commit) (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
 
 ## fdl export --site
-
-In a catalog, `fdl export --site` writes `site/index.html` and `site/catalog.jsonld` from the current commit. It requires no tag and does not copy tables, upload files or register releases.
-
-### Dataset export
 
 `fdl export --site [--tag VERSION] [--base-url URL]`
 
@@ -187,21 +169,23 @@ Fetch development history and fast-forward the local commit. Stop on unsaved cha
 
 ## fdl publish
 
+Publish a tagged commit. Omit `--tag` only when the current commit has exactly one tag.
+
+### Publish to a registry
+
+`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]`
+
+The default destination is [queria.io](/integrations/queria). You can [select another registry](/reference/configuration). Publishing requires authorization for `HANDLE`. The dataset name must match `NAME`.
+
+The CLI stages release files in storage managed by the registry. After validation, the registry [lists the release in its catalog](/guides/registry). Identical retries succeed. You cannot overwrite an existing version.
+
+### Distribute directly to storage
+
 `fdl publish PREFIX [--tag VERSION] [--no-latest]`
 
-[Distribute a release](/guides/share) from a tagged commit. Include the dataset name in `PREFIX`. Omit `--tag` only when the current commit has exactly one tag.
+Include the dataset name in the [distribution prefix](/guides/share). This does not list the release in a registry.
 
 Write the version in `PREFIX/versions/VERSION/datapackage.json` and update `PREFIX/latest` last. Use `--no-latest` to backfill an older version. Reject conflicting content at an existing version. Leave permissions and registry entries unchanged.
-
-## fdl registry publish
-
-`fdl registry publish @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
-
-Register a hosted release in a [registry](/guides/registry). Require publisher authorization and a matching dataset name and a valid `version` in the remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
-
-`fdl registry publish @HANDLE --from CATALOG_URL [--registry URL]`
-
-With only the publisher handle, register the HTTPS URL of a hosted `catalog.jsonld` and authorize periodic synchronization, including future additions. This requires a registry that supports catalog sync. Both forms default to [Queria](/integrations/queria) unless you [select another registry](/reference/configuration).
 
 ## fdl clone
 

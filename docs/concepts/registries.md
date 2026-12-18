@@ -2,22 +2,16 @@
 title: Registries
 ---
 
-A registry resolves a dataset name and version to a release descriptor. A publisher can host the files on a static site and [register the release](/guides/registry) without moving the data.
+A registry stores versioned datasets and serves each release as a [static database](/concepts/static-database). Publishing a dataset automatically lists it in that registry’s [catalog](/concepts/catalogs).
 
-## When do I need a registry?
+## Share a name and version
 
-A local path or an HTTPS descriptor URL works directly. To share a name instead, give readers the publisher handle, dataset name and version. For example, `@example/coffee_shop@1.0.0` identifies version `1.0.0` of the dataset published by `@example` in the selected registry.
+`@example/coffee_shop@1.0.0` identifies version `1.0.0` of `coffee_shop` from `@example`. The same reference selects the original release after the [publisher](/guides/registry) adds another version.
 
-The official CLI uses [Queria](/integrations/queria) by default. Use [`--registry`](/reference/configuration) to choose another compatible registry, such as a private registry. Identical names in different registries can refer to different publishers.
+The official CLI defaults to [queria.io](/integrations/queria). For a self-hosted FDL registry, [select the same registry](/reference/configuration) when publishing and installing. The same handle can identify different publishers across registries.
 
-## Registration and synchronization
+Installation records the publisher ID, version, descriptor URL and digest in the [lockfile](/spec/lock).
 
-`fdl publish` writes a release to storage. Use `fdl registry publish` to [register a release](/guides/registry) by name.
+## Distribute files directly
 
-Organizations can also register a [data catalog](/concepts/catalogs) URL with Queria to enable ongoing synchronization. This requires publisher authorization. Hosting a catalog alone never enables sync.
-
-## After installation
-
-The project [locks the release](/spec/lock), including its descriptor URL and digest. Switching registries does not change an existing selection. A registry entry cannot keep the underlying data available if the publisher deletes the files.
-
-To implement a registry, see the [registry protocol](/spec/registry).
+Readers can open a [release in a shared folder or object store](/guides/share) by path or URL. Direct distribution leaves registry catalogs unchanged.

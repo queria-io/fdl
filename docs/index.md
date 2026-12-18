@@ -11,6 +11,7 @@ Share the database itself so readers can query tables by name with SQL. You only
 - Use [CSV files](/guides/csv) or [generate data with scripts](/guides/scripts) and [document tables and columns](/guides/metadata).
 - Distribute related tables as [one dataset](/concepts/datasets) and reproduce an analysis with [the same version](/guides/dependencies).
 - Publish a [static site with a built-in viewer](/guides/site) or open the dataset directly in [DuckDB](/integrations/duckdb).
+- [Publish to a registry](/guides/registry) so readers can find the dataset in its catalog.
 
 ## Open the example in your browser
 

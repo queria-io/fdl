@@ -41,7 +41,7 @@ Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat 
 
 The export includes the viewer, [FDL.js and Icebird](/reference/catalog), and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
 
-To let other projects install the bundled dataset over HTTPS, set `--base-url` when exporting. [Register a published dataset by name](/guides/registry).
+To let other projects install the bundled dataset over HTTPS, set `--base-url` when exporting. You can also [publish the tagged dataset to a registry](/guides/registry).
 
 ## Reuse a published release
 

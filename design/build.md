@@ -4,7 +4,7 @@
 
 Scope: [project definition](../docs/reference/project.md), [build command](../docs/reference/cli.md#fdl-build), [release format](../docs/spec/index.md). This describes the target behavior for Rust. The acceptance cases below are pending automation.
 
-This flow applies to dataset projects. Route catalog descriptors to the [catalog build](federation.md) instead.
+Each project manages one dataset.
 
 ## Decision and rationale
 
@@ -22,7 +22,7 @@ Use a local DuckDB file for the DuckLake catalog. SQLite is not a default depend
 
 ## Build and individual commands
 
-`fdl run NAME` executes exactly one named command from the project root through the platform shell. Reject a missing or unknown name, duplicate JSON keys and empty commands before spawning a process. No implicit pre/post hooks. Scripts run with the user’s privileges. Review scripts before running or building a project. Never evaluate script declarations during catalog builds, clone, install, update, preview, publication or registry sync.
+`fdl run NAME` executes exactly one named command from the project root through the platform shell. Reject a missing or unknown name, duplicate JSON keys and empty commands before spawning a process. No implicit pre/post hooks. Scripts run with the user’s privileges. Review scripts before running or building a project. Never evaluate script declarations during clone, install, update, preview, publication or registry sync.
 
 `fdl build` holds one lock for the following steps. Invoke the runner directly without reentering the CLI. On failure preserve the previous commit and `dist/`. External side effects cannot be rolled back.
 
@@ -42,7 +42,7 @@ Use a local DuckDB file for the DuckLake catalog. SQLite is not a default depend
 
 - `fdl status` reports pending changes. `fdl diff [ID]` compares working state with a selected commit, defaulting to the latest. `fdl log` lists history. `fdl restore ID` refuses unsaved changes. Restore data, descriptions and artifacts into working state without overwriting source CSV, SQL, configuration, documentation files or history.
 - `fdl preview [--commit ID]` opens the specified commit, defaulting to the latest. `fdl tag VERSION [--commit ID]` names a commit using the same selection rule. Accept identical retries and reject reassignment.
-- [Repository and Distribution](storage.md) have separate permissions and references. `fdl push` synchronizes development history. `fdl publish PREFIX [--tag VERSION] [--no-latest]` creates a release from a local tag. [Registry enrollment](federation.md) is separate.
+- [Repository and Distribution](storage.md) have separate permissions and references. `fdl push` synchronizes development history. Publish a tagged commit to a [registry](federation.md) with `fdl publish @HANDLE/NAME` or to a storage location with `fdl publish PREFIX`.
 - `fdl export --site [--tag VERSION] [--base-url URL]` copies a validated release into a self-contained site. Like publish, it defaults to the sole tag on the current commit. Reject implicit selection with zero or multiple tags. The separate `--from URL` mode references an existing release without selecting a local tag.
 
 ## What crosses the boundary

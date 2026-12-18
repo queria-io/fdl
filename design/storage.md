@@ -11,7 +11,9 @@ A repository clone sets the default remote. If unset, remember the first explici
 - `fdl push [REMOTE]` pins the current commit, transfers missing ancestors and referenced objects, then advances the private remote reference conditionally. Never upload the live DuckLake catalog, credentials or uncommitted edits. Reject divergence. A review must identify a specific commit.
 - `fdl clone --repository REMOTE DIRECTORY` initializes a working copy from verified history. `fdl pull [REMOTE]` requires a clean workspace and a fast-forward. Validate before switching local state. A consumer's `fdl clone DESCRIPTOR DIRECTORY` installs a release in a new project without granting access to development history.
 
-## Release transaction
+## Direct distribution
+
+These steps apply to `fdl publish PREFIX [--tag VERSION] [--no-latest]`. [Registry publication](federation.md) follows the same rules for object reuse and reclamation.
 
 1. Resolve the local tag once. No remote repository is necessary. Record the observed generation of `PREFIX/latest` before publication, including absence. Persist that precondition with the target and operation identity across retries.
 2. Stage files from the selected commit only. Adjust paths and hashes, set the descriptor's `version` to the tag and verify the complete release. Do not run scripts. Write `PREFIX/versions/VERSION/datapackage.json` last within the version using create-only semantics. Accept an identical retry and reject conflicting bytes.

@@ -2,7 +2,7 @@
 title: Dataset catalog
 ---
 
-This viewer shows tables in a project. To list datasets from multiple projects, see [Data catalogs](/concepts/catalogs).
+This viewer shows tables in one dataset. To find published datasets, browse the [registry](/concepts/registries) catalog.
 
 The catalog is a browser interface to a saved commit or [dataset release](/spec/). It lets readers explore tables, inspect columns, run SQL and download data. A [registry](/concepts/registries) helps people find releases by name. The catalog can open a release without a registry.
 

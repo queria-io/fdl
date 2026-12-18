@@ -1,27 +1,23 @@
 ---
-title: Register a dataset by name
+title: Publish to a registry
 ---
 
-A [registry](/concepts/registries) lets readers use a name instead of a URL. You can skip registration if you only share files or URLs.
+[Publishing to a registry](/concepts/registries) makes a dataset searchable in its [catalog](/concepts/catalogs). Readers can install a specific version by name.
 
-## Check the published release
+## Publish the sample
 
-[Publish the release](/guides/share) at a permanent HTTPS URL. For a [static site](/guides/site), export with the final `--base-url` and use the descriptor under `dataset/`. Verify that a reader can open it without your credentials.
-
-## Register the URL
-
-Replace both example hosts and the handle below. Authenticate with a registry that grants you publishing rights for that handle. Run the command from `coffee_shop/`. The registry reads the version from the hosted `datapackage.json`.
+Start with the [coffee shop project](/getting-started) tagged `1.0.0`. Check the license and every table and file included in the release. Authenticate with publishing rights for your handle and replace `@example` below. The [default registry](/reference/configuration) is [queria.io](/integrations/queria).
 
 ```sh
-fdl registry publish @example/coffee_shop --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json --registry https://registry.example.org
+fdl publish @example/coffee_shop --tag 1.0.0
 ```
 
-This sends the release reference. The files stay on the data host. Retry an identical registration after a connection failure. If the URL or content changed, publish a new version.
+FDL stages the tagged release in registry storage. The registry checks `datapackage.json` and its files before listing the release. Development history stays separate. Retry with the same tag after a network error. Changes require a new version.
 
 ## Check from a separate project
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
+fdl install @example/coffee_shop@1.0.0 --as cafe
 fdl preview
 ```
 
@@ -31,27 +27,8 @@ Open the printed URL and run this query in the SQL editor. Stop the preview with
 SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 ```
 
-Check the URL and digest in [datapackage.lock](/spec/lock). The SQL alias remains `cafe` when you [update the dependency](/guides/dependencies). See [configuration](/reference/configuration) to reuse a registry or [Queria](/integrations/queria) for the default service.
+Check the URL and digest in [datapackage.lock](/spec/lock). The SQL alias remains `cafe` when you [update the dependency](/guides/dependencies).
 
-## Register a catalog of datasets
+## Use another registry
 
-Create a [catalog project](/concepts/catalogs) separately from the dataset projects. Add each release URL once. The catalog keeps the selection in `resources` in `datapackage.json`.
-
-```sh
-fdl init city-catalog --catalog
-cd city-catalog
-fdl add https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
-fdl add https://data.example.org/stores/versions/2.0.0/datapackage.json
-fdl build
-fdl preview
-```
-
-Check the listing in a browser and stop the preview with Ctrl+C. Run `fdl export --site` and deploy the contents of `site/` to `https://data.example.org/catalog/`. The [DCAT 3 catalog](/spec/catalog) is usable on its own.
-
-To register future releases automatically, submit the catalog URL to a registry that supports synchronization. This example uses [Queria](/integrations/queria) with the default settings.
-
-```sh
-fdl registry publish @example --from https://data.example.org/catalog/catalog.jsonld
-```
-
-For a new release, run `fdl add URL`, `fdl build` and `fdl export --site`, then deploy to the same URL. Removing an entry from the list does not revoke a registered version.
+Add `--registry https://registry.example.org` to both `fdl publish` and `fdl install`, replacing the example origin. [Publishing to a storage path](/guides/share) alone creates no registry entry.

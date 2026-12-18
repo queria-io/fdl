@@ -28,13 +28,15 @@ This layout is illustrative. Keep private history outside the public site root. 
 
 ## Finalizing a release
 
-1. `fdl publish` resolves one tag to a commit and records the initial state of `latest`. No remote repository is required.
+For registry publication, follow the [registry protocol](/spec/registry). The steps below apply to direct distribution to storage.
+
+1. `fdl publish PREFIX` resolves one tag to a commit and records the initial state of `latest`. No remote repository is required.
 2. Prepare [release files](/spec/) from that commit. Exclude history and working catalogs. Verify data, Iceberg metadata, profiles and other outputs before conditionally creating `versions/VERSION/datapackage.json` without overwriting an existing descriptor.
 3. Update `latest` last, only if its state still matches the initial state. It contains a single path relative to the distribution root, such as `versions/1.1.0/datapackage.json`. With `--no-latest` leave the pointer untouched.
 
 Only identical retries may reuse a version. If updating the pointer fails, the release remains available. A retry must never roll back another publisher’s update. Fail if the destination cannot enforce the required conditional writes.
 
-Resolve `latest` once per read session. Accept only the path shape above with a valid [version name](/reference/project). Registries, [catalogs](/spec/catalog) and lockfiles use immutable versioned URLs. `latest` reflects the publisher’s selection regardless of version ordering. Existing dependencies stay pinned.
+Resolve `latest` once per read session. Accept only the path shape above with a valid [version name](/reference/project). Registries, [catalogs](/concepts/catalogs) and lockfiles use immutable versioned URLs. `latest` reflects the publisher’s selection regardless of version ordering. Existing dependencies stay pinned.
 
 ## Reusing files
 

@@ -4,7 +4,7 @@ title: Configuration
 
 [datapackage.json](/reference/project) describes what to build. Registry selection is local to the CLI. It is never required for a local path or a direct descriptor URL.
 
-These settings apply to the CLI. The [DuckDB extension](/integrations/duckdb) does not read CLI settings. Use `REGISTRY` on attachment to select a service other than Queria.
+These settings apply to the CLI. The [DuckDB extension](/integrations/duckdb) does not read CLI settings. Use `REGISTRY` on attachment to select a service other than queria.io.
 
 ## Selecting a registry
 
@@ -13,7 +13,7 @@ For a named dataset, use the first applicable setting. A registry URL is an HTTP
 1. The command’s `--registry URL` option.
 2. A user setting for the exact handle, such as `@example`.
 3. The user’s default registry.
-4. The official CLI default, [Queria](/integrations/queria).
+4. The official CLI default, [queria.io](/integrations/queria).
 
 ```sh
 fdl config set registry https://registry.example.org

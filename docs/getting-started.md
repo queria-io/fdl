@@ -153,7 +153,7 @@ Before sharing the link, open the hosted site with the local preview stopped and
 
 ## Next steps
 
-- [Register a published dataset by name](/guides/registry)
+- [Publish the dataset to a registry](/guides/registry)
 - [Build a table from your own CSV](/guides/csv)
 - [Generate data with external tools](/guides/scripts)
 - [Use an existing dbt project](/integrations/dbt)

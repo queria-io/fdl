@@ -6,7 +6,7 @@ This specification defines a portable release. Readers start at `datapackage.jso
 
 Each published table uses Apache Iceberg with Parquet data files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
 
-This specification applies to a tagged commit distributed by `fdl publish` or `fdl export --site`. The tag supplies `version`. Local `dist/datapackage.json` omits `version`. [Repository sync](/spec/storage) preserves development history without creating an installable or registrable release.
+This specification applies to a tagged commit distributed by `fdl publish` or `fdl export --site`. The tag supplies `version`. Local `dist/datapackage.json` omits `version`. [Repository sync](/spec/storage) preserves development history without creating an installable release.
 
 Include only the profiles, sample rows and indexes saved in the selected commit. Adding them later requires a new commit and tag. Adapt destination-specific references and hashes while preserving the data and generated content.
 

@@ -39,7 +39,7 @@ ATTACH 'https://example.org/coffee_shop/1.0.0/dataset/datapackage.json'
 AS cafe (TYPE fdl);
 ```
 
-レポートを再現するには[レジストリのリリース](/ja/spec/registry)をバージョンまで指定します。拡張の既定の接続先は Queria です。別のサービスを使う場合は `REGISTRY` を指定します。
+レポートを再現するには[レジストリのリリース](/ja/spec/registry)をバージョンまで指定します。拡張の既定の接続先は queria.io です。別のサービスを使う場合は `REGISTRY` を指定します。
 
 ```sql
 ATTACH '@example/coffee_shop@1.0.0' AS cafe (TYPE fdl);

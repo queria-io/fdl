@@ -151,7 +151,7 @@ site/
 
 ## 次のステップ
 
-- [公開したデータセットをレジストリに登録する](/ja/guides/registry)
+- [データセットをレジストリに公開する](/ja/guides/registry)
 - [自分の CSV からテーブルを作る](/ja/guides/csv)
 - [外部ツールでデータを作る](/ja/guides/scripts)
 - [既存の dbt プロジェクトを使う](/ja/integrations/dbt)

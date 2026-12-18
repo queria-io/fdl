@@ -6,7 +6,7 @@ FDL turns data files into a static database. Give each table a name, build and t
 
 FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
 
-Each dataset project manages one dataset. A separate [catalog project](docs/concepts/catalogs.md) records release URLs in its own `datapackage.json`. Run `fdl init city-catalog --catalog`, enter that directory and use `fdl add URL` for each release. Then `fdl build` generates `dist/catalog.jsonld` in DCAT 3 format. Publishers can [register one release or enable catalog synchronization](docs/guides/registry.md) with Queria, the default registry.
+Each project manages one dataset. [Publish a tagged release](docs/guides/registry.md) with `fdl publish @example/coffee_shop --tag 1.0.0`. The registry stores the release and automatically lists it in its [catalog](docs/concepts/catalogs.md). The CLI defaults to [queria.io](docs/integrations/queria.md). You can also use a self-hosted FDL registry.
 
 In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). List the CSV or Parquet files in `resources`. If `fdl:scripts.build` is defined, `fdl build` runs that command once before importing, checking and committing the files. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. Publishing or exporting a tagged dataset writes that name as the release version.
 
@@ -73,7 +73,7 @@ To share development history with collaborators, use `fdl push` and `fdl pull` a
 
 Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
 
-A static site can also host the dataset for other FDL clients. [Publish it on your own host and optionally register its URL on Queria](docs/integrations/queria.md).
+You can also [host a single dataset on a static site](docs/guides/site.md). This does not publish it to a registry.
 
 ## Use a dataset
 

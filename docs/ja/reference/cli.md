@@ -42,10 +42,6 @@ fdl self update 1.2.0
 
 `"resources": []` の間は開発中の定義です。最初の入力リソースを追加するまで `$schema` を省略します。この状態でも依存先をインストールして検索できます。生成する[配布用の目録](/ja/spec/)にはテーブルが 1 件以上必要です。
 
-### カタログプロジェクト
-
-`fdl init NAME --catalog` は[データカタログ](/ja/concepts/catalogs)用のディレクトリを作ります。`datapackage.json` に `"profile": "data-package-catalog"` と空の `resources` を記録します。空の間は下書きです。最初のリリースを追加すると Data Package 2.0 の `$schema` が設定されます。掲載対象が 0 件のカタログはビルドできません。
-
 ### サンプルプロジェクト
 
 `fdl init --example` は [coffee_shop/](/ja/getting-started) を作ります。集計済みの `data/sales.csv` を含む CSV 4 件が登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
@@ -56,15 +52,7 @@ fdl self update 1.2.0
 
 `datapackage.json` の `resources` に CSV または Parquet ファイルを追加します。型を指定する列ごとに `--type` を繰り返します。指定した型と他の列の推論結果を `schema.fields` に記録します。テーブル名が重複すると失敗します。入力を変更するには既存の設定を編集します。
 
-`fdl add URL`
-
-カタログでは、配布用 `datapackage.json` の固定 HTTPS URL を指定します。FDL は `resources` にリリースごとの一意な別名、`profile`（`data-package`）、`format`（`json`）、`path`（URL）、`hash`（取得したファイルの SHA-256）を記録します。同じリリースを同じ内容で再度追加しても重複しません。データセット名とバージョンが同じで URL やハッシュが異なる場合は失敗します。
-
 ## fdl build
-
-カタログでは `fdl build` が `resources` の参照先とハッシュを検証し、各配布先の `name` と `version` から [DCAT 3 の一覧](/ja/spec/catalog)を生成します。結果をローカルにコミットし、`dist/catalog.jsonld` に出力します。
-
-### データセットのビルド
 
 `fdl build [--no-profile] [--no-index]`
 
@@ -131,17 +119,11 @@ fdl self update 1.2.0
 
 `--commit` で保存済みの[コミット](/ja/concepts/versioning)を指定できます。指定した ID が見つからない場合は停止します。
 
-カタログプロジェクトでは、選んだコミットに含まれるデータセットの一覧をブラウザーで確認できます。以下はデータセットプロジェクトの動作です。
-
 表示項目と SQL の制約は[データセットのカタログ](/ja/reference/catalog)を参照してください。
 
 ローカル Web サーバーを起動し、同じ端末から開ける URL を表示します。ブラウザーで指定したコミット（既定は現在のコミット）のテーブル（`schema.table`）とインストール済みの依存先（`alias.schema.table`）に対して読み取り専用の SQL を実行できます。依存先だけを読む場合はビルド不要です。Ctrl+C で停止します。DuckDB を使う場合は[拡張でリリースを直接開きます](/ja/integrations/duckdb)。
 
 ## fdl export --site
-
-カタログでは `fdl export --site` が現在のコミットから `site/index.html` と `site/catalog.jsonld` を生成します。タグは不要です。データのコピーやアップロード、登録は行いません。
-
-### データセットの出力
 
 `fdl export --site [--tag VERSION] [--base-url URL]`
 
@@ -187,21 +169,23 @@ fdl config unset KEY
 
 ## fdl publish
 
+タグを指定してコミットを配布します。`--tag` を省略できるのは、現在のコミットにタグが一つだけある場合です。
+
+### レジストリに公開する
+
+`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]`
+
+既定の公開先は [queria.io](/ja/integrations/queria) です。[公開先を変更](/ja/reference/configuration)することもできます。`HANDLE` の公開権限が必要です。`NAME` はデータセット名と一致させます。
+
+CLI は配布用ファイルをレジストリの管理下に転送します。レジストリが検証を終えると、[リリースがカタログに載ります](/ja/guides/registry)。同じ内容で再試行できます。既存のバージョンは上書きできません。
+
+### ストレージに直接配布する
+
 `fdl publish PREFIX [--tag VERSION] [--no-latest]`
 
-タグで選んだコミットから[リリースを配布](/ja/guides/share)します。`PREFIX` はデータセット名まで含む配布先です。`--tag` の省略時は現在のコミットにタグが一つだけあれば使い、それ以外は停止します。
+[配布先](/ja/guides/share)の `PREFIX` にはデータセット名まで含めます。レジストリのカタログには載りません。
 
 `PREFIX/versions/VERSION/datapackage.json` にバージョンを記録し、最後に `PREFIX/latest` を更新します。過去のバージョンを追加するときは `--no-latest` で更新を省きます。内容の異なる既存のリリースは上書きできません。アクセス権や登録情報は変更しません。
-
-## fdl registry publish
-
-`fdl registry publish @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
-
-配布先にあるリリースを [レジストリに登録](/ja/guides/registry)します。公開者の権限と、プロジェクトと配布先のデータセット名の一致、配布先の `version` が有効であることを確認します。検証した URL とハッシュを一括で登録します。同じ登録は再試行できます。登録済みのバージョンで URL やハッシュが異なる場合は失敗します。
-
-`fdl registry publish @HANDLE --from CATALOG_URL [--registry URL]`
-
-公開者名だけを指定すると、公開済みの `catalog.jsonld` の HTTPS URL を登録し、今後の追加分も含めて定期的な同期を許可します。同期に対応するレジストリで使えます。どちらの形式も[接続先の設定](/ja/reference/configuration)がなければ [Queria](/ja/integrations/queria) を使います。
 
 ## fdl clone
 

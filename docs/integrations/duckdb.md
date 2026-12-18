@@ -39,7 +39,7 @@ ATTACH 'https://example.org/coffee_shop/1.0.0/dataset/datapackage.json'
 AS cafe (TYPE fdl);
 ```
 
-For a reproducible report, specify an exact [registry release](/spec/registry). The extension uses Queria by default. Set `REGISTRY` explicitly for another service.
+For a reproducible report, specify an exact [registry release](/spec/registry). The extension uses queria.io by default. Set `REGISTRY` explicitly for another service.
 
 ```sql
 ATTACH '@example/coffee_shop@1.0.0' AS cafe (TYPE fdl);
