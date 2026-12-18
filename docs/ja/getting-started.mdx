@@ -4,8 +4,6 @@ title: Getting Started
 
 公開データセットをインストールして、ブラウザーで中身を確認します。次に、同じデータセットを CSV から作り、queria.io に公開して別のプロジェクトから使います。
 
-> このガイドは開発中の CLI 向けです。FDL 0.49.1 では `fdl install`、`fdl preview`、`fdl publish` は使えません。`@example/coffee_shop` は説明用の名前です。公開済みのサンプルがない場合は、[同梱の CSV からデータセットを作る](#同梱の-csv-からデータセットを作る)へ進んでください。
-
 ## FDL をインストールする
 
 <CodeGroup>
@@ -54,15 +52,13 @@ FDL を更新する
 
 ## 公開データセットをインストールする
 
-コーヒーショップの売上を分析するプロジェクト `report` を作ります。`@example/coffee_shop@1.0.0` は、[レジストリ](/ja/concepts/registries)に公開されたサンプルの名前とバージョンに置き換えてください。
+空のディレクトリで、[queria.io](/ja/integrations/queria) に公開されているコーヒーショップのサンプルをインストールします。
 
 ```sh
-fdl init report
-cd report
-fdl install @example/coffee_shop@1.0.0 --as cafe
+fdl install @example/coffee_shop
 ```
 
-`cafe` はこのプロジェクトで使う別名です。FDL は選んだバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。公開者が新しいバージョンを出しても、[依存先を更新](/ja/guides/dependencies)するまで `report` は同じデータを使います。
+FDL は使用するバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。新しいバージョンが公開されても、[依存先を更新](/ja/guides/dependencies)するまで同じデータを使えます。
 
 ## インストールしたテーブルを開く
 
@@ -70,12 +66,12 @@ fdl install @example/coffee_shop@1.0.0 --as cafe
 fdl preview
 ```
 
-表示された URL をブラウザーで開き、[カタログ](/ja/reference/catalog)で `cafe` の `main.sales` を選びます。商品ごとに 1 行あり、列名や型を確認できます。公開者が作成したテーブルをそのまま使えるので、`fdl build` は不要です。
+表示された URL をブラウザーで開き、[カタログ](/ja/reference/catalog)で `coffee_shop` の `main.sales` を選びます。商品ごとに 1 行あり、列名や型を確認できます。公開者が作成したテーブルをそのまま使えるので、`fdl build` は不要です。
 
-SQL エディターでは、テーブル名の先頭に `cafe.` を付けます。販売数（`units`）と売上（`revenue`、ドル単位）を売上順に表示してみましょう。
+SQL エディターでは、テーブル名の先頭に `coffee_shop.` を付けます。販売数（`units`）と売上（`revenue`、ドル単位）を売上順に表示してみましょう。
 
 ```sql
-SELECT product, units, revenue FROM cafe.main.sales ORDER BY revenue DESC
+SELECT product, units, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC
 ```
 
 ```text
@@ -88,7 +84,7 @@ Ctrl+C でプレビューを終了します。ここまでで、公開データ�
 
 ## 同梱の CSV からデータセットを作る
 
-ここからは公開者の作業です。`report/` にいる場合は `cd ..` で親ディレクトリに戻ります。
+今度は、同じデータセットを自分で作ります。`fdl init --example` でサンプルの CSV と設定を `coffee_shop/` に用意します。
 
 ```sh
 fdl init --example
@@ -182,16 +178,16 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://queria.io
 
 ```sh
 cd ..
-fdl init check_release
+mkdir check_release
 cd check_release
-fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://queria.io
+fdl install @example/coffee_shop@1.0.0 --registry https://queria.io
 fdl preview
 ```
 
-表示された URL を開き、`cafe` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
+表示された URL を開き、`coffee_shop` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
 
 ```sql
-SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
 Ctrl+C でプレビューを終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。

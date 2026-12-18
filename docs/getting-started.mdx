@@ -4,8 +4,6 @@ title: Getting Started
 
 Install a published dataset and explore it in your browser. Then build the same dataset from CSV files, publish it to queria.io and use it in another project.
 
-> This guide describes the CLI under development. FDL 0.49.1 does not support `fdl install`, `fdl preview` or `fdl publish`. `@example/coffee_shop` is a placeholder. If you don’t have a published sample, skip to [Build from the bundled CSV files](#build-from-the-bundled-csv-files).
-
 ## Install FDL
 
 <CodeGroup>
@@ -54,15 +52,13 @@ The official installer detects your OS and processor, downloads the matching bin
 
 ## Install a published dataset
 
-Create a project called `report` to analyze coffee shop sales. Replace `@example/coffee_shop@1.0.0` with the name and version of a copy of the sample published to the [registry](/concepts/registries).
+In an empty directory, install the coffee shop sample from [queria.io](/integrations/queria).
 
 ```sh
-fdl init report
-cd report
-fdl install @example/coffee_shop@1.0.0 --as cafe
+fdl install @example/coffee_shop
 ```
 
-`cafe` is the local alias. FDL records the version and location in [datapackage.lock](/spec/lock). When the publisher releases a new version, `report` keeps using the original until you [update the dependency](/guides/dependencies).
+FDL records the version and location in [datapackage.lock](/spec/lock). You keep using that version until you [update the dependency](/guides/dependencies).
 
 ## Open an installed table
 
@@ -70,12 +66,12 @@ fdl install @example/coffee_shop@1.0.0 --as cafe
 fdl preview
 ```
 
-Open the URL in your browser. In the [catalog](/reference/catalog), select `main.sales` under `cafe` to inspect the column names and types. Each row represents one product. The publisher already built the tables, so you can skip `fdl build`.
+Open the URL in your browser. In the [catalog](/reference/catalog), select `main.sales` under `coffee_shop` to inspect the column names and types. Each row represents one product. The publisher already built the tables, so you can skip `fdl build`.
 
-In the SQL editor, prefix the table name with `cafe.`.
+In the SQL editor, prefix the table name with `coffee_shop.`.
 
 ```sql
-SELECT product, units, revenue FROM cafe.main.sales ORDER BY revenue DESC
+SELECT product, units, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC
 ```
 
 `units` counts cups sold and `revenue` shows sales in dollars.
@@ -90,7 +86,7 @@ Press Ctrl+C to stop the preview. You can now use the published dataset in your 
 
 ## Build from the bundled CSV files
 
-The remaining steps are for publishers. If you are in `report/`, run `cd ..` to return to its parent directory.
+Now build the same dataset yourself. `fdl init --example` puts the sample CSV files and project settings in `coffee_shop/`.
 
 ```sh
 fdl init --example
@@ -184,16 +180,16 @@ Create a test project alongside `coffee_shop/`.
 
 ```sh
 cd ..
-fdl init check_release
+mkdir check_release
 cd check_release
-fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://queria.io
+fdl install @example/coffee_shop@1.0.0 --registry https://queria.io
 fdl preview
 ```
 
-Open the displayed URL and check that `cafe` contains four tables. Run this query in the SQL editor. You should see Latte followed by Espresso in descending revenue order.
+Open the displayed URL and check that `coffee_shop` contains four tables. Run this query in the SQL editor. You should see Latte followed by Espresso in descending revenue order.
 
 ```sql
-SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
 Stop the preview with Ctrl+C and run `cd ../coffee_shop` to return to your project.

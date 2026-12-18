@@ -251,7 +251,11 @@ Create a new project in a new directory named with a valid dataset name. Install
 
 ## fdl install
 
-`fdl install DESCRIPTOR --as ALIAS [--registry URL]`
+`fdl install DESCRIPTOR [--as ALIAS] [--registry URL]`
+
+You can install without running `fdl init`. Installation does not create `datapackage.json`. SQL uses the dataset name by default. To use a different name or resolve a collision, specify an unused alias with `--as`.
+
+On first install, `@HANDLE/NAME` selects the registry’s default version (`fdl:default`). If there is no default, specify `@HANDLE/NAME@VERSION`.
 
 Bind a local descriptor or HTTPS URL to an unused SQL alias. Verify the dependency graph and retain verified local files by digest under `.fdl/`. Record the selection in [datapackage.lock](/spec/lock).
 
