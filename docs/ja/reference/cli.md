@@ -267,7 +267,9 @@ fdl config unset KEY
 
 `fdl install DESCRIPTOR [--as ALIAS] [--registry URL]`
 
-`fdl init` を実行していないディレクトリでも使えます。`datapackage.json` は作成しません。SQL ではデータセット名を使います。別の名前を使う場合や名前が重複する場合は `--as` で未使用の別名を指定します。
+`fdl init` を実行していないディレクトリでも使えます。`datapackage.json` は作成しません。SQL で使う名前は、`--as` で別名を指定しない限りデータセット名です。
+
+別のデータセットがその名前を使っている場合は、`datapackage.lock` を変更せずにエラーを返します。[未使用の別名を `--as` で指定して再実行](/ja/guides/install#データセット名が重複したとき)してください。
 
 初回に `HANDLE/NAME` を指定すると、レジストリの既定のバージョン（`fdl:default`）を選びます。既定のバージョンがない場合は `HANDLE/NAME@VERSION` で指定してください。
 

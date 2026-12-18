@@ -40,3 +40,35 @@ SELECT * FROM cafe.main.sales
 ```
 
 FDL records the selected version and source in [datapackage.lock](/spec/lock). You keep that version until you [update the dependency](/guides/dependencies).
+
+## When dataset names collide
+
+Without `--as`, SQL uses the dataset name. These two datasets have different publishers but share the name `population`.
+
+```sh
+fdl install tokyo/population
+fdl install osaka/population
+```
+
+The second command fails with this message.
+
+```text
+Error: Dataset name 'population' is already in use by 'tokyo/population'.
+
+Use an alias to install both datasets:
+  fdl install osaka/population --as osaka_population
+```
+
+`datapackage.lock` stays unchanged. Retry with an unused alias for the Osaka dataset.
+
+```sh
+fdl install osaka/population --as osaka_population
+fdl duckdb --ui
+```
+
+The Tokyo dataset keeps its original name. If both datasets contain `main.population`, query them separately in DuckDB UI.
+
+```sql
+SELECT * FROM population.main.population;
+SELECT * FROM osaka_population.main.population;
+```

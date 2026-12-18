@@ -40,3 +40,35 @@ SELECT * FROM cafe.main.sales
 ```
 
 FDL は選んだバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。[依存先を更新](/ja/guides/dependencies)するまで同じバージョンを使えます。
+
+## データセット名が重複したとき
+
+`--as` を省略すると、SQL ではデータセット名を使います。例えば、次の 2 件は公開者が違っても、どちらも `population` になります。
+
+```sh
+fdl install tokyo/population
+fdl install osaka/population
+```
+
+2 件目の取得は次のエラーで止まります。
+
+```text
+Error: Dataset name 'population' is already in use by 'tokyo/population'.
+
+Use an alias to install both datasets:
+  fdl install osaka/population --as osaka_population
+```
+
+`datapackage.lock` は変わりません。大阪のデータセットに未使用の別名を付けて、もう一度実行します。
+
+```sh
+fdl install osaka/population --as osaka_population
+fdl duckdb --ui
+```
+
+東京のテーブルは引き続き `population` で参照できます。両方に `main.population` がある場合、次のように区別します。
+
+```sql
+SELECT * FROM population.main.population;
+SELECT * FROM osaka_population.main.population;
+```

@@ -13,6 +13,12 @@ Use the same FDL.js and Icebird stack in `fdl preview` and `fdl export --site`. 
 - FDL.js verifies releases, resolves names and restricts file access. Register installed dependencies only in local preview. Keep the same reader usable by independent apps.
 - Icebird reads Iceberg and executes SQL through public APIs. Use the same table bindings for browsing and SQL. Never substitute a page-local sort for a global sort.
 
+## Install-time name collisions
+
+The CLI checks the explicit `--as` value or, by default, the verified dataset name against `roots`. If another dependency owns the key, exit nonzero and emit the [install guide diagnostic](../docs/guides/install.md#when-dataset-names-collide) on stderr. Do not rewrite the lock or automatically assign an alias.
+
+Identify the conflicting name and existing source. If the handle cannot be verified, use the locked publisher ID and dataset name. Preserve the requested source, version selector and `--registry` in the retry example, with exactly one `--as`. Suggest a valid unused alias such as `osaka_population`. If none can be suggested, ask for an unused alias.
+
 ## Name resolution in FDL.js
 
 On first install, `fdl install example/coffee_shop` resolves the default release and records the verified dataset name `coffee_shop` in `datapackage.lock` under `roots`. An explicit `--as` overrides the name. On a collision with another dependency, leave the lock unchanged and suggest `--as`. Preview can open installed tables from the lock without a local commit.
@@ -50,5 +56,7 @@ The test JS bundle weighed 172,732 bytes gzipped. A separate DuckDB-Wasm EH meas
 | C10 | Exercise dotted literals, comments, column aliases, CTEs, unknown tables and unsupported functions | Only relation references change. Invalid bindings fail without engine fallback. |
 | C11 | In an empty directory run `fdl install example/coffee_shop`, `fdl preview` and `SELECT * FROM coffee_shop.main.sales` | Return two rows without initialization. Reject a different dataset with the same name. Accept it with `--as cafe` and preserve the original binding. |
 | C12 | In an empty directory run `fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json`, `fdl preview` and `SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC` | Return Latte then Espresso from version 1.0.0 without contacting a registry. |
+| C13 | Install `tokyo/population`, then `osaka/population`. | Exit nonzero. Stderr includes `population`, `tokyo/population` and `fdl install osaka/population --as osaka_population`. Lock bytes remain identical. |
+| C14 | Retry with `--as population`, then `--as osaka_population`. | The occupied alias fails as before. The unused alias succeeds. DuckDB and preview resolve `population` to Tokyo and `osaka_population` to Osaka. |
 
 These tests are pending. Verify relative paths, access controls and integrity on actual exported sites.

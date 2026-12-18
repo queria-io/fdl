@@ -13,6 +13,12 @@
 - FDL.js はリリースの検証、名前解決、アクセスできるファイルの制限を担当します。ローカルの依存先はプレビューだけで登録します。UI と別に、同じ読み取り機能をアプリからも使えるようにします。
 - Icebird は公開 API で Iceberg の表を読み、SQL を実行します。行の閲覧と SQL で同じ表の定義を使います。表全体の並べ替えを現在のページだけで代用してはいけません。
 
+## インストール時の名前の衝突
+
+CLI は `--as` の値、指定がなければ検証済みのデータセット名を `roots` のキーとして照合します。別の依存先がそのキーを使っていたら、終了コードを非ゼロにし、[取得ガイドのエラー例](../docs/ja/guides/install.md#データセット名が重複したとき)を標準エラーに出力します。ロックファイルは書き換えません。別名の自動割り当ても行いません。
+
+エラーには衝突した名前と既存の参照先を示します。公開者のハンドルを確認できない場合はロックに記録した公開者 ID とデータセット名を使います。再実行例には元の取得先、バージョン指定、`--registry` を維持し、`--as` を一つだけ指定します。`osaka_population` のように有効かつ未使用の別名を提案できない場合は、未使用の別名を指定するよう案内します。
+
 ## FDL.js の名前解決
 
 `fdl install example/coffee_shop` は初回に既定のリリースを解決し、検証済みのデータセット名 `coffee_shop` を `datapackage.lock` の `roots` に登録します。`--as` があれば指定した別名を使います。別の依存先と名前が衝突したらロックを変更せず、`--as` を案内します。`fdl preview` はローカルコミットがなくても、ロックだけでインストール済みのテーブルを開けます。
@@ -50,5 +56,7 @@ Chrome 159 と Icebird 0.10.8 のローカル試験では、サンプルと同�
 | C10 | 表名を含む文字列、コメント、列の別名、CTE、未知の表、未対応関数を試す | 表参照以外を書き換えず、不正な参照は失敗。別エンジンへの切り替えなし。 |
 | C11 | 空のディレクトリで `fdl install example/coffee_shop`、`fdl preview`、`SELECT * FROM coffee_shop.main.sales` を順に試す | 初期化なしで 2 行を取得。同名の別データセットは拒否し、`--as cafe` なら元の参照を保って追加できる。 |
 | C12 | 空のディレクトリで `fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json`、`fdl preview`、`SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC` を実行 | レジストリに接続せず、1.0.0 の Latte、Espresso の順で 2 行を取得。 |
+| C13 | `tokyo/population` の取得後、`osaka/population` を追加する。 | 非ゼロで終了。標準エラーに `population`、`tokyo/population`、`fdl install osaka/population --as osaka_population` を表示。ロックのバイト列は不変。 |
+| C14 | `--as population` で再試行し、次に `--as osaka_population` で再試行する。 | 前者は同じ衝突で失敗。後者は成功し、DuckDB とプレビューで `population` は東京、`osaka_population` は大阪を参照する。 |
 
 以上は未実施です。実際の配布物で相対パス、アクセス制御、完全性を検証します。
