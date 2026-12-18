@@ -54,9 +54,9 @@ Espresso      4       12
 
 `coffee_shop.main.sales` は「データセット名.スキーマ名.テーブル名」です。ターミナルで Ctrl+C を押すと DuckDB UI が終了します。
 
-## queria.io から名前でインストールする（任意）
+## レジストリからインストールする（任意）
 
-[queria.io](/ja/integrations/queria) に公開されたデータセットは、公開者名とデータセット名で指定できます。こちらも試す場合は、別の空のディレクトリで実行してください。
+FDL の既定の[レジストリ](/ja/concepts/registries)は [queria.io](/ja/integrations/queria) です。公開者名とデータセット名を `@example/coffee_shop` のように指定します。試す場合は、別の空のディレクトリで実行してください。
 
 ```sh
 fdl install @example/coffee_shop
@@ -138,7 +138,7 @@ Ctrl+C でプレビューを終了し、`coffee_shop/` で確認したコミッ�
 fdl tag 1.0.0
 ```
 
-タグは手元のコミットに付けた名前です。ここからは、名前でインストールしてもらう方法と、URL でカタログを共有する方法を選べます。
+タグを付けたデータセットは、レジストリに公開したり、カタログを URL で共有したりできます。
 
 ## queria.io に公開する
 

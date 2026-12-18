@@ -56,9 +56,9 @@ Espresso      4       12
 
 In `coffee_shop.main.sales`, the three parts are the dataset, schema and table. Press Ctrl+C in the terminal to stop DuckDB UI.
 
-## Install by name from queria.io (optional)
+## Install from a registry (optional)
 
-For datasets published on [queria.io](/integrations/queria), use the publisher handle and dataset name. To try this route too, run the command in a separate empty directory.
+FDL uses [queria.io](/integrations/queria) as its default [registry](/concepts/registries). Specify the publisher handle and dataset name together, as in `@example/coffee_shop`. To try this, run the command in a separate empty directory.
 
 ```sh
 fdl install @example/coffee_shop
@@ -140,7 +140,7 @@ Stop the preview with Ctrl+C. In `coffee_shop/`, [tag the commit](/concepts/vers
 fdl tag 1.0.0
 ```
 
-The tag names a local commit. You can now let others install the dataset by name or share a catalog by URL.
+Once you tag a commit, you can publish the dataset to a registry or share its catalog by URL.
 
 ## Publish to queria.io
 
