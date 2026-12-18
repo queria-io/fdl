@@ -6,11 +6,9 @@ sidebar:
 
 FDL (Frozen Data Lake) is a package manager for datasets. You can add a published dataset to a project by name and version, much like installing a library with npm.
 
-Suppose a map app and a research report both use a city’s population data. The app can pick up monthly updates while the report keeps the version used to calculate its published figures. Each project chooses when to update.
-
 FDL distributes datasets as [static databases](/concepts/static-database). Readers run SQL locally, so publishers don’t have to operate a query server.
 
-[How datasets get from publishers to projects](/concepts/standards)
+[Vision — Use datasets like libraries](/vision) · [How datasets get from publishers to projects](/concepts/standards)
 
 ## What you can do with FDL
 
