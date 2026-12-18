@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-まず、公開データセットを使って DuckDB でデータを分析します。次に、自分でデータセットを作り、ほかの人と共有します。
+FDL でデータセットを共有すると、受け取った人はすぐに SQL で分析できます。コーヒーショップのサンプル `coffee_shop` で、受け取る側と公開する側の両方を試してみましょう。
 
 ## FDL をインストールする
 
@@ -24,20 +24,22 @@ brew install queria-io/tap/fdl
 
 手動インストール、バージョンの確認、更新方法は [Installation](/ja/installation) をご覧ください。
 
-## 公開データセットを使う
+## 公開データを手元で分析する
 
-### データセットをインストールする
+`coffee_shop` には、商品ごとの販売数と売上をまとめた `main.sales` テーブルがあります。元の CSV を取り込んだり、集計し直したりせずに、このテーブルを DuckDB で開いてみましょう。
 
-コーヒーショップのサンプル `coffee_shop` を使います。取得先を選び、空のディレクトリでコマンドを実行します。
+### データセットを取得する
+
+空のディレクトリで次のコマンドを実行します。
 
 <CodeGroup>
 
-```sh URL
-fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
-```
-
 ```sh queria.io
 fdl install @example/coffee_shop
+```
+
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
 </CodeGroup>
@@ -62,9 +64,9 @@ Espresso      4       12
 
 `coffee_shop.main.sales` は「データセット名.スキーマ名.テーブル名」です。ターミナルで Ctrl+C を押すと DuckDB UI が終了します。
 
-## データセットを作って配布する
+## 自分のデータを共有する
 
-今度は `coffee_shop` を自分で作り、ほかの人が使えるように公開します。
+先ほどの `main.sales` を、今度は自分が公開してみましょう。サンプルの CSV から `coffee_shop` を作り、別のプロジェクトから同じ SQL で売上を確認します。
 
 ### プロジェクトを作成する
 
@@ -171,7 +173,7 @@ fdl duckdb --ui
 DuckDB UI で `coffee_shop` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
 
 ```sql
-SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
 ```
 
 Ctrl+C で DuckDB UI を終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。

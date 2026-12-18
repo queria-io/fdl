@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-First, analyze a published dataset in DuckDB. Then create and share a dataset of your own.
+When you share a dataset with FDL, others can query it directly with SQL. Try both sides of that exchange with the `coffee_shop` sample.
 
 ## Install FDL
 
@@ -24,20 +24,22 @@ brew install queria-io/tap/fdl
 
 See [Installation](/installation) for manual setup, version checks and updates.
 
-## Use a published dataset
+## Analyze published data locally
 
-### Install a dataset
+The `main.sales` table in `coffee_shop` contains units sold and revenue by product. You can open it directly in DuckDB without importing the original CSV files or repeating the calculations.
 
-Choose a source for the `coffee_shop` sample and run the command in an empty directory.
+### Get the dataset
+
+Run the following command in an empty directory.
 
 <CodeGroup>
 
-```sh URL
-fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
-```
-
 ```sh queria.io
 fdl install @example/coffee_shop
+```
+
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
 </CodeGroup>
@@ -64,9 +66,9 @@ Espresso      4       12
 
 In `coffee_shop.main.sales`, the three parts are the dataset, schema and table. Press Ctrl+C in the terminal to stop DuckDB UI.
 
-## Create and share a dataset
+## Share your own data
 
-Now create your own copy of `coffee_shop` and publish it for others to use.
+Now publish the `main.sales` table you just queried. Build `coffee_shop` from the sample CSV files, then run the same query from another project.
 
 ### Create a project
 
@@ -173,7 +175,7 @@ fdl duckdb --ui
 In DuckDB UI, check that `coffee_shop` contains four tables. Run this query in the SQL editor. You should see Latte followed by Espresso in descending revenue order.
 
 ```sql
-SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
 ```
 
 Stop DuckDB UI with Ctrl+C and run `cd ../coffee_shop` to return to your project.
