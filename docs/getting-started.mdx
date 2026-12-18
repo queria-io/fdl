@@ -24,15 +24,25 @@ brew install queria-io/tap/fdl
 
 See [Installation](/installation) for manual setup, version checks and updates.
 
-## Install a dataset from a URL
+## Install a dataset
 
-In an empty directory, install the coffee shop sample directly from the FDL site.
+In an empty directory, run either command to install `coffee_shop`.
 
-```sh
+<CodeGroup>
+
+```sh URL
 fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
-FDL records version `1.0.0` of `coffee_shop` and its URL in [datapackage.lock](/spec/lock). You keep using that version until you [update the dependency](/guides/dependencies).
+```sh Registry
+fdl install @example/coffee_shop
+```
+
+</CodeGroup>
+
+The URL points to version `1.0.0` on the FDL site. The [registry](/concepts/registries) command uses the publisher handle and dataset name to fetch the default version from [queria.io](/integrations/queria).
+
+FDL records the version and location in [datapackage.lock](/spec/lock). You keep using that version until you [update the dependency](/guides/dependencies).
 
 ## Explore sales in DuckDB
 
@@ -55,14 +65,6 @@ Espresso      4       12
 ```
 
 In `coffee_shop.main.sales`, the three parts are the dataset, schema and table. Press Ctrl+C in the terminal to stop DuckDB UI.
-
-## Install from a registry (optional)
-
-FDL uses [queria.io](/integrations/queria) as its default [registry](/concepts/registries). Specify the publisher handle and dataset name together, as in `@example/coffee_shop`. To try this, run the command in a separate empty directory.
-
-```sh
-fdl install @example/coffee_shop
-```
 
 ## Build from the bundled CSV files
 
