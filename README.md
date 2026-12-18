@@ -2,7 +2,7 @@
 
 FDL turns data files into a static database. Give each table a name, build and tag a dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
 
-[Getting started](docs/getting-started.md) · [日本語ドキュメント](docs/ja/index.md)
+[Getting started](docs/getting-started.mdx) · [日本語ドキュメント](docs/ja/index.md)
 
 FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
 
@@ -28,7 +28,7 @@ On Windows, run this command in PowerShell.
 irm https://fdl.queria.io/install.ps1 | iex
 ```
 
-Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Getting started](docs/getting-started.md).
+Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Getting started](docs/getting-started.mdx).
 
 ## Try the coffee shop example
 
@@ -39,7 +39,7 @@ fdl build
 fdl preview
 ```
 
-Stop the preview with Ctrl+C, then run `fdl tag 1.0.0` followed by `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.md) for the expected results.
+Stop the preview with Ctrl+C, then run `fdl tag 1.0.0` followed by `fdl export --site` to save the viewer and all four tables in `site/`. See [Getting started](docs/getting-started.mdx) for the expected results.
 
 ## Build a dataset
 

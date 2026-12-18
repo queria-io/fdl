@@ -8,31 +8,21 @@ title: Getting Started
 
 ## FDL をインストールする
 
-以下の方法から一つ選びます。公式インストーラーは OS と CPU に合う実行ファイルを取得し、チェックサムを検証してからユーザー専用のディレクトリに保存します。管理者権限は不要です。
+<CodeGroup>
 
-### macOS・Linux
-
-```sh
+```sh macOS・Linux
 curl -fsSL https://fdl.queria.io/install.sh | sh
 ```
 
-### Windows（PowerShell）
-
-```powershell
+```powershell Windows (PowerShell)
 irm https://fdl.queria.io/install.ps1 | iex
 ```
 
-### Homebrew
-
-```sh
+```sh Homebrew
 brew install queria-io/tap/fdl
 ```
 
-### 手動でインストールする
-
-[GitHub Releases](https://github.com/queria-io/fdl/releases/latest) から OS と CPU に合うアーカイブをダウンロードして展開します。`fdl`（Windows では `fdl.exe`）があるディレクトリを `PATH` に追加します。
-
-### インストールを確認する
+</CodeGroup>
 
 `PATH` を変更したらターミナルを開き直し、バージョンを確認します。
 
@@ -40,9 +30,27 @@ brew install queria-io/tap/fdl
 fdl --version
 ```
 
-バージョンが違う場合は、macOS・Linux では `command -v fdl`、Windows では `where.exe fdl` で実行ファイルの場所を確認します。
+<Accordion>
+  <AccordionItem title="手動インストール・更新・トラブルシューティング">
+
+手動でインストールする
+
+[GitHub Releases](https://github.com/queria-io/fdl/releases/latest) から OS と CPU に合うアーカイブをダウンロードして展開します。`fdl`（Windows では `fdl.exe`）があるディレクトリを `PATH` に追加します。
+
+FDL を更新する
 
 公式インストーラーで導入した FDL の更新には [`fdl self update`](/ja/reference/cli#fdl-self-update)、Homebrew の場合は `brew upgrade fdl` を使います。
+
+バージョンが違うとき
+
+バージョンが違う場合は、macOS・Linux では `command -v fdl`、Windows では `where.exe fdl` で実行ファイルの場所を確認します。
+
+公式インストーラーの仕組み
+
+公式インストーラーは OS と CPU に合う実行ファイルを取得し、チェックサムを検証してからユーザー専用のディレクトリに保存します。管理者権限は不要です。
+
+  </AccordionItem>
+</Accordion>
 
 ## 公開データセットをインストールする
 

@@ -8,31 +8,21 @@ Install a published dataset and explore it in your browser. Then build the same 
 
 ## Install FDL
 
-Choose one method. The official installer detects your OS and processor, downloads the matching binary and verifies its checksum before installing it in a user directory. It requires no administrator privileges.
+<CodeGroup>
 
-### macOS and Linux
-
-```sh
+```sh macOS and Linux
 curl -fsSL https://fdl.queria.io/install.sh | sh
 ```
 
-### Windows (PowerShell)
-
-```powershell
+```powershell Windows (PowerShell)
 irm https://fdl.queria.io/install.ps1 | iex
 ```
 
-### Homebrew
-
-```sh
+```sh Homebrew
 brew install queria-io/tap/fdl
 ```
 
-### Manual installation
-
-Download the archive for your OS and processor from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest). Extract it and add the directory containing `fdl` (`fdl.exe` on Windows) to your `PATH`.
-
-### Verify the installation
+</CodeGroup>
 
 Open a new terminal if you changed your `PATH`. Check that the terminal can find FDL.
 
@@ -40,9 +30,27 @@ Open a new terminal if you changed your `PATH`. Check that the terminal can find
 fdl --version
 ```
 
-If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `where.exe fdl` on Windows, to check which executable runs first.
+<Accordion>
+  <AccordionItem title="Manual installation, updates and troubleshooting">
+
+Manual installation
+
+Download the archive for your OS and processor from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest). Extract it and add the directory containing `fdl` (`fdl.exe` on Windows) to your `PATH`.
+
+Update FDL
 
 To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for an installer-managed copy or `brew upgrade fdl` for Homebrew.
+
+Unexpected version
+
+If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `where.exe fdl` on Windows, to check which executable runs first.
+
+How the official installer works
+
+The official installer detects your OS and processor, downloads the matching binary and verifies its checksum before installing it in a user directory. It requires no administrator privileges.
+
+  </AccordionItem>
+</Accordion>
 
 ## Install a published dataset
 

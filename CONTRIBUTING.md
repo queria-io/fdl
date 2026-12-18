@@ -6,7 +6,7 @@ See the [design index](design/README.md), [build acceptance cases](design/build.
 
 ## Build compatibility
 
-Every official backend must import declared CSV and Parquet files without requiring an external modeling tool or catalog server. Run the [sample project](docs/getting-started.md) offline. Compare types, descriptions, duplicate rows and query results across all four tables.
+Every official backend must import declared CSV and Parquet files without requiring an external modeling tool or catalog server. Run the [sample project](docs/getting-started.mdx) offline. Compare types, descriptions, duplicate rows and query results across all four tables.
 
 - Run a named [project script](docs/guides/scripts.md) directly and check that it creates no FDL commit. A full build must invoke the optional build command exactly once before validating and committing its outputs.
 - Fail the command, omit an output and supply an incompatible schema in separate trials. Check that each failure preserves the previous commit and distribution files.
