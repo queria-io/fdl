@@ -53,7 +53,7 @@ registry/
         └── tables/
 ```
 
-1. Deploy `../registry/` with your hosting tool or CI job. Upload the release files, then the version list, then the dataset list. Adding a version to an existing dataset leaves the root list unchanged. Keep withdrawn versions marked in the version list and preserve the link from the root.
+1. Deploy `../registry/` with your hosting tool or CI job. Upload release files, then the version list, then any parent catalogs, updating the root `datapackage.json` last. When adding or withdrawing a version, update each reference’s `hash` all the way to the root.
 2. Open `https://registry.example.org/example/coffee_shop/datapackage.json`. Check that `path` for `1.0.0` points to `versions/1.0.0/datapackage.json`.
 3. From a separate project, run the following command.
 

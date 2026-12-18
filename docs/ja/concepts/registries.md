@@ -19,7 +19,7 @@ title: レジストリ
 1. `/example/coffee_shop/datapackage.json` で `1.0.0` の配布先とハッシュを確認します。
 2. `versions/1.0.0/datapackage.json` を開き、テーブル名と Iceberg メタデータの場所を取得します。
 
-ルートの `/datapackage.json` はカタログの閲覧と Harvesting にだけ使います。新しいバージョンを公開しても、更新する一覧は `coffee_shop` のバージョン一覧だけです。
+ルートの `/datapackage.json` はカタログの閲覧と Harvesting にだけ使います。新しいバージョンを公開すると、FDL は `coffee_shop` のバージョン一覧を更新し、[カタログに新しいハッシュを記録](/ja/concepts/catalogs)します。
 
 ## 直接配布する場合
 

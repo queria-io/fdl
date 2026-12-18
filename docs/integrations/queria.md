@@ -24,8 +24,8 @@ fdl update cafe --from @example/coffee_shop@1.0.1
 
 queria.io periodically harvests metadata only from FDL-compatible registries approved by an administrator.
 
-1. Read the dataset list at `/datapackage.json`. Follow each `fdl:next` relative path on the same origin until all pages have been read.
-2. Check each dataset’s version list at its `path`, such as `example/coffee_shop/datapackage.json`. Do this on every pass because new versions leave the dataset list unchanged.
+1. On the first pass, follow every reference from `/datapackage.json`. The root normally links directly to each dataset’s version list. Nested catalogs are optional.
+2. Each `hash` contains the `sha256:` prefix and the SHA-256 digest of the referenced JSON’s exact bytes. On later passes, reuse a verified entry and its contents only if the resolved URL, identity and `hash` all match the verified values.
 3. Verify the release descriptor’s digest and references before indexing it. Treat a release as withdrawn only when `fdl:withdrawn` is `true`.
 
 Search results identify the source registry. Use its origin with `--registry` to install the release directly from the source. Harvesting indexes metadata only. See the [registry protocol](/spec/registry).

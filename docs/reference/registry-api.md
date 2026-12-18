@@ -6,7 +6,7 @@ Both queria.io and static registries use the Data Package 2.0 [Data Catalog reci
 
 ## GET /datapackage.json
 
-Use the root listing for browsing and harvesting. First publication creates this file. Each resource describes one dataset and has a unique local alias in `name`. Its `path` points to a mutable version listing, so the entry omits the digest and version.
+First publication creates the root listing for browsing and harvesting. Each resource normally points directly to a dataset’s version listing through `path`. Its `name` is a unique local alias.
 
 ```text
 GET /datapackage.json HTTP/1.1
@@ -23,6 +23,7 @@ Host: registry.example.org
       "profile": "data-package",
       "format": "json",
       "path": "example/coffee_shop/datapackage.json",
+      "hash": "sha256:1cd506d842c3e5c834dbe08503045aca3077910fa91edc80cf09e6b5a2a76abe",
       "fdl:handle": "example",
       "fdl:publisher": "https://registry.example.org/publishers/p42",
       "fdl:name": "coffee_shop"
@@ -31,7 +32,9 @@ Host: registry.example.org
 }
 ```
 
-An optional top-level `fdl:next` gives a same-origin relative path to the next page. Reject loops and duplicate entries across pages.
+Every reference requires a `hash`. Prefix the SHA-256 of the original JSON bytes with `sha256:`. The digest above covers the version listing below, including its final LF.
+
+Large listings can link to same-origin child catalogs. Each child reference contains only `name`, `profile` (`data-package`), `format` (`json`), `path` and `hash`. The absence of all three fields `fdl:handle`, `fdl:name` and `fdl:publisher` identifies a child catalog. Reject partial sets of these fields, cycles and duplicates.
 
 ## GET /HANDLE/NAME/datapackage.json
 
@@ -75,7 +78,9 @@ The optional fields `fdl:default` and `fdl:withdrawn` are booleans. An unversion
 
 ## Harvesting
 
-Read every page of the dataset listing from an administrator-approved FDL registry. Check each version listing even when the root has not changed. Adding or withdrawing a version preserves the dataset’s entry in the root.
+Start at the root of an administrator-approved FDL registry. On the first run, follow all references and verify their digests. On subsequent runs, read the root again. Reuse a verified entry and its descendants only when the same entry’s resolved URL, identity and digest all match the verified values. Fetch changed references again and reject updates with a digest mismatch.
+
+Each addition or withdrawal changes the version listing. The publisher updates the digest in each parent catalog in turn and publishes the root last.
 
 Match the publisher ID, name and handle across both listings. Verify the descriptor, table references and readability. Attribute search results to their source. Exclude harvested entries from your own listing.
 

@@ -191,7 +191,7 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example
 
 Start with an empty directory. For updates, restore the entire existing registry and allow only one writer at a time. FDL generates a permanent ID for each publisher on first use and retains it across updates.
 
-Deploy release files through CI or another tool, then publish the version listing at `HANDLE/NAME/datapackage.json`. Update the root dataset listing last, only when adding a new dataset.
+Deploy release files through CI or another tool, followed by the version listing at `HANDLE/NAME/datapackage.json`, any parent catalogs and the root last. Each addition or withdrawal requires updated digests all the way to the root.
 
 ### Distribute directly to storage
 

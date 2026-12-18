@@ -19,7 +19,7 @@ Installation records the publisher ID, version, descriptor URL and digest in the
 1. Read `/example/coffee_shop/datapackage.json` for the location and digest of `1.0.0`.
 2. Open `versions/1.0.0/datapackage.json` for table names and Iceberg metadata locations.
 
-The root `/datapackage.json` serves only catalog browsing and harvesting. Publishing another version updates only the `coffee_shop` version list and adds the new release files.
+The root `/datapackage.json` serves only catalog browsing and harvesting. When you publish a version, FDL updates the `coffee_shop` version list and [records its new hash in the catalog](/concepts/catalogs).
 
 ## Distribute files directly
 
