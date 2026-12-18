@@ -2,90 +2,91 @@
 title: Datasets
 ---
 
-Each dataset project manages one dataset. A [data catalog](/concepts/catalogs) lists releases from multiple projects.
+A dataset groups related tables and their descriptions under one name. In [Getting Started](/getting-started), installing `coffee_shop` gives you four tables for customers, products, orders and sales. Each row in `main.sales` represents one product.
 
-A dataset groups related tables and their descriptions under one name. For example, `coffee_shop` contains customers, products, orders and sales. Install the dataset once to query all four tables with SQL.
-
-A commit records a dataset under a unique ID. A [tag](/concepts/versioning) gives that commit a name such as `1.0.0`.
-
-## Data Package and datapackage.json
-
-[Data Package 2.0](https://datapackage.org/standard/data-package/) defines how to describe a dataset. FDL uses this standard to record the dataset name and list of tables in `datapackage.json`.
-
-For example, the release descriptor for `coffee_shop` tells you where to find the sales table, `main.sales`, and which columns it contains.
-
-- [Data Resource](https://datapackage.org/standard/data-resource/) describes one entry in `resources`. In the release descriptor, find the entry named `main.sales` and follow its `path` to the Iceberg metadata for that table.
-- [Table Schema](https://datapackage.org/standard/table-schema/) describes columns and constraints. The `schema.fields` array lists the names and types of `product`, `units`, and `revenue`.
-
-The [project descriptor](/reference/project) uses the same standard. For CSV input, [Table Dialect](https://datapackage.org/standard/table-dialect/) describes settings such as the delimiter. Readers of the built table need no CSV settings.
+Each project manages one dataset. When you publish a release to a [registry](/concepts/registries), it appears in that registry’s [catalog](/concepts/catalogs).
 
 ## Which datapackage.json do I edit?
 
-Edit the file at the project root. `fdl build` reads it and generates a descriptor for the completed tables. You only maintain one definition.
+Edit only the [project file](/reference/project) at the project root. FDL uses [Data Package 2.0](https://datapackage.org/standard/data-package/) to describe the dataset at each stage.
 
-| | [Project](/reference/project) | Build output |
+| Stage | What the file describes | `version` |
 | --- | --- | --- |
-| File | `datapackage.json` | `dist/datapackage.json` |
-| Purpose | How to build the tables | How to open the finished tables |
-| `resources` in the sample | Four CSV inputs | Four Iceberg tables |
-| `main.sales` | `data/sales.csv` | Iceberg metadata |
-| Storage | Keep the definition and sources in Git | FDL saves a commit |
+| Project | `datapackage.json` lists the input files and columns. | Omit it |
+| Build | `dist/datapackage.json` points to the Iceberg tables in the latest local commit. | Absent |
+| Release | The distributed `datapackage.json` points to the tables in the tagged commit. | Tag name |
 
-`dist/datapackage.json` omits `version`. Give the commit a name with `fdl tag 1.0.0`. Running `fdl publish ../releases/coffee_shop --tag 1.0.0` or `fdl export --site --tag 1.0.0` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
+[`fdl build`](/concepts/storage) saves a local commit. [`fdl tag 1.0.0`](/concepts/versioning) names that commit. FDL writes `"version": "1.0.0"` to the release descriptor when you run `fdl publish` or `fdl export --site` with that tag.
 
-### Project file `datapackage.json`
+## The same table before and after publishing
 
-The `coffee_shop` example in [Create a dataset](/guides/create) lists four CSV files in `resources`. Here is the entry for `main.sales`.
+Each entry in `resources` describes a table ([Data Resource](https://datapackage.org/standard/data-resource/)). Its `schema.fields` lists the columns and their types ([Table Schema](https://datapackage.org/standard/table-schema/)). Both examples show only `main.sales` out of the four tables.
+
+### Project file
+
+In [Create a dataset](/guides/create), `data/sales.csv` already contains the totals for each product. Set `path` relative to the project file.
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
   "resources": [
     {
       "name": "main.sales",
       "type": "table",
       "format": "csv",
       "path": "data/sales.csv",
-      "schema": {"fields": [
-        {"name": "product", "type": "string"},
-        {"name": "units", "type": "integer"},
-        {"name": "revenue", "type": "integer"}
-      ]}
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
     }
   ]
 }
 ```
 
-### Build output `dist/datapackage.json`
+### Release file
 
-The same entry in the build output looks like this. The hash is illustrative.
+In the [sample release](/examples/coffee_shop/1.0.0/datapackage.json), the table name and columns stay the same. The `path` now points to an Iceberg metadata file. Both `hash` and `bytes` refer to that file.
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "version": "1.0.0",
   "resources": [
     {
       "name": "main.sales",
       "type": "table",
       "format": "iceberg",
       "path": "tables/main/sales/metadata/00001.metadata.json",
-      "schema": {"fields": [
-        {"name": "product", "type": "string"},
-        {"name": "units", "type": "integer"},
-        {"name": "revenue", "type": "integer"}
-      ]},
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
     }
   ]
 }
 ```
 
-The column names and types match the project definition. The `path` now points to the Iceberg metadata for the finished table.
+The [release](/spec/) omits CSV settings such as the [delimiter](https://datapackage.org/standard/table-dialect/) and any `fdl:scripts` commands.
 
 ## Table names in SQL
 
-The original project calls the sales table `main.sales`. After you [install the dataset](/guides/dependencies) in another project, prefix the table name with `coffee_shop`.
+After `fdl install example/coffee_shop`, prefix `main.sales` with the dataset name.
 
 ```sql
 SELECT * FROM coffee_shop.main.sales
 ```
 
-When you [combine datasets](/guides/join) with the same name, install one with `--as cafe`. Its sales table is then available as `cafe.main.sales`.
+If you [install with an alias](/guides/install) such as `--as cafe`, use `cafe.main.sales`. The alias and selected version are recorded in your project’s [datapackage.lock](/spec/lock). The release still calls the table `main.sales`.

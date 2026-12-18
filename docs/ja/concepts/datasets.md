@@ -2,93 +2,91 @@
 title: データセット
 ---
 
-データセットごとに独立したプロジェクトを作ります。複数のプロジェクトのリリースは[データカタログ](/ja/concepts/catalogs)にまとめて掲載できます。
+データセットは、関連するテーブルとその説明を一つの名前にまとめたものです。[Getting Started](/ja/getting-started) で取得した `coffee_shop` には、顧客、商品、注文、売上の 4 つのテーブルがあります。売上テーブル `main.sales` の 1 行は、1 商品の販売数と売上を表します。
 
-データセットは、関連するテーブルとその説明を一つの名前で管理・配布する単位です。[データセットを作成する](/ja/guides/create) の `coffee_shop` には、顧客、商品、注文、売上の 4 つのテーブルがあります。
+一つのプロジェクトで一つのデータセットを管理します。[レジストリ](/ja/concepts/registries)に公開すると、そのレジストリの[カタログ](/ja/concepts/catalogs)に掲載されます。
 
-- テーブルは、行と列で構成されるデータのまとまりです。売上テーブル `main.sales` には商品ごとに 1 行あります。
-- データは、商品名 `Latte` や販売数 `3` など、テーブルに記録する値です。
-- コミットは、データセットの状態を ID 付きで保存したものです。
-- [タグ](/ja/concepts/versioning)は、コミットに付けた名前です。例えば `1.0.0` です。
+## どの datapackage.json を編集する？
 
-## Data Package と datapackage.json
+編集するのはプロジェクト直下の[開発用ファイル](/ja/reference/project)だけです。FDL は開発から配布まで、[Data Package 2.0](https://datapackage.org/standard/data-package/) に沿ってデータセットの内容を記述します。
 
-FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に沿って、データセット名やテーブルの一覧を `datapackage.json` に記録します。
-
-配布用の `datapackage.json` で売上テーブル `main.sales` の保存場所と列の型を確認できます。
-
-- `resources` の各項目（[Data Resource](https://datapackage.org/standard/data-resource/)）が一つのテーブルに対応します。`name` が `main.sales` の項目を探すと、`path` に Iceberg メタデータの場所が書かれています。
-- `schema`（[Table Schema](https://datapackage.org/standard/table-schema/)）は列と制約を定義します。`schema.fields` で `product`、`units`、`revenue` の型を確認できます。
-
-[開発用のファイル](/ja/reference/project)では、[Table Dialect](https://datapackage.org/standard/table-dialect/) で入力 CSV の区切り文字なども指定できます。この設定はビルド時にだけ使います。
-
-## どちらの datapackage.json を編集する？
-
-プロジェクト直下の `datapackage.json` を編集します。`fdl build` がこの定義からビルド結果の `dist/datapackage.json` を生成します。
-
-| 項目 | [開発用](/ja/reference/project) | ビルド結果 |
+| 段階 | ファイルの内容 | `version` |
 | --- | --- | --- |
-| 場所 | `datapackage.json` | `dist/datapackage.json` |
-| 役割 | テーブルをどう作るか | 完成したテーブルをどう開くか |
-| サンプルの `resources` | 入力の CSV 4 件 | 完成した Iceberg のテーブル 4 件 |
-| 売上テーブル `main.sales` | `data/sales.csv` | Iceberg メタデータ |
-| 保存方法 | 定義とソースを Git で管理 | FDL がコミットとして保存 |
+| 開発用 | `datapackage.json` に入力ファイルと列を指定します。 | 省略 |
+| ビルド結果 | `dist/datapackage.json` は直近のコミットの Iceberg テーブルを指します。 | なし |
+| 配布用 | 配布先の `datapackage.json` はタグで選んだコミットのテーブルを指します。 | タグ名 |
 
-`dist/datapackage.json` に `version` は入りません。`fdl tag 1.0.0` でコミットに名前を付け、`fdl publish ../releases/coffee_shop --tag 1.0.0` または `fdl export --site --tag 1.0.0` を実行すると、[配布用のファイル](/ja/spec/)に `"version": "1.0.0"` が入ります。
+[`fdl build`](/ja/concepts/storage) で手元にコミットを保存し、[`fdl tag 1.0.0`](/ja/concepts/versioning) でそのコミットに名前を付けます。このタグを指定して `fdl publish` または `fdl export --site` を実行すると、配布用ファイルに `"version": "1.0.0"` が入ります。
 
-### 開発用の `datapackage.json`
+## 開発用と配布用の例
 
-`coffee_shop` の `resources` には顧客、商品、注文、売上の CSV を指定します。以下は売上テーブルの抜粋です。
+`resources` の各項目（[Data Resource](https://datapackage.org/standard/data-resource/)）が一つのテーブルに対応し、`schema.fields`（[Table Schema](https://datapackage.org/standard/table-schema/)）に列名と型が並びます。どちらの例も、4 つのテーブルのうち `main.sales` だけを抜粋しています。
+
+### 開発用
+
+[データセットを作成する](/ja/guides/create)で使う `data/sales.csv` には、商品ごとの集計結果が入っています。`path` には開発用ファイルからの相対パスを指定します。
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
   "resources": [
     {
       "name": "main.sales",
       "type": "table",
       "format": "csv",
       "path": "data/sales.csv",
-      "schema": {"fields": [
-        {"name": "product", "type": "string"},
-        {"name": "units", "type": "integer"},
-        {"name": "revenue", "type": "integer"}
-      ]}
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
     }
   ]
 }
 ```
 
-### ビルド後の `dist/datapackage.json`
+### 配布用
 
-ビルド後の `resources` から同じテーブルを抜粋します。`hash` は例示用です。
+[サンプルの配布用ファイル](/examples/coffee_shop/1.0.0/datapackage.json)でもテーブル名と列は同じです。`path` は Iceberg メタデータのファイルを指します。`hash` と `bytes` はこのファイルのハッシュとバイト数です。
 
 ```json
 {
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "version": "1.0.0",
   "resources": [
     {
       "name": "main.sales",
       "type": "table",
       "format": "iceberg",
       "path": "tables/main/sales/metadata/00001.metadata.json",
-      "schema": {"fields": [
-        {"name": "product", "type": "string"},
-        {"name": "units", "type": "integer"},
-        {"name": "revenue", "type": "integer"}
-      ]},
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
     }
   ]
 }
 ```
 
-列名と型は開発用と同じです。`path` はビルド済みのテーブルの Iceberg メタデータを指します。
+CSV の[区切り文字などの設定](https://datapackage.org/standard/table-dialect/)や `fdl:scripts` のコマンドは[配布用ファイル](/ja/spec/)に含まれません。
 
 ## SQL でのテーブル名
 
-作成元では売上テーブルを `main.sales` と書きます。別のプロジェクトに[インストール](/ja/guides/dependencies)すると、先頭にデータセット名 `coffee_shop` を付けて参照できます。
+`fdl install example/coffee_shop` で取得すると、`main.sales` の先頭にデータセット名を付けて参照できます。
 
 ```sql
 SELECT * FROM coffee_shop.main.sales
 ```
 
-同名のデータセットを[組み合わせる](/ja/guides/join)場合は、片方のインストール時に `--as cafe` を指定します。そのテーブルは `cafe.main.sales` で参照できます。
+[`--as cafe` で別名を付けた場合](/ja/guides/install)は、`cafe.main.sales` と書きます。別名と取得したバージョンは手元の [datapackage.lock](/ja/spec/lock) に記録されます。配布用ファイルのテーブル名は `main.sales` のままです。
