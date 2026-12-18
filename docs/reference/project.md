@@ -105,7 +105,7 @@ To share an installed registry dependency, declare its SQL alias and exact refer
 ```json
 {
   "fdl:dependencies": {
-    "products": "@example/products@1.0.0"
+    "products": "example/products@1.0.0"
   }
 }
 ```

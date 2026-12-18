@@ -8,7 +8,7 @@ Publishers group related tables into a [dataset](/concepts/datasets) and publish
 
 ![A city publishes population data to a registry. A map app uses version 1.1.0 while a research report keeps 1.0.0.](/architecture.svg)
 
-The city [builds the dataset](/concepts/storage) and [tags the commit](/concepts/versioning) as `1.1.0`. Once the city publishes it to a [registry](/concepts/registries), readers can request `@city/population@1.1.0`.
+The city [builds the dataset](/concepts/storage) and [tags the commit](/concepts/versioning) as `1.1.0`. Once the city publishes it to a [registry](/concepts/registries), readers can request `city/population@1.1.0`.
 
 [Updating the dependency](/guides/dependencies) in the map app leaves the report’s `datapackage.lock` pinned to `1.0.0`. Both projects can query the data without connecting to the city’s development database.
 

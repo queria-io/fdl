@@ -6,10 +6,10 @@ title: レジストリに公開する
 
 ## サンプルを公開する
 
-[データセットを公開する](/ja/guides/publish) で `1.0.0` のタグを付けた `coffee_shop/` を使います。配布するテーブル、ファイル、ライセンスを確認します。公開権限のあるアカウントで認証し、`@example` を自分の公開者名に置き換えてください。[既定のレジストリ](/ja/reference/configuration)は [queria.io](/ja/integrations/queria) です。
+[データセットを公開する](/ja/guides/publish) で `1.0.0` のタグを付けた `coffee_shop/` を使います。配布するテーブル、ファイル、ライセンスを確認します。公開権限のあるアカウントで認証し、`example` を自分の公開者名に置き換えてください。[既定のレジストリ](/ja/reference/configuration)は [queria.io](/ja/integrations/queria) です。
 
 ```sh
-fdl publish @example/coffee_shop --tag 1.0.0
+fdl publish example/coffee_shop --tag 1.0.0
 ```
 
 FDL はタグを付けたリリースだけを送ります。レジストリはファイルを検証し、掲載情報とリリースへの固定参照を専用のリポジトリにコミットします。
@@ -20,7 +20,7 @@ FDL はタグを付けたリリースだけを送ります。レジストリは�
 ## 別のプロジェクトから確認する
 
 ```sh
-fdl install @example/coffee_shop@1.0.0
+fdl install example/coffee_shop@1.0.0
 fdl preview
 ```
 
@@ -68,7 +68,7 @@ fdl branch coffee-1
 
 ```sh
 cd ../coffee_shop
-fdl publish @example/coffee_shop --tag 1.0.0 --repository ../registry
+fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry
 ```
 
 `coffee-1` に手元でコミットした段階では、まだ配信されません。運営者の手順に沿って、提案されたコミットのファイルとライセンスを確認します。FDL に承認コマンドはありません。
@@ -112,7 +112,7 @@ public/
 3. 別のプロジェクトで次のコマンドを実行します。
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --registry https://registry.example.org
+fdl install example/coffee_shop@1.0.0 --registry https://registry.example.org
 ```
 
 名前でインストールすると、FDL はバージョン一覧を直接開きます。公開者 ID、公開停止の有無、ハッシュを確認し、指定したリリースの `datapackage.json` を取得してハッシュを照合します。固定 URL やロックファイルからリリースを読むときは、どちらの一覧も不要です。

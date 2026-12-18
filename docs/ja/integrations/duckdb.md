@@ -41,19 +41,21 @@ AS cafe (TYPE fdl);
 
 レポートを再現するには[レジストリのリリース](/ja/spec/registry)をバージョンまで指定します。拡張の既定の接続先は queria.io です。別のサービスを使う場合は `REGISTRY` を指定します。
 
+`example/coffee_shop@1.0.0` はレジストリの識別子です。ローカルの相対パスは `./` または `../` で始めます。SQL では `AS` で付けた別名を使います。
+
 ```sql
-ATTACH '@example/coffee_shop@1.0.0' AS cafe (TYPE fdl);
+ATTACH 'example/coffee_shop@1.0.0' AS cafe (TYPE fdl);
 ```
 
 ```sql
-ATTACH '@example/coffee_shop@1.0.0' AS cafe
+ATTACH 'example/coffee_shop@1.0.0' AS cafe
 (TYPE fdl, REGISTRY 'https://registry.example.org');
 ```
 
 レジストリに既定のリリースがあれば、バージョンを省略できます。なければ指定が必要です。接続を解除するまでリリースは変わりません。
 
 ```sql
-ATTACH '@example/coffee_shop' AS cafe (TYPE fdl);
+ATTACH 'example/coffee_shop' AS cafe (TYPE fdl);
 ```
 
 ## 接続とインストールの違い

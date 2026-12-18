@@ -8,7 +8,7 @@ A city publishes a directory of public libraries every month. Residents can brow
 
 1. [Import the CSV](/guides/csv) as `main.libraries`. Store branch IDs as strings to preserve leading zeros.
 2. [Document the columns](/guides/metadata). State what counts as a branch, the survey date, the source and the reuse license.
-3. [Publish to a registry](/guides/registry) as `@city/libraries`. Share the link to the catalog entry.
+3. [Publish to a registry](/guides/registry) as `city/libraries`. Share the link to the catalog entry.
 
 ## Check the published data
 
@@ -25,4 +25,4 @@ For a correction, publish a new version. Keep the original files available so re
 
 ## Listing the city’s datasets together
 
-Keep population figures in a separate project. Publish `@city/population` to the same registry. Both datasets appear in the [city catalog](/concepts/catalogs) automatically.
+Keep population figures in a separate project. Publish `city/population` to the same registry. Both datasets appear in the [city catalog](/concepts/catalogs) automatically.

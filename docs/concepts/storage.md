@@ -7,7 +7,7 @@ title: Builds and releases
 | Destination | Command | Contents |
 | --- | --- | --- |
 | Repository | `fdl push` | The current commit and its reachable history for collaborators |
-| Registry | [`fdl publish @HANDLE/NAME`](/guides/registry) | The tagged release and a proposed catalog change |
+| Registry | [`fdl publish HANDLE/NAME`](/guides/registry) | The tagged release and a proposed catalog change |
 | Storage | [`fdl publish PREFIX`](/guides/share) | The tagged release and the files readers need |
 
 ## Publish directly from a local project
@@ -30,7 +30,7 @@ fdl publish ../releases/coffee_shop --tag 1.0.0
 
 The last step updates `latest` to point to `versions/1.0.0/datapackage.json`. Use `--no-latest` when adding older releases to keep the current selection.
 
-To share by name, [publish to a registry](/guides/registry) using `@example/coffee_shop` as the destination. If review is required, wait for [approval and deployment](/concepts/registries).
+To share by name, [publish to a registry](/guides/registry) using `example/coffee_shop` as the destination. If review is required, wait for [approval and deployment](/concepts/registries).
 
 ## Build steps
 

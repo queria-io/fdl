@@ -41,19 +41,21 @@ AS cafe (TYPE fdl);
 
 For a reproducible report, specify an exact [registry release](/spec/registry). The extension uses queria.io by default. Set `REGISTRY` explicitly for another service.
 
+`example/coffee_shop@1.0.0` is a registry identifier. Start local relative paths with `./` or `../`. Use the alias from `AS` in SQL.
+
 ```sql
-ATTACH '@example/coffee_shop@1.0.0' AS cafe (TYPE fdl);
+ATTACH 'example/coffee_shop@1.0.0' AS cafe (TYPE fdl);
 ```
 
 ```sql
-ATTACH '@example/coffee_shop@1.0.0' AS cafe
+ATTACH 'example/coffee_shop@1.0.0' AS cafe
 (TYPE fdl, REGISTRY 'https://registry.example.org');
 ```
 
 For exploration, omit the version if the registry offers a default release. DuckDB keeps that selection until you detach. If no default exists, supply a version.
 
 ```sql
-ATTACH '@example/coffee_shop' AS cafe (TYPE fdl);
+ATTACH 'example/coffee_shop' AS cafe (TYPE fdl);
 ```
 
 ## Session or project?

@@ -11,7 +11,7 @@ title: 設定
 データセットを名前で指定すると、CLI は次の順で接続先を選びます。URL には HTTPS のオリジンを指定し、認証情報、パス、クエリ、フラグメントは含めません。
 
 1. コマンドの `--registry URL` オプション
-2. `@example` など、公開者名に完全一致するユーザー設定
+2. `example` など、公開者名に完全一致するユーザー設定
 3. ユーザーが設定した既定のレジストリ
 4. 公式 CLI の初期設定である [queria.io](/ja/integrations/queria)
 
@@ -19,9 +19,9 @@ title: 設定
 
 ```sh
 fdl config set registry https://registry.example.org
-fdl config set @team:registry https://internal.example.org
-fdl config get @team:registry
-fdl config unset @team:registry
+fdl config set team:registry https://internal.example.org
+fdl config get team:registry
+fdl config unset team:registry
 fdl config unset registry
 ```
 

@@ -68,9 +68,9 @@ Host: registry.example.org
 
 ## リリースの取得
 
-`@example/coffee_shop@1.0.0` は次の手順で取得します。
+`example/coffee_shop@1.0.0` は次の手順で取得します。
 
-1. バージョン一覧で `fdl:handle`（先頭の `@` を除く）、`fdl:name`、`fdl:version` が一致する項目を探します。
+1. バージョン一覧で `fdl:handle`、`fdl:name`、`fdl:version` が一致する項目を探します。
 2. 公開者 ID（`fdl:publisher`）のオリジンとハッシュの形式を確認します。指定したバージョンが見つからない場合や、`fdl:withdrawn` が `true` の場合は停止します。
 3. 一覧からの相対パスまたは HTTPS URL である `path` から[配布用の定義](/ja/spec/)を取得します。取得したバイト列の SHA-256 を `hash` と照合し、データセット名とバージョンを確認します。
 

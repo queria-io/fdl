@@ -42,7 +42,7 @@ DuckLake の作業カタログはローカルの DuckDB ファイルに統一し
 
 - `fdl status` は未確定の変更、`fdl diff [ID]` は指定コミット（既定は直近）と作業状態の差、`fdl log` は履歴を表示します。`fdl restore ID` は未保存の変更があれば拒否します。データ、説明、生成物を作業状態に復元し、元の CSV、SQL、設定、説明ファイルや履歴は書き換えません。
 - `fdl preview [--commit ID]` は指定コミット、既定では直近のコミットを開きます。`fdl tag VERSION [--commit ID]` は同じ規則で選んだ ID に名前を付けるだけです。同じ対応の再試行は成功し、別の ID への付け替えは拒否します。
-- [Repository と Distribution](storage.ja.md) は権限と参照を分けます。`fdl push` は開発履歴を同期します。[レジストリへの公開](federation.ja.md)には `fdl publish @HANDLE/NAME`、保存先への直接配布には `fdl publish PREFIX` を使います。
+- [Repository と Distribution](storage.ja.md) は権限と参照を分けます。`fdl push` は開発履歴を同期します。[レジストリへの公開](federation.ja.md)には `fdl publish HANDLE/NAME`、保存先への直接配布には `fdl publish PREFIX` を使います。
 - `fdl export --site [--tag VERSION] [--base-url URL]` は同じ検証を経た配布物を、単独で配信できるようサイトにコピーします。publish と同じくタグ省略時は現在のコミットに付いた唯一のタグを使い、ゼロ件または複数なら失敗します。`--from URL` では既存のリリースを参照し、ローカルのタグは使いません。
 
 ## 配布用に引き継ぐもの

@@ -167,7 +167,7 @@ fdl config get KEY
 fdl config unset KEY
 ```
 
-キーには `registry` または `@HANDLE:registry` を指定します。順にユーザー設定の保存、適用される接続先の表示、設定の削除を行います。
+キーには `registry` または `HANDLE:registry` を指定します。順にユーザー設定の保存、適用される接続先の表示、設定の削除を行います。
 
 ## fdl branch
 
@@ -210,13 +210,19 @@ fdl config unset KEY
 
 別の端末で提案をレビューする場合に使います。手元に同名ブランチを作成するか、既存のブランチを fast-forward して切り替えます。他のブランチは変わりません。
 
+## データセット名とパスの区別
+
+`install`、`clone`、`update --from` で[レジストリの識別子](/ja/spec/registry)を指定するときは `handle/dataset` または `handle/dataset@version` を使います。`publish` の公開先は `handle/dataset` で指定し、公開するバージョンは `--tag` で選びます。
+
+ローカルの相対パスは `./` または `../` で始めます。絶対パスも使えます。同名のディレクトリがあっても `example/coffee_shop` はレジストリの公開先、`./example/coffee_shop` はローカルの配布先です。
+
 ## fdl publish
 
 データセットで実行します。タグ付きリリースだけを送り、開発履歴は送りません。`--tag` を省略できるのは現在のコミットにタグが一つだけある場合です。
 
 ### レジストリに公開する
 
-`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]`
+`fdl publish HANDLE/NAME [--tag VERSION] [--registry URL]`
 
 既定の公開先は [queria.io](/ja/integrations/queria) です。[公開先を変更](/ja/reference/configuration)することもできます。`HANDLE` の公開権限が必要です。`NAME` はデータセット名と一致させます。
 
@@ -227,7 +233,7 @@ fdl config unset KEY
 
 ### 手元のレジストリに追加する
 
-`fdl publish @HANDLE/NAME --tag VERSION --repository DIR`
+`fdl publish HANDLE/NAME --tag VERSION --repository DIR`
 
 `DIR` はレジストリの作業コピーです。現在のブランチに掲載情報と固定したリリースへの参照を自動でコミットします。リモートへの送信や配信は行いません。`--registry` とは併用できません。
 
@@ -263,11 +269,11 @@ fdl config unset KEY
 
 `fdl init` を実行していないディレクトリでも使えます。`datapackage.json` は作成しません。SQL ではデータセット名を使います。別の名前を使う場合や名前が重複する場合は `--as` で未使用の別名を指定します。
 
-初回に `@HANDLE/NAME` を指定すると、レジストリの既定のバージョン（`fdl:default`）を選びます。既定のバージョンがない場合は `@HANDLE/NAME@VERSION` で指定してください。
+初回に `HANDLE/NAME` を指定すると、レジストリの既定のバージョン（`fdl:default`）を選びます。既定のバージョンがない場合は `HANDLE/NAME@VERSION` で指定してください。
 
 ローカルの目録または HTTPS URL に未使用の SQL 名を付けます。依存関係を検証し、ローカルのファイルは検証後にハッシュ単位で `.fdl/` に保持します。選択結果を [datapackage.lock](/ja/spec/lock) に記録します。
 
-`install`、`clone`、`update` の `DESCRIPTOR` には `@HANDLE/NAME@VERSION` も指定できます。レジストリのバージョン一覧を直接取得し、登録済みのハッシュと目録を照合してからロックを変更します。
+`install`、`clone`、`update` の `DESCRIPTOR` には `HANDLE/NAME@VERSION` も指定できます。レジストリのバージョン一覧を直接取得し、登録済みのハッシュと目録を照合してからロックを変更します。
 
 ## fdl update
 

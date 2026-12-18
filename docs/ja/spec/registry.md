@@ -10,6 +10,12 @@ title: レジストリプロトコル
 | `/HANDLE/NAME/datapackage.json` | 一つのデータセットのバージョン一覧 |
 | `/HANDLE/NAME/versions/VERSION/datapackage.json` | 特定のリリースの[テーブル一覧](/ja/spec/)（配置例） |
 
+## データセットの識別子
+
+`handle/dataset` はレジストリ内の公開者のハンドルとデータセット名を `/` で区切ったものです。特定のリリースを指定するときだけ、末尾に `@version` を付けます。
+
+例えば `example/coffee_shop@1.0.0` は `fdl:handle` が `example`、`fdl:name` が `coffee_shop`、`fdl:version` が `1.0.0` の項目を指します。`@` は区切り文字で、各フィールドやバージョン一覧の URL には含めません。
+
 ## 一覧の共通項目
 
 [Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/)に従い、両方の一覧で `$schema` を `https://datapackage.org/profiles/2.0/datapackage.json`、`profile` を `data-package-catalog` にします。UTF-8 の JSON を使い、重複キーを拒否します。`resources` の各項目には次の情報を記録します。
@@ -27,7 +33,7 @@ title: レジストリプロトコル
 
 | 項目 | 内容 |
 | --- | --- |
-| `fdl:handle` | 先頭の `@` を除いた公開者名。`^[a-z0-9_][a-z0-9_-]*$` に従います。 |
+| `fdl:handle` | 公開者のハンドル。`^[a-z0-9_][a-z0-9_-]*$` に従います。 |
 | `fdl:publisher` | レジストリのオリジン、`/publishers/`、恒久 ID（`^[A-Za-z0-9_-]+$`）を連結した値。再割り当ては禁止です。 |
 | `fdl:name` | [データセット名](/ja/reference/project) |
 
@@ -52,9 +58,9 @@ title: レジストリプロトコル
 
 ## バージョンの解決
 
-`@HANDLE/NAME@VERSION` の解決には `GET /HANDLE/NAME/datapackage.json` だけを使い、ルートは取得しません。固定 URL や既存のロックから読む場合は両方の一覧を省略します。
+`HANDLE/NAME@VERSION` の解決には `GET /HANDLE/NAME/datapackage.json` だけを使い、ルートは取得しません。固定 URL や既存のロックから読む場合は両方の一覧を省略します。
 
-1. `@HANDLE/NAME@VERSION` の各部分が完全に一致する項目を探します。該当なし、重複、公開者 ID の不一致、撤回済みの場合は停止します。別のバージョンやレジストリには切り替えません。
+1. `HANDLE/NAME@VERSION` の各部分が完全に一致する項目を探します。該当なし、重複、公開者 ID の不一致、撤回済みの場合は停止します。別のバージョンやレジストリには切り替えません。
 2. `path` を解決し、配布用 JSON のハッシュ、名前、バージョンを検証します。認証情報を含む URL と署名付き URL は拒否します。別の配信元にレジストリの認証情報を転送しません。
 3. インストール時は全依存先の検証後、[ロックファイル](/ja/spec/lock)に `fdl:publisher` を `publisher` として記録し、名前、バージョン、解決済み URL、ハッシュを保存します。
 

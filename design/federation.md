@@ -4,6 +4,12 @@
 
 Each dataset repository owns one dataset. A separate private FDL repository manages the registry. The registry generates its catalog from published releases. Every listed dataset must open as a static database.
 
+## Parsing identifiers
+
+The CLI and DuckDB extension use the same classification rules. First recognize URLs supported by the operation, absolute paths and relative paths starting with `./` or `../` (including Windows separators). Never parse `@` inside these sources as a version separator. Do not probe the filesystem to choose a kind or retry another kind after resolution fails.
+
+Registry references take the form `handle/dataset` or `handle/dataset@version`. Validate the handle, name and tag separately. Reject a leading `@`, empty components and repeated separators before network access or writes. `fdl publish` takes an unversioned identifier and selects a local tag. The per-handle CLI configuration key is `handle:registry`. These rules do not apply to repository-only arguments or file paths inside descriptors.
+
 ## Shared read path
 
 Static registries and queria.io generate two listings using the Data Package 2.0 [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/) with `profile: data-package-catalog`. Both are absent before first publication.
@@ -12,7 +18,7 @@ Each resource carries a unique local alias `name`, `profile: data-package`, `for
 
 ### Dataset listing
 
-Use `GET /datapackage.json` for browsing and harvesting only. By default the root points directly to each dataset’s version listing, for example `example/coffee_shop/datapackage.json`. Both this reference and individual releases also carry `fdl:handle` (without `@`), `fdl:name` and the permanent publisher URL `fdl:publisher`.
+Use `GET /datapackage.json` for browsing and harvesting only. By default the root points directly to each dataset’s version listing, for example `example/coffee_shop/datapackage.json`. Both this reference and individual releases also carry `fdl:handle`, `fdl:name` and the permanent publisher URL `fdl:publisher`.
 
 Optionally split the catalog into same-origin child catalogs. A child reference uses only the five common fields. All three identity fields must be absent to identify a child. Reject partial identities. Normalize target URLs to detect cycles and duplicates. Reject duplicate datasets across branches.
 
@@ -46,12 +52,12 @@ For manual review, an administrator updates `main`. To enforce approval, only th
 
 ### Hosted submission
 
-`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]` submits to the configured service (default `queria.io`). The service checks publisher authorization and either conditionally advances `main` or commits to a private proposal branch according to policy. When review is required return `pending` and the registry commit ID. Search results and public files stay unchanged. Operators enforce branch protection and approval outside FDL. Review a specific commit ID and repeat review if it changes.
+`fdl publish HANDLE/NAME [--tag VERSION] [--registry URL]` submits to the configured service (default `queria.io`). The service checks publisher authorization and either conditionally advances `main` or commits to a private proposal branch according to policy. When review is required return `pending` and the registry commit ID. Search results and public files stay unchanged. Operators enforce branch protection and approval outside FDL. Review a specific commit ID and repeat review if it changes.
 
 ### Static registry
 
 1. The operator runs `fdl init NAME --registry URL` to create a private repository with a public origin and an empty initial commit on `main`. Use [branches](storage.md) to isolate proposals.
-2. From the dataset run `fdl publish @HANDLE/NAME --tag VERSION --repository DIR`. DIR is the local registry working copy. Automatically commit to its current branch without transferring or deploying anything remotely. Reject simultaneous use of `--registry`.
+2. From the dataset run `fdl publish HANDLE/NAME --tag VERSION --repository DIR`. DIR is the local registry working copy. Automatically commit to its current branch without transferring or deploying anything remotely. Reject simultaneous use of `--registry`.
 3. The operator or a trusted deployment job verifies the latest commit on `main`. Run `fdl export --registry --output DIR` in the registry to generate distribution files in a dedicated empty directory. Deploy separately.
 
 ### Delivery and recovery
@@ -103,3 +109,5 @@ Omission alone does not withdraw a release. A matching withdrawal record in the 
 | F21 | Replace a proposal after approval under mandatory review. | The service or integration job waits for approval of the new ID. Published files stay unchanged. |
 | F22 | Export from personal main without a proposal branch or CI. | Local files are generated. The published site stays unchanged until deployment. |
 | F23 | Register a public descriptor URL and change its contents before approval. | Digest mismatch blocks listing. Access on the original site stays unchanged. |
+| F24 | Resolve `example/coffee_shop@1.0.0` and `./example/coffee_shop@1.0.0/datapackage.json` with the matching directory present. | Only the first contacts the registry. The second reads the literal path. |
+| F25 | Prefix the handle with `@` or leave the version suffix empty. | Reject before network access or lock mutation. |

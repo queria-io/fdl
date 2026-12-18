@@ -8,7 +8,7 @@ sidebar:
 
 ![市が人口統計をレジストリに公開し、地図アプリがバージョン 1.1.0、調査レポートが 1.0.0 を使う例。](/architecture-ja.svg)
 
-例えば、市の担当者は、[ビルド](/ja/concepts/storage)で保存したコミットに `1.1.0` の[タグ](/ja/concepts/versioning)を付けます。これを[レジストリ](/ja/concepts/registries)に公開すると、利用者は `@city/population@1.1.0` を指定してインストールできます。
+例えば、市の担当者は、[ビルド](/ja/concepts/storage)で保存したコミットに `1.1.0` の[タグ](/ja/concepts/versioning)を付けます。これを[レジストリ](/ja/concepts/registries)に公開すると、利用者は `city/population@1.1.0` を指定してインストールできます。
 
 地図アプリで[依存先を更新](/ja/guides/dependencies)しても、調査レポートの `datapackage.lock` には `1.0.0` が残ります。どちらのプロジェクトも、市の開発用データベースに接続せずに人口統計を集計できます。
 

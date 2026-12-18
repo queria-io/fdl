@@ -6,10 +6,10 @@ title: Publish to a registry
 
 ## Publish the sample
 
-Start with the [coffee shop project](/guides/publish) tagged `1.0.0`. Check the license and every table and file included in the release. Authenticate with publishing rights for your handle and replace `@example` below. The [default registry](/reference/configuration) is [queria.io](/integrations/queria).
+Start with the [coffee shop project](/guides/publish) tagged `1.0.0`. Check the license and every table and file included in the release. Authenticate with publishing rights for your handle and replace `example` below. The [default registry](/reference/configuration) is [queria.io](/integrations/queria).
 
 ```sh
-fdl publish @example/coffee_shop --tag 1.0.0
+fdl publish example/coffee_shop --tag 1.0.0
 ```
 
 FDL sends only the tagged release. The registry verifies its files and commits the listing and a pinned reference to the release in its own repository.
@@ -20,7 +20,7 @@ FDL sends only the tagged release. The registry verifies its files and commits t
 ## Check from a separate project
 
 ```sh
-fdl install @example/coffee_shop@1.0.0
+fdl install example/coffee_shop@1.0.0
 fdl preview
 ```
 
@@ -68,7 +68,7 @@ From the dataset directory, target the registry working copy. Use `--repository`
 
 ```sh
 cd ../coffee_shop
-fdl publish @example/coffee_shop --tag 1.0.0 --repository ../registry
+fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry
 ```
 
 This commits the proposal to `coffee-1` locally. Nothing is deployed. Use the operator’s review process to check the proposed commit, including its files and license. FDL has no approval command.
@@ -112,7 +112,7 @@ public/
 3. From a separate project, run the following command.
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --registry https://registry.example.org
+fdl install example/coffee_shop@1.0.0 --registry https://registry.example.org
 ```
 
 When installing by name, FDL goes straight to the version list. It checks the publisher ID, withdrawal status and expected digest, then fetches the requested release descriptor and verifies its digest. Reading a release from a fixed URL or a lockfile skips both lists.

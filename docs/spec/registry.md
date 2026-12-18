@@ -10,6 +10,12 @@ Static registries and queria.io share one [HTTPS read protocol](/reference/regis
 | `/HANDLE/NAME/datapackage.json` | Versions of one dataset |
 | `/HANDLE/NAME/versions/VERSION/datapackage.json` | Example location of a [release descriptor](/spec/) listing its tables |
 
+## Dataset identifiers
+
+Within a registry, `handle/dataset` combines the publisher handle and dataset name with a slash. Append `@version` only to select a specific release.
+
+For example, `example/coffee_shop@1.0.0` selects the entry with `fdl:handle` set to `example`, `fdl:name` to `coffee_shop` and `fdl:version` to `1.0.0`. The `@` separator is not part of these fields or the version list URL.
+
 ## Shared listing fields
 
 Both lists follow the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Set `$schema` to `https://datapackage.org/profiles/2.0/datapackage.json` and `profile` to `data-package-catalog`. Use UTF-8 JSON with unique keys. Each item in `resources` includes these fields.
@@ -27,7 +33,7 @@ Dataset and release entries also require all three FDL extension fields below.
 
 | Field | Requirement |
 | --- | --- |
-| `fdl:handle` | Publisher handle without `@`, matching `^[a-z0-9_][a-z0-9_-]*$` |
+| `fdl:handle` | Publisher handle, matching `^[a-z0-9_][a-z0-9_-]*$` |
 | `fdl:publisher` | Registry origin followed by `/publishers/` and a permanent ID matching `^[A-Za-z0-9_-]+$`. Never reassign an ID. |
 | `fdl:name` | [Dataset name](/reference/project) |
 
@@ -54,7 +60,7 @@ Omitted booleans default to `false`. Generate the listing with its first entry o
 
 Fetch `GET /HANDLE/NAME/datapackage.json` directly without requesting the root. A fixed release URL or existing lock bypasses both lists.
 
-1. Match the components of `@HANDLE/NAME@VERSION` exactly. Fail on missing, duplicate or withdrawn entries or inconsistent publisher IDs. Never fall back to another release or registry.
+1. Match the components of `HANDLE/NAME@VERSION` exactly. Fail on missing, duplicate or withdrawn entries or inconsistent publisher IDs. Never fall back to another release or registry.
 2. Resolve `path` and verify the release descriptor digest, name and version. Reject embedded credentials and signed URLs. Never forward registry credentials to another origin.
 3. When installing, validate all dependencies before writing the [lockfile](/spec/lock). Store `fdl:publisher` as `publisher`, along with the name, version, resolved URL and hash.
 

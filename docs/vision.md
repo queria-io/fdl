@@ -16,8 +16,8 @@ Suppose a map shows the number of libraries per 10,000 residents in each distric
 
 | Dataset | Version used | Data on the map |
 | --- | --- | --- |
-| `@city/population` | `1.1.0` | Population by district |
-| `@city/libraries` | `2.0.0` | Each library’s location and district code |
+| `city/population` | `1.1.0` | Population by district |
+| `city/libraries` | `2.0.0` | Each library’s location and district code |
 
 When the city updates its population figures, the published map stays the same. The developer can update just the population dataset, check how the figures change in each district and then publish the next map.
 
@@ -25,7 +25,7 @@ When the city updates its population figures, the published map stays the same. 
 
 To make the map, the developer [joins the datasets](/guides/join) by district code. The resulting table lists each district’s population, library count and number of libraries per 10,000 residents.
 
-If the source licenses allow it, the developer can [publish the table](/guides/registry) as `@research/library-access`. Column descriptions can explain the reference date and whether the count includes temporarily closed libraries.
+If the source licenses allow it, the developer can [publish the table](/guides/registry) as `research/library_access`. Column descriptions can explain the reference date and whether the count includes temporarily closed libraries.
 
 A transit researcher can now combine those figures with bus stop locations to study transportation in districts with few libraries. The map developer has already collected the source data and calculated the ratios.
 

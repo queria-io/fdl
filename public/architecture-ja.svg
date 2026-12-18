@@ -10,7 +10,7 @@
   <text class="cmd" x="447" y="159">fdl publish</text>
   <text class="stage" x="320" y="188">02   /   レジストリ</text>
   <rect x="22" y="201" width="596" height="90" rx="9" fill="#17454b"/>
-  <text class="label" x="320" y="237">@city/population</text>
+  <text class="label" x="320" y="237">city/population</text>
   <text class="cmd" x="320" y="267">1.0.0     /     1.1.0</text>
   <path d="M320 299v21m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
   <text class="cmd" x="447" y="314">fdl install / fdl update</text>

@@ -68,9 +68,9 @@ Host: registry.example.org
 
 ## Resolve a release
 
-The following steps resolve `@example/coffee_shop@1.0.0`.
+The following steps resolve `example/coffee_shop@1.0.0`.
 
-1. In the version listing, match `fdl:handle` (without the leading `@`), `fdl:name` and `fdl:version`.
+1. In the version listing, match `fdl:handle`, `fdl:name` and `fdl:version`.
 2. Verify the origin of the publisher ID in `fdl:publisher` and the digest format. Stop if the version is missing or `fdl:withdrawn` is `true`.
 3. Fetch the immutable [release descriptor](/spec/) at `path`, a path relative to the listing or an HTTPS URL. Compare the SHA-256 of the retrieved bytes with `hash`. Verify the dataset name and version.
 

@@ -42,7 +42,7 @@ Use a local DuckDB file for the DuckLake catalog. SQLite is not a default depend
 
 - `fdl status` reports pending changes. `fdl diff [ID]` compares working state with a selected commit, defaulting to the latest. `fdl log` lists history. `fdl restore ID` refuses unsaved changes. Restore data, descriptions and artifacts into working state without overwriting source CSV, SQL, configuration, documentation files or history.
 - `fdl preview [--commit ID]` opens the specified commit, defaulting to the latest. `fdl tag VERSION [--commit ID]` names a commit using the same selection rule. Accept identical retries and reject reassignment.
-- [Repository and Distribution](storage.md) have separate permissions and references. `fdl push` synchronizes development history. Publish a tagged commit to a [registry](federation.md) with `fdl publish @HANDLE/NAME` or to a storage location with `fdl publish PREFIX`.
+- [Repository and Distribution](storage.md) have separate permissions and references. `fdl push` synchronizes development history. Publish a tagged commit to a [registry](federation.md) with `fdl publish HANDLE/NAME` or to a storage location with `fdl publish PREFIX`.
 - `fdl export --site [--tag VERSION] [--base-url URL]` copies a validated release into a self-contained site. Like publish, it defaults to the sole tag on the current commit. Reject implicit selection with zero or multiple tags. The separate `--from URL` mode references an existing release without selecting a local tag.
 
 ## What crosses the boundary

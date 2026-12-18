@@ -14,7 +14,7 @@ A city publishes its population statistics and facilities directory through one 
 | Facilities | New facilities, relocations and other edits |
 | City registry | Which releases of each dataset to list |
 
-When the editor runs `fdl publish @city/population --tag 1.1.0`, the registry receives the files and listing information for `1.1.0`. The population project keeps its own editing history.
+When the editor runs `fdl publish city/population --tag 1.1.0`, the registry receives the files and listing information for `1.1.0`. The population project keeps its own editing history.
 
 ## Who decides when a release goes live?
 
@@ -32,7 +32,7 @@ If both editors submit changes at once, the registry can merge the two datasets 
 
 ## Share a name and version
 
-`@example/coffee_shop@1.0.0` identifies version `1.0.0` of `coffee_shop` from `@example`. The same reference selects the original release after the [publisher](/guides/registry) adds another version.
+`example/coffee_shop@1.0.0` identifies version `1.0.0` of `coffee_shop` from `example`. The same reference selects the original release after the [publisher](/guides/registry) adds another version.
 
 The official CLI defaults to [queria.io](/integrations/queria). For a self-hosted FDL registry, [select the same registry](/reference/configuration) when publishing and installing. The same handle can identify different publishers across registries.
 

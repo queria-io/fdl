@@ -45,7 +45,7 @@ SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
 
 ## List your dataset on queria.io (optional)
 
-A listing on [queria.io](/integrations/queria) lets readers find the dataset in the catalog and run `fdl install @example/coffee_shop`. Choose one option based on where you want to store the data.
+A listing on [queria.io](/integrations/queria) lets readers find the dataset in the catalog and run `fdl install example/coffee_shop`. Choose one option based on where you want to store the data.
 
 ### Keep the data on your site
 
@@ -53,10 +53,10 @@ Select your publisher on queria.io and register the `datapackage.json` URL from 
 
 ### Store the data directly on queria.io
 
-To skip hosting your own site, go straight from tagging the release to this step. Authenticate with an account that can publish. In `coffee_shop/`, replace `@example` with your publisher handle and run:
+To skip hosting your own site, go straight from tagging the release to this step. Authenticate with an account that can publish. In `coffee_shop/`, replace `example` with your publisher handle and run:
 
 ```sh
-fdl publish @example/coffee_shop --tag 1.0.0
+fdl publish example/coffee_shop --tag 1.0.0
 ```
 
 queria.io stores the data and lists the dataset in its catalog. If you receive `pending`, wait for [review and deployment](/guides/registry).

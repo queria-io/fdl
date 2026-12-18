@@ -8,7 +8,7 @@ title: オープンデータの公開
 
 1. [CSV を取り込み](/ja/guides/csv)、テーブルに `main.libraries` と名前を付けます。図書館コードは先頭のゼロを残すため文字列にします。
 2. [列に説明を付けます](/ja/guides/metadata)。分館の数え方、調査日、出典、再利用のライセンスを明記します。
-3. `@city/libraries` として[レジストリに公開](/ja/guides/registry)し、カタログのリンクを案内します。
+3. `city/libraries` として[レジストリに公開](/ja/guides/registry)し、カタログのリンクを案内します。
 
 ## 公開したデータを確認する
 
@@ -25,4 +25,4 @@ ORDER BY district
 
 ## 市のデータを一か所で案内する
 
-人口統計は別のプロジェクトで管理し、同じレジストリに `@city/population` として公開します。[市のカタログ](/ja/concepts/catalogs)には図書館一覧と人口統計の両方が自動で掲載されます。
+人口統計は別のプロジェクトで管理し、同じレジストリに `city/population` として公開します。[市のカタログ](/ja/concepts/catalogs)には図書館一覧と人口統計の両方が自動で掲載されます。

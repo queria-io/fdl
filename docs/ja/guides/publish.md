@@ -45,7 +45,7 @@ SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
 
 ## queria.io のカタログに載せる（任意）
 
-[queria.io](/ja/integrations/queria) に掲載すると、利用者はカタログでデータセットを探し、`fdl install @example/coffee_shop` で取得できます。保存先に合わせて、どちらか一方を選びます。
+[queria.io](/ja/integrations/queria) に掲載すると、利用者はカタログでデータセットを探し、`fdl install example/coffee_shop` で取得できます。保存先に合わせて、どちらか一方を選びます。
 
 ### 自分のサイトにデータを置いたまま登録する
 
@@ -53,10 +53,10 @@ queria.io で公開者を選び、先ほどの `datapackage.json` の URL を登
 
 ### queria.io に直接保存する
 
-自分で配信先を用意せずに公開する場合は、タグを付けた時点からこの手順に進めます。公開権限のあるアカウントで認証し、`coffee_shop/` で `@example` を自分の公開者名に置き換えて実行します。
+自分で配信先を用意せずに公開する場合は、タグを付けた時点からこの手順に進めます。公開権限のあるアカウントで認証し、`coffee_shop/` で `example` を自分の公開者名に置き換えて実行します。
 
 ```sh
-fdl publish @example/coffee_shop --tag 1.0.0
+fdl publish example/coffee_shop --tag 1.0.0
 ```
 
 queria.io がデータを保存し、カタログに掲載します。`pending` が返った場合は[レビューと配信](/ja/guides/registry)が済むまで待ちます。

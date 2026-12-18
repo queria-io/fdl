@@ -167,7 +167,7 @@ fdl config get KEY
 fdl config unset KEY
 ```
 
-Use `registry` or `@HANDLE:registry` as the key. The commands save a user setting, display the effective origin or remove the setting, respectively.
+Use `registry` or `HANDLE:registry` as the key. The commands save a user setting, display the effective origin or remove the setting, respectively.
 
 ## fdl branch
 
@@ -210,13 +210,19 @@ Fast-forward the current branch from the same branch on the remote. Stop on unsa
 
 To review a proposal on another machine, create or fast-forward the matching local branch and switch to it. Leave other branches unchanged.
 
+## Dataset names and paths
+
+For `install`, `clone` and `update --from`, use the [registry identifier](/spec/registry) `handle/dataset` or `handle/dataset@version`. For `publish`, use `handle/dataset` as the destination and select the version with `--tag`.
+
+Start local relative paths with `./` or `../`. Absolute paths also work. Even if a matching directory exists, `example/coffee_shop` targets the registry and `./example/coffee_shop` targets local storage.
+
 ## fdl publish
 
 Run in a dataset repository. Send only the tagged release and exclude development history. Omit `--tag` only when the current commit has exactly one tag.
 
 ### Publish to a registry
 
-`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]`
+`fdl publish HANDLE/NAME [--tag VERSION] [--registry URL]`
 
 The default destination is [queria.io](/integrations/queria). You can [select another registry](/reference/configuration). Publishing requires authorization for `HANDLE`. The dataset name must match `NAME`.
 
@@ -227,7 +233,7 @@ The service validates the release and commits its catalog entry and immutable re
 
 ### Add to a local registry
 
-`fdl publish @HANDLE/NAME --tag VERSION --repository DIR`
+`fdl publish HANDLE/NAME --tag VERSION --repository DIR`
 
 `DIR` is a registry working copy. Commit the catalog entry and immutable release reference on its current branch without pushing or deploying. This form excludes `--registry`.
 
@@ -263,11 +269,11 @@ Create a new project in a new directory named with a valid dataset name. Install
 
 You can install without running `fdl init`. Installation does not create `datapackage.json`. SQL uses the dataset name by default. To use a different name or resolve a collision, specify an unused alias with `--as`.
 
-On first install, `@HANDLE/NAME` selects the registry’s default version (`fdl:default`). If there is no default, specify `@HANDLE/NAME@VERSION`.
+On first install, `HANDLE/NAME` selects the registry’s default version (`fdl:default`). If there is no default, specify `HANDLE/NAME@VERSION`.
 
 Bind a local descriptor or HTTPS URL to an unused SQL alias. Verify the dependency graph and retain verified local files by digest under `.fdl/`. Record the selection in [datapackage.lock](/spec/lock).
 
-For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `@HANDLE/NAME@VERSION`. Resolve the exact version directly from the registry’s version listing and verify the descriptor against the registered digest before changing the lock.
+For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `HANDLE/NAME@VERSION`. Resolve the exact version directly from the registry’s version listing and verify the descriptor against the registered digest before changing the lock.
 
 ## fdl update
 

@@ -12,12 +12,12 @@ queria.io はリリースを検証し、URL とハッシュを記録します。
 
 ## 新しいバージョンを公開する
 
-`@example/coffee_shop@1.0.0` の公開後に `coffee_shop/` のデータを修正したとします。`@example` は自分の公開者名に置き換えます。
+`example/coffee_shop@1.0.0` の公開後に `coffee_shop/` のデータを修正したとします。`example` は自分の公開者名に置き換えます。
 
 ```sh
 fdl build
 fdl tag 1.0.1
-fdl publish @example/coffee_shop --tag 1.0.1
+fdl publish example/coffee_shop --tag 1.0.1
 ```
 
 組織がレビューを必須にしている場合、`fdl publish` は `pending` と提案のコミット ID を返します。queria.io で承認されるまで、利用者が取得できるのは `1.0.0` のままです。
@@ -25,7 +25,7 @@ fdl publish @example/coffee_shop --tag 1.0.1
 配信が済むと、カタログには両方のバージョンが載ります。`1.0.0` を使っているプロジェクトはそのままです。既定の名前でインストールしたプロジェクトでは、次のコマンドで切り替えます。
 
 ```sh
-fdl update coffee_shop --from @example/coffee_shop@1.0.1
+fdl update coffee_shop --from example/coffee_shop@1.0.1
 ```
 
 ## 複数のレジストリを横断して検索する

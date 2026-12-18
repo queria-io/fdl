@@ -11,7 +11,7 @@ These settings apply to the CLI. The [DuckDB extension](/integrations/duckdb) do
 For a named dataset, use the first applicable setting. A registry URL is an HTTPS origin without credentials, path, query or fragment.
 
 1. The command’s `--registry URL` option.
-2. A user setting for the exact handle, such as `@example`.
+2. A user setting for the exact handle, such as `example`.
 3. The user’s default registry.
 4. The official CLI default, [queria.io](/integrations/queria).
 
@@ -19,9 +19,9 @@ For a named dataset, use the first applicable setting. A registry URL is an HTTP
 
 ```sh
 fdl config set registry https://registry.example.org
-fdl config set @team:registry https://internal.example.org
-fdl config get @team:registry
-fdl config unset @team:registry
+fdl config set team:registry https://internal.example.org
+fdl config get team:registry
+fdl config unset team:registry
 fdl config unset registry
 ```
 

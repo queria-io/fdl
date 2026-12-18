@@ -106,7 +106,7 @@ CSV または Parquet ファイルごとに `resources` に要素を追加しま
 ```json
 {
   "fdl:dependencies": {
-    "products": "@example/products@1.0.0"
+    "products": "example/products@1.0.0"
   }
 }
 ```

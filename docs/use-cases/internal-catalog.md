@@ -7,11 +7,11 @@ A finance team publishes monthly sales totals. Each reporting team chooses when 
 ## Pin the reporting period
 
 1. Restrict access to the descriptor, tables and statistics on the internal host. Check that a user without access cannot fetch a data file directly.
-2. Configure the [internal registry](/reference/configuration) for the finance team before using its dataset name. The finance team runs `fdl publish @finance/sales --tag 1.0.0` and checks the listing in the internal catalog after deployment.
+2. Configure the [internal registry](/reference/configuration) for the finance team before using its dataset name. The finance team runs `fdl publish finance/sales --tag 1.0.0` and checks the listing in the internal catalog after deployment.
 3. Install the selected release in the reporting project and commit [the lockfile](/spec/lock) with the report SQL.
 
 ```sh
-fdl install @finance/sales@1.0.0 --as sales
+fdl install finance/sales@1.0.0 --as sales
 fdl preview
 ```
 
