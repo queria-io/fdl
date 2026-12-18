@@ -2,55 +2,67 @@
 title: ビルドとリリースの仕組み
 ---
 
-[`fdl build`](/ja/reference/cli#fdl-build) はデータセットを作成・検証し、ローカルにコミットを保存します。その後の操作は、誰と何を共有するかで選びます。
+[`fdl build`](/ja/reference/cli#fdl-build) でデータセットを検証し、手元にコミットを保存します。何度ビルドしても、配布済みのデータセットは変わりません。
 
-| 共有先 | コマンド | 共有するもの |
-| --- | --- | --- |
-| 開発用リポジトリ（Repository） | `fdl push` | 現在のコミットとそこからたどれる開発履歴 |
-| レジストリ | [`fdl publish HANDLE/NAME`](/ja/guides/registry) | タグで選んだリリースと掲載内容の変更 |
-| ストレージ | [`fdl publish PREFIX`](/ja/guides/share) | タグで選んだリリースと、その利用に必要なファイル |
+[タグ](/ja/concepts/versioning)は、コミットに付けるバージョン名です。タグ付きのコミットを利用者向けに書き出したものをリリースと呼びます。
 
-## ローカルから直接配布する
+## ビルドから配布まで
 
-手元でビルドしたデータセットを、リモートリポジトリを経由せずに配布できます。
+[サンプルのプロジェクト](/ja/guides/create) `coffee_shop/` で、バージョン `1.0.0` をローカルのフォルダーに書き出す例です。
 
 ```sh
 fdl build
-fdl preview
-```
-
-確認後に Ctrl+C でプレビューを終了し、現在のコミットに名前を付けて配布します。
-
-```sh
 fdl tag 1.0.0
 fdl publish ../releases/coffee_shop --tag 1.0.0
 ```
 
-`fdl tag` はコミットに名前を付けます。`fdl publish` は [リリース](/ja/concepts/versioning)を `../releases/coffee_shop/versions/1.0.0/` に書き出し、`datapackage.json` の `version` にタグ名を記録します。閲覧できる人は配布先の権限で決まります。
+1. `fdl build` はテーブルと説明をまとめて保存し、コミット ID を表示します。`dist/datapackage.json` に `version` は入りません。
+2. `fdl tag 1.0.0` は現在のコミットに名前を付けます。データも `dist/` も変わりません。
+3. `fdl publish` はタグで選んだコミットを `../releases/coffee_shop/versions/1.0.0/` に書き出します。配布用の [`datapackage.json`](/ja/concepts/datasets) に `"version": "1.0.0"` が入ります。
 
-最後に `latest` が `versions/1.0.0/datapackage.json` を指すように更新します。過去のリリースを追加するときは `--no-latest` で現在の参照を維持できます。
-
-名前で共有する場合は、配布先に `example/coffee_shop` を指定して[レジストリに公開](/ja/guides/registry)します。レビューが必要な場合は、[レジストリ側の承認と配信](/ja/concepts/registries)を待ちます。
+タグを付ける前に [`fdl preview`](/ja/reference/cli#fdl-preview) で内容を確認できます。確認中に別のビルドが完了した場合は、`fdl tag 1.0.0 --commit ID` の `ID` に確認したコミットの ID を指定します。
 
 ## ビルドの流れ
 
-1. 固定した依存先を確認します。[外部ツール](/ja/guides/scripts)でデータを作る場合は、`fdl:scripts` に定義した `build` を `fdl run build` と同じ方法で実行します。定義がなければこの実行を省きます。
-2. `resources` に指定した CSV や Parquet を読み込み、テーブルの構造とデータを検証します。
-3. [`fdl commit`](/ja/reference/cli#fdl-commit) が説明を統合し、Iceberg メタデータ、統計、設定済みの索引をそろえて保存します。
+1. FDL は開発用の `datapackage.json` と固定した依存先を確認します。`fdl:scripts` に [`build` スクリプト](/ja/guides/scripts)があれば、一度だけ実行します。
+2. `resources` に指定した CSV や Parquet を取り込み、列名や型が定義と一致するかを検証します。
+3. テーブルと説明を検証し、Iceberg メタデータを作成します。既定では[統計とサンプル行](/ja/reference/profiles)、設定済みの検索索引もコミットに含めます。
 
-`fdl run 名前` は指定したスクリプトだけを実行します。生成済みのファイルを検証するには `fdl test`、検証して保存するには `fdl commit` を使います。どちらもスクリプトを実行しません。ビルドが失敗しても、前回のコミットと `dist/` は残ります。
+すべて成功すると、FDL はコミットを保存して `dist/` を更新します。失敗した場合は前のコミットと `dist/` が残ります。外部スクリプトが書き換えたファイルは元に戻りません。
 
-## テーブルの作成と更新
+### 処理を個別に実行する場合
 
-FDL は DuckDB でファイルを読み込み、[DuckLake](https://ducklake.select/docs/stable/specification/introduction) の作業用カタログにテーブルの構造とファイルの一覧を記録します。カタログはローカルの DuckDB ファイルに保存します。同時に更新できるのは 1 プロセスです。
+通常は `fdl build` だけでコミットまで完了します。途中で入力ファイルを確認したいときは、処理を分けて実行できます。
 
-ビルド中も `fdl preview` は保存済みのコミットを開きます。転送中に新しいコミットができても、`fdl push` の対象は変わりません。
+| コマンド | 実行する処理 |
+| --- | --- |
+| `fdl run build` | 定義した `build` スクリプトだけを実行します。 |
+| `fdl test` | 入力ファイルを検証します。コミットは作りません。 |
+| [`fdl commit`](/ja/reference/cli#fdl-commit) | 変更した入力を取り込み、データと説明を検証して保存します。 |
 
-FDL は、ある時点のデータベースの状態を記録した DuckLake のスナップショットから、配布するテーブルをまとめて取り出します。例えば、注文の明細と売上の集計に同じ時点のデータを使えます。
+`fdl test` と `fdl commit` は外部スクリプトを実行しません。プロジェクト独自の `test` スクリプトを実行するには `fdl run test` を使います。
 
-## データセットの配布
+## 開発履歴とリリースの共有
 
-FDL は各テーブルを Apache Iceberg 形式でデータセットにまとめます。配布用の `datapackage.json` に、各テーブルの Iceberg メタデータの場所を記録します。読み取りツールはこのメタデータから、読み込む Parquet ファイルと除外する削除済みの行を特定します。作成者の DuckLake カタログは不要です。
+共同開発には `fdl push`、利用者への配布には `fdl publish` を使います。手元のコミットから直接配布できるので、事前の `fdl push` は不要です。
+
+| 目的 | コマンド | 共有する内容 |
+| --- | --- | --- |
+| 開発者と履歴を共有する | `fdl push` | 現在のブランチのコミット履歴。手元のタグや未保存の変更は送りません。 |
+| [レジストリに公開する](/ja/guides/registry) | `fdl publish HANDLE/NAME` | タグで選んだリリースとカタログへの掲載情報。 |
+| [ストレージに直接配布する](/ja/guides/share) | `fdl publish PREFIX` | 選んだリリースと読み取りに必要なファイル。カタログには登録しません。 |
+
+`fdl publish` は開発履歴を送らず、ビルドスクリプトも再実行しません。閲覧できる人は配布先の権限で決まります。レジストリがレビューを求める場合は、[承認と配信](/ja/concepts/registries)が済むとカタログに載ります。
+
+閲覧画面も一緒に配る場合は、[`fdl export --site --tag 1.0.0`](/ja/guides/site) でリリースと画面を `site/` に書き出します。アップロードは別途行います。
+
+## 開発中のテーブルを配布用に変換する
+
+FDL は DuckDB でファイルを読み込み、[DuckLake](https://ducklake.select/docs/stable/specification/introduction) でテーブルの変更を管理します。作業用カタログはローカルの DuckDB ファイルに保存し、同時に更新できるのは 1 プロセスです。
+
+コミット時に、FDL は一つの DuckLake スナップショットから各テーブルの Iceberg メタデータを作ります。ビルド中も `fdl preview` は保存済みのコミットを開きます。
+
+配布時には、保存先に合わせてファイルの参照先とハッシュを確定します。利用者は[配布用のファイル](/ja/spec/)から、読み込む Parquet ファイルと除外する行を特定できます。作成者の作業用カタログへの接続は不要です。
 
 ## データファイルを再利用できる条件
 
@@ -59,9 +71,3 @@ FDL は各テーブルを Apache Iceberg 形式でデータセットにまとめ
 `fdl publish` が Parquet ファイルを再利用するには、形式に互換性があり、ファイルが変更されず、含まれる行と列をすべて配布できる必要があります。例えば削除した行がファイルに残っている場合は、配布できるデータだけを別に書き出します。
 
 [共有ファイル](/ja/spec/storage)は、保存中のコミットやリリースが一つでも参照している間は削除できません。保持やアクセス制御を保証できない場合は、配布用に独立したコピーを作ります。
-
-## データセットのバージョンを固定する
-
-Iceberg はテーブルごとにスナップショットを管理します。FDL は複数のテーブルと説明、[統計](/ja/reference/profiles)を一つのリリースにまとめます。インストール時に選んだリリースを [datapackage.lock](/ja/spec/lock) に記録し、[依存先を更新](/ja/guides/dependencies)するまで同じバージョンを使います。
-
-リモートにデータを置く方法は [保存先と読み取り](/ja/reference/storage)、目録の各項目は [データセットの配布形式](/ja/spec/) を参照してください。
