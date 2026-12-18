@@ -85,10 +85,10 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 
 ## SQL でのテーブル名
 
-作成元では売上テーブルを `main.sales` と書きます。別のプロジェクトに `coffee_shop` を `cafe` という名前で[インストール](/ja/guides/dependencies)すると、テーブル名の前に `cafe.` を付けて参照できます。
+作成元では売上テーブルを `main.sales` と書きます。別のプロジェクトに[インストール](/ja/guides/dependencies)すると、先頭にデータセット名 `coffee_shop` を付けて参照できます。
 
 ```sql
-SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC
+SELECT * FROM coffee_shop.main.sales
 ```
 
-`cafe` は利用者が選ぶ別名です。スキーマ名 `main` とテーブル名 `sales` は作成者が決めます。[複数のデータセットを結合](/ja/guides/join)するときも、別名で同名のテーブルを区別できます。
+同名のデータセットを[組み合わせる](/ja/guides/join)場合は、片方のインストール時に `--as cafe` を指定します。そのテーブルは `cafe.main.sales` で参照できます。

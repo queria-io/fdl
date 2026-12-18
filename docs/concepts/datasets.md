@@ -82,10 +82,10 @@ The column names and types match the project definition. The `path` now points t
 
 ## Table names in SQL
 
-In the original project the sales table is `main.sales`. In a report that [installs the dataset](/guides/dependencies) as `cafe`, the same table has three name components.
+The original project calls the sales table `main.sales`. After you [install the dataset](/guides/dependencies) in another project, prefix the table name with `coffee_shop`.
 
 ```sql
-SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC
+SELECT * FROM coffee_shop.main.sales
 ```
 
-The report chooses the alias `cafe`. The dataset defines the schema `main` and the table `sales`. This lets the report [join tables from different datasets](/guides/join) even when their table names match.
+When you [combine datasets](/guides/join) with the same name, install one with `--as cafe`. Its sales table is then available as `cafe.main.sales`.

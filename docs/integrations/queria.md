@@ -16,10 +16,10 @@ fdl publish @example/coffee_shop --tag 1.0.1
 
 If the organization requires review, `fdl publish` returns `pending` and the proposal commit ID. Only `1.0.0` remains available until approval on queria.io and deployment.
 
-After deployment, the catalog lists both versions. Projects pinned to `1.0.0` keep using it. In a project that installed the dataset as `cafe`, run the following to switch versions.
+After deployment, the catalog lists both versions. Projects pinned to `1.0.0` keep using it. In a project that installed the dataset as `coffee_shop`, run the following to switch versions.
 
 ```sh
-fdl update cafe --from @example/coffee_shop@1.0.1
+fdl update coffee_shop --from @example/coffee_shop@1.0.1
 ```
 
 ## Search across registries

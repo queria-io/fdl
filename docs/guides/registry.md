@@ -20,17 +20,17 @@ FDL sends only the tagged release. The registry verifies its files and commits t
 ## Check from a separate project
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --as cafe
+fdl install @example/coffee_shop@1.0.0
 fdl preview
 ```
 
 Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
 
 ```sql
-SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-Check the URL and digest in [datapackage.lock](/spec/lock). The SQL alias remains `cafe` when you [update the dependency](/guides/dependencies).
+Check the URL and digest in [datapackage.lock](/spec/lock). The SQL name remains `coffee_shop` when you [update the dependency](/guides/dependencies).
 
 ## Use another registry
 
@@ -112,7 +112,7 @@ public/
 3. From a separate project, run the following command.
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
+fdl install @example/coffee_shop@1.0.0 --registry https://registry.example.org
 ```
 
 When installing by name, FDL goes straight to the version list. It checks the publisher ID, withdrawal status and expected digest, then fetches the requested release descriptor and verifies its digest. Reading a release from a fixed URL or a lockfile skips both lists.

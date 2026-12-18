@@ -15,6 +15,8 @@ Use the same FDL.js and Icebird stack in `fdl preview` and `fdl export --site`. 
 
 ## Name resolution in FDL.js
 
+On first install, `fdl install @example/coffee_shop` resolves the default release and records the verified dataset name `coffee_shop` in `datapackage.lock` under `roots`. An explicit `--as` overrides the name. On a collision with another dependency, leave the lock unchanged and suggest `--as`. Preview can open installed tables from the lock without a local commit.
+
 1. When opening a commit or release, build a binding map from verified `resources[].name` entries. Resolve `main.sales` in the current commit or release and `geo.main.places` as `main.places` in the release locked under `geo`. Reject duplicate, unknown or expired bindings. Never guess an alias or fall back to the latest release.
 2. Use SQL tokenization and syntax-aware scope handling to identify relation references in FROM and JOIN clauses before Icebird parses dotted names. Map only registered relations to collision-free internal identifiers. Never use global regex replacement. Preserve column references, aliases, comments, literals, CTEs and subquery scopes. Reject syntax that cannot be resolved safely.
 3. For each referenced table, pass verified metadata and a restricted resolver to `icebergDataSource` and await initialization. Supply the resulting sources under their internal identifiers in the `tables` map of `icebergQuery`. For example, map `FROM main.sales AS s` to `FROM fdl_t0 AS s` and leave `s.revenue` unchanged. Report errors using the original names.
@@ -46,5 +48,6 @@ The test JS bundle weighed 172,732 bytes gzipped. A separate DuckDB-Wasm EH meas
 | C08 | Inspect assets and requests during initial display, browsing and SQL | No Icebird needed initially. Rows and SQL share one Icebird implementation. No DuckDB-Wasm dependency, output or fetch. |
 | C09 | Run unquoted `main.sales` and the dependency join guide | Sales sum to 27. The join returns 11 before updating geo alone and 4 and 7 after. Export rejects dependency aliases. |
 | C10 | Exercise dotted literals, comments, column aliases, CTEs, unknown tables and unsupported functions | Only relation references change. Invalid bindings fail without engine fallback. |
+| C11 | In an empty directory run `fdl install @example/coffee_shop`, `fdl preview` and `SELECT * FROM coffee_shop.main.sales` | Return two rows without initialization. Reject a different dataset with the same name. Accept it with `--as cafe` and preserve the original binding. |
 
 These tests are pending. Verify relative paths, access controls and integrity on actual exported sites.

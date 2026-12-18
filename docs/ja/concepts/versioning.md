@@ -58,6 +58,6 @@ fdl tag 1.0.1
 
 ## 更新する時期を選ぶ
 
-`coffee_shop` の注文を訂正して `1.0.1` を配布しても、月次レポートは[依存先を更新](/ja/guides/dependencies)するまで `1.0.0` を使います。更新後も SQL のテーブル名は `cafe.main.sales` のままです。
+`coffee_shop` の注文を訂正して `1.0.1` を配布しても、月次レポートは[依存先を更新](/ja/guides/dependencies)するまで `1.0.0` を使います。更新後も SQL のテーブル名は `coffee_shop.main.sales` のままです。
 
 選んだバージョンを記録する [datapackage.lock](/ja/spec/lock) はレポートと一緒に管理します。データ本体は含まれないため、リリースも保存してください。指定したリリースを取得できない場合、FDL は他のバージョンに切り替えず、エラーで停止します。

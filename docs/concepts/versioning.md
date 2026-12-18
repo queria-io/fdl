@@ -58,6 +58,6 @@ fdl tag 1.0.1
 
 ## Choose when to update
 
-After an order correction ships in `coffee_shop` version `1.0.1`, the monthly report still uses `1.0.0` until you [update the dependency](/guides/dependencies). The SQL can still refer to `cafe.main.sales`. Track [datapackage.lock](/spec/lock) with the report.
+After an order correction ships in `coffee_shop` version `1.0.1`, the monthly report still uses `1.0.0` until you [update the dependency](/guides/dependencies). The SQL can still refer to `coffee_shop.main.sales`. Track [datapackage.lock](/spec/lock) with the report.
 
 If the original release becomes unavailable, FDL reports an error when it cannot retrieve the pinned files. It never silently substitutes the corrected release. A lockfile records what to read. Keeping the data available requires retaining the release itself.

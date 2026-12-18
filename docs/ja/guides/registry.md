@@ -20,17 +20,17 @@ FDL はタグを付けたリリースだけを送ります。レジストリは�
 ## 別のプロジェクトから確認する
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --as cafe
+fdl install @example/coffee_shop@1.0.0
 fdl preview
 ```
 
 表示された URL を開き、SQL エディターで次のクエリを実行します。確認後、ターミナルで Ctrl+C を押して終了します。
 
 ```sql
-SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-[datapackage.lock](/ja/spec/lock) で URL とハッシュを確認します。[依存先を更新](/ja/guides/dependencies)しても SQL の別名は `cafe` のままです。
+[datapackage.lock](/ja/spec/lock) で URL とハッシュを確認します。[依存先を更新](/ja/guides/dependencies)しても SQL で使う名前は `coffee_shop` のままです。
 
 ## 別のレジストリを使う
 
@@ -112,7 +112,7 @@ public/
 3. 別のプロジェクトで次のコマンドを実行します。
 
 ```sh
-fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
+fdl install @example/coffee_shop@1.0.0 --registry https://registry.example.org
 ```
 
 名前でインストールすると、FDL はバージョン一覧を直接開きます。公開者 ID、公開停止の有無、ハッシュを確認し、指定したリリースの `datapackage.json` を取得してハッシュを照合します。固定 URL やロックファイルからリリースを読むときは、どちらの一覧も不要です。
