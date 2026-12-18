@@ -38,6 +38,18 @@ For services that accept uploads, add `--registry https://registry.example.org` 
 
 ## Host a static registry
 
+For a personal registry, skip `fdl branch coffee-1` in the example below. Keep the working copy passed to `fdl publish --repository` on `main`. Skip the merge and run `fdl export --registry --output ../public` locally from the registry directory. CI is optional.
+
+### Example permissions for a municipal registry
+
+Keep the private repository separate from the public site. Set storage permissions for each role.
+
+- Editors can submit their own proposal branches. They cannot write to shared `main` or the public site.
+- Administrators review proposals and can update shared `main`.
+- Only the deployment job can write to the public site. Keep deployment credentials out of proposal jobs.
+
+This example relies on manual review. To enforce approval, grant write access to `main` only to a job that checks approval records.
+
 ### Prepare the registry
 
 From the parent of `coffee_shop/`, create a private registry repository with an initial commit on `main` and an empty catalog. Create and switch to a branch for the proposal.
@@ -65,7 +77,7 @@ To review on another machine, run `fdl push` on `coffee-1` in the registry repos
 
 ### Merge after approval
 
-In the registry working copy, confirm the approved branch tip and merge into the latest `main`.
+In the registry working copy, confirm the approved branch tip and merge into the latest `main`. If the proposal commit ID has changed since review, review it again.
 
 ```sh
 cd ../registry

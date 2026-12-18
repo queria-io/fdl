@@ -235,7 +235,7 @@ Write the version in `PREFIX/versions/VERSION/datapackage.json` and update `PREF
 
 `fdl export --registry --output DIR`
 
-Run in trusted CI from the latest approved `main` of the registry repository. Write public releases and [listings](/reference/registry-api) to a dedicated empty directory. Exclude private history and proposals.
+The operator or a trusted deployment job runs this from the latest registry `main`. If review is required, the operator checks approval before export. Write public releases and [listings](/reference/registry-api) to a dedicated empty directory. Exclude private history and proposals.
 
 Deploy separately. Publish release files first, then version listings, any parent catalogs and the root last. Each addition or withdrawal requires updated digests all the way to the root.
 

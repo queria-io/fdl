@@ -18,10 +18,15 @@ When the editor runs `fdl publish @city/population --tag 1.1.0`, the registry re
 
 ## Who decides when a release goes live?
 
-The operator sets the rules for the registry’s `main` branch. Authors use the same [publish command](/guides/registry) under either policy.
+FDL provides branches and merges. The operator decides who can update `main` and whether changes require review. Static files alone cannot enforce approval.
 
-- With direct updates, the registry commits the change to `main` and deploys it.
-- With required review, the proposal stays on a private branch. Readers can install the new version after the approved change merges into `main` and the registry deploys it.
+| Operator | How a release goes live |
+| --- | --- |
+| Individual | The owner commits directly to `main`, exports locally and deploys the files. |
+| Municipality | An editor submits a branch. An administrator reviews and merges it. CI deploys from `main`. |
+| queria.io | The service publishes directly or holds the proposal for approval according to the organization’s policy. |
+
+The [self-hosting guide](/guides/registry) shows how to separate editor and administrator permissions.
 
 If both editors submit changes at once, the registry can merge the two datasets independently. FDL generates the catalog’s `datapackage.json` from the merged state.
 

@@ -28,6 +28,16 @@ Pin a local tag using the [build rules](build.md). Verify the dataset name. Stag
 
 A registry commit records listing metadata and pinned release references. Reserve one permanent publisher ID per handle before creating proposals. Serialize first allocation in the authoritative registry and distribute that mapping to working copies before concurrent submissions. Never mint independent IDs on proposal branches. Retain the referenced objects independently of dataset history and tags. Keep pending objects and references private even if their URLs are guessed.
 
+### Branch protection and review
+
+FDL creates branches, merges changes and detects conflicting ref updates. A fast-forward check cannot establish permission or approval. Keep protection rules and approval records out of the distributed `datapackage.json`.
+
+- An individual can update `main`, export locally and deploy the result.
+- A municipality allows editors to update their own proposal refs and create new objects. Deny replacement or deletion of existing objects, writes to `main` and writes to public storage. If storage cannot isolate those permissions, keep shared storage read-only for editors and have an administrator import proposals from a separate private location.
+- On queria.io the service checks permissions and approvals under the organization’s policy.
+
+For manual review, an administrator updates `main`. To enforce approval, only the service or a trusted integration job may write shared `main`. Match the repository, target branch and proposed commit ID against the approval record. Stop on missing approval or a mismatch. Deploy only from shared `main` and keep deployment credentials away from proposal code.
+
 ### Hosted submission
 
 `fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]` submits to the configured service (default `queria.io`). The service checks publisher authorization and either conditionally advances `main` or commits to a private proposal branch according to policy. When review is required return `pending` and the registry commit ID. Search results and public files stay unchanged. Operators enforce branch protection and approval outside FDL. Review a specific commit ID and repeat review if it changes.
@@ -36,7 +46,7 @@ A registry commit records listing metadata and pinned release references. Reserv
 
 1. The operator runs `fdl init NAME --registry URL` to create a private repository with a public origin and an empty initial commit on `main`. Use [branches](storage.md) to isolate proposals.
 2. From the dataset run `fdl publish @HANDLE/NAME --tag VERSION --repository DIR`. DIR is the local registry working copy. Automatically commit to its current branch without transferring or deploying anything remotely. Reject simultaneous use of `--registry`.
-3. After operator review and integration into `main`, trusted CI verifies the latest main commit. Run `fdl export --registry --output DIR` in the registry to generate distribution files in a dedicated empty directory. Deploy separately.
+3. The operator or a trusted deployment job verifies the latest commit on `main`. Run `fdl export --registry --output DIR` in the registry to generate distribution files in a dedicated empty directory. Deploy separately.
 
 ### Delivery and recovery
 
@@ -83,3 +93,6 @@ Omission alone does not withdraw a release. A matching withdrawal record in the 
 | F17 | Resume stale CI after a newer deployment. | The published state never rolls back. |
 | F18 | Submit to a local proposal branch, review, merge and export. | Submission only commits. Exporting current main still requires separate deployment. |
 | F19 | Submit two initial datasets concurrently under one handle. | Both proposals share one publisher ID and can merge. |
+| F20 | An editor submits a proposal and attempts direct writes to shared main and public storage. | Only submission succeeds. Operator permissions reject both writes. |
+| F21 | Replace a proposal after approval under mandatory review. | The service or integration job waits for approval of the new ID. Published files stay unchanged. |
+| F22 | Export from personal main without a proposal branch or CI. | Local files are generated. The published site stays unchanged until deployment. |
