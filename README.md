@@ -8,7 +8,7 @@ FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache 
 
 Each dataset project manages one dataset. A separate [catalog project](docs/concepts/catalogs.md) records release URLs in its own `datapackage.json`. Run `fdl init city-catalog --catalog`, enter that directory and use `fdl add URL` for each release. Then `fdl build` generates `dist/catalog.jsonld` in DCAT 3 format. Publishers can [register one release or enable catalog synchronization](docs/guides/registry.md) with Queria, the default registry.
 
-In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build runs `fdl run`, `fdl test` and `fdl commit`. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. A tagged push or site export writes that name as the release version.
+In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build runs `fdl run`, `fdl test` and `fdl commit`. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. Publishing or exporting a tagged dataset writes that name as the release version.
 
 The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
@@ -56,16 +56,18 @@ fdl build
 fdl preview
 ```
 
-In the browser, run `SELECT sum(quantity) FROM main.stock` to get `12`. Stop the preview with Ctrl+C. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl push](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
+In the browser, run `SELECT sum(quantity) FROM main.stock` to get `12`. Stop the preview with Ctrl+C. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl publish](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
 
-Tag and [transfer the commit](docs/guides/share.md) to a local directory. This does not change access permissions.
+Tag the commit and [publish a release](docs/guides/share.md) to a local directory. This does not change access permissions.
 
 ```sh
 fdl tag 1.0.0
-fdl push ../releases/inventory --tag 1.0.0
+fdl publish ../releases/inventory --tag 1.0.0
 ```
 
 For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
+
+To share development history with collaborators, use `fdl push` and `fdl pull` against a private [repository](docs/spec/storage.md). You can publish directly from a local commit without a remote repository. Publication does not register a dataset.
 
 ## Share a browser viewer
 
@@ -81,7 +83,7 @@ Leave the inventory directory and create a report that depends on the inventory.
 cd ..
 fdl init report
 cd report
-fdl install ../releases/inventory/1.0.0/datapackage.json --as warehouse
+fdl install ../releases/inventory/versions/1.0.0/datapackage.json --as warehouse
 fdl preview
 ```
 
@@ -92,7 +94,7 @@ Run `SELECT item FROM warehouse.main.stock WHERE quantity > 0` in the browser to
 The [FDL extension for DuckDB](docs/integrations/duckdb.md) connects directly to a release without an FDL project. The extension is not yet published. With it loaded, run the following in DuckDB from the inventory directory.
 
 ```sql
-ATTACH '../releases/inventory/1.0.0/datapackage.json' AS warehouse (TYPE fdl);
+ATTACH '../releases/inventory/versions/1.0.0/datapackage.json' AS warehouse (TYPE fdl);
 SELECT item FROM warehouse.main.stock WHERE quantity > 0;
 ```
 

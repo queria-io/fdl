@@ -6,7 +6,7 @@ This specification defines a portable release. Readers start at `datapackage.jso
 
 Each published table uses Apache Iceberg with Parquet data files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
 
-This specification applies to a tagged commit distributed by `fdl push` or `fdl export --site`. The tag supplies `version`. Local `dist/datapackage.json` and review copies transferred with `--commit` omit `version`. Neither is a versioned dependency or eligible for registry submission.
+This specification applies to a tagged commit distributed by `fdl publish` or `fdl export --site`. The tag supplies `version`. Local `dist/datapackage.json` omits `version`. [Repository sync](/spec/storage) preserves development history without creating an installable or registrable release.
 
 Include only the profiles, sample rows and indexes saved in the selected commit. Adding them later requires a new commit and tag. Adapt destination-specific references and hashes while preserving the data and generated content.
 
@@ -42,7 +42,7 @@ Finalize all referenced locations for the destination. Validate access to manife
 
 ## Example release
 
-This example shows the distribution copy after building the [source descriptor](/reference/project), tagging the commit `1.0.0` and pushing it. The digest and size below are placeholders. Compute both from the exact Iceberg metadata file bytes.
+This example shows the distribution copy after building the [source descriptor](/reference/project), tagging the commit `1.0.0` and publishing it. The digest and size below are placeholders. Compute both from the exact Iceberg metadata file bytes.
 
 ```json
 {
@@ -70,6 +70,6 @@ This example shows the distribution copy after building the [source descriptor](
 
 ## Publication and reads
 
-A local directory and a remote prefix use the same relative paths. Verify the complete build before replacing local output. For direct writes, verify existing objects and transfer only missing files. Writing data before the descriptor delays discovery through the dataset. It does not restrict direct access to objects. Set permissions before writing. At `PREFIX/VERSION/`, create resources first and conditionally create the descriptor last. A competing writer can succeed only with identical bytes. Fail if the destination cannot enforce that condition. Retry incomplete uploads without changing earlier releases.
+A local directory and a remote prefix use the same relative paths. Verify the complete build before replacing local output. For direct writes, verify existing objects and transfer only missing files. Writing data before the descriptor delays discovery through the dataset. It does not restrict direct access to objects. Set permissions before writing. For `fdl publish`, create resources under `PREFIX/versions/VERSION/` first and conditionally create the descriptor last. A competing writer can succeed only with identical bytes. Fail if the destination cannot enforce that condition. Retry incomplete uploads without changing earlier releases.
 
 Resolve any mutable pointer once per session. Verify descriptor and file digests separately. Partial reads cannot establish a whole-file digest. Roll back by selecting a retained release. Protect files reachable from any retained release during cleanup.

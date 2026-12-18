@@ -10,18 +10,28 @@ A tag names a commit with a version. A release is a distribution copy of a tagge
 
 An editor builds a municipal facilities directory and sends the printed commit ID to the reviewer. Assume the ID is `a1b2c3`.
 
+Set up a private repository accessible only to team members allowed to read the development history. `fdl push` shares earlier commits too.
+
 ```sh
 fdl build
+fdl push ../private/facilities
+```
+
+The reviewer clones the repository once and checks the specified ID.
+
+```sh
+fdl clone --repository ../private/facilities review
+cd review
 fdl preview --commit a1b2c3
 ```
 
-The reviewer opens that ID in an environment with access to the same history and records it with the approval. To share just the selected commit, use `fdl push ../private/facilities --commit a1b2c3`. Restrict access to the destination first.
+Record the ID with the approval. For subsequent reviews run `fdl pull` in `review/`. It stops if local and remote histories have diverged.
 
-After approval, the publisher tags the reviewed ID and [transfers the release](/guides/share).
+After approval, the publisher returns to the original project, tags the reviewed ID and [transfers the release](/guides/share).
 
 ```sh
 fdl tag 2026-12 --commit a1b2c3
-fdl push ../releases/facilities --tag 2026-12
+fdl publish ../releases/facilities --tag 2026-12
 ```
 
 Even if the editor makes more commits, `2026-12` still points to `a1b2c3`. Review corrections under a new ID and assign a new tag.

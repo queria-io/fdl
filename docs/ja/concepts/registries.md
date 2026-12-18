@@ -12,7 +12,7 @@ title: レジストリ
 
 ## 登録と同期
 
-`fdl push` はファイルを転送します。名前で共有するには、`fdl registry publish` で[リリースを登録](/ja/guides/registry)します。
+`fdl publish` はリリースを配布先に書き出します。名前で共有するには、`fdl registry publish` で[リリースを登録](/ja/guides/registry)します。
 
 [データカタログ](/ja/concepts/catalogs)を公開している組織は、Queria にその URL を登録して自動同期を有効にできます。同期には公開者の許可が必要です。カタログを公開するだけで同期が始まることはありません。
 

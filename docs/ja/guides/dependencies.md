@@ -3,7 +3,7 @@ title: 依存関係を固定して更新する
 description: リリースを固定し、SQL でテーブルを参照してから、訂正を取り込みます。
 ---
 
-配布されたフォルダーを使う場合は、現在のディレクトリに `releases/places/1.0.0/` として置き、最初の `cd ..` を省略します。別のデータセットを使う場合は、目録のパスとテーブル名を読み替えてください。
+配布されたフォルダーを使う場合は、現在のディレクトリに `releases/places/versions/1.0.0/` として置き、最初の `cd ..` を省略します。別のデータセットを使う場合は、目録のパスとテーブル名を読み替えてください。
 
 [リリース 1.0.0 の保存](/ja/guides/share) を終えたら、`places/` から始めます。`places`、`releases` と同じ階層に `report` を作ります。
 
@@ -13,7 +13,7 @@ description: リリースを固定し、SQL でテーブルを参照してから
 cd ..
 fdl init report
 cd report
-fdl install ../releases/places/1.0.0/datapackage.json --as geo
+fdl install ../releases/places/versions/1.0.0/datapackage.json --as geo
 fdl preview
 ```
 
@@ -35,7 +35,7 @@ SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town;
 cd ../places
 fdl build
 fdl tag 1.0.1
-fdl push ../releases/places --tag 1.0.1
+fdl publish ../releases/places --tag 1.0.1
 cd ../report
 fdl preview
 ```
@@ -45,7 +45,7 @@ fdl preview
 ## 訂正を取り込む
 
 ```sh
-fdl update geo --from ../releases/places/1.0.1/datapackage.json
+fdl update geo --from ../releases/places/versions/1.0.1/datapackage.json
 fdl preview
 ```
 
@@ -54,7 +54,7 @@ fdl preview
 以前の集計結果を再現するには、保存しておいたリリースを指定します。
 
 ```sh
-fdl update geo --from ../releases/places/1.0.0/datapackage.json
+fdl update geo --from ../releases/places/versions/1.0.0/datapackage.json
 ```
 
 FDL プロジェクトを作らずに直接検索する場合は、利用するバージョンの[目録を DuckDB に接続](/ja/integrations/duckdb)します。

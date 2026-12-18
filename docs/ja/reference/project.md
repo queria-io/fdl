@@ -197,7 +197,7 @@ GROUP BY p.product
 
 `fdl build` は `run`、`test`、`commit` を順に実行します。ローカルの `dist/datapackage.json` には `version` を含めません。データセット名、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。
 
-`fdl tag 1.0.0` はコミットに名前を付けるだけです。`fdl push` や `fdl export --site` でタグを指定すると、[配布用のデータセット](/ja/spec/)の `datapackage.json` に `"version": "1.0.0"` が入ります。
+`fdl tag 1.0.0` はコミットに名前を付けるだけです。`fdl publish` や `fdl export --site` でタグを指定すると、[配布用のデータセット](/ja/spec/)の `datapackage.json` に `"version": "1.0.0"` が入ります。
 
 ## カタログの定義
 
@@ -214,7 +214,7 @@ GROUP BY p.product
       "name": "population-1",
       "profile": "data-package",
       "format": "json",
-      "path": "https://data.example.org/population/1.1.0/datapackage.json",
+      "path": "https://data.example.org/population/versions/1.1.0/datapackage.json",
       "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   ]

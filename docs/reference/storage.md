@@ -2,6 +2,8 @@
 title: Read a release and export results
 ---
 
+A [repository and distribution](/spec/storage) may share a bucket. Keep development history private and grant readers access only to approved files.
+
 Start with the release’s `datapackage.json`. It identifies one state of each table. You can query that state without knowing how the publisher built it or opening the publisher’s working catalog.
 
 ## Query by name
@@ -34,12 +36,12 @@ places/
   .fdl/
 ```
 
-For a local handoff, [tag the commit and push to a shared folder](/guides/share). With a writable remote store, the builder can write new data files directly there. A complete local copy is optional. If direct writes are unavailable, stage new files locally until upload.
+For a local handoff, [tag the commit and publish to a shared folder](/guides/share). With a writable remote store, the builder can write new data files directly there. A complete local copy is optional. If direct writes are unavailable, stage new files locally until upload.
 
 For example, a remote release can contain these objects. The paths are relative to its release directory.
 
 ```text
-places/1.0.0/
+places/versions/1.0.0/
   datapackage.json
   profiles/main/places.json
   tables/main/places/
@@ -47,7 +49,7 @@ places/1.0.0/
     data/
 ```
 
-The relative path `tables/main/places/metadata/00001.metadata.json` in a descriptor at `https://data.example.org/places/1.0.0/datapackage.json` resolves to the pinned Iceberg metadata under that release. Readers never need the author’s `.fdl/`.
+The relative path `tables/main/places/metadata/00001.metadata.json` in a descriptor at `https://data.example.org/places/versions/1.0.0/datapackage.json` resolves to the pinned Iceberg metadata under that release. Readers never need the author’s `.fdl/`.
 
 ## Publish one consistent state
 

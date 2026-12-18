@@ -17,10 +17,10 @@ LOAD fdl;
 
 ## Open a local release
 
-Run `fdl push ../releases/coffee_shop --tag 1.0.0` in the `coffee_shop/` project from [Getting Started](/getting-started). Start DuckDB in the same directory and attach the [release descriptor](/spec/).
+Run `fdl publish ../releases/coffee_shop --tag 1.0.0` in the `coffee_shop/` project from [Getting Started](/getting-started). Start DuckDB in the same directory and attach the [release descriptor](/spec/).
 
 ```sql
-ATTACH '../releases/coffee_shop/1.0.0/datapackage.json' AS cafe (TYPE fdl);
+ATTACH '../releases/coffee_shop/versions/1.0.0/datapackage.json' AS cafe (TYPE fdl);
 SELECT product, units, revenue
 FROM cafe.main.sales
 ORDER BY revenue DESC;

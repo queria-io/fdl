@@ -1,0 +1,35 @@
+# Repository and Distribution
+
+[日本語](storage.ja.md) · [Build](build.md) · [Storage contract](../docs/spec/storage.md)
+
+## Development history
+
+A Repository stores private commits and references. Distribution exposes selected releases. They may share a bucket if access policies isolate both namespaces. Reserve distinct, non-overlapping prefixes. Reject overlapping roots and paths that cross into the sibling namespace, including normalized aliases. A public bucket that exposes history cannot host the private repository.
+
+A repository clone sets the default remote. If unset, remember the first explicit remote after a successful push or pull. Require an explicit destination until then. Tags stay local. Source files are managed separately.
+
+- `fdl push [REMOTE]` pins the current commit, transfers missing ancestors and referenced objects, then advances the private remote reference conditionally. Never upload the live DuckLake catalog, credentials or uncommitted edits. Reject divergence. A review must identify a specific commit.
+- `fdl clone --repository REMOTE DIRECTORY` initializes a working copy from verified history. `fdl pull [REMOTE]` requires a clean workspace and a fast-forward. Validate before switching local state. A consumer's `fdl clone DESCRIPTOR DIRECTORY` installs a release in a new project without granting access to development history.
+
+## Release transaction
+
+1. Resolve the local tag once. No remote repository is necessary. Record the observed generation of `PREFIX/latest` before publication, including absence. Persist that precondition with the target and operation identity across retries.
+2. Stage files from the selected commit only. Adjust paths and hashes, set the descriptor's `version` to the tag and verify the complete release. Do not rerun models. Write `PREFIX/versions/VERSION/datapackage.json` last within the version using create-only semantics. Accept an identical retry and reject conflicting bytes.
+3. Unless `--no-latest` was selected for a historical release, conditionally replace `latest` with the relative path `versions/VERSION/datapackage.json`. Use compare-and-swap or an equivalent locked local transaction. If already pointing there, succeed. On conflict retain the release, report the failed switch and never retry against a newer generation. Without a saved precondition, an existing release alone cannot authorize moving the pointer. Do not update access controls or registry records.
+
+## Shared objects and reclamation
+
+Verify immutability, digest, reader compatibility and retention before reusing Parquet or attachments. Compare the bytes available to a direct reader with the release permissions. Check excluded columns, deleted rows, statistics, samples and metadata paths. A delete vector or projection cannot hide bytes from a file download. If sharing is unsafe, materialize the authorized snapshot in isolated storage and validate it again. Fail closed if the result cannot be verified.
+
+Protect references from both namespaces during writes, reads, compaction and cleanup. Trace all retained commits, tags, releases, managed dependency pins and active operations through Iceberg metadata, manifests, delete files and attachments. An external lockfile alone cannot guarantee retention. Delete only after a grace period and a second reachability check under a reclamation lock shared with writers. Stop collection on incomplete inventories. If the stores cannot coordinate retention, keep independent copies.
+
+## Pending acceptance cases
+
+| ID | Operation | Expected result |
+| --- | --- | --- |
+| S01 | Push two commits, publish only the first by tag. | Private history contains both. Public readers can read only the first release. |
+| S02 | Pull with edits or a divergent history. | Preserve the local reference and edits. |
+| S03 | Race two releases and retry the losing pointer update. | Both descriptors remain readable and the winner stays current. |
+| S04 | Share an unchanged file, then compact the repository. | The retained release still reads identical rows. |
+| S05 | Publish a projection with deleted rows and inspect raw files. | No excluded values or private references are retrievable. |
+| S06 | Publish locally with no remote and backfill with `--no-latest`. | The historical version resolves directly and the pointer stays unchanged. |

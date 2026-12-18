@@ -12,7 +12,7 @@ The official CLI uses [Queria](/integrations/queria) by default. Use [`--registr
 
 ## Registration and synchronization
 
-`fdl push` transfers files. Use `fdl registry publish` to [register a release](/guides/registry) by name.
+`fdl publish` writes a release to storage. Use `fdl registry publish` to [register a release](/guides/registry) by name.
 
 Organizations can also register a [data catalog](/concepts/catalogs) URL with Queria to enable ongoing synchronization. This requires publisher authorization. Hosting a catalog alone never enables sync.
 

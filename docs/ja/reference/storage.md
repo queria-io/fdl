@@ -2,6 +2,8 @@
 title: リリースの読み取りと結果の出力
 ---
 
+[Repository と Distribution](/ja/spec/storage) は同じバケットに置けます。開発履歴の保存先を非公開にし、配布するファイルだけを利用者に許可します。
+
 リリースの `datapackage.json` が各テーブルのどの時点のデータを読むかを指定します。作成者のビルド手順や作業用カタログは不要です。
 
 ## 名前でテーブルを読む
@@ -39,7 +41,7 @@ places/
 次はリモートにあるリリースの例です。統計はデータと同じリリースに属します。
 
 ```text
-places/1.0.0/
+places/versions/1.0.0/
   datapackage.json
   profiles/main/places.json
   tables/main/places/
@@ -47,7 +49,7 @@ places/1.0.0/
     data/
 ```
 
-例えば目録が `https://data.example.org/places/1.0.0/datapackage.json` にある場合、目録内の相対パス `tables/main/places/metadata/00001.metadata.json` はそのリリースの Iceberg メタデータを指します。利用者は作成者の `.fdl/` を必要としません。
+例えば目録が `https://data.example.org/places/versions/1.0.0/datapackage.json` にある場合、目録内の相対パス `tables/main/places/metadata/00001.metadata.json` はそのリリースの Iceberg メタデータを指します。利用者は作成者の `.fdl/` を必要としません。
 
 ## 配布時に固定するもの
 

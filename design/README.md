@@ -18,7 +18,7 @@ Update the affected pages and tests together in the same PR. Keep the English an
 | --- | --- | --- |
 | Project to release | [Build and validation](build.md) | Staging layout and crash recovery |
 | DuckLake and Iceberg | [Storage boundaries](../docs/concepts/storage.md) and [backend acceptance criteria](../CONTRIBUTING.md#dbt-compatibility) | File reuse checks, delete conversion and rewrite cost |
-| Distribution | [Publication rules](../docs/spec/index.md#publication-and-reads) | Conditional writes per storage backend, retention and collection of abandoned uploads |
+| Repository and Distribution | [Storage and publication](storage.md) | Backend support for conditional writes and garbage collection |
 | Dataset catalog | [FDL.js and Icebird](catalog.md) | Name resolution, access controls and exported-site validation |
 | Multi-dataset catalogs | [DCAT and registry sync](federation.md) | Source verification and polling policy |
 | DuckDB extension | [Attachment and reads](duckdb.md) | Extension API, Rust bindings and distribution |

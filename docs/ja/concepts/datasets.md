@@ -34,7 +34,7 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 | 売上テーブル `main.sales` | `fdl:build` で `models/sales.sql` を指定 | `path` で Iceberg メタデータを指定 |
 | 保存方法 | 定義とソースを Git で管理 | FDL がコミットとして保存 |
 
-`dist/datapackage.json` に `version` は入りません。`fdl tag 1.0.0` でコミットに名前を付け、`fdl push ../releases/coffee_shop --tag 1.0.0` または `fdl export --site --tag 1.0.0` を実行すると、[配布用のファイル](/ja/spec/)に `"version": "1.0.0"` が入ります。
+`dist/datapackage.json` に `version` は入りません。`fdl tag 1.0.0` でコミットに名前を付け、`fdl publish ../releases/coffee_shop --tag 1.0.0` または `fdl export --site --tag 1.0.0` を実行すると、[配布用のファイル](/ja/spec/)に `"version": "1.0.0"` が入ります。
 
 ### 開発用の `datapackage.json`
 

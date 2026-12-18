@@ -40,9 +40,8 @@ Use a local DuckDB file for the DuckLake catalog. SQLite is not a default depend
 
 - `fdl status` reports pending changes. `fdl diff [ID]` compares working state with a selected commit, defaulting to the latest. `fdl log` lists history. `fdl restore ID` refuses unsaved changes. Restore data, descriptions and artifacts into working state without overwriting source CSV, SQL, configuration, documentation files or history.
 - `fdl preview [--commit ID]` opens the specified commit, defaulting to the latest. `fdl tag VERSION [--commit ID]` names a commit using the same selection rule. Accept identical retries and reject reassignment.
-- `fdl push PREFIX [--tag VERSION]` transfers to `PREFIX/VERSION/`. `fdl export --site [--tag VERSION] [--base-url URL]` bundles that release. Both default to the only tag on the latest commit. Fail on zero or multiple tags unless a tag is specified. The separate `--from URL` mode references an existing release without selecting a local tag.
-- Write the tag as `version` in the release descriptor. Adjust destination-specific paths and hashes without rerunning models or regenerating profiles or indexes. Validate against the release contract. Transfer only required files, reuse identical content and reject conflicting writes to the same version. Write `datapackage.json` last.
-- `fdl push PREFIX --commit ID` transfers only the selected commit to `PREFIX/commits/ID/` for review. Omit the version, ancestors and working files. Never fall back to another commit when a requested ID or file is missing. Destination permissions determine access. Choose private storage for review. The organization manages approvals. [Registry registration](federation.md) is separate.
+- [Repository and Distribution](storage.md) have separate permissions and references. `fdl push` synchronizes development history. `fdl publish PREFIX [--tag VERSION] [--no-latest]` creates a release from a local tag. [Registry enrollment](federation.md) is separate.
+- `fdl export --site [--tag VERSION] [--base-url URL]` copies a validated release into a self-contained site. Like publish, it defaults to the sole tag on the current commit. Reject implicit selection with zero or multiple tags. The separate `--from URL` mode references an existing release without selecting a local tag.
 
 ## What crosses the boundary
 
@@ -65,12 +64,12 @@ Start failure tests with a known good release. Save its descriptor digest and qu
 | B04 | Install two dependencies and declare one for distribution. Change its requested version without updating the lock. | Only the declared pin appears on the first build. The mismatch fails the next build. |
 | B05 | Fail a required dbt test after one model completes. | No partial set of tables becomes visible. A successful retry includes each row once per source occurrence. |
 | B06 | Start maintenance and a second build on a busy catalog. | Both wait and leave no changes on timeout. |
-| B07 | Start preview and push from a uniquely tagged commit during a rebuild that completes mid-read. | Both finish using only the previous output. |
+| B07 | Start preview and publish from a uniquely tagged commit during a rebuild that completes mid-read. | Both finish using only the previous output. |
 | B08 | Kill a writer and retry. | Inspect state before writing and never expose unverified output. |
-| B09 | Review A, build B, then preview and push by A’s ID. | Both use A’s data and descriptions. Missing files fail the operation without falling back to B. |
+| B09 | Review A, build B, then preview A by ID and publish A by tag. | Both use A’s data and descriptions. Missing files fail the operation without falling back to B. |
 | B10 | Transfer to private staging. | Public permissions and published references remain unchanged. |
 | B11 | Run `build --no-profile --no-index`, generate profiles and configured indexes, then commit. | The first commit omits even existing references. Only the new ID includes the artifacts. |
-| B12 | Try push and site bundling with zero, one and multiple tags. | Only one tag permits implicit selection. Tagging leaves `dist/` unchanged. Only the release descriptor gains `version`. |
+| B12 | Try publish and site bundling with zero, one and multiple tags. | Only one tag permits implicit selection. Tagging leaves `dist/` unchanged. Only the release descriptor gains `version`. |
 | B13 | Try `commit` after input edits and after description-only edits. | Input changes require another run. Description edits get validated while data is reused. |
 | B14 | Restore with and without pending changes. | The first attempt fails without modifications. The second restores working state and preserves sources and commits. |
 | B15 | Run `docs init` twice on one table. Add a nonexistent column and run `docs validate`. | Preserve existing descriptions and flag the unknown column. |

@@ -12,7 +12,7 @@ A project without dependencies can omit this file. Otherwise store UTF-8 JSON wi
       "publisher": "local:places",
       "name": "places",
       "version": "1.0.0",
-      "descriptor": "../releases/places/1.0.0/datapackage.json",
+      "descriptor": "../releases/places/versions/1.0.0/datapackage.json",
       "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
       "dependencies": {}
     }

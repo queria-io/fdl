@@ -23,14 +23,14 @@ FDL は [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) の語彙を使い、掲�
     "dct:identifier": "population",
     "dct:title": "Population",
     "dcat:hasVersion": [{
-      "@id": "#population/1.1.0",
+      "@id": "#population/versions/1.1.0",
       "@type": "dcat:Dataset",
       "dcat:version": "1.1.0",
       "dcat:distribution": [{
         "@type": "dcat:Distribution",
         "dct:conformsTo": {"@id": "https://fdl.queria.io/spec/"},
         "dcat:accessURL": {
-          "@id": "https://data.example.org/population/1.1.0/datapackage.json"
+          "@id": "https://data.example.org/population/versions/1.1.0/datapackage.json"
         }
       }]
     }]

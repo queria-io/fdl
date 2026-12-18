@@ -48,7 +48,7 @@ To let other projects install the bundled dataset over HTTPS, set `--base-url` w
 For large datasets, [publish the release](/guides/share) first. Replace the example URL with its versioned descriptor.
 
 ```sh
-fdl export --site --from https://data.example.org/coffee_shop/1.0.0/datapackage.json
+fdl export --site --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
 ```
 
 The site records the URL and descriptor digest instead of bundling `dataset/`. Readers need access to the original release. Keep its files available. The viewer rejects a changed descriptor and never switches to a newer version on its own.

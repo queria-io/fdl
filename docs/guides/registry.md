@@ -13,7 +13,7 @@ A [registry](/concepts/registries) lets readers use a name instead of a URL. You
 Replace both example hosts and the handle below. Authenticate with a registry that grants you publishing rights for that handle. Run the command from `coffee_shop/`. The registry reads the version from the hosted `datapackage.json`.
 
 ```sh
-fdl registry publish @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org
+fdl registry publish @example/coffee_shop --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json --registry https://registry.example.org
 ```
 
 This sends the release reference. The files stay on the data host. Retry an identical registration after a connection failure. If the URL or content changed, publish a new version.
@@ -40,8 +40,8 @@ Create a [catalog project](/concepts/catalogs) separately from the dataset proje
 ```sh
 fdl init city-catalog --catalog
 cd city-catalog
-fdl add https://data.example.org/coffee_shop/1.0.0/datapackage.json
-fdl add https://data.example.org/stores/2.0.0/datapackage.json
+fdl add https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
+fdl add https://data.example.org/stores/versions/2.0.0/datapackage.json
 fdl build
 fdl preview
 ```

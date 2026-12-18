@@ -3,7 +3,7 @@ title: Install and update dependencies
 description: Pin a release, query its tables by name and apply a correction.
 ---
 
-If someone sent you a release directory, put it at `releases/places/1.0.0/` under your current directory. Skip the first `cd ..` below. For a different dataset, substitute its descriptor path and table names.
+If someone sent you a release directory, put it at `releases/places/versions/1.0.0/` under your current directory. Skip the first `cd ..` below. For a different dataset, substitute its descriptor path and table names.
 
 Start in `places/` after [saving release 1.0.0](/guides/share). Create a project called `report` alongside `places` and `releases`.
 
@@ -13,7 +13,7 @@ Start in `places/` after [saving release 1.0.0](/guides/share). Create a project
 cd ..
 fdl init report
 cd report
-fdl install ../releases/places/1.0.0/datapackage.json --as geo
+fdl install ../releases/places/versions/1.0.0/datapackage.json --as geo
 fdl preview
 ```
 
@@ -35,7 +35,7 @@ In `../places/data/places.csv`, replace the line `0012345,West` with `0012346,We
 cd ../places
 fdl build
 fdl tag 1.0.1
-fdl push ../releases/places --tag 1.0.1
+fdl publish ../releases/places --tag 1.0.1
 cd ../report
 fdl preview
 ```
@@ -45,7 +45,7 @@ Run the same query in the preview, then stop it with Ctrl+C. The result still co
 ## Apply the correction
 
 ```sh
-fdl update geo --from ../releases/places/1.0.1/datapackage.json
+fdl update geo --from ../releases/places/versions/1.0.1/datapackage.json
 fdl preview
 ```
 
@@ -54,7 +54,7 @@ Run the same query in the preview, then stop it with Ctrl+C. Only `East` remains
 To reproduce the earlier report, select the retained release explicitly.
 
 ```sh
-fdl update geo --from ../releases/places/1.0.0/datapackage.json
+fdl update geo --from ../releases/places/versions/1.0.0/datapackage.json
 ```
 
 To query a release directly without an FDL project, [attach its descriptor in DuckDB](/integrations/duckdb). Choose the exact version you want to read.

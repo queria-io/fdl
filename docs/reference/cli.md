@@ -151,7 +151,7 @@ In a catalog, `fdl export --site` writes `site/index.html` and `site/catalog.jso
 
 `fdl export --site --from URL`
 
-Local export selects a tag as in [push](#fdl-push) and writes it as the release `version`.
+Local export selects a tag as in [publish](#fdl-publish) and writes it as the release `version`.
 
 Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This command does not build tables, start a server or upload files.
 
@@ -177,13 +177,25 @@ Use `registry` or `@HANDLE:registry` as the key. The commands save a user settin
 
 ## fdl push
 
-`fdl push PREFIX [--tag VERSION | --commit ID]`
+`fdl push [REMOTE]`
 
-- `--tag VERSION` transfers the tagged commit to `PREFIX/VERSION/` with the tag name as `version` in the release `datapackage.json`.
-- With only `PREFIX`, use the sole tag on the current commit. Fail if untagged and require explicit selection if multiple tags exist.
-- `--commit ID` transfers only that commit to `PREFIX/commits/ID/` for review, without a version or history. Choose a private destination.
+Sync the current commit and reachable history to a development [repository](/spec/storage). Manage source CSV and SQL files separately. Use a team-only destination because history can include unapproved data. Exclude uncommitted changes and local tags. Distribution files and registry entries stay unchanged.
 
-Include the dataset name in the prefix. Pin the selection at startup and fail on missing files. Reuse verified identical objects, adjust destination references and hashes and write `datapackage.json` last. Identical retries succeed. Never overwrite an existing version or change access settings or registry entries. See [distribution](/guides/share).
+`REMOTE` is a repository path or URL. The first successful `push` or `pull` records it if no default exists. Fail if neither a destination nor a default is available, or if histories diverge.
+
+## fdl pull
+
+`fdl pull [REMOTE]`
+
+Fetch development history and fast-forward the local commit. Stop on unsaved changes or divergent histories. Use [fdl update](#fdl-update) for installed dependencies.
+
+## fdl publish
+
+`fdl publish PREFIX [--tag VERSION] [--no-latest]`
+
+[Distribute a release](/guides/share) from a tagged commit. Include the dataset name in `PREFIX`. Omit `--tag` only when the current commit has exactly one tag.
+
+Write the version in `PREFIX/versions/VERSION/datapackage.json` and update `PREFIX/latest` last. Use `--no-latest` to backfill an older version. Reject conflicting content at an existing version. Leave permissions and registry entries unchanged.
 
 ## fdl registry publish
 
@@ -196,6 +208,10 @@ Register a hosted release in a [registry](/guides/registry). Require publisher a
 With only the publisher handle, register the HTTPS URL of a hosted `catalog.jsonld` and authorize periodic synchronization, including future additions. This requires a registry that supports catalog sync. Both forms default to [Queria](/integrations/queria) unless you [select another registry](/reference/configuration).
 
 ## fdl clone
+
+`fdl clone --repository REMOTE DIRECTORY`
+
+Fetch development history into a new directory and set `REMOTE` as the default for `push` and `pull`.
 
 `fdl clone DESCRIPTOR DIRECTORY [--registry URL]`
 

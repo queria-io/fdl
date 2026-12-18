@@ -31,7 +31,7 @@ Edit the file at the project root. `fdl build` reads it and generates a descript
 | `main.sales` | `fdl:build` points to `models/sales.sql` | A resource points to Iceberg metadata |
 | Storage | Keep the definition and sources in Git | FDL saves a commit |
 
-`dist/datapackage.json` omits `version`. Give the commit a name with `fdl tag 1.0.0`. Running `fdl push ../releases/coffee_shop --tag 1.0.0` or `fdl export --site --tag 1.0.0` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
+`dist/datapackage.json` omits `version`. Give the commit a name with `fdl tag 1.0.0`. Running `fdl publish ../releases/coffee_shop --tag 1.0.0` or `fdl export --site --tag 1.0.0` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
 
 ### Project file `datapackage.json`
 

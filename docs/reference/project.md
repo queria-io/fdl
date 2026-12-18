@@ -197,7 +197,7 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
 
 `fdl build` runs `run`, `test` and `commit` in sequence. The local `dist/datapackage.json` omits `version` and keeps the dataset name, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest.
 
-`fdl tag 1.0.0` names the commit. Selecting that tag with `fdl push` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
+`fdl tag 1.0.0` names the commit. Selecting that tag with `fdl publish` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
 
 ## Catalog definition
 
@@ -214,7 +214,7 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
       "name": "population-1",
       "profile": "data-package",
       "format": "json",
-      "path": "https://data.example.org/population/1.1.0/datapackage.json",
+      "path": "https://data.example.org/population/versions/1.1.0/datapackage.json",
       "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     }
   ]

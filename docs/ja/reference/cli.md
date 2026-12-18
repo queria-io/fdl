@@ -151,7 +151,7 @@ fdl self update 1.2.0
 
 `fdl export --site --from URL`
 
-ローカル出力では [push](#fdl-push) と同じ規則でタグを選び、配布用の `version` を記録します。
+ローカル出力では [publish](#fdl-publish) と同じ規則でタグを選び、配布用の `version` を記録します。
 
 `fdl preview` と同じ画面を[静的サイト](/ja/guides/site)として `site/` に出力します。ビルド、サーバーの起動、アップロードは行いません。
 
@@ -177,13 +177,25 @@ fdl config unset KEY
 
 ## fdl push
 
-`fdl push PREFIX [--tag VERSION | --commit ID]`
+`fdl push [REMOTE]`
 
-- `--tag VERSION` はタグが指すコミットを `PREFIX/VERSION/` に転送します。配布用の `datapackage.json` にタグ名を `version` として記録します。
-- 引数が `PREFIX` だけなら、現在のコミットに付いた唯一のタグを使います。タグがなければ停止し、複数あれば明示指定を求めます。
-- `--commit ID` はレビュー用に指定した 1 件だけを `PREFIX/commits/ID/` に転送します。バージョンや履歴は含めません。非公開の保存先を指定してください。
+開発用の [Repository](/ja/spec/storage) に、現在のコミットとそこからたどれる履歴を同期します。CSV や SQL などの開発用ソースは別途管理します。未承認のデータも含まれるため、開発チーム専用の保存先を指定します。作業中の変更とローカルのタグは送りません。配布先やレジストリの状態は変わりません。
 
-保存先はデータセット名まで指定します。転送開始時に対象を確定し、必要なファイルが欠けていれば停止します。配布先で一致を確認できたファイルは再利用し、参照先とハッシュを調整して `datapackage.json` を最後に書き込みます。同じ内容での再試行は可能です。既存の版を上書きせず、アクセス権や登録情報も変更しません。[配布手順](/ja/guides/share)を参照してください。
+`REMOTE` は開発用リポジトリのパスまたは URL です。初回の `push` または `pull` に成功すると、既定の保存先が未設定の場合に限りその値を記録します。保存先が未設定で引数もない場合や、履歴が分岐している場合は停止します。
+
+## fdl pull
+
+`fdl pull [REMOTE]`
+
+開発用リポジトリの履歴を取得し、手元のコミットから続く変更だけを取り込みます。未保存の変更や履歴の分岐がある場合は停止します。インストール済みの依存先を更新するには [fdl update](#fdl-update) を使います。
+
+## fdl publish
+
+`fdl publish PREFIX [--tag VERSION] [--no-latest]`
+
+タグで選んだコミットから[リリースを配布](/ja/guides/share)します。`PREFIX` はデータセット名まで含む配布先です。`--tag` の省略時は現在のコミットにタグが一つだけあれば使い、それ以外は停止します。
+
+`PREFIX/versions/VERSION/datapackage.json` にバージョンを記録し、最後に `PREFIX/latest` を更新します。過去のバージョンを追加するときは `--no-latest` で更新を省きます。内容の異なる既存のリリースは上書きできません。アクセス権や登録情報は変更しません。
 
 ## fdl registry publish
 
@@ -196,6 +208,10 @@ fdl config unset KEY
 公開者名だけを指定すると、公開済みの `catalog.jsonld` の HTTPS URL を登録し、今後の追加分も含めて定期的な同期を許可します。同期に対応するレジストリで使えます。どちらの形式も[接続先の設定](/ja/reference/configuration)がなければ [Queria](/ja/integrations/queria) を使います。
 
 ## fdl clone
+
+`fdl clone --repository REMOTE DIRECTORY`
+
+新しいディレクトリに開発用の履歴を取得し、`REMOTE` を `push` と `pull` の既定の保存先にします。
 
 `fdl clone DESCRIPTOR DIRECTORY [--registry URL]`
 

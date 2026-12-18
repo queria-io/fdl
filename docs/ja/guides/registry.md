@@ -13,7 +13,7 @@ title: レジストリに登録する
 次の例では、二つのドメインと公開者名を自分のものに置き換えます。公開者名の登録権限を持つアカウントでレジストリに認証し、`coffee_shop/` で実行します。バージョンは配布先の `datapackage.json` から読み取ります。
 
 ```sh
-fdl registry publish @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org
+fdl registry publish @example/coffee_shop --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json --registry https://registry.example.org
 ```
 
 レジストリに送るのはリリースの参照情報だけです。通信が途切れたら同じ内容で再登録します。URL や内容を変更する場合は、新しいバージョンを配布します。
@@ -40,8 +40,8 @@ SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 ```sh
 fdl init city-catalog --catalog
 cd city-catalog
-fdl add https://data.example.org/coffee_shop/1.0.0/datapackage.json
-fdl add https://data.example.org/stores/2.0.0/datapackage.json
+fdl add https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
+fdl add https://data.example.org/stores/versions/2.0.0/datapackage.json
 fdl build
 fdl preview
 ```

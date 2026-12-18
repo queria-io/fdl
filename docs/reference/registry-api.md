@@ -17,7 +17,7 @@ Authorization: Bearer <token>
 Content-Type: application/json
 
 {
-  "descriptor": "https://data.example.org/coffee_shop/1.0.0/datapackage.json",
+  "descriptor": "https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json",
   "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 ```
@@ -36,7 +36,7 @@ Both methods return the same record on success.
   "publisher": "https://registry.example.org/publishers/p42",
   "name": "coffee_shop",
   "version": "1.0.0",
-  "descriptor": "https://data.example.org/coffee_shop/1.0.0/datapackage.json",
+  "descriptor": "https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json",
   "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 }
 ```

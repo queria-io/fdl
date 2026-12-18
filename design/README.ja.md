@@ -18,7 +18,7 @@ Rust 版が[公開仕様](../docs/ja/spec/index.md)をどう実現するかを�
 | --- | --- | --- |
 | 開発用の定義から配布物への変換 | [ビルドと検証](build.ja.md) | 一時保存先の配置、異常終了からの復旧 |
 | DuckLake と Iceberg | [保存形式の役割](../docs/ja/concepts/storage.md)と[採用条件](../CONTRIBUTING.md#dbt-compatibility) | ファイル再利用の判定、削除情報の変換、書き換えコスト |
-| 配布 | [公開時の規則](../docs/ja/spec/index.md) | 保存先ごとの条件付き書き込み、履歴保持、中断した転送物の回収 |
+| Repository と Distribution | [保存と配布](storage.ja.md) | 保存先ごとの条件付き書き込みと回収処理の実装 |
 | カタログサイト | [FDL.js と Icebird](catalog.ja.md) | 名前解決の実装、アクセス制限、実際の出力での検証 |
 | 複数データセットのカタログ | [DCAT とレジストリの同期](federation.ja.md) | 同期元の確認方法と同期間隔 |
 | DuckDB 拡張 | [接続と読み取り](duckdb.ja.md) | 拡張 API、Rust との連携、配布経路 |

@@ -2,7 +2,16 @@
 title: Builds and releases
 ---
 
-[`fdl build`](/reference/cli#fdl-build) creates, validates and saves a dataset as a commit. [`fdl push`](/guides/share) transfers a saved commit to a destination.
+[`fdl build`](/reference/cli#fdl-build) creates and validates a dataset, then saves a local commit. Choose what to share and with whom.
+
+| Destination | Command | Contents |
+| --- | --- | --- |
+| Repository | `fdl push` | The current commit and its reachable history for collaborators |
+| Distribution | [`fdl publish`](/guides/share) | The tagged release and the files readers need |
+
+## Publish directly from a local project
+
+You can distribute a local build without a remote repository.
 
 ```sh
 fdl build
@@ -13,10 +22,12 @@ Stop the preview with Ctrl+C, name the current commit and share it.
 
 ```sh
 fdl tag 1.0.0
-fdl push ../releases/coffee_shop
+fdl publish ../releases/coffee_shop --tag 1.0.0
 ```
 
-`fdl tag` only names a commit. The [release](/concepts/versioning) written by `push` under `../releases/coffee_shop/1.0.0/` carries the tag name as `version`. Destination permissions determine who can read it.
+`fdl tag` names the commit. `fdl publish` writes the [release](/concepts/versioning) to `../releases/coffee_shop/versions/1.0.0/` with the tag as `version` in `datapackage.json`. Destination permissions determine who can read it.
+
+The last step updates `latest` to point to `versions/1.0.0/datapackage.json`. Use `--no-latest` when adding older releases to keep the current selection. [Registering the release by name](/guides/registry) is a separate step.
 
 ## Build steps
 
@@ -40,9 +51,13 @@ A snapshot records the state of the database at one point in time. FDL selects o
 
 The release starts at `datapackage.json`. It lists the tables and points to a specific Iceberg metadata file for each one. Iceberg tells the reader which Parquet data files to read and which deletions to apply. Readers need no access to the author’s DuckLake catalog.
 
-If a build writes data remotely, `push` reuses matching destination files. When all data is present, only metadata needs transfer. No query or profile runs again.
+## When can files be reused?
 
-Compatible, immutable Parquet files can be shared. When a file cannot represent the selected rows and columns correctly, FDL writes the affected data for the release. Keep all referenced files accessible for as long as you retain the release.
+The repository and distribution can share storage. Keep development history private and grant readers access only to the files intended for distribution.
+
+`fdl publish` can reuse compatible, immutable Parquet files if readers may access every row and column in them. If a file still contains deleted rows that must stay private, FDL writes a new file with only the permitted data.
+
+Keep [shared files](/spec/storage) as long as any retained commit or release references them. Use a separate distribution copy if storage cannot guarantee retention or access controls.
 
 ## Pin a dataset version
 

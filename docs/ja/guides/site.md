@@ -48,7 +48,7 @@ site/
 データが大きいときは、先に[リリースを配布](/ja/guides/share)します。次の URL を、バージョンを固定した目録の URL に置き換えます。
 
 ```sh
-fdl export --site --from https://data.example.org/coffee_shop/1.0.0/datapackage.json
+fdl export --site --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
 ```
 
 `dataset/` を同梱せず、サイトに目録の URL とハッシュを記録します。目録が変わると読み込みを停止し、新しいバージョンには自動で切り替わりません。元のリリースのファイルは残してください。

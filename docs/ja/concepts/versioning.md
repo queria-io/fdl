@@ -10,18 +10,28 @@ title: バージョン管理
 
 自治体の施設一覧を例にします。担当者が [ビルド](/ja/concepts/storage)し、表示されたコミット ID を承認者に伝えます。以下では ID を `a1b2c3` とします。
 
+チームだけがアクセスできるリポジトリを用意します。`fdl push` で過去のコミットも共有するため、開発履歴を閲覧できる人に権限を限定します。
+
 ```sh
 fdl build
+fdl push ../private/facilities
+```
+
+承認者は初回に履歴を取得し、指定された ID を確認します。
+
+```sh
+fdl clone --repository ../private/facilities review
+cd review
 fdl preview --commit a1b2c3
 ```
 
-承認者は同じ履歴にアクセスできる環境で内容を確認し、承認記録に ID を残します。別の保存先で共有する場合は `fdl push ../private/facilities --commit a1b2c3` で対象のコミットだけを転送できます。保存先のアクセス制限は事前に設定してください。
+承認記録に ID を残します。次回は `review/` で `fdl pull` を実行します。手元の履歴とリモートの履歴が分岐している場合は停止します。
 
-承認後、公開担当者は確認済みの ID にタグを付け、[配布先に転送](/ja/guides/share)します。
+承認後、公開担当者は元のプロジェクトで確認済みの ID にタグを付け、[配布先に転送](/ja/guides/share)します。
 
 ```sh
 fdl tag 2026-12 --commit a1b2c3
-fdl push ../releases/facilities --tag 2026-12
+fdl publish ../releases/facilities --tag 2026-12
 ```
 
 レビュー中に新しいコミットが増えても、`2026-12` は `a1b2c3` を指します。修正した場合は新しい ID をレビューし、別のタグを付けます。
