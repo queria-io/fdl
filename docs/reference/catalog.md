@@ -8,7 +8,7 @@ The catalog is a browser interface to one [dataset release](/spec/). It lets rea
 
 | Entry point | Tables available in SQL | Where the data lives |
 | --- | --- | --- |
-| `fdl preview` | Last successful build and installed dependencies | Project output and locked references |
+| `fdl preview` | Selected commit (defaulting to the last successful build) and installed dependencies | Project output and locked references |
 | `fdl export --site` | Exported release only | Bundled under `site/dataset/` |
 | `fdl export --site --from URL` | Referenced release only | Original host, with the descriptor URL and digest pinned |
 

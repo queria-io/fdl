@@ -2,9 +2,9 @@
 title: Builds and releases
 ---
 
-[`fdl build`](/reference/cli#fdl-build) creates and validates tables. By default it saves the result in `dist/`. Each successful build replaces that output.
+[`fdl build`](/reference/cli#fdl-build) creates and validates tables, then saves a commit. Rebuilding replaces the latest output in `dist/` and preserves saved commits.
 
-[`fdl push`](/guides/share) saves the build at the destination under its version number. This is the release you share. Rebuilding leaves previous releases intact.
+[`fdl push`](/guides/share) copies the selected commit to a versioned destination. The [release](/concepts/versioning) becomes available when readers can access that version. Copying files to private storage alone does not publish them.
 
 ## Build with DuckDB and DuckLake
 
@@ -12,7 +12,7 @@ title: Builds and releases
 
 FDL stores the working catalog in a local DuckDB file. Only one process can update a catalog at a time. A single dbt process can run multiple models in parallel.
 
-During a build, `fdl preview` and `fdl push` use the last successful build. Wait for the new build to succeed before running `fdl push` to share your changes.
+While a build runs, `fdl preview` and `fdl push` default to the last successful build. Wait for the new build to succeed before running `fdl push` to share your changes.
 
 A snapshot records the state of the database at one point in time. FDL selects one DuckLake snapshot for the release so a table and its totals reflect the same changes.
 

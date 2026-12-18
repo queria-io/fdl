@@ -2,11 +2,23 @@
 title: Versioning
 ---
 
-Suppose a coffee shop discovers a missing order after publishing `1.0.0`. A monthly report already uses that version. How can the shop correct its figures while keeping the report reproducible?
+A commit saves the current dataset under a unique ID. A release makes a selected commit available to readers under a version number. You can make several commits before publishing a release.
+
+## Publish the reviewed commit
+
+Consider a municipality publishing a directory of public facilities.
+
+1. An editor runs [`fdl build`](/concepts/storage). A successful build creates a commit. Assume its ID is `a1b2c3`.
+2. A reviewer runs `fdl preview --commit a1b2c3` in the internal review environment and checks the tables and descriptions.
+3. After approval, the publisher runs `fdl push ../releases/facilities --commit a1b2c3` to [save the files](/guides/share) and makes them available to readers.
+
+New commits during review leave the selected commit unchanged. If the data needs corrections, review the new commit separately.
+
+Keep unpublished files private. Record the commit ID with the approval and restrict write access to the publication destination to publishers. Your organization manages approvals outside FDL.
 
 ## Publish a correction
 
-The publisher fixes the orders, changes `version` in the project’s [datapackage.json](/reference/project) to `1.0.1`, then rebuilds and [publishes to a new location](/guides/share). Both versions keep their own tables and descriptions. Retain all files referenced by either version, including shared files.
+The `version` in [datapackage.json](/reference/project) identifies the intended release. Multiple unpublished commits can share that version. To add a missing order after publishing `coffee_shop` version `1.0.0`, change `version` to `1.0.1` and rebuild. Keep all files referenced by `1.0.0` to reproduce the original report.
 
 ## Choose when to update
 

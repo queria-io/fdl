@@ -54,6 +54,8 @@ Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each ov
 
 ## fdl build
 
+On success, save a commit and print its ID. The build does not publish it.
+
 Run the build in DuckLake through DuckDB. Freeze the completed snapshot and prepare an Iceberg release. Resolve destination-specific paths during publication.
 
 Merge [optional table descriptions](/guides/metadata) into the release descriptor. Conflicting definitions stop the build.
@@ -68,9 +70,13 @@ Run a [dbt build](/guides/dbt) with the given selector. Repeat `--table` for eac
 
 ## fdl preview
 
+`fdl preview [--commit ID]`
+
+Use `--commit` to inspect a saved [commit](/concepts/versioning). An unknown ID fails the command.
+
 See the [dataset catalog](/reference/catalog) for available metadata and SQL restrictions.
 
-Start a local web server and print a loopback URL. Run read-only SQL in the browser against the last successful build (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
+Start a local web server and print a loopback URL. Run read-only SQL in the browser against the selected commit (by default, the last successful build) (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
 
 ## fdl export --site
 
@@ -100,7 +106,9 @@ Use `registry` or `@HANDLE:registry` as the key. The commands save a user settin
 
 ## fdl push
 
-`fdl push PREFIX`
+`fdl push PREFIX [--commit ID]`
+
+For reviewed releases, supply the reviewed commit ID. The default is the last successful build at command start. An unavailable commit stops the command before transfer.
 
 Publish the verified build at `PREFIX/VERSION/`. Skip uploads of verified identical objects at the destination. Include the dataset directory in the prefix. Identical retries succeed. Conflicting bytes require a new version. Access settings and registry entries stay unchanged. See [distribution](/guides/share).
 

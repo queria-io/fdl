@@ -8,13 +8,15 @@ Scope: [project definition](../docs/reference/project.md), [build command](../do
 
 Keep one editable `datapackage.json`. Reuse Data Package fields so a CSV description is useful outside FDL. Put SQL recipes under `fdl:build.models`. A path to SQL identifies a query, while the output table exists only after execution. Building a fresh release descriptor from verified results prevents a source path or command from leaking into a reader’s data references.
 
+After verification, assign a commit ID and retain immutable references to tables, descriptions, associated files and the intended version. Replacing `dist/` or cleaning up files must preserve retained commits. Resolve IDs against the same project history. Publication only recalculates destination-specific paths and hashes without rerunning models. The organization controls approval records and publishing permissions.
+
 ## Working catalog concurrency
 
 Use a local DuckDB file for the DuckLake catalog. SQLite is not a default dependency. DuckLake handles incremental updates and transactions. FDL converts the completed state to Iceberg and reuses compatible Parquet files to limit rewrites.
 
 - Acquire a per-catalog OS lock for builds, finalization and maintenance, including dbt launched by FDL. Wait for the lock and abort without writing on timeout. Inspect state before resuming writes after abnormal termination.
 - Allow one writer process per catalog. Run independent models in parallel within that process and coordinate conflicting writes to the same row. Use separate catalogs for parallel development. Direct writes outside FDL bypass the lock.
-- Reads and pushes pin the last verified output at their start and retain its files throughout the operation. They never open the working catalog in another process. Remote pointer updates require separate conditional writes at the destination.
+- Reads and pushes pin the requested commit or, by default, the last verified output at their start and retain its files throughout the operation. They never open the working catalog in another process. Remote pointer updates require separate conditional writes at the destination.
 
 ## Build sequence
 
@@ -47,6 +49,8 @@ Start failure tests with a known good release. Save its descriptor digest and qu
 | B06 | Start maintenance and a second build on a busy catalog. | Both wait and leave no changes on timeout. |
 | B07 | Start preview and push during a rebuild that completes mid-read. | Both finish using only the previous output. |
 | B08 | Kill a writer and retry. | Inspect state before writing and never expose unverified output. |
+| B09 | Review A, build B with the same intended version, then preview and push by A’s ID. | Both use A’s data and descriptions. Missing files fail the operation without falling back to B. |
+| B10 | Transfer to private staging. | Public permissions and published references remain unchanged. |
 
 ## Open decisions
 
