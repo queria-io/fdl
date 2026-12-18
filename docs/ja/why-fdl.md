@@ -1,7 +1,7 @@
 ---
 title: Why FDL?
 sidebar:
-  order: -1
+  order: -3
 ---
 
 ## 背景

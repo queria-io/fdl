@@ -1,7 +1,7 @@
 ---
 title: Vision
 sidebar:
-  order: 0
+  order: -2
 ---
 
 ## Use datasets like libraries

@@ -1,28 +1,12 @@
 ---
 title: Getting Started
+sidebar:
+  order: 0
 ---
 
 コーヒーショップの売上と原価を別々のデータセットから取得し、DuckDB で商品ごとの粗利益を計算します。
 
-## FDL をインストールする
-
-<CodeGroup>
-
-```sh macOS・Linux
-curl -fsSL https://fdl.queria.io/install.sh | sh
-```
-
-```powershell Windows (PowerShell)
-irm https://fdl.queria.io/install.ps1 | iex
-```
-
-```sh Homebrew
-brew install queria-io/tap/fdl
-```
-
-</CodeGroup>
-
-手動インストール、バージョンの確認、更新方法は [Installation](/ja/installation) をご覧ください。
+FDL をまだインストールしていない場合は、[Installation](/ja/installation) をご覧ください。
 
 ## データセットを取得する
 
@@ -101,6 +85,4 @@ Latte          6
 
 ## 次のステップ
 
-- [バージョンや別名を指定して取得する](/ja/guides/install)
-- [データセットを作成する](/ja/guides/create)
-- [データセットを公開する](/ja/guides/publish)
+次は、分析に使った `coffee_shop` を[サンプルの CSV から作成します](/ja/guides/create)。
