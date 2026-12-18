@@ -2,7 +2,9 @@
 title: Getting Started
 ---
 
-コーヒーショップのサンプルデータでカタログを作り、URL で共有します。受け取った人は FDL をインストールせずに、ブラウザーでテーブルや列の説明を読めます。カタログの作成にアカウント登録や Python、Rust、データベースサーバーのインストールは不要です。
+公開されたデータセットをプロジェクトに追加し、ブラウザーでテーブルを開きます。後半では、同じデータセットを CSV から作って共有します。
+
+> このページは開発中の CLI 向けです。`@example/coffee_shop` は説明用の名前です。公開済みのサンプルを利用できない場合は、FDL のインストール後に[同梱の CSV からデータセットを作る](#同梱の-csv-からデータセットを作る)へ進んでください。
 
 ## FDL をインストールする
 
@@ -42,7 +44,43 @@ fdl --version
 
 公式インストーラーで導入した FDL の更新には [`fdl self update`](/ja/reference/cli#fdl-self-update)、Homebrew の場合は `brew upgrade fdl` を使います。
 
-## サンプルから始める
+## 公開データセットをインストールする
+
+コーヒーショップの売上を分析するプロジェクト `report` を作ります。`@example/coffee_shop@1.0.0` は、[レジストリ](/ja/concepts/registries)に公開されたサンプルの名前とバージョンに置き換えてください。
+
+```sh
+fdl init report
+cd report
+fdl install @example/coffee_shop@1.0.0 --as cafe
+```
+
+`cafe` はこのプロジェクトで使う別名です。FDL は選んだバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。公開者が新しいバージョンを出しても、[依存先を更新](/ja/guides/dependencies)するまで `report` は同じデータを使います。
+
+## インストールしたテーブルを開く
+
+```sh
+fdl preview
+```
+
+表示された URL をブラウザーで開き、[カタログ](/ja/reference/catalog)で `cafe` の `main.sales` を選びます。商品ごとに 1 行あり、列名や型を確認できます。公開者が作成したテーブルをそのまま使えるので、`fdl build` は不要です。
+
+SQL エディターでは、テーブル名の先頭に `cafe.` を付けます。販売数（`units`）と売上（`revenue`、ドル単位）を売上順に表示してみましょう。
+
+```sql
+SELECT product, units, revenue FROM cafe.main.sales ORDER BY revenue DESC
+```
+
+```text
+product   units  revenue
+Latte         3       15
+Espresso      4       12
+```
+
+Ctrl+C でプレビューを終了します。ここまでで、公開データを使う準備は完了です。
+
+## 同梱の CSV からデータセットを作る
+
+ここからは公開者の作業です。`report/` にいる場合は `cd ..` で親ディレクトリに戻ります。
 
 ```sh
 fdl init --example
@@ -105,20 +143,6 @@ fdl preview
 > `dist/datapackage.json` を読み、テーブルの一覧と、`main.sales` の列名・型を教えてください。列に説明があれば、それも表示してください。
 
 プログラムでは `resources` から `name` が `main.sales` の項目を探し、`schema.fields` を読みます。データ本体を開かずに列名と型がわかります。
-
-### SQL でデータを確認する（任意）
-
-ブラウザーの [SQL エディター](/ja/reference/catalog)で商品を売上順に並べます。FDL.js がテーブル名を解決し、Icebird が SQL を実行します。
-
-```sql
-SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
-```
-
-```text
-product   units  revenue
-Latte         3       15
-Espresso      4       12
-```
 
 ## データセットを URL で共有する
 

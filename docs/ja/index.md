@@ -17,19 +17,8 @@ FDL はデータセットを[静的データベース](/ja/concepts/static-datab
 - [閲覧画面付きの静的サイト](/ja/guides/site)を公開したり、[DuckDB](/ja/integrations/duckdb) からデータセットを直接開いたりする。
 - [レジストリに公開](/ja/guides/registry)して、カタログからデータセットを探せるようにする。
 
-## サンプルをブラウザーで開く
+## FDL を試す
 
-[FDL をインストール](/ja/getting-started)したら、次のコマンドでサンプルをビルドします。
-
-```sh
-fdl init --example
-cd coffee_shop
-fdl build
-fdl preview
-```
-
-表示された URL をブラウザーで開くと、テーブルを閲覧したり SQL を実行したりできます。
-
-[Getting Started](/ja/getting-started) では、カタログでテーブルや列の定義を確認し、データセットを URL で共有します。
+[Getting Started](/ja/getting-started) では、公開されたデータセットを `fdl install` でプロジェクトに追加し、ブラウザーでテーブルを開きます。自分でデータセットを作る手順も紹介します。
 
 ファイル配布、API、データベースへの直接接続との違いは [Why FDL?](/ja/why-fdl) をご覧ください。

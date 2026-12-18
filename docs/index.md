@@ -17,19 +17,8 @@ FDL distributes datasets as [static databases](/concepts/static-database). Reade
 - Publish a [static site with a built-in viewer](/guides/site) or open the dataset directly in [DuckDB](/integrations/duckdb).
 - [Publish to a registry](/guides/registry) so readers can find the dataset in its catalog.
 
-## Open the example in your browser
+## Try FDL
 
-After [installing FDL](/getting-started), build the sample dataset and start the preview.
-
-```sh
-fdl init --example
-cd coffee_shop
-fdl build
-fdl preview
-```
-
-Open the URL printed by the CLI to browse tables and run SQL in your browser.
-
-[Getting Started](/getting-started) walks you through exploring the catalog and sharing the dataset by URL.
+[Getting Started](/getting-started) shows how to add a published dataset with `fdl install`, explore its tables in your browser and build a dataset of your own.
 
 See [Why FDL?](/why-fdl) to compare FDL with sharing files, offering an API, or granting direct database access.

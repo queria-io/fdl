@@ -2,7 +2,9 @@
 title: Getting Started
 ---
 
-Build a catalog from the coffee shop data bundled with FDL. Explore the tables and columns in your browser, then share the dataset by URL with people who don’t have FDL installed. You need no account, Python, Rust toolchain or database server.
+Add a published dataset to a project and explore its tables in a browser. In the second part, build and share the same dataset from CSV files.
+
+> This guide describes the CLI under development. `@example/coffee_shop` is a placeholder. If you don't have a published copy of the sample, install FDL and skip to [Build from the bundled CSV files](#build-from-the-bundled-csv-files).
 
 ## Install FDL
 
@@ -42,7 +44,45 @@ If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `wh
 
 To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for an installer-managed copy or `brew upgrade fdl` for Homebrew.
 
-## Start with the sample project
+## Install a published dataset
+
+Create a project called `report` to analyze coffee shop sales. Replace `@example/coffee_shop@1.0.0` with the name and version of a copy of the sample published to the [registry](/concepts/registries).
+
+```sh
+fdl init report
+cd report
+fdl install @example/coffee_shop@1.0.0 --as cafe
+```
+
+`cafe` is the local alias. FDL records the version and location in [datapackage.lock](/spec/lock). When the publisher releases a new version, `report` keeps using the original until you [update the dependency](/guides/dependencies).
+
+## Open an installed table
+
+```sh
+fdl preview
+```
+
+Open the URL in your browser. In the [catalog](/reference/catalog), select `main.sales` under `cafe` to inspect the column names and types. Each row represents one product. The publisher already built the tables, so you can skip `fdl build`.
+
+In the SQL editor, prefix the table name with `cafe.`.
+
+```sql
+SELECT product, units, revenue FROM cafe.main.sales ORDER BY revenue DESC
+```
+
+`units` counts cups sold and `revenue` shows sales in dollars.
+
+```text
+product   units  revenue
+Latte         3       15
+Espresso      4       12
+```
+
+Press Ctrl+C to stop the preview. You can now use the published dataset in your project.
+
+## Build from the bundled CSV files
+
+The remaining steps are for publishers. If you are in `report/`, run `cd ..` to return to its parent directory.
 
 ```sh
 fdl init --example
@@ -105,22 +145,6 @@ The table list and column definitions you saw in the catalog are also in `dist/d
 > Read `dist/datapackage.json`. List the tables and show the column names and types for `main.sales`. Include column descriptions where available.
 
 In your own code, find the entry in `resources` whose `name` is `main.sales`. Read its `schema.fields` to get column names and types without opening the data files.
-
-### Try a SQL query (optional)
-
-Use the [browser’s SQL editor](/reference/catalog) to sort products by revenue. FDL.js resolves the table name and Icebird runs the query in your browser.
-
-```sql
-SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
-```
-
-`units` counts cups sold and `revenue` shows sales in dollars.
-
-```text
-product   units  revenue
-Latte         3       15
-Espresso      4       12
-```
 
 ## Share the dataset by URL
 
