@@ -42,9 +42,13 @@ fdl self update 1.2.0
 
 `"resources": []` の間は開発中の定義です。最初の入力リソースを追加するまで `$schema` を省略します。すぐに依存先をインストールして検索したり、[dbt からビルド](/ja/guides/dbt)したりできます。生成する[配布用の目録](/ja/spec/)にはテーブルが 1 件以上必要です。
 
+### カタログプロジェクト
+
+`fdl init NAME --catalog` は[データカタログ](/ja/concepts/catalogs)用のディレクトリを作ります。`datapackage.json` に `"profile": "data-package-catalog"` と空の `resources` を記録します。
+
 ### サンプルプロジェクト
 
-`fdl init --example` は [coffee_shop/](/ja/getting-started) を作ります。入力 CSV 3 件と SQL モデル `main.sales` は登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
+`fdl init --example` は [coffee_shop/](/ja/getting-started) を作ります。入力 CSV 3 件と SQL モデル `main.sales` は登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。空の間は下書きです。最初のリリースを追加すると Data Package 2.0 の `$schema` が設定されます。掲載対象が 0 件のカタログはビルドできません。
 
 ## fdl add
 
@@ -52,7 +56,15 @@ fdl self update 1.2.0
 
 `datapackage.json` の `resources` に CSV を追加します。型を指定する列ごとに `--type` を繰り返します。指定した型と他の列の推論結果を `schema.fields` に記録します。テーブル名が重複すると失敗します。入力を変更するには既存の設定を編集します。
 
+`fdl add URL`
+
+カタログでは、配布用 `datapackage.json` の固定 HTTPS URL を指定します。FDL は `resources` にリリースごとの一意な別名、`profile`（`data-package`）、`format`（`json`）、`path`（URL）、`hash`（取得したファイルの SHA-256）を記録します。同じリリースを同じ内容で再度追加しても重複しません。データセット名とバージョンが同じで URL やハッシュが異なる場合は失敗します。
+
 ## fdl build
+
+カタログでは `fdl build` が `resources` の参照先とハッシュを検証し、各配布先の `name` と `version` から [DCAT 3 の一覧](/ja/spec/catalog)を生成します。結果をローカルにコミットし、`dist/catalog.jsonld` に出力します。
+
+### データセットのビルド
 
 `fdl build [--no-profile] [--no-index]`
 
@@ -123,11 +135,17 @@ fdl self update 1.2.0
 
 `--commit` で保存済みの[コミット](/ja/concepts/versioning)を指定できます。指定した ID が見つからない場合は停止します。
 
+カタログプロジェクトでは、選んだコミットに含まれるデータセットの一覧をブラウザーで確認できます。以下はデータセットプロジェクトの動作です。
+
 表示項目と SQL の制約は[データセットのカタログ](/ja/reference/catalog)を参照してください。
 
 ローカル Web サーバーを起動し、同じ端末から開ける URL を表示します。ブラウザーで指定したコミット（既定は現在のコミット）のテーブル（`schema.table`）とインストール済みの依存先（`alias.schema.table`）に対して読み取り専用の SQL を実行できます。依存先だけを読む場合はビルド不要です。Ctrl+C で停止します。DuckDB を使う場合は[拡張でリリースを直接開きます](/ja/integrations/duckdb)。
 
 ## fdl export --site
+
+カタログでは `fdl export --site` が現在のコミットから `site/index.html` と `site/catalog.jsonld` を生成します。タグは不要です。データのコピーやアップロード、登録は行いません。
+
+### データセットの出力
 
 `fdl export --site [--tag VERSION] [--base-url URL]`
 
@@ -166,14 +184,6 @@ fdl config unset KEY
 - `--commit ID` はレビュー用に指定した 1 件だけを `PREFIX/commits/ID/` に転送します。バージョンや履歴は含めません。非公開の保存先を指定してください。
 
 保存先はデータセット名まで指定します。転送開始時に対象を確定し、必要なファイルが欠けていれば停止します。配布先で一致を確認できたファイルは再利用し、参照先とハッシュを調整して `datapackage.json` を最後に書き込みます。同じ内容での再試行は可能です。既存の版を上書きせず、アクセス権や登録情報も変更しません。[配布手順](/ja/guides/share)を参照してください。
-
-## fdl catalog build
-
-`fdl catalog build --from URL [--from URL ...] --output DIR`
-
-各プロジェクトの外で、複数のデータセットをまとめる[カタログ](/ja/concepts/catalogs)を作ります。掲載する全リリースの `datapackage.json` の固定 HTTPS URL を `--from` で一つずつ指定します。
-
-指定したディレクトリに [DCAT 3 の一覧](/ja/spec/catalog)（`catalog.jsonld`）と閲覧用の `index.html` を生成します。データのコピー、アップロード、レジストリへの登録は行いません。
 
 ## fdl registry publish
 

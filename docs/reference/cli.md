@@ -42,9 +42,13 @@ An invalid dataset name or an existing `datapackage.json` stops initialization b
 
 With `"resources": []`, this is a working draft. Omit `$schema` until the first input resource is added. You can install dependencies and query them immediately, or [build from dbt](/guides/dbt). The generated [release](/spec/) must contain at least one table.
 
+### Catalog project
+
+`fdl init NAME --catalog` creates a directory for a [data catalog](/concepts/catalogs). Its `datapackage.json` starts with `"profile": "data-package-catalog"` and an empty `resources` array.
+
 ### Sample project
 
-`fdl init --example` creates [coffee_shop/](/getting-started) with three CSV tables and the `main.sales` SQL model already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
+`fdl init --example` creates [coffee_shop/](/getting-started) with three CSV tables and the `main.sales` SQL model already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation. This empty draft cannot be built. Adding the first release sets `$schema` for Data Package 2.0.
 
 ## fdl add
 
@@ -52,7 +56,15 @@ With `"resources": []`, this is a working draft. Omit `$schema` until the first 
 
 Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each override. FDL writes explicit and inferred types to `schema.fields`. Duplicate table names fail. To change a source, edit its existing entry.
 
+`fdl add URL`
+
+In a catalog, supply the permanent HTTPS URL of a release’s `datapackage.json`. FDL assigns a unique local alias to each release and records it in `resources` with `profile` (`data-package`), `format` (`json`), `path` (URL) and `hash` (SHA-256 of the fetched file). Repeating an identical addition has no effect. A different URL or digest for the same dataset name and version fails.
+
 ## fdl build
+
+In a catalog, `fdl build` verifies the references and digests in `resources` and uses each release descriptor’s `name` and `version` to generate a [DCAT 3 listing](/spec/catalog). It saves a local commit and writes `dist/catalog.jsonld`.
+
+### Dataset builds
 
 `fdl build [--no-profile] [--no-index]`
 
@@ -123,11 +135,17 @@ Assign a [version name](/reference/project) to the selected commit, defaulting t
 
 Use `--commit` to inspect a saved [commit](/concepts/versioning). An unknown ID fails the command.
 
+In a catalog project, browse the datasets listed in the selected commit. The following SQL features apply to dataset projects.
+
 See the [dataset catalog](/reference/catalog) for available metadata and SQL restrictions.
 
 Start a local web server and print a loopback URL. Run read-only SQL in the browser against the selected commit (by default, the current commit) (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
 
 ## fdl export --site
+
+In a catalog, `fdl export --site` writes `site/index.html` and `site/catalog.jsonld` from the current commit. It requires no tag and does not copy tables, upload files or register releases.
+
+### Dataset export
 
 `fdl export --site [--tag VERSION] [--base-url URL]`
 
@@ -166,14 +184,6 @@ Use `registry` or `@HANDLE:registry` as the key. The commands save a user settin
 - `--commit ID` transfers only that commit to `PREFIX/commits/ID/` for review, without a version or history. Choose a private destination.
 
 Include the dataset name in the prefix. Pin the selection at startup and fail on missing files. Reuse verified identical objects, adjust destination references and hashes and write `datapackage.json` last. Identical retries succeed. Never overwrite an existing version or change access settings or registry entries. See [distribution](/guides/share).
-
-## fdl catalog build
-
-`fdl catalog build --from URL [--from URL ...] --output DIR`
-
-Build a [catalog](/concepts/catalogs) of datasets outside the individual projects. Repeat `--from` with the permanent HTTPS URL of each release descriptor (`datapackage.json`) to include in the complete listing.
-
-Write a [DCAT 3 catalog](/spec/catalog) (`catalog.jsonld`) and an `index.html` for browsing to the output directory. This command does not copy data, upload files or register releases.
 
 ## fdl registry publish
 

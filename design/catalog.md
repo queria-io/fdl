@@ -2,7 +2,7 @@
 
 [日本語](catalog.ja.md) · [Catalog requirements](../docs/reference/catalog.md) · [Release contract](../docs/spec/index.md)
 
-This viewer opens one project or release. A [DCAT catalog](federation.md) lists releases across projects.
+This viewer opens one dataset project or release. In a catalog project, preview and site export display the [DCAT listing](federation.md).
 
 ## Decision
 

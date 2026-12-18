@@ -2,6 +2,8 @@
 title: DCAT 3 カタログ
 ---
 
+カタログプロジェクトでは、[開発用の datapackage.json](/ja/reference/project#カタログの定義) を `fdl build` で `dist/catalog.jsonld` に変換します。カタログの `title` と `description` は `dcat:Catalog` の `dct:title` と `dct:description` に対応します。各 `resources[].path` から取得したデータセットの `name` でリリースをまとめます。ローカルの別名やコミット ID は公開しません。
+
 FDL は [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) の語彙を使い、掲載する全リリースを一つの `catalog.jsonld` に記録します。以下は FDL が生成する JSON-LD の規則です。一般の DCAT カタログには適用しません。
 
 ## 最小例
@@ -14,6 +16,7 @@ FDL は [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) の語彙を使い、掲�
   },
   "@id": "#catalog",
   "@type": "dcat:Catalog",
+  "dct:title": "City data",
   "dcat:dataset": [{
     "@id": "#population",
     "@type": "dcat:Dataset",
@@ -45,6 +48,6 @@ FDL は [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) の語彙を使い、掲�
 
 各リリースに [FDL の配布仕様](/ja/spec/)を `dct:conformsTo` で示す `dcat:Distribution` を一つ含めます。`dcat:accessURL` はそのリリースの `datapackage.json` を指す固定の HTTPS URL です。別形式の配布先を併記しても、FDL はこの URL を使います。
 
-受信側は JSON を解析する前のファイル全体から SHA-256 を計算し、[登録時のハッシュ](/ja/spec/registry)に使います。`resources[].hash` は各テーブルの参照先に対する値です。
+受信側は JSON を解析する前のファイル全体から SHA-256 を計算し、[登録時のハッシュ](/ja/spec/registry)に使います。配布用の `datapackage.json` にある `resources[].hash` は各テーブルの参照先に対する値です。
 
 タイトルや説明は `title`、`description` から `dct:title`、`dct:description` に転記できます。カタログの説明を編集しても、配布済みのファイルは変更しません。

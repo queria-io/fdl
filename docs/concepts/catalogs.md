@@ -4,13 +4,23 @@ title: Data catalogs
 
 A city updates its population figures monthly and its facilities directory whenever a building opens or moves. Each dataset has its own FDL project, so the city can release new figures without rebuilding the directory.
 
-To list both datasets on the city website, [build a catalog](/guides/registry) from their published `datapackage.json` URLs. Manage the list of URLs separately from the projects.
+Create a separate catalog project for the city website. Use `fdl add` once per release to record its URL in the [catalog’s datapackage.json](/reference/project#catalog-definition). Review changes to that file to see which releases will appear on the site.
+
+## Dataset and catalog projects
+
+| Operation | Dataset | Catalog |
+| --- | --- | --- |
+| Initialize | `fdl init population` | `fdl init city-catalog --catalog` |
+| `fdl add` | Add a CSV | Add a release URL |
+| `fdl build` | Create tables | Generate a [DCAT 3 listing](/spec/catalog) |
+| `fdl preview` | Inspect tables and columns | Review listed datasets |
+| `fdl export --site` | Export a table viewer | Export a dataset directory |
 
 ## Publishing the catalog
 
-`fdl catalog build` generates `index.html` for readers and a [DCAT 3 listing](/spec/catalog), `catalog.jsonld`, for other services. The tables stay at their original locations.
+`fdl build` reads the name and version of each release and generates `dist/catalog.jsonld`. The tables stay at their original locations.
 
-To list a new population release, add its URL, regenerate the catalog and deploy it at the same address. A static host is sufficient.
+Run `fdl export --site` and [deploy the contents of site/](/guides/registry) to a static host. When new figures are available, add just the new release URL, rebuild and redeploy.
 
 ## Finding a dataset
 

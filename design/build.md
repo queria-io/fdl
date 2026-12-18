@@ -4,6 +4,8 @@
 
 Scope: [project definition](../docs/reference/project.md), [build command](../docs/reference/cli.md#fdl-build), [release format](../docs/spec/index.md). This describes the target behavior for Rust. The acceptance cases below are pending automation.
 
+This flow applies to dataset projects. Route catalog descriptors to the [catalog build](federation.md) instead.
+
 ## Decision and rationale
 
 The project `datapackage.json` describes inputs with Data Package fields and SQL recipes under `fdl:build.models`. Ignore any project `version`. A tag supplies the version later.

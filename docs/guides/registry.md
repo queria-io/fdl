@@ -35,16 +35,18 @@ Check the URL and digest in [datapackage.lock](/spec/lock). The SQL alias remain
 
 ## Register a catalog of datasets
 
-Each project manages one dataset. To list several datasets under one publisher, build a [catalog](/concepts/catalogs) in a separate directory. Review the releases and supply the URLs for every version you want to list.
+Create a [catalog project](/concepts/catalogs) separately from the dataset projects. Add each release URL once. The catalog keeps the selection in `resources` in `datapackage.json`.
 
 ```sh
-fdl catalog build \
-  --from https://data.example.org/coffee_shop/1.0.0/datapackage.json \
-  --from https://data.example.org/stores/2.0.0/datapackage.json \
-  --output catalog/
+fdl init city-catalog --catalog
+cd city-catalog
+fdl add https://data.example.org/coffee_shop/1.0.0/datapackage.json
+fdl add https://data.example.org/stores/2.0.0/datapackage.json
+fdl build
+fdl preview
 ```
 
-Deploy the contents of `catalog/` to `https://data.example.org/catalog/` and check the listing in a browser. The [DCAT 3 catalog](/spec/catalog) is usable on its own.
+Check the listing in a browser and stop the preview with Ctrl+C. Run `fdl export --site` and deploy the contents of `site/` to `https://data.example.org/catalog/`. The [DCAT 3 catalog](/spec/catalog) is usable on its own.
 
 To register future releases automatically, submit the catalog URL to a registry that supports synchronization. This example uses [Queria](/integrations/queria) with the default settings.
 
@@ -52,4 +54,4 @@ To register future releases automatically, submit the catalog URL to a registry 
 fdl registry publish @example --from https://data.example.org/catalog/catalog.jsonld
 ```
 
-For subsequent updates, rebuild the complete listing and deploy it at the same URL. Removing an entry from the list does not revoke a registered version.
+For a new release, run `fdl add URL`, `fdl build` and `fdl export --site`, then deploy to the same URL. Removing an entry from the list does not revoke a registered version.

@@ -2,9 +2,14 @@
 
 [English](federation.md) · [DCAT の規則](../docs/ja/spec/catalog.md) · [レジストリプロトコル](../docs/ja/spec/registry.md) · [配布形式](../docs/ja/spec/index.md)
 
-## 公開
+## カタログプロジェクト
 
-1 プロジェクトで 1 データセットとその履歴を管理します。公開者は、掲載を承認したリリースの固定 URL を別途管理します。`fdl push` で転送した後、公開者または CI が全件を指定して `fdl catalog build --from URL --from URL --output DIR` を実行します。すべての配布用 JSON を検証し、一時領域に `index.html` と `catalog.jsonld` を生成します。両方が揃ってから公開します。カタログの生成時にテーブルの複製やレジストリへの接続は行いません。
+データセットごとに独立したプロジェクトと履歴を持ちます。掲載するリリースは別のカタログプロジェクトの `datapackage.json` で管理します。`$schema` は Data Package 2.0 を指定します。FDL は [Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/) の `profile: data-package-catalog` を見て、テーブルを作る処理の前にカタログ用の処理を選びます。
+
+1. `fdl init city-catalog --catalog` で空の `resources` を持つ下書きを用意します。初回追加時に `$schema` を設定します。Data Package 2.0 のスキーマは 1 件以上を求めるため、空のままではビルドできません。
+2. `fdl add URL` は固定 HTTPS URL から配布用の JSON を取得し、名前とバージョンを検証します。`resources` にリリースごとの一意な別名を `name`、URL を `path`、取得したバイト列の SHA-256 を `hash` として記録します。`profile` は `data-package`、`format` は `json` です。別名は `population-1` のようにデータセット名に連番を付けます。並べ替えや削除で採番し直しません。同じ URL と内容で再実行しても追加しません。同じデータセット名とバージョンで URL や内容が異なる場合は変更を拒否します。
+3. `fdl build` は全件の参照先とハッシュを検証し、参照先の名前でリリースをまとめます。別名はカタログ内でのみ使います。検証後にカタログのローカルコミットを作成し、`dist/catalog.jsonld` だけを出力します。失敗時は前回のコミットと出力を保ちます。
+4. `fdl preview` は保存済みの一覧を表示します。`fdl export --site` は同じコミットから `site/index.html` と `site/catalog.jsonld` を生成します。カタログのタグは不要です。どちらも参照先を再取得せず、テーブルを複製しません。サイトの配置とレジストリへの登録は別の操作です。
 
 [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) を JSON-LD で記述します。データセットに恒久的な URI を割り当て、各リリースを `dcat:hasVersion` で結びます。各リリースも固有の URI と `dcat:version` を持つデータセットです。配布物の `dct:conformsTo` に `https://fdl.queria.io/spec/`、`dcat:accessURL` に配布用 JSON の URL を設定します。メタデータはこの Data Package 2.0 ファイルから生成します。掲載順から既定のバージョンを推測しません。
 
@@ -32,5 +37,7 @@
 | F03 | 同じバージョンの JSON を差し替えるか、未承認のオリジンに転送します。 | 同期を拒否し、前回の同期位置を維持します。 |
 | F04 | 一覧からリリースを外し、その後に撤回します。 | 一覧から外しただけなら名前解決でき、撤回後は 410 を返します。 |
 | F05 | レビュー用コミットや従来形式のブランチを登録します。 | 登録前に拒否します。 |
+| F06 | 同じ URL を 2 回追加し、参照先を改変して再ビルドします。 | 定義は 1 件のまま、検証に失敗し、直前の出力を維持します。 |
+| F07 | ビルド後にネットワークを切り、プレビューとサイト出力を実行します。 | 同じ一覧を表示し、出力した JSON-LD はビルド結果と一致します。 |
 
 同期間隔、処理量の上限、同期元の管理権限を確認する方法はサービス側の未決事項です。

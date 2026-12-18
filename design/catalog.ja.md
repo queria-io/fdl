@@ -2,7 +2,7 @@
 
 [English](catalog.md) · [カタログの機能仕様](../docs/ja/reference/catalog.md) · [配布形式](../docs/ja/spec/index.md)
 
-この画面では一つのプロジェクトまたはリリースを開きます。複数のプロジェクトのリリースは [DCAT カタログ](federation.ja.md)に掲載します。
+この画面では一つのデータセットプロジェクトまたはリリースを開きます。カタログプロジェクトでのプレビューとサイト出力は [DCAT カタログ](federation.ja.md)の一覧を表示します。
 
 ## 決定事項
 

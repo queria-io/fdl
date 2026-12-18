@@ -4,6 +4,8 @@
 
 [開発用の定義](../docs/ja/reference/project.md)、[ビルドコマンド](../docs/ja/reference/cli.md#fdl-build)、[配布形式](../docs/ja/spec/index.md)をつなぐ Rust 版の設計です。末尾の受け入れ条件はまだ自動テストになっていません。
 
+データセットプロジェクトに適用します。カタログの定義を検出した場合は[カタログ用の処理](federation.ja.md)に切り替えます。
+
 ## 設計判断と理由
 
 開発用の `datapackage.json` では入力を Data Package の標準項目、SQL モデルを `fdl:build.models` で定義します。`version` は省略でき、指定しても無視します。バージョンは後からタグで指定します。

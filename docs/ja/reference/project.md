@@ -2,6 +2,8 @@
 title: datapackage.json
 ---
 
+テーブルを作るデータセットと、リリースを一覧にする[カタログ](#カタログの定義)は、別々のプロジェクトで管理します。どちらもルートに `datapackage.json` を置きます。
+
 [開発用の定義](/ja/concepts/datasets)には Data Package 2.0 の標準項目を使います。ビルド手順などの [FDL 独自の拡張項目](https://datapackage.org/standard/glossary/) にだけ `fdl:` を付けます。`fdl.yml` は不要です。
 
 ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV からテーブルを作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
@@ -196,3 +198,32 @@ GROUP BY p.product
 `fdl build` は `run`、`test`、`commit` を順に実行します。ローカルの `dist/datapackage.json` には `version` を含めません。データセット名、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。
 
 `fdl tag 1.0.0` はコミットに名前を付けるだけです。`fdl push` や `fdl export --site` でタグを指定すると、[配布用のデータセット](/ja/spec/)の `datapackage.json` に `"version": "1.0.0"` が入ります。
+
+## カタログの定義
+
+`fdl init city-catalog --catalog` でカタログの下書きを作ります。`fdl add URL` でリリースを追加すると、URL と、取得したファイルの SHA-256 が `resources` に残ります。以下のハッシュは例示用です。
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "profile": "data-package-catalog",
+  "name": "city-catalog",
+  "title": "City data",
+  "resources": [
+    {
+      "name": "population-1",
+      "profile": "data-package",
+      "format": "json",
+      "path": "https://data.example.org/population/1.1.0/datapackage.json",
+      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}
+```
+
+- `$schema` は [Data Package 2.0](https://datapackage.org/standard/data-package/) を指定します。初期化直後は `resources: []` の下書きです。最初のリリースを追加すると `$schema` が入ります。ビルドには 1 件以上必要です。
+- `profile` は [Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/) に従い、ルートで `data-package-catalog`、各参照で `data-package` とします。FDL はこの組み合わせを独自に検証します。
+- `path` は配布済みの `datapackage.json` の固定 HTTPS URL です。`hash` はそのファイル全体を対象とします。内容が変わった場合はビルドを停止します。
+- 各 `name` はカタログ内で一意の別名です。例えば `population-1` と `population-2` の参照先がどちらも `population` なら、[DCAT 3 の一覧](/ja/spec/catalog)では同じデータセットの別バージョンとして掲載します。同じデータセット名とバージョンに異なる URL やハッシュは指定できません。
+
+掲載を終了するには該当する項目を削除し、再ビルドします。公開元のファイルやレジストリの登録は残ります。

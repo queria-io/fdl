@@ -35,16 +35,18 @@ SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 
 ## 複数のデータセットをまとめて登録する
 
-一つのプロジェクトで管理するデータセットは一つです。複数のデータセットを同じ公開者名で配布する場合は、各プロジェクトとは別のディレクトリで[カタログ](/ja/concepts/catalogs)を作成します。掲載するリリースを確認し、すべてのバージョンの URL を指定します。
+データセットのプロジェクトとは別に、[カタログ](/ja/concepts/catalogs)のプロジェクトを作ります。各リリースの URL を一度追加すれば、掲載対象は `datapackage.json` の `resources` に残ります。
 
 ```sh
-fdl catalog build \
-  --from https://data.example.org/coffee_shop/1.0.0/datapackage.json \
-  --from https://data.example.org/stores/2.0.0/datapackage.json \
-  --output catalog/
+fdl init city-catalog --catalog
+cd city-catalog
+fdl add https://data.example.org/coffee_shop/1.0.0/datapackage.json
+fdl add https://data.example.org/stores/2.0.0/datapackage.json
+fdl build
+fdl preview
 ```
 
-`catalog/` の中身を `https://data.example.org/catalog/` に配置し、ブラウザーで一覧を確認します。ここまでの手順で、[DCAT 3 のカタログ](/ja/spec/catalog)を単独で公開できます。
+ブラウザーで一覧を確認し、Ctrl+C でプレビューを終了します。`fdl export --site` を実行し、`site/` の中身を `https://data.example.org/catalog/` に配置します。これで[DCAT 3 のカタログ](/ja/spec/catalog)を単独で公開できます。
 
 今後追加するリリースも自動で登録する場合は、同期に対応したレジストリにカタログの URL を登録します。次の例では既定の [Queria](/ja/integrations/queria) を使います。
 
@@ -52,4 +54,4 @@ fdl catalog build \
 fdl registry publish @example --from https://data.example.org/catalog/catalog.jsonld
 ```
 
-以降は掲載するリリースの一覧を更新し、カタログを再生成して同じ URL に配置します。一覧から削除しても、登録済みのバージョンは撤回されません。
+新しいリリースを掲載するには、`fdl add URL`、`fdl build`、`fdl export --site` を順に実行し、同じ URL に再配置します。一覧から削除しても、登録済みのバージョンは撤回されません。
