@@ -4,19 +4,27 @@ sidebar:
   label: Architecture
 ---
 
-Publishers group related tables into a [dataset](/concepts/datasets) and publish a version. Each project adds the version it needs as a dependency.
+Publishers group related tables into a [dataset](/concepts/datasets). Each project chooses which version to use and runs SQL locally.
 
-![A city publishes population data to a registry. A map app uses version 1.1.0 while a research report keeps 1.0.0.](/architecture.svg)
+## Publishing and updating a dataset
 
-The city [builds the dataset](/concepts/storage) and [tags the commit](/concepts/versioning) as `1.1.0`. Once the city publishes it to a [registry](/concepts/registries), readers can request `city/population@1.1.0`.
+Suppose a city publishes version `1.1.0` of its population data and changes the [registry](/concepts/registries) default from `1.0.0` to `1.1.0`.
 
-[Updating the dependency](/guides/dependencies) in the map app leaves the report’s `datapackage.lock` pinned to `1.0.0`. Both projects can query the data without connecting to the city’s development database.
+![After the city publishes the data, the map app updates to 1.1.0 with fdl update. The research report stays pinned to 1.0.0.](/architecture.svg)
 
-## From a name to a table
+The city saves a local commit with [`fdl build`](/concepts/storage) and labels it with [`fdl tag`](/concepts/versioning). The city distributes only the tagged release with `fdl publish`. Development history stays in the city’s repository.
 
-![Open the descriptor through a registry or URL and follow Iceberg metadata to Parquet.](/lookup.svg)
+Publishing a new version leaves existing installations unchanged. The map app omitted the version at install time, so [`fdl update`](/guides/dependencies) selects the new default. The report specified `@1.0.0`, so the same command skips it.
 
-The [registry](/concepts/registries) keeps a version list for each dataset. FDL looks up the version there to locate the release’s `datapackage.json`. Readers who know the URL or path can open it directly. Installing the dataset in a project records the selected release in [datapackage.lock](/spec/lock).
+## From SQL to a table
+
+`fdl install` checks the registry’s version list for `city/population`. It records the selected version, the location of the release’s `datapackage.json` and its hash in [datapackage.lock](/spec/lock). Installing from a [descriptor URL or path](/guides/install) skips the registry.
+
+When the report author starts [`fdl duckdb`](/integrations/duckdb), FDL reads the lockfile and attaches version `1.0.0` as `population`.
+
+![The report resolves population to version 1.0.0. Its datapackage.json points to Iceberg metadata for main.population, which identifies the Parquet files to read.](/lookup.svg)
+
+In `population.main.population`, the first `population` is the project’s local name for the dataset. The rest, `main.population`, identifies the table in the release. The report reads the distributed files without connecting to the city’s development database.
 
 ## What each release file contains
 

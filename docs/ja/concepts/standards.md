@@ -4,19 +4,27 @@ sidebar:
   label: アーキテクチャ
 ---
 
-公開者は関連するテーブルを一つの[データセット](/ja/concepts/datasets)にまとめ、バージョンを付けて公開します。利用者はそのバージョンをプロジェクトの依存関係に加えます。
+公開者は関連するテーブルを一つの[データセット](/ja/concepts/datasets)にまとめて配布します。利用者はプロジェクトごとに使うバージョンを選び、手元で SQL を実行します。
 
-![市が人口統計をレジストリに公開し、地図アプリがバージョン 1.1.0、調査レポートが 1.0.0 を使う例。](/architecture-ja.svg)
+## 公開と更新の流れ
 
-例えば、市の担当者は、[ビルド](/ja/concepts/storage)で保存したコミットに `1.1.0` の[タグ](/ja/concepts/versioning)を付けます。これを[レジストリ](/ja/concepts/registries)に公開すると、利用者は `city/population@1.1.0` を指定してインストールできます。
+市が人口統計の `1.1.0` を公開し、[レジストリ](/ja/concepts/registries)の既定のバージョンを `1.0.0` から `1.1.0` に変更したとします。
 
-地図アプリで[依存先を更新](/ja/guides/dependencies)しても、調査レポートの `datapackage.lock` には `1.0.0` が残ります。どちらのプロジェクトも、市の開発用データベースに接続せずに人口統計を集計できます。
+![市が人口統計を公開した後、地図アプリは fdl update で 1.1.0 に更新し、調査レポートは指定した 1.0.0 を使い続けます。](/architecture-ja.svg)
 
-## 名前からテーブルを開くまで
+市の担当者は [`fdl build`](/ja/concepts/storage) で手元にコミットを保存し、[`fdl tag`](/ja/concepts/versioning) でバージョンを付けます。`fdl publish` で配布するのはタグで選んだリリースだけです。開発履歴は市のリポジトリに残ります。
 
-![レジストリまたは URL から目録を開き、Iceberg を経由して Parquet を読む。](/lookup-ja.svg)
+新しい版が公開されても、利用中のデータは自動では変わりません。`fdl install` でバージョンを省略した地図アプリは、[`fdl update`](/ja/guides/dependencies) で既定の版を取り込みます。`@1.0.0` を指定した調査レポートでは、人口統計は更新の対象外です。
 
-データセット名とバージョンを指定すると、FDL は[レジストリ](/ja/concepts/registries)でそのデータセットのバージョン一覧を開き、該当するリリースの `datapackage.json` を探します。URL やパスから直接開くこともできます。インストール時に、FDL は選んだリリースを [datapackage.lock](/ja/spec/lock) に記録します。
+## テーブル名からデータを読むまで
+
+`fdl install` はレジストリで `city/population` のバージョン一覧を確認し、選んだ版と配布用の `datapackage.json` の場所、ハッシュを [datapackage.lock](/ja/spec/lock) に記録します。[配布用ファイルの URL やパス](/ja/guides/install)を直接指定した場合は、レジストリを経由しません。
+
+調査レポートで [`fdl duckdb`](/ja/integrations/duckdb) を起動すると、FDL はロックファイルを読み、`1.0.0` を `population` という名前で接続します。
+
+![調査レポートの population は 1.0.0 を参照します。配布用の datapackage.json から main.population の Iceberg メタデータをたどり、Parquet ファイルを読みます。](/lookup-ja.svg)
+
+`population.main.population` の先頭はプロジェクト内の名前、残りの `main.population` はリリース内のテーブル名です。集計には配布されたファイルだけを使い、市の開発用データベースへの接続は不要です。
 
 ## 配布ファイルの中身
 
