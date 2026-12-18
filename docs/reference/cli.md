@@ -23,6 +23,18 @@ fdl runs `<helper> get`, writes `protocol=`, `host=` and `path=` lines and a bla
 
 When the host answers 401 to a token from the helper, fdl runs the helper once more and, if it answers a different token, sends the request again with it. A helper can hand out short-lived tokens this way. `fdl commit` also runs the helper before each read of the data files it starts, so DuckDB gets a token that has not run out. A token from `FDL_TOKEN` is not asked for again.
 
+## fdl write-tables
+
+Write one or more small text tables to a local folder. The command prints just the version ID on success.
+
+```sh
+echo '{"items":[{"code":"001","name":"Tea"}],"tags":[{"name":"Drink"}]}' | fdl write-tables ./data -m "Update catalog" --author editor
+```
+
+Supply a JSON object on standard input. Each key names a table in the main schema. Each value is a nonempty array of objects with the same nonempty set of columns. The first row sets the column order. Use strings for all values, including codes with leading zeros. Names start with an ASCII letter or underscore and contain only ASCII letters, digits and underscores. Names differing only in case are ambiguous and rejected within a table or among table names.
+
+Use a dedicated local folder with one writer. The command initializes an empty folder, replaces each named table in full and leaves other tables in place. It advances the default branch once for the whole batch. If the contents are unchanged (including a change in row order alone), it returns the existing ID. It does not generate profiles. For other types or empty tables use the regular clone, commit and push workflow.
+
 ## fdl init
 
 ```bash
