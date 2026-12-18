@@ -4,29 +4,26 @@ sidebar:
   order: -2
 ---
 
-## Use datasets like libraries
+We want working with datasets to feel as natural as using software libraries.
 
-When you build a map, you can find a rendering library on npm and add it to your project. What if you could do the same with the population figures and public facilities you want to plot?
+On npm, you can find a library, add it to your project and combine it with others to publish a library of your own. With FDL, we want people to build on the work others have put into preparing data and publish the tables they create in the process.
 
-Our goal with FDL is to make data prepared by one person easy for someone else to use as part of their software.
+## Use the tables you discover
 
-## See which data a project depends on
+A title and a summary rarely tell you everything you need to know about a dataset. What does one row represent? Which dates does it cover? Is there a column you can use to join it with your own data?
 
-Suppose a map shows the number of libraries per 10,000 residents in each district. A developer taking over the project can trace the figures back to two dependencies.
+With FDL, publishers distribute tables along with column descriptions, sources and terms of use. You can inspect the tables in a [catalog](/concepts/catalogs), add the dataset to your project by name and query those same tables locally with SQL.
 
-| Dataset | Version used | Data on the map |
-| --- | --- | --- |
-| `city/population` | `1.1.0` | Population by district |
-| `city/libraries` | `2.0.0` | Each library’s location and district code |
+## Keep a record of the data behind a project
 
-When the city updates its population figures, the published map stays the same. The developer can update just the population dataset, check how the figures change in each district and then publish the next map.
+The same code can produce different results when its inputs change. That’s why FDL treats datasets as project dependencies, just like libraries.
 
-## Publish the result for someone else to use
+Anyone taking over a project can see which datasets it uses and the exact version of each one. When a publisher releases an update, you can [compare versions](/guides/install#compare-two-versions-of-a-dataset) and decide when to adopt the changes.
 
-To make the map, the developer [joins the datasets](/guides/join) by district code. The resulting table lists each district’s population, library count and number of libraries per 10,000 residents.
+## Become a publisher yourself
 
-If the source licenses allow it, the developer can [publish the table](/guides/registry) as `research/library_access`. Column descriptions can explain the reference date and whether the count includes temporarily closed libraries.
+People spend time reconciling inconsistent names, matching records across sources and deciding how to calculate totals. Much of that work stays buried in the finished app or report.
 
-A transit researcher can now combine those figures with bus stop locations to study transportation in districts with few libraries. The map developer has already collected the source data and calculated the ratios.
+When the source licenses allow it, you can [publish the tables you prepared](/guides/registry) as a new dataset, together with your sources and methods. Someone else can check how you calculated the figures, combine them with other data and explore a different question.
 
-Just as a library on npm can build on other libraries, the output of one data project can become a dependency of the next.
+That’s what we mean by “npm for data.” The data you prepare for one project can become the starting point for the next.
