@@ -4,76 +4,45 @@ sidebar:
   order: -3
 ---
 
-## Background
+People using the same data often need different columns, filters and calculations. Publishers have to decide how much of that work to do before distributing the data.
 
-Suppose several teams use a dataset you publish every week. A correction comes in for last week’s data. Which files do you replace? Which totals need recalculating? Can you still reproduce the figures in a report you already sent?
+Files give readers the freedom to analyze data locally, but each reader has to import and prepare it. An API or a shared database can do more of that work for readers, but the publisher has to keep processing their requests.
 
-Sharing data over time means keeping track of which inputs went into a calculation, how it ran, and when each team adopted a correction.
+## What makes data distribution difficult?
 
-## Problems
+### Files leave each reader to prepare the data
 
-### Different readers need different formats
+Publishing a CSV can be as simple as putting it on a website. To combine several files, each reader has to align column types and identify the keys to join on. When files change on different schedules, readers also need to work out which versions belong together.
 
-Spreadsheet users may want CSV, application developers JSON, and analysts Parquet. If you publish a separate copy for each format, every correction means regenerating the copies and checking that they agree.
+Publishers can save readers time by offering several formats and precomputed summaries. Each correction to the source data then requires the publisher to regenerate and check every affected file.
 
-### Teams repeat the same preparation and aggregation every week
+### APIs limit what readers can request
 
-When each week arrives as a separate CSV, a monthly report starts with selecting files, parsing dates and numbers, and joining tables. If each team implements these steps independently, small differences in how they handle duplicates or missing values can change the totals.
+A search API works well for retrieving a few matching records. If it doesn’t support a particular calculation, readers need the underlying records to run it locally. A limit on results per request can mean many round trips.
 
-### Filenames leave the authoritative copy in doubt
+If the API doesn’t expose the records they need, readers have to ask the publisher to extend it.
 
-Neither `data_final.csv` nor `data_final_v2.csv` tells you which file the publisher approved or which one went into last week’s report. Overwriting the file at a stable URL can make the original data unavailable.
+### Direct database access puts the workload on the publisher
 
-### Hosting ad hoc queries can be expensive
+Readers can join tables and run their own calculations in SQL. Those queries run on the publisher’s database, where several large queries can slow down other readers.
 
-When a search API lacks a filter, the publisher has to extend the API or readers have to fetch the underlying records and recalculate totals. Direct database access gives readers more freedom, but concurrent aggregations consume CPU and memory on the publisher’s infrastructure.
+The publisher has to manage access and provision enough capacity to handle demand.
 
-Even if a read-only dataset changes once a week, keeping a database available around the clock can incur compute costs during idle periods. Publishers also have to monitor connections and respond to outages.
+## FDL distributes tables so readers can query them locally
 
-## Solution
+Publishers [prepare the data](/guides/scripts) before distribution, handling common tasks such as aligning column types and removing duplicates. They group related tables and column descriptions into a [dataset](/concepts/datasets) and publish a version.
 
-FDL groups related tables into a [dataset](/concepts/datasets). Publishers and readers can refer to the same data by dataset name and version.
+Readers open the tables in a browser or [DuckDB](/integrations/duckdb) and run SQL on their own devices. They can [join tables across datasets](/guides/join) or select the rows and columns they need and [export the results as CSV or JSON](/reference/storage).
 
-### Share the calculations
-
-Run the same [aggregation script](/guides/scripts) in each weekly build. Publish summary tables alongside the underlying records so readers can use the totals directly or calculate their own.
-
-### Export different formats from one release
-
-Readers select rows and columns by table name and [use their own tools to export CSV, JSON, or Parquet](/reference/storage). The publisher maintains one authoritative release across formats.
-
-### Version the dataset
-
-Keep `1.0.0` available and publish the correction as `1.0.1`. Readers can rerun the same SQL against `1.0.0` recorded in [datapackage.lock](/spec/lock), then [update the dependency](/guides/dependencies) to compare the corrected figures.
-
-### Run SQL on the reader’s device
-
-FDL distributes the dataset as a [static database](/concepts/static-database). A browser or local DuckDB session reads the files and runs SQL. Publishers can serve readers without operating a database server for their queries. Building, storing, and delivering the files still incur costs.
-
-## Comparing sharing methods
-
-| Method | Changing a calculation | What you need to reproduce a result |
-| --- | --- | --- |
-| Individual files | Import the files and recalculate locally | Original files, import settings, and calculation steps |
-| Search API | Change parameters, extend the API, or recalculate locally | Saved response or a request that targets historical data |
-| Direct database access | Run SQL on the server | Original database snapshot and SQL |
-| FDL | Query named tables locally | Retained release, its version, and SQL |
+This is how a [static database](/concepts/static-database) works. Publishers pay to build, store and serve files without having to run a server for readers’ SQL queries.
 
 ## When to use FDL
 
 FDL works well when you publish data on a schedule and many readers want to search or aggregate it in different ways.
 
-### Building an open data catalog
-
-Give each [published dataset](/use-cases/open-data) a browser viewer and a descriptor that analysis tools can open directly. You can serve both audiences from the same release without maintaining separate copies.
-
-### Adding search to a static site
-
-Serve the data alongside the site and [filter it in the browser](/use-cases/search) by keyword or category. You can add filters without building a search API.
-
-### Sharing data across teams
-
-Share tables built with [dbt models](/integrations/dbt) without granting access to the source database. Teams can [record the version used for each report](/use-cases/internal-catalog) and reproduce the figures after the data changes.
+- [Open data](/use-cases/open-data) can serve people browsing online and people querying the same tables in analysis tools.
+- [Static sites](/use-cases/search) can serve data alongside the site and let visitors filter it in the browser.
+- [Teams sharing data](/use-cases/internal-catalog) can reproduce an analysis after an update by selecting a [previous version](/guides/dependencies) that the publisher has retained.
 
 ## When to use another approach
 
