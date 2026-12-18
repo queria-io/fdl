@@ -49,7 +49,7 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## テーブル
 
-入力 CSV ごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。
+CSV または Parquet ファイルごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。Parquet の場合は `format` に `parquet` を指定します。
 
 区切り文字（`delimiter`）など、CSV の読み取り設定は [Table Dialect](https://datapackage.org/standard/table-dialect/) に従って `dialect` に記述します。入力 CSV だけに適用します。
 
@@ -62,94 +62,25 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 引用符のない空欄は null、引用符で囲んだ空欄は空文字列です。変換エラーにはファイル、行、列が表示されます。該当する値か宣言した型を修正して再ビルドしてください。
 
-## SQL モデル
+## fdl:scripts
 
-[サンプル](/ja/getting-started) の `resources` には入力のテーブルを 3 件登録します。4 番目のテーブルを作る SQL は `fdl:build` の `models` に記述します。出力するテーブル名をキーに、プロジェクトからの相対パスと結果の Table Schema を指定します。入力と出力を通してテーブル名の重複は認めません。
+外部ツールで入力ファイルを作る場合は、開発用の `datapackage.json` にコマンド名と実行する文字列を記述します。CSV や Parquet がすでにある場合は省略できます。以下はルートに追加する項目の例です。
 
 ```json
 {
-  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
-  "name": "coffee_shop",
-  "resources": [
-    {
-      "name": "main.customers", "type": "table", "format": "csv",
-      "path": "data/customers.csv",
-      "schema": {"fields": [
-        {"name": "customer_id", "type": "integer"},
-        {"name": "name", "type": "string"}
-      ]}
-    },
-    {
-      "name": "main.products", "type": "table", "format": "csv",
-      "path": "data/products.csv",
-      "schema": {"fields": [
-        {"name": "product_id", "type": "integer"},
-        {"name": "product", "type": "string"},
-        {"name": "price", "type": "integer"}
-      ]}
-    },
-    {
-      "name": "main.orders", "type": "table", "format": "csv",
-      "path": "data/orders.csv",
-      "schema": {"fields": [
-        {"name": "order_id", "type": "integer"},
-        {"name": "customer_id", "type": "integer"},
-        {"name": "product_id", "type": "integer"},
-        {"name": "quantity", "type": "integer"}
-      ]}
-    }
-  ],
-  "fdl:build": {
-    "models": {
-      "main.sales": {
-        "path": "models/sales.sql",
-        "schema": {"fields": [
-          {"name": "product", "type": "string"},
-          {"name": "units", "type": "integer"},
-          {"name": "revenue", "type": "integer"}
-        ]}
-      }
-    }
+  "fdl:scripts": {
+    "build": "python scripts/build.py",
+    "test": "python -m unittest"
   }
 }
 ```
 
-`data/customers.csv`
+`fdl build` が自動で呼ぶのは `build` だけです。[スクリプト](/ja/guides/scripts)が生成するファイルを `resources` の `path` に指定します。`fdl run test` はこの例の単体テストを実行します。FDL のスキーマ検証はスクリプトで置き換えられません。
 
-```csv
-customer_id,name
-1,Alex
-2,Sam
-```
+コマンドはプロジェクトのルートで OS のシェルを通して実行します。必要なツールは開発者が用意します。第三者のプロジェクトをビルドする前にコマンドと参照先のコードを確認してください。カタログプロジェクトではスクリプトを実行しません。配布用ファイルに `fdl:scripts` は含めません。
 
-`data/products.csv`
+## ビルド後のテーブル
 
-```csv
-product_id,product,price
-1,Latte,5
-2,Espresso,3
-```
-
-`data/orders.csv`
-
-```csv
-order_id,customer_id,product_id,quantity
-1,1,1,2
-2,2,2,4
-3,2,1,1
-```
-
-`models/sales.sql`
-
-```sql
-SELECT p.product, SUM(o.quantity) AS units,
-       SUM(o.quantity * p.price) AS revenue
-FROM main.orders AS o
-JOIN main.products AS p ON p.product_id = o.product_id
-GROUP BY p.product
-```
-
-ビルド時に FDL はプロジェクト内の CSV のテーブルを対象に、SQL ファイルごとに読み取り専用のクエリを一つ実行します。結果を宣言したスキーマと照合し、テーブルとしてデータセットに含めます。利用者に SQL ファイルや dbt は不要です。
 
 ローカルビルドで生成した `dist/datapackage.json` の `resources` から、4 つのテーブルのうち売上テーブルを抜粋します。ハッシュは例示用です。実際の値は参照先のメタデータファイルから計算します。
 
@@ -195,7 +126,7 @@ GROUP BY p.product
 
 ## ビルド結果
 
-`fdl build` は `run`、`test`、`commit` を順に実行します。ローカルの `dist/datapackage.json` には `version` を含めません。データセット名、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。
+`fdl build` は必要に応じてファイルを生成し、取り込みと検証が済むとコミットを作ります。ローカルの `dist/datapackage.json` には `version` を含めません。データセット名、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。
 
 `fdl tag 1.0.0` はコミットに名前を付けるだけです。`fdl publish` や `fdl export --site` でタグを指定すると、[配布用のデータセット](/ja/spec/)の `datapackage.json` に `"version": "1.0.0"` が入ります。
 

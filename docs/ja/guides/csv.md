@@ -86,4 +86,4 @@ West
 
 - [テーブルと列に説明を付ける](/ja/guides/metadata)
 - [リリースを配布する](/ja/guides/share)
-- [既存の dbt プロジェクトを使う](/ja/guides/dbt)（プロジェクトの Python 環境が必要です）
+- [スクリプトで CSV を生成する](/ja/guides/scripts)

@@ -8,7 +8,7 @@ sidebar:
 
 ![作成者がデータセットをビルドし、リリースを配布する。利用者はブラウザーで SQL を実行する。](/architecture-ja.svg)
 
-[Getting Started](/ja/getting-started) では、[ビルド](/ja/concepts/storage)時に注文と商品を結合します。利用者はその結果を `main.sales` というテーブル名で参照できます。
+[Getting Started](/ja/getting-started) では、[ビルド](/ja/concepts/storage)時に集計済みの `sales.csv` を取り込みます。利用者は `main.sales` というテーブル名で参照できます。
 
 ブラウザーの[カタログ](/ja/reference/catalog)では、FDL.js がリリースとテーブル名を対応付け、Icebird がテーブルを読み取って SQL を実行します。
 

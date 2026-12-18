@@ -27,38 +27,37 @@ Edit the file at the project root. `fdl build` reads it and generates a descript
 | --- | --- | --- |
 | File | `datapackage.json` | `dist/datapackage.json` |
 | Purpose | How to build the tables | How to open the finished tables |
-| `resources` in the sample | Three CSV inputs | Four Iceberg tables |
-| `main.sales` | `fdl:build` points to `models/sales.sql` | A resource points to Iceberg metadata |
+| `resources` in the sample | Four CSV inputs | Four Iceberg tables |
+| `main.sales` | `data/sales.csv` | Iceberg metadata |
 | Storage | Keep the definition and sources in Git | FDL saves a commit |
 
 `dist/datapackage.json` omits `version`. Give the commit a name with `fdl tag 1.0.0`. Running `fdl publish ../releases/coffee_shop --tag 1.0.0` or `fdl export --site --tag 1.0.0` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
 
 ### Project file `datapackage.json`
 
-Follow the sales table, `main.sales`, through the `coffee_shop` example from [Getting Started](/getting-started). The project lists three CSV inputs in `resources` for customers, products and orders. The `fdl:build` section specifies the SQL file that builds the sales table and the columns it produces.
+The `coffee_shop` example in [Getting Started](/getting-started) lists four CSV files in `resources`. Here is the entry for `main.sales`.
 
 ```json
 {
-  "fdl:build": {
-    "models": {
-      "main.sales": {
-        "path": "models/sales.sql",
-        "schema": {"fields": [
-          {"name": "product", "type": "string"},
-          {"name": "units", "type": "integer"},
-          {"name": "revenue", "type": "integer"}
-        ]}
-      }
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "csv",
+      "path": "data/sales.csv",
+      "schema": {"fields": [
+        {"name": "product", "type": "string"},
+        {"name": "units", "type": "integer"},
+        {"name": "revenue", "type": "integer"}
+      ]}
     }
-  }
+  ]
 }
 ```
 
-This excerpt shows only the sales model. See the [complete project descriptor and SQL](/reference/project#sql-models) for the inputs and query.
-
 ### Build output `dist/datapackage.json`
 
-After `fdl build` runs the SQL, the sales table appears as the fourth entry in `resources`. This excerpt shows only that entry, with an illustrative hash.
+The same entry in the build output looks like this. The hash is illustrative.
 
 ```json
 {
@@ -79,7 +78,7 @@ After `fdl build` runs the SQL, the sales table appears as the fourth entry in `
 }
 ```
 
-The column names and types match the project definition. The `path` now points to the Iceberg metadata for the finished table. Readers can open `main.sales` without running `models/sales.sql`.
+The column names and types match the project definition. The `path` now points to the Iceberg metadata for the finished table.
 
 ## Table names in SQL
 

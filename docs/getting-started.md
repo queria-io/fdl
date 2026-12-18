@@ -56,15 +56,14 @@ coffee_shop/
 ├── datapackage.json
 ├── README.md
 ├── .gitignore
-├── data/
-│   ├── customers.csv
-│   ├── products.csv
-│   └── orders.csv
-└── models/
-    └── sales.sql
+└── data/
+    ├── customers.csv
+    ├── products.csv
+    ├── orders.csv
+    └── sales.csv
 ```
 
-The [project file](/reference/project) lists the input CSV files in `resources` and the SQL model in `fdl:build.models`.
+The [project file](/reference/project) lists four CSV files in `resources`. The sample includes ready-made totals for units sold and revenue per product in `sales.csv`.
 
 ## Build the dataset
 
@@ -72,10 +71,8 @@ The [project file](/reference/project) lists the input CSV files in `resources` 
 fdl build
 ```
 
-The three CSV files become four tables. The fourth, `main.sales`, contains the results of a SQL query that runs during the build.
-
-1. FDL reads the CSV files using the column types in `resources` and creates `main.customers`, `main.products`, and `main.orders`.
-2. DuckDB runs `models/sales.sql`. It joins orders to products on `product_id`, totals units sold and revenue for each product, and saves the results in `main.sales`.
+1. FDL reads each CSV using the column types in `resources`.
+2. It creates four tables named `main.customers`, `main.products`, `main.orders` and `main.sales`.
 3. FDL prepares Iceberg tables for distribution from a [single DuckLake snapshot](/concepts/storage). It verifies the schemas and data of all four tables before updating `dist/`.
 
 ### Inspect the build output
@@ -87,9 +84,7 @@ A successful build saves a commit and prints its ID. Open `dist/` to inspect the
 | `dist/datapackage.json` | Dataset name, table names, column definitions, and references to the tables |
 | `dist/tables/` | Iceberg metadata identifying the files for each table and Parquet files containing the data |
 
-Compare the [project and build copies of datapackage.json](/concepts/datasets). The project defines `main.sales` under `fdl:build.models`. The build lists it alongside the other three tables in `resources`. Readers can open the results without running `sales.sql`.
-
-The original CSV files, SQL, and project configuration stay unchanged. In this example the build output is still local.
+Compare the `path` for `main.sales` in the [project and build copies of datapackage.json](/concepts/datasets). It points to `data/sales.csv` in the project and to Iceberg metadata in the build. The original CSV files and project settings stay unchanged.
 
 ## Open the dataset catalog
 
@@ -160,6 +155,7 @@ Before sharing the link, open the hosted site with the local preview stopped and
 
 - [Register a published dataset by name](/guides/registry)
 - [Build a table from your own CSV](/guides/csv)
-- [Use an existing dbt project](/guides/dbt)
+- [Generate data with external tools](/guides/scripts)
+- [Use an existing dbt project](/integrations/dbt)
 - [Build a site from a published release](/guides/site)
 - [Query a dataset directly from DuckDB](/integrations/duckdb)

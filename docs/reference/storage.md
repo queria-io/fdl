@@ -63,7 +63,7 @@ Check access using the recipient’s permissions. Keep credentials outside the d
 
 ## Using an Iceberg REST catalog
 
-Local builds, including dbt builds, and SQL queries open files directly without starting a catalog server or listening on a local port. Only an explicit `fdl preview` starts a local web server for the browser. A query engine can also use a managed Iceberg REST catalog to discover tables by name. Uploading files to the catalog’s bucket does not guarantee registration. Before sharing files, check whether the provider accepts existing metadata, supports the table’s format version and applies its deletes correctly.
+Built-in imports and local queries open files directly without starting a catalog server or listening on a local port. Only an explicit `fdl preview` starts a local web server for the browser. A query engine can also use a managed Iceberg REST catalog to discover tables by name. Uploading files to the catalog’s bucket does not guarantee registration. Before sharing files, check whether the provider accepts existing metadata, supports the table’s format version and applies its deletes correctly.
 
 The catalog’s current table can advance independently. To reproduce a release, follow the metadata pinned in `datapackage.json` for every table. Check both catalog permissions and access to the underlying objects.
 

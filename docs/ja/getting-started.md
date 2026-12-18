@@ -56,15 +56,14 @@ coffee_shop/
 ├── datapackage.json
 ├── README.md
 ├── .gitignore
-├── data/
-│   ├── customers.csv
-│   ├── products.csv
-│   └── orders.csv
-└── models/
-    └── sales.sql
+└── data/
+    ├── customers.csv
+    ├── products.csv
+    ├── orders.csv
+    └── sales.csv
 ```
 
-プロジェクト直下の [datapackage.json](/ja/reference/project) には、入力する CSV を `resources` に、実行する SQL ファイルを `fdl:build.models` に指定します。
+[datapackage.json](/ja/reference/project) の `resources` に 4 つの CSV が並びます。`sales.csv` には商品ごとの販売数と売上を集計した結果が入っています。
 
 ## データセットをビルドする
 
@@ -72,10 +71,8 @@ coffee_shop/
 fdl build
 ```
 
-FDL は 3 つの CSV と 1 つの SQL モデルから 4 つのテーブルを作ります。
-
-1. FDL は `datapackage.json` の `resources` に指定した列の型で CSV を読み込み、`main.customers`（顧客）、`main.products`（商品）、`main.orders`（注文）を作ります。
-2. DuckDB で `models/sales.sql` を実行します。注文と商品を `product_id` で結合し、商品ごとに販売数と売上を集計して `main.sales` に保存します。
+1. FDL は `resources` で指定した列の型に従って CSV を読み込みます。
+2. `main.customers`（顧客）、`main.products`（商品）、`main.orders`（注文）、`main.sales`（売上）の 4 つのテーブルを作ります。
 3. [DuckLake の同じスナップショット](/ja/concepts/storage)から 4 つのテーブルを Iceberg 形式で書き出します。列定義とデータを検証してから `dist/` を更新します。
 
 ### ビルド結果を確認する
@@ -87,9 +84,7 @@ FDL は 3 つの CSV と 1 つの SQL モデルから 4 つのテーブルを作
 | `dist/datapackage.json` | データセット名、各テーブル名、列の定義、テーブルの参照先 |
 | `dist/tables/` | 各テーブルを構成するファイルを示す Iceberg メタデータと、データ本体を保存した Parquet ファイル |
 
-[ビルド前後の datapackage.json](/ja/concepts/datasets) で `main.sales` の位置を比べてください。開発用では `fdl:build.models` に、ビルド後はほかの 3 つのテーブルと一緒に `resources` に載っています。利用者は `sales.sql` を実行せずに集計結果を読めます。
-
-このビルドでは元の CSV、SQL、設定を変更せず、結果を手元にだけ保存します。
+[ビルド前後の datapackage.json](/ja/concepts/datasets) で `main.sales` の `path` を比べてください。開発用では `data/sales.csv`、ビルド後は Iceberg メタデータを指します。元の CSV と設定は変わりません。
 
 ## データセットのカタログを開く
 
@@ -158,6 +153,7 @@ site/
 
 - [公開したデータセットをレジストリに登録する](/ja/guides/registry)
 - [自分の CSV からテーブルを作る](/ja/guides/csv)
-- [既存の dbt プロジェクトを使う](/ja/guides/dbt)
+- [外部ツールでデータを作る](/ja/guides/scripts)
+- [既存の dbt プロジェクトを使う](/ja/integrations/dbt)
 - [配布済みのリリースからサイトを作る](/ja/guides/site)
 - [DuckDB からデータセットを直接参照する](/ja/integrations/duckdb)

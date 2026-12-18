@@ -40,21 +40,21 @@ An invalid dataset name or an existing `datapackage.json` stops initialization b
 - FDL creates `README.md` with the dataset name as its heading if missing. It leaves an existing README untouched.
 - FDL creates `.gitignore` if missing and appends only the missing lines among `/.fdl/`, `/dist/` and `/site/`. It preserves existing lines.
 
-With `"resources": []`, this is a working draft. Omit `$schema` until the first input resource is added. You can install dependencies and query them immediately, or [build from dbt](/guides/dbt). The generated [release](/spec/) must contain at least one table.
+With `"resources": []`, this is a working draft. Omit `$schema` until the first input resource is added. You can install dependencies and query them immediately. The generated [release](/spec/) must contain at least one table.
 
 ### Catalog project
 
-`fdl init NAME --catalog` creates a directory for a [data catalog](/concepts/catalogs). Its `datapackage.json` starts with `"profile": "data-package-catalog"` and an empty `resources` array.
+`fdl init NAME --catalog` creates a directory for a [data catalog](/concepts/catalogs). Its `datapackage.json` starts with `"profile": "data-package-catalog"` and an empty `resources` array. This empty draft cannot be built. Adding the first release sets `$schema` for Data Package 2.0.
 
 ### Sample project
 
-`fdl init --example` creates [coffee_shop/](/getting-started) with three CSV tables and the `main.sales` SQL model already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation. This empty draft cannot be built. Adding the first release sets `$schema` for Data Package 2.0.
+`fdl init --example` creates [coffee_shop/](/getting-started) with four CSV tables, including the precomputed `data/sales.csv`, already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
 
 ## fdl add
 
 `fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`
 
-Append the CSV to `resources` in `datapackage.json`. Repeat `--type` for each override. FDL writes explicit and inferred types to `schema.fields`. Duplicate table names fail. To change a source, edit its existing entry.
+Append the CSV or Parquet file to `resources` in `datapackage.json`. Repeat `--type` for each override. FDL writes explicit and inferred types to `schema.fields`. Duplicate table names fail. To change a source, edit its existing entry.
 
 `fdl add URL`
 
@@ -68,27 +68,23 @@ In a catalog, `fdl build` verifies the references and digests in `resources` and
 
 `fdl build [--no-profile] [--no-index]`
 
-Run `run`, `test` and `commit` in order. On success, print the new commit ID and refresh `dist/` for local builds. Failure preserves the previous commit. Writing data to [remote storage](/reference/storage) during a build does not publish a release.
-
-### dbt
-
-`fdl build --dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh] [--no-profile] [--no-index]`
-
-Run a [dbt build](/guides/dbt) with the given selector. Repeat `--table` for each output in the release. Require each output to resolve to a successfully built relation. Reject missing outputs, name collisions and failed tests before replacing any part of the dataset.
+Check locked dependencies, then run the optional `build` entry once using the same runner as `fdl run build`. Import the CSV or Parquet files listed in `resources`, validate columns and types, and commit. Print the ID and refresh `dist/` on success. Failure preserves the last commit and output. This command does not publish.
 
 ## fdl run
 
-`fdl run [--dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh]]`
+`fdl run NAME`
 
-Check inputs and pinned dependencies, then import CSV files and run SQL models in the working DuckLake catalog. Reuse declared column types. For dbt, select outputs as in [build](#fdl-build). This step creates no commit.
+Run only the named [`fdl:scripts`](/reference/project#fdlscripts) command from the project root. Missing names, undefined entries and command failures are errors. Scripts never run on `clone`, `install`, `update`, `preview` or `publish`. FDL performs no import or commit.
+
+Use `fdl run build` to generate files alone. For the complete workflow, run `fdl build` once. See [Running external tools](/guides/scripts).
 
 ## fdl test
 
-Check working tables against their schemas and run applicable dbt tests. Report failed tables and causes. Testing neither commits nor distributes the result.
+Check declared files against their schemas and report failures by table without committing. To run a project-defined `test` script, use `fdl run test`.
 
 ## fdl docs
 
-- `fdl docs init [SCHEMA.TABLE]` generates missing [description files](/guides/metadata) from working tables or, if absent, the current commit. Reuse existing comments and dbt descriptions and preserve handwritten definitions.
+- `fdl docs init [SCHEMA.TABLE]` generates missing [description files](/guides/metadata) from working tables or, if absent, the current commit. Reuse existing comments and preserve handwritten definitions.
 - `fdl docs validate` checks table and column names and reports duplicate or conflicting definitions without aggregating data.
 
 ## fdl profile
@@ -103,7 +99,7 @@ Generate configured search indexes from the working data after applying deletes.
 
 `fdl commit [-m MESSAGE] [--no-profile] [--no-index]`
 
-Validate and save the current data and descriptions, including Iceberg metadata and referenced files. On success, print the ID, select the new commit and refresh the local `dist/` output. Run `fdl run` first if inputs or models changed. Description edits alone require no model run.
+Validate and save the current data and descriptions, including Iceberg metadata and referenced files. On success, print the ID, select the new commit and refresh the local `dist/` output. Import and check changed inputs without running any scripts.
 
 Reuse valid test results and run missing checks. Include profiles and configured indexes by default, generating only what cannot be reused. `--no-profile` excludes statistics and samples, and `--no-index` excludes indexes, even if already generated. Required checks still run.
 

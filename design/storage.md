@@ -14,7 +14,7 @@ A repository clone sets the default remote. If unset, remember the first explici
 ## Release transaction
 
 1. Resolve the local tag once. No remote repository is necessary. Record the observed generation of `PREFIX/latest` before publication, including absence. Persist that precondition with the target and operation identity across retries.
-2. Stage files from the selected commit only. Adjust paths and hashes, set the descriptor's `version` to the tag and verify the complete release. Do not rerun models. Write `PREFIX/versions/VERSION/datapackage.json` last within the version using create-only semantics. Accept an identical retry and reject conflicting bytes.
+2. Stage files from the selected commit only. Adjust paths and hashes, set the descriptor's `version` to the tag and verify the complete release. Do not run scripts. Write `PREFIX/versions/VERSION/datapackage.json` last within the version using create-only semantics. Accept an identical retry and reject conflicting bytes.
 3. Unless `--no-latest` was selected for a historical release, conditionally replace `latest` with the relative path `versions/VERSION/datapackage.json`. Use compare-and-swap or an equivalent locked local transaction. If already pointing there, succeed. On conflict retain the release, report the failed switch and never retry against a newer generation. Without a saved precondition, an existing release alone cannot authorize moving the pointer. Do not update access controls or registry records.
 
 ## Shared objects and reclamation

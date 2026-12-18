@@ -26,6 +26,8 @@ export default defineConfig({
     },
   },
   redirects: [
+    { from: "/guides/dbt", to: "/integrations/dbt" },
+    { from: "/ja/guides/dbt", to: "/ja/integrations/dbt" },
     { from: "/concepts/packages", to: "/concepts/datasets" },
     { from: "/ja/concepts/packages", to: "/ja/concepts/datasets" },
     { from: "/guides/queria", to: "/integrations/queria" },

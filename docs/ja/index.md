@@ -8,7 +8,7 @@ FDL（Frozen Data Lake）は、データセットを開発・バージョン管�
 
 ## FDL でできること
 
-- [CSV](/ja/guides/csv) や [dbt モデル](/ja/guides/dbt)からテーブルを作り、[テーブルや列に説明を付ける](/ja/guides/metadata)。
+- [CSV を取り込む](/ja/guides/csv)か、[スクリプトでデータを作成](/ja/guides/scripts)して、[テーブルや列に説明を付ける](/ja/guides/metadata)。
 - 関連するテーブルを[一つのデータセット](/ja/concepts/datasets)として配布し、[同じバージョン](/ja/guides/dependencies)で分析を再現する。
 - [閲覧画面付きの静的サイト](/ja/guides/site)を公開したり、[DuckDB](/ja/integrations/duckdb) からデータセットを直接開いたりする。
 

@@ -6,7 +6,7 @@
   <text class="note" x="320" y="62">Query engine and storage format used by FDL</text>
   <rect x="22" y="78" width="596" height="66" rx="9" fill="#233650"/>
   <text class="label" x="171" y="104">DuckDB</text>
-  <text class="note" x="171" y="129">Run SQL</text>
+  <text class="note" x="171" y="129">Import CSV and Parquet</text>
   <text class="label" x="469" y="104">DuckLake</text>
   <text class="note" x="469" y="129">Manage working tables</text>
   <path d="M320 149v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>

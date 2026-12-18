@@ -86,4 +86,4 @@ A successful build saves a commit. Find the latest result in `dist/`. If you edi
 
 - [Describe the table and its columns](/guides/metadata).
 - [Share the release](/guides/share).
-- [Use an existing dbt project](/guides/dbt) with its own Python environment.
+- [Generate a CSV with a script](/guides/scripts).

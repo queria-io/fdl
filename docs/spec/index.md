@@ -16,7 +16,7 @@ Use a UTF-8 [Data Package 2.0](https://datapackage.org/standard/data-package/) o
 
 Set the root `$schema` to `https://datapackage.org/profiles/2.0/datapackage.json`. Validate the descriptor against this profile, then check the FDL rules below. The profile alone cannot verify unique resource names or read an Iceberg snapshot.
 
-Omit `fdl:build` and input CSV dialects. Include [`fdl:dependencies`](/spec/lock) only for explicitly shared dependencies, with exact pins. Readers never execute project code.
+Omit `fdl:scripts` and input CSV dialects. Include [`fdl:dependencies`](/spec/lock) only for explicitly shared dependencies, with exact pins. Readers never execute project code.
 
 Each resource describes one table.
 

@@ -8,11 +8,11 @@ FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache 
 
 Each dataset project manages one dataset. A separate [catalog project](docs/concepts/catalogs.md) records release URLs in its own `datapackage.json`. Run `fdl init city-catalog --catalog`, enter that directory and use `fdl add URL` for each release. Then `fdl build` generates `dist/catalog.jsonld` in DCAT 3 format. Publishers can [register one release or enable catalog synchronization](docs/guides/registry.md) with Queria, the default registry.
 
-In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build runs `fdl run`, `fdl test` and `fdl commit`. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. Publishing or exporting a tagged dataset writes that name as the release version.
+In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). List the CSV or Parquet files in `resources`. If `fdl:scripts.build` is defined, `fdl build` runs that command once before importing, checking and committing the files. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. Publishing or exporting a tagged dataset writes that name as the release version.
 
 The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
-[Building from dbt](docs/guides/dbt.md) is a required capability of the official FDL builder. CSV projects and dataset readers can run without dbt.
+To generate files with [an external tool](docs/guides/scripts.md), define a command in `fdl:scripts`. Run `fdl run NAME` to execute just that command. [dbt](docs/integrations/dbt.md) is one optional example. Review unfamiliar scripts before running or building a project. Installing a release never runs scripts.
 
 ## Install FDL
 

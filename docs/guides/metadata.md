@@ -6,13 +6,13 @@ In [Build a table from CSV](/guides/csv), two towns share one postal code. A rea
 
 ## Generate a template from an existing table
 
-After `fdl run` or from a saved commit, generate a table description file.
+From the commit saved by `fdl build`, generate a table description file.
 
 ```sh
 fdl docs init main.places
 ```
 
-FDL checks column names and types and uses existing comments and dbt descriptions to create `main/places.fdl.yml`. It avoids duplicating definitions. Omit the table name to cover all tables. Existing `.fdl.yml` and `.fdl.md` files stay intact.
+FDL checks column names and types and uses existing comments to create `main/places.fdl.yml`. It avoids duplicating definitions. Omit the table name to cover all tables. Existing `.fdl.yml` and `.fdl.md` files stay intact.
 
 After editing, validate the descriptions, save a new commit and open the catalog.
 
@@ -103,7 +103,7 @@ The body becomes `docs/main/places.md` in the release. The catalog uses the shor
 
 ## Combine with generated metadata
 
-[Building with dbt](/guides/dbt) imports model and column descriptions from the manifest. Add missing details in the table file. Conflicting descriptions fail the build. See the [authoring rules](/reference/project).
+To reuse descriptions from [dbt](/integrations/dbt), convert them to table files in your [script](/guides/scripts). Conflicting descriptions fail the build. See the [authoring rules](/reference/project).
 
 ## Where each fact belongs
 

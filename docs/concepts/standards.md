@@ -8,7 +8,7 @@ FDL lets authors build tables in one environment and readers query them in anoth
 
 ![Authors build tables and distribute a release. Readers run SQL in the browser.](/architecture.svg)
 
-In [Getting Started](/getting-started), the author joins orders and products during the [build](/concepts/storage) to create the sales table. Readers query the published table by its name, `main.sales`.
+In [Getting Started](/getting-started), the [build](/concepts/storage) imports the sales totals from `sales.csv`. Readers query the published table by its name, `main.sales`.
 
 In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL.
 

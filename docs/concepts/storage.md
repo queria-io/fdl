@@ -31,17 +31,15 @@ The last step updates `latest` to point to `versions/1.0.0/datapackage.json`. Us
 
 ## Build steps
 
-1. [`fdl run`](/reference/cli#fdl-run) imports inputs and runs SQL or dbt models.
-2. [`fdl test`](/reference/cli#fdl-test) validates schemas and data.
+1. Check pinned dependencies. If `fdl:scripts` defines a `build` command, run it through the same runner as `fdl run build`. See [External tools](/guides/scripts).
+2. Load the CSV or Parquet files listed in `resources` and validate schemas and data.
 3. [`fdl commit`](/reference/cli#fdl-commit) combines descriptions with Iceberg metadata, profiles and configured indexes and saves the result.
 
-You can run each step separately. Local builds expose the last successful commit in `dist/`. Failed steps leave saved commits intact.
+`fdl run NAME` runs only the named script. Use `fdl test` to validate existing outputs or `fdl commit` to validate and save them. Neither runs scripts. A failed build preserves the previous commit and `dist/`.
 
 ## Build with DuckDB and DuckLake
 
-`fdl build` runs SQL through DuckDB. [DuckLake](https://ducklake.select/docs/stable/specification/introduction) tracks the tables, their schemas and the files that make up each table. Its working catalog lets you update rows and run [dbt models and tests](/guides/dbt) locally without a catalog server.
-
-FDL stores the working catalog in a local DuckDB file. Only one process can update a catalog at a time. A single dbt process can run multiple models in parallel.
+FDL reads files with DuckDB. [DuckLake](https://ducklake.select/docs/stable/specification/introduction) tracks the tables, schemas and files in a local DuckDB catalog. Only one process can update the catalog at a time.
 
 During a build, `fdl preview` opens a saved commit. New commits cannot change the selection of an ongoing push.
 

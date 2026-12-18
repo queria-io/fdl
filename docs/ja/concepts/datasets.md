@@ -30,38 +30,37 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 | --- | --- | --- |
 | 場所 | `datapackage.json` | `dist/datapackage.json` |
 | 役割 | テーブルをどう作るか | 完成したテーブルをどう開くか |
-| サンプルの `resources` | 入力の CSV 3 件 | 完成した Iceberg のテーブル 4 件 |
-| 売上テーブル `main.sales` | `fdl:build` で `models/sales.sql` を指定 | `path` で Iceberg メタデータを指定 |
+| サンプルの `resources` | 入力の CSV 4 件 | 完成した Iceberg のテーブル 4 件 |
+| 売上テーブル `main.sales` | `data/sales.csv` | Iceberg メタデータ |
 | 保存方法 | 定義とソースを Git で管理 | FDL がコミットとして保存 |
 
 `dist/datapackage.json` に `version` は入りません。`fdl tag 1.0.0` でコミットに名前を付け、`fdl publish ../releases/coffee_shop --tag 1.0.0` または `fdl export --site --tag 1.0.0` を実行すると、[配布用のファイル](/ja/spec/)に `"version": "1.0.0"` が入ります。
 
 ### 開発用の `datapackage.json`
 
-`coffee_shop` の `resources` には顧客、商品、注文の CSV を指定します。売上テーブルを作る SQL と出力列は `fdl:build` に定義します。
+`coffee_shop` の `resources` には顧客、商品、注文、売上の CSV を指定します。以下は売上テーブルの抜粋です。
 
 ```json
 {
-  "fdl:build": {
-    "models": {
-      "main.sales": {
-        "path": "models/sales.sql",
-        "schema": {"fields": [
-          {"name": "product", "type": "string"},
-          {"name": "units", "type": "integer"},
-          {"name": "revenue", "type": "integer"}
-        ]}
-      }
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "csv",
+      "path": "data/sales.csv",
+      "schema": {"fields": [
+        {"name": "product", "type": "string"},
+        {"name": "units", "type": "integer"},
+        {"name": "revenue", "type": "integer"}
+      ]}
     }
-  }
+  ]
 }
 ```
 
-[入力 CSV を含む定義と SQL の全文](/ja/reference/project#sql-モデル)
-
 ### ビルド後の `dist/datapackage.json`
 
-`fdl build` が SQL を実行し、`resources` に売上テーブルを追加します。以下は売上テーブルの抜粋です。`hash` は例示用です。
+ビルド後の `resources` から同じテーブルを抜粋します。`hash` は例示用です。
 
 ```json
 {
@@ -82,7 +81,7 @@ FDL は [Data Package 2.0](https://datapackage.org/standard/data-package/) に�
 }
 ```
 
-`path` はビルド済みのテーブルの Iceberg メタデータを指します。利用者は SQL モデルを実行せずに、同じ列名と型で `main.sales` を開けます。
+列名と型は開発用と同じです。`path` はビルド済みのテーブルの Iceberg メタデータを指します。
 
 ## SQL でのテーブル名
 

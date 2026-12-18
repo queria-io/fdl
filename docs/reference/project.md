@@ -49,7 +49,7 @@ Omit `version` from the project descriptor. FDL ignores any existing value when 
 
 ## Tables
 
-Each input CSV occupies one entry in `resources`. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names.
+Each CSV or Parquet input occupies one entry in `resources`. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names. For Parquet, use `format: parquet`.
 
 Use the standard [Table Dialect](https://datapackage.org/standard/table-dialect/) field `dialect` for CSV parsing options such as `delimiter`. These options apply only to the source CSV.
 
@@ -62,94 +62,24 @@ Use the standard [Table Dialect](https://datapackage.org/standard/table-dialect/
 
 An unquoted empty field is null. A quoted empty field is an empty string. Conversion errors identify the file, row and column. Correct the value or change its declared type before rebuilding.
 
-## SQL models
+## fdl:scripts
 
-In the [sample project](/getting-started), `resources` lists three input tables. The SQL file is a recipe for a fourth table. Declare it in `fdl:build` under `models`, keyed by the output table name. Each model supplies a project-relative SQL path and a Table Schema for its result. Reject duplicate names across inputs and outputs.
+To generate input files with external tools, define command names and command strings in the development `datapackage.json`. Omit this optional field for existing CSV or Parquet files. This fragment belongs at the top level.
 
 ```json
 {
-  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
-  "name": "coffee_shop",
-  "resources": [
-    {
-      "name": "main.customers", "type": "table", "format": "csv",
-      "path": "data/customers.csv",
-      "schema": {"fields": [
-        {"name": "customer_id", "type": "integer"},
-        {"name": "name", "type": "string"}
-      ]}
-    },
-    {
-      "name": "main.products", "type": "table", "format": "csv",
-      "path": "data/products.csv",
-      "schema": {"fields": [
-        {"name": "product_id", "type": "integer"},
-        {"name": "product", "type": "string"},
-        {"name": "price", "type": "integer"}
-      ]}
-    },
-    {
-      "name": "main.orders", "type": "table", "format": "csv",
-      "path": "data/orders.csv",
-      "schema": {"fields": [
-        {"name": "order_id", "type": "integer"},
-        {"name": "customer_id", "type": "integer"},
-        {"name": "product_id", "type": "integer"},
-        {"name": "quantity", "type": "integer"}
-      ]}
-    }
-  ],
-  "fdl:build": {
-    "models": {
-      "main.sales": {
-        "path": "models/sales.sql",
-        "schema": {"fields": [
-          {"name": "product", "type": "string"},
-          {"name": "units", "type": "integer"},
-          {"name": "revenue", "type": "integer"}
-        ]}
-      }
-    }
+  "fdl:scripts": {
+    "build": "python scripts/build.py",
+    "test": "python -m unittest"
   }
 }
 ```
 
-`data/customers.csv`
+`fdl build` invokes only `build` automatically. Declare the files a [script](/guides/scripts) produces in `resources` using `path`. Here, `fdl run test` runs the project’s unit tests. Scripts cannot replace FDL schema checks.
 
-```csv
-customer_id,name
-1,Alex
-2,Sam
-```
+Commands run in the platform shell from the project root. Install the tools yourself and review commands and referenced code before building someone else’s project. Catalog projects never run scripts. Release descriptors omit `fdl:scripts`.
 
-`data/products.csv`
-
-```csv
-product_id,product,price
-1,Latte,5
-2,Espresso,3
-```
-
-`data/orders.csv`
-
-```csv
-order_id,customer_id,product_id,quantity
-1,1,1,2
-2,2,2,4
-3,2,1,1
-```
-
-`models/sales.sql`
-
-```sql
-SELECT p.product, SUM(o.quantity) AS units,
-       SUM(o.quantity * p.price) AS revenue
-FROM main.orders AS o
-JOIN main.products AS p ON p.product_id = o.product_id
-GROUP BY p.product
-```
-
-During the build, FDL runs one read-only query per SQL file against the project’s CSV tables. It checks the result against the declared schema and includes the resulting table in the release. Readers need neither the SQL source nor dbt.
+## Built table example
 
 After a local build, the sales entry is one of four resources in `dist/datapackage.json`. The example digest is a placeholder. Compute it from the referenced metadata file.
 
@@ -195,7 +125,7 @@ Fail the build on unknown tables or fields, mismatched names, duplicate keys or 
 
 ## Build output
 
-`fdl build` runs `run`, `test` and `commit` in sequence. The local `dist/datapackage.json` omits `version` and keeps the dataset name, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest.
+`fdl build` optionally generates files, then imports, validates and commits the dataset. The local `dist/datapackage.json` omits `version` and keeps the dataset name, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest.
 
 `fdl tag 1.0.0` names the commit. Selecting that tag with `fdl publish` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
 

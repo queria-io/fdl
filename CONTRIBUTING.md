@@ -4,17 +4,17 @@
 
 See the [design index](design/README.md), [build acceptance cases](design/build.md) and [DuckDB attachment cases](design/duckdb.md). When changing behavior, update the public contract, the related internal decisions and the acceptance cases together. Link executable tests when available and mark cases that still need automation.
 
-## dbt compatibility
+## Build compatibility
 
-Every official build backend must support the [dbt workflow](docs/guides/dbt.md) locally without a catalog server. With dependencies and the FDL extension for DuckDB installed, use local inputs and verify that the build, dbt tests and direct DuckDB queries succeed with network access and socket listening disabled. A temporary loopback catalog also fails this requirement. Before changing the storage backend, run the same project against both backends and check that it can:
+Every official backend must import declared CSV and Parquet files without requiring an external modeling tool or catalog server. Run the [sample project](docs/getting-started.md) offline. Compare types, descriptions, duplicate rows and query results across all four tables.
 
-- Build a source, a staging view and two dependent outputs using macros and `ref`. Check column types, descriptions and row multiplicity through the published Iceberg tables.
-- Update a selected incremental model twice with the same keyed input. Check that the result matches a full refresh and that an unrelated output remains unchanged.
-- Fail a data test after one output succeeds. Verify that readers still see the previous complete release. Fix the input, retry and check both the new release and the retained one.
+- Run a named [project script](docs/guides/scripts.md) directly and check that it creates no FDL commit. A full build must invoke the optional build command exactly once before validating and committing its outputs.
+- Fail the command, omit an output and supply an incompatible schema in separate trials. Check that each failure preserves the previous commit and distribution files.
+- Verify that installation, preview and publication never run project commands. Test optional integrations independently of the core build.
 
 ## Replacing DuckLake in the builder
 
-Keep DuckLake as the baseline. An Iceberg-only builder must pass the local SQL and dbt checks above and the following comparisons using identical inputs and changes.
+Keep DuckLake as the baseline. An Iceberg-only builder must pass the local import and script checks above and the following comparisons using identical inputs and changes.
 
 - Measure a large append, a known partition replacement and repeated corrections and deletes across partitions. Include change detection, publication and subsequent reads. Report elapsed time, peak memory, temporary disk, bytes transferred and request counts.
 - Interrupt publication before and after the release becomes visible. Retry the same batch and race two writers against the same parent. Verify that readers see complete releases, no rows are duplicated and no accepted update is silently lost.

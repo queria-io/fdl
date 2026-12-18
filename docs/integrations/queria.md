@@ -73,7 +73,7 @@ Open the printed URL and run this query in the SQL editor. Stop the preview with
 SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-The new project pins the release as a dependency. Add your own tables there. Cloning does not recover the publisher’s source CSV files, SQL models or Git history. Use the source repository to edit the original build.
+The new project pins the release as a dependency. Add your own tables there. Cloning does not recover the publisher’s source CSV files, scripts or Git history. Use the source repository to edit the original build.
 
 ## Publish an update
 

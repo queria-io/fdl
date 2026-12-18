@@ -18,7 +18,7 @@ fdl tag 1.0.0
 fdl publish ../releases/places --tag 1.0.0
 ```
 
-`fdl tag` は現在のコミットに名前を付けます。`fdl publish` はそのコミットに必要なファイルだけを転送し、`version` が `1.0.0` の `datapackage.json` を書き込みます。モデルの再実行や履歴の転送はありません。`dist/` を再ビルドしても、保存済みのリリースは変わりません。
+`fdl tag` は現在のコミットに名前を付けます。`fdl publish` はそのコミットに必要なファイルだけを転送し、`version` が `1.0.0` の `datapackage.json` を書き込みます。スクリプトの再実行や履歴の転送はありません。`dist/` を再ビルドしても、保存済みのリリースは変わりません。
 
 `fdl publish` は配布用のファイルが揃ってから `latest` に `versions/1.0.0/datapackage.json` と書き込みます。過去のリリースを追加するときは `--no-latest` を付けてください。アクセス権は配布先で設定します。[レジストリへの登録](/ja/guides/registry)は別の操作です。
 

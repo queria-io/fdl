@@ -16,7 +16,7 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 ルートの `$schema` には `https://datapackage.org/profiles/2.0/datapackage.json` を指定します。このプロファイルで目録を検証した後、以下の FDL の規則を確認します。プロファイルだけではリソース名の重複や Iceberg のスナップショットを正しく読み取れるかどうかを検証できません。
 
-開発用の `fdl:build` と入力 CSV の `dialect` は除外します。明示的に共有する依存先だけを、バージョンと参照先を確定して [`fdl:dependencies`](/ja/spec/lock) に記録します。読み取り時にプロジェクトのコードは実行しません。
+開発用の `fdl:scripts` と入力 CSV の `dialect` は除外します。明示的に共有する依存先だけを、バージョンと参照先を確定して [`fdl:dependencies`](/ja/spec/lock) に記録します。読み取り時にプロジェクトのコードは実行しません。
 
 各リソースは一つのテーブルに対応します。
 

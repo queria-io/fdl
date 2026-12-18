@@ -31,17 +31,15 @@ fdl publish ../releases/coffee_shop --tag 1.0.0
 
 ## ビルドの流れ
 
-1. [`fdl run`](/ja/reference/cli#fdl-run) が入力を取り込み、SQL や dbt モデルを実行します。
-2. [`fdl test`](/ja/reference/cli#fdl-test) がテーブルの構造とデータを検証します。
+1. 固定した依存先を確認します。[外部ツール](/ja/guides/scripts)でデータを作る場合は、`fdl:scripts` に定義した `build` を `fdl run build` と同じ方法で実行します。定義がなければこの実行を省きます。
+2. `resources` に指定した CSV や Parquet を読み込み、テーブルの構造とデータを検証します。
 3. [`fdl commit`](/ja/reference/cli#fdl-commit) が説明を統合し、Iceberg メタデータ、統計、設定済みの索引をそろえて保存します。
 
-各工程は個別にも実行できます。ローカルでは、最後に成功したコミットの内容を `dist/` で確認できます。途中で失敗しても、保存済みのコミットは変わりません。
+`fdl run 名前` は指定したスクリプトだけを実行します。生成済みのファイルを検証するには `fdl test`、検証して保存するには `fdl commit` を使います。どちらもスクリプトを実行しません。ビルドが失敗しても、前回のコミットと `dist/` は残ります。
 
 ## テーブルの作成と更新
 
-`fdl build` は DuckDB で SQL を実行し、[DuckLake](https://ducklake.select/docs/stable/specification/introduction) の作業用カタログにテーブルの構造とファイルの一覧を記録します。カタログサーバーを起動せずに、行の更新や [dbt モデルの実行とテスト](/ja/guides/dbt) ができます。
-
-FDL は作業用カタログをローカルの DuckDB ファイルに保存します。同じカタログを更新できるのは一度に 1 プロセスです。1 回の dbt 実行では複数のモデルを並列に処理できます。
+FDL は DuckDB でファイルを読み込み、[DuckLake](https://ducklake.select/docs/stable/specification/introduction) の作業用カタログにテーブルの構造とファイルの一覧を記録します。カタログはローカルの DuckDB ファイルに保存します。同時に更新できるのは 1 プロセスです。
 
 ビルド中も `fdl preview` は保存済みのコミットを開きます。転送中に新しいコミットができても、`fdl push` の対象は変わりません。
 

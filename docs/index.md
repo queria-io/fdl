@@ -8,7 +8,7 @@ Share the database itself so readers can query tables by name with SQL. You only
 
 ## What you can do with FDL
 
-- Build tables from [CSV files](/guides/csv) or [dbt models](/guides/dbt) and [document tables and columns](/guides/metadata).
+- Use [CSV files](/guides/csv) or [generate data with scripts](/guides/scripts) and [document tables and columns](/guides/metadata).
 - Distribute related tables as [one dataset](/concepts/datasets) and reproduce an analysis with [the same version](/guides/dependencies).
 - Publish a [static site with a built-in viewer](/guides/site) or open the dataset directly in [DuckDB](/integrations/duckdb).
 

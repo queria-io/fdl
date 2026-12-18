@@ -36,7 +36,7 @@ FDL groups related tables into a [dataset](/concepts/datasets). Publishers and r
 
 ### Share the calculations
 
-Define column types and common aggregations in SQL or [dbt models](/guides/dbt) and reuse them in each weekly build. Publish summary tables alongside the underlying records so readers can use the totals directly or calculate their own.
+Run the same [aggregation script](/guides/scripts) in each weekly build. Publish summary tables alongside the underlying records so readers can use the totals directly or calculate their own.
 
 ### Export different formats from one release
 
@@ -73,7 +73,7 @@ Serve the data alongside the site and [filter it in the browser](/use-cases/sear
 
 ### Sharing data across teams
 
-Share tables built with [dbt models](/guides/dbt) without granting access to the source database. Teams can [record the version used for each report](/use-cases/internal-catalog) and reproduce the figures after the data changes.
+Share tables built with [dbt models](/integrations/dbt) without granting access to the source database. Teams can [record the version used for each report](/use-cases/internal-catalog) and reproduce the figures after the data changes.
 
 ## When to use another approach
 

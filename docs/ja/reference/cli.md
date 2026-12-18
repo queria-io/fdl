@@ -40,21 +40,21 @@ fdl self update 1.2.0
 - `README.md` がなければ、データセット名を見出しにして作ります。既存の内容は変更しません。
 - `.gitignore` がなければ作成し、`/.fdl/`、`/dist/`、`/site/` のうち未記載の行だけを末尾に追加します。既存の行は残します。
 
-`"resources": []` の間は開発中の定義です。最初の入力リソースを追加するまで `$schema` を省略します。すぐに依存先をインストールして検索したり、[dbt からビルド](/ja/guides/dbt)したりできます。生成する[配布用の目録](/ja/spec/)にはテーブルが 1 件以上必要です。
+`"resources": []` の間は開発中の定義です。最初の入力リソースを追加するまで `$schema` を省略します。この状態でも依存先をインストールして検索できます。生成する[配布用の目録](/ja/spec/)にはテーブルが 1 件以上必要です。
 
 ### カタログプロジェクト
 
-`fdl init NAME --catalog` は[データカタログ](/ja/concepts/catalogs)用のディレクトリを作ります。`datapackage.json` に `"profile": "data-package-catalog"` と空の `resources` を記録します。
+`fdl init NAME --catalog` は[データカタログ](/ja/concepts/catalogs)用のディレクトリを作ります。`datapackage.json` に `"profile": "data-package-catalog"` と空の `resources` を記録します。空の間は下書きです。最初のリリースを追加すると Data Package 2.0 の `$schema` が設定されます。掲載対象が 0 件のカタログはビルドできません。
 
 ### サンプルプロジェクト
 
-`fdl init --example` は [coffee_shop/](/ja/getting-started) を作ります。入力 CSV 3 件と SQL モデル `main.sales` は登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。空の間は下書きです。最初のリリースを追加すると Data Package 2.0 の `$schema` が設定されます。掲載対象が 0 件のカタログはビルドできません。
+`fdl init --example` は [coffee_shop/](/ja/getting-started) を作ります。集計済みの `data/sales.csv` を含む CSV 4 件が登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
 
 ## fdl add
 
 `fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`
 
-`datapackage.json` の `resources` に CSV を追加します。型を指定する列ごとに `--type` を繰り返します。指定した型と他の列の推論結果を `schema.fields` に記録します。テーブル名が重複すると失敗します。入力を変更するには既存の設定を編集します。
+`datapackage.json` の `resources` に CSV または Parquet ファイルを追加します。型を指定する列ごとに `--type` を繰り返します。指定した型と他の列の推論結果を `schema.fields` に記録します。テーブル名が重複すると失敗します。入力を変更するには既存の設定を編集します。
 
 `fdl add URL`
 
@@ -68,27 +68,23 @@ fdl self update 1.2.0
 
 `fdl build [--no-profile] [--no-index]`
 
-`run`、`test`、`commit` を順に実行します。成功すると新しいコミット ID を表示し、ローカルでは `dist/` を更新します。失敗しても前のコミットは残ります。[リモートストレージ](/ja/reference/storage)にデータを書き込む場合も、この操作では配布しません。
-
-### dbt
-
-`fdl build --dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh] [--no-profile] [--no-index]`
-
-指定した範囲で [dbt のビルド](/ja/guides/dbt) を実行します。リリースに含めるテーブルごとに `--table` を繰り返します。すべての出力が今回のビルドに成功したテーブルやビューに対応する必要があります。出力の欠落、名前の衝突、テスト失敗があれば、データセットを一部でも置き換える前に停止します。
+依存先を確認し、`fdl:scripts` に `build` があれば `fdl run build` と同じ方法で一度だけ実行します。次に `resources` に指定した CSV や Parquet を取り込み、列と型を検証してコミットします。成功すると ID を表示し、`dist/` を更新します。失敗時は前のコミットと出力が残ります。配布は行いません。
 
 ## fdl run
 
-`fdl run [--dbt --select SELECTOR --table SCHEMA.TABLE [--full-refresh]]`
+`fdl run NAME`
 
-入力と依存先を確認し、CSV の取り込みと SQL モデルの実行で DuckLake の作業用テーブルを更新します。再実行時は定義済みの列型を使います。dbt の対象は [build](#fdl-build) と同じ方法で指定します。コミットは作りません。
+開発用の [`fdl:scripts`](/ja/reference/project#fdlscripts) から指定したコマンドだけをプロジェクトのルートで実行します。名前の省略、未定義の名前、コマンドの失敗はエラーです。`clone`、`install`、`update`、`preview`、`publish` はスクリプトを実行しません。FDL は取り込みやコミットを行いません。
+
+例えば `fdl run build` はファイルの生成まで、`fdl build` は生成からコミットまでを行います。通常は `fdl build` だけで十分です。[外部ツールの使い方](/ja/guides/scripts)を参照してください。
 
 ## fdl test
 
-作業中のテーブルを列定義と照合し、対象の dbt テストを実行します。失敗したテーブルと理由を表示します。テストだけではコミットも配布も行いません。
+定義済みのファイルとスキーマを照合し、失敗したテーブルと理由を表示します。コミットは作りません。プロジェクト独自の `test` スクリプトを実行する場合は `fdl run test` を使います。
 
 ## fdl docs
 
-- `fdl docs init [SCHEMA.TABLE]` は作業中のテーブル（なければ現在のコミット）から、未作成の [説明ファイル](/ja/guides/metadata)を生成します。既存のコメントや dbt の説明を利用し、手書きの定義を上書きしません。
+- `fdl docs init [SCHEMA.TABLE]` は作業中のテーブル（なければ現在のコミット）から、未作成の [説明ファイル](/ja/guides/metadata)を生成します。既存のコメントを利用し、手書きの定義を上書きしません。
 - `fdl docs validate` はテーブル名、列名、説明の重複や矛盾を確認します。データの集計は行いません。
 
 ## fdl profile
@@ -103,7 +99,7 @@ fdl self update 1.2.0
 
 `fdl commit [-m MESSAGE] [--no-profile] [--no-index]`
 
-現在のデータと説明を検証し、Iceberg メタデータと参照先を含めて保存します。成功すると ID を表示し、現在のコミットとローカルの `dist/` を更新します。入力やモデルを変更した場合は先に `fdl run` を実行します。説明だけの変更には再実行は不要です。
+現在のデータと説明を検証し、Iceberg メタデータと参照先を含めて保存します。成功すると ID を表示し、現在のコミットとローカルの `dist/` を更新します。外部コマンドは実行せず、変更された入力ファイルを取り込んで検証します。
 
 有効なテスト結果を再利用し、不足した検証を実行します。既定では統計と設定済みの索引を含め、再利用できない分を生成します。`--no-profile` は統計とサンプル行を、`--no-index` は索引を既存分も含めて今回のコミットから除外します。必須の検証は省略できません。
 
