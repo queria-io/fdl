@@ -15,6 +15,8 @@ title: 設定
 3. ユーザーが設定した既定のレジストリ
 4. 公式 CLI の初期設定である [queria.io](/ja/integrations/queria)
 
+[静的レジストリの生成](/ja/reference/cli#fdl-publish)では、設定にかかわらず `--registry URL` を明示します。
+
 ```sh
 fdl config set registry https://registry.example.org
 fdl config set @team:registry https://internal.example.org

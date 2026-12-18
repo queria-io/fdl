@@ -6,7 +6,7 @@ FDL turns data files into a static database. Give each table a name, build and t
 
 FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
 
-Each project manages one dataset. [Publish a tagged release](docs/guides/registry.md) with `fdl publish @example/coffee_shop --tag 1.0.0`. The registry stores the release and automatically lists it in its [catalog](docs/concepts/catalogs.md). The CLI defaults to [queria.io](docs/integrations/queria.md). You can also use a self-hosted FDL registry.
+Each project manages one dataset. [Publish a tagged release](docs/guides/registry.md) with `fdl publish @example/coffee_shop --tag 1.0.0`. The registry stores the release and automatically lists it in its [catalog](docs/concepts/catalogs.md). The CLI defaults to [queria.io](docs/integrations/queria.md). You can also [host a registry with static files](docs/guides/registry.md). Both use the same [read protocol](docs/spec/registry.md). The root `datapackage.json` lists releases. Each release’s `datapackage.json` lists its tables.
 
 In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). List the CSV or Parquet files in `resources`. If `fdl:scripts.build` is defined, `fdl build` runs that command once before importing, checking and committing the files. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. Publishing or exporting a tagged dataset writes that name as the release version.
 

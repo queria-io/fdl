@@ -31,4 +31,30 @@ SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 
 ## 別のレジストリを使う
 
-`fdl publish` と `fdl install` の両方に `--registry https://registry.example.org` を付け、URL を接続先に置き換えます。[ストレージのパスに配布](/ja/guides/share)しただけでは、レジストリのカタログには載りません。
+公開 API があるサービスでは、`fdl publish` と `fdl install` の両方に `--registry https://registry.example.org` を付け、URL を接続先に置き換えます。[ストレージのパスに配布](/ja/guides/share)しただけでは、レジストリのカタログには載りません。
+
+## 静的サイトでレジストリを運営する
+
+レジストリ専用のディレクトリと HTTPS の配信先を用意します。初回は空のディレクトリを使います。更新時は、公開中のレジストリ全体を復元してから実行してください。複数のデータセットを扱う場合も、復元から配信まで一度に一つのジョブで処理します。
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
+```
+
+`--output` を付けると、FDL は配布ファイルとカタログを手元に生成します。初回に自動で割り当てた公開者 ID は、更新後も引き継ぎます。カタログ用のプロジェクトは不要です。
+
+```text
+registry/
+├── datapackage.json                         # 公開リリースの一覧
+└── example/coffee_shop/versions/1.0.0/
+    ├── datapackage.json                     # このバージョンのテーブル一覧
+    └── tables/
+```
+
+1. CI などで `../registry/` の中身を配信します。各リリースのファイルを先に配置し、ルートの `datapackage.json` を最後に差し替えます。
+2. `https://registry.example.org/datapackage.json` を開き、`resources` に `coffee_shop` の `1.0.0` があることを確認します。各項目の `path` は、そのバージョンの `datapackage.json` を指します。
+3. 別のプロジェクトで次のコマンドを実行します。
+
+```sh
+fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
+```

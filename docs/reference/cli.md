@@ -177,7 +177,19 @@ Publish a tagged commit. Omit `--tag` only when the current commit has exactly o
 
 The default destination is [queria.io](/integrations/queria). You can [select another registry](/reference/configuration). Publishing requires authorization for `HANDLE`. The dataset name must match `NAME`.
 
-The CLI stages release files in storage managed by the registry. After validation, the registry [lists the release in its catalog](/guides/registry). Identical retries succeed. You cannot overwrite an existing version.
+File transfers depend on the service. After validation, the registry [lists the release in its catalog](/guides/registry). Identical retries succeed. You cannot overwrite an existing version.
+
+### Generate a static registry
+
+`fdl publish @HANDLE/NAME --registry URL --output DIR [--tag VERSION]`
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
+```
+
+`--output` writes the release and [listing](/reference/registry-api) to a dedicated local directory. It requires the final HTTPS origin in `--registry` and uploads nothing.
+
+Start with an empty directory. For updates, restore the entire existing registry and allow only one writer at a time. FDL generates a permanent ID for each publisher on first use and retains it across updates. Deploy the release files through CI or another tool and publish the root `datapackage.json` last.
 
 ### Distribute directly to storage
 

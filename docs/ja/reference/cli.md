@@ -177,7 +177,19 @@ fdl config unset KEY
 
 既定の公開先は [queria.io](/ja/integrations/queria) です。[公開先を変更](/ja/reference/configuration)することもできます。`HANDLE` の公開権限が必要です。`NAME` はデータセット名と一致させます。
 
-CLI は配布用ファイルをレジストリの管理下に転送します。レジストリが検証を終えると、[リリースがカタログに載ります](/ja/guides/registry)。同じ内容で再試行できます。既存のバージョンは上書きできません。
+配布用ファイルの転送方法はサービスごとに異なります。レジストリが検証を終えると、[リリースがカタログに載ります](/ja/guides/registry)。同じ内容で再試行できます。既存のバージョンは上書きできません。
+
+### 静的レジストリを生成する
+
+`fdl publish @HANDLE/NAME --registry URL --output DIR [--tag VERSION]`
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
+```
+
+`--output` は専用のローカルディレクトリにリリースと[一覧ファイル](/ja/reference/registry-api)を生成します。公開先のオリジンを `--registry` で必ず指定します。アップロードは行いません。
+
+初回は空のディレクトリを用意します。更新時は既存のレジストリ全体を復元し、一度に一つのプロセスだけで書き込みます。公開者ごとに初回に生成した ID は以後も保持します。CI などで配布用ファイルを配置し、最後にルートの `datapackage.json` を公開します。
 
 ### ストレージに直接配布する
 

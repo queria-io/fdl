@@ -31,4 +31,30 @@ Check the URL and digest in [datapackage.lock](/spec/lock). The SQL alias remain
 
 ## Use another registry
 
-Add `--registry https://registry.example.org` to both `fdl publish` and `fdl install`, replacing the example origin. [Publishing to a storage path](/guides/share) alone creates no registry entry.
+For services that accept uploads, add `--registry https://registry.example.org` to both `fdl publish` and `fdl install`, replacing the example origin. [Publishing to a storage path](/guides/share) alone creates no registry entry.
+
+## Host a static registry
+
+Choose a dedicated directory and an HTTPS origin. Start with an empty directory. For updates, restore the entire published registry first. Run only one job at a time from restore through deployment, even when publishing different datasets.
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
+```
+
+With `--output`, FDL writes the release files and catalog locally. It assigns a publisher ID on first use and preserves it on updates. No separate catalog project is needed.
+
+```text
+registry/
+├── datapackage.json                         # Published releases
+└── example/coffee_shop/versions/1.0.0/
+    ├── datapackage.json                     # Tables in this release
+    └── tables/
+```
+
+1. Deploy the contents of `../registry/` with your hosting tool or CI job. Upload the release files first and replace the root `datapackage.json` last.
+2. Open `https://registry.example.org/datapackage.json` and find `coffee_shop` version `1.0.0` in `resources`. Each entry’s `path` points to that version’s `datapackage.json`.
+3. From a separate project, run the following command.
+
+```sh
+fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
+```

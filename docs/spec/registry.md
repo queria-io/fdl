@@ -1,42 +1,43 @@
 ---
-title: Registry Protocol
+title: Registry protocol
 ---
 
-Version 1 defines HTTPS operations for publishing static databases, resolving exact versions and harvesting releases across FDL registries.
+Static hosts and queria.io share one read protocol. Fetch `GET /datapackage.json` from the registry’s HTTPS origin, then open the selected release’s `datapackage.json`. See [HTTP and JSON examples](/reference/registry-api).
 
-## Release identity
+## Registry listing
 
-`@HANDLE/NAME@VERSION` selects one release at the configured registry origin. The handle without `@` matches `^[a-z0-9_][a-z0-9_-]*$`. Apply the [dataset rules](/reference/project) to the name and version. Compare strings exactly. Do not infer a latest version.
+Follow the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Use UTF-8 JSON with unique keys. Set `$schema` to `https://datapackage.org/profiles/2.0/datapackage.json` and `profile` to `data-package-catalog`. Each entry in `resources` identifies a single release.
 
-Assign each publisher a permanent ID unique to the registry. Encode `publisher` as the HTTPS origin followed by `/publishers/` and an opaque ID matching `^[A-Za-z0-9_-]+$`. Never recycle IDs or reassign an existing release to another publisher. Store the entire value in the [lockfile](/spec/lock).
+| Field | Requirement |
+| --- | --- |
+| `name` | Unique resource alias within the listing. Never use it for dataset lookup. |
+| `profile`, `format` | `data-package`, `json` |
+| `path` | Immutable [release descriptor](/spec/) location relative to the listing or an absolute HTTPS URL |
+| `hash` | SHA-256 of the descriptor bytes, encoded as `sha256:` followed by 64 lowercase hexadecimal digits |
+| `fdl:handle` | Publisher handle without `@`, matching `^[a-z0-9_][a-z0-9_-]*$` |
+| `fdl:publisher` | Registry origin followed by `/publishers/` and a permanent ID matching `^[A-Za-z0-9_-]+$`. Never reassign an ID. |
+| `fdl:name`, `fdl:version` | [Dataset name and version](/reference/project) matching the release descriptor |
+| `fdl:default` | Optional boolean. At most one active default per publisher and dataset. |
+| `fdl:withdrawn` | Optional boolean. On withdrawal set to `true` and retain the original identity, path and hash. |
 
-## Publish and resolve
+The `fdl:` fields are FDL extensions. Omitted booleans default to `false`. Generate the listing with its first entry on first publication.
 
-`/v1/datasets/{handle}/{name}/versions/{version}`
+## Version resolution
 
-Use the handle without `@`. Each placeholder is one path segment. Use UTF-8 JSON objects with unique keys. See the [HTTP examples](/reference/registry-api).
+1. Match the components of `@HANDLE/NAME@VERSION` exactly. Fail on missing, duplicate or withdrawn entries or inconsistent publisher IDs. Never fall back to another release or registry.
+2. Resolve `path` and verify the release descriptor digest, name and version. Reject embedded credentials and signed URLs. Never forward registry credentials to another origin.
+3. When installing, validate all dependencies before writing the [lockfile](/spec/lock). Store `fdl:publisher` as `publisher`, along with the name, version, resolved URL and hash.
 
-Stage the [tagged release](/spec/) in storage managed by the registry. Transfer mechanisms are service-specific. PUT accepts only a `datapackage.json` in that storage. Follow each table’s Iceberg metadata and verify that readers with the intended access can read the required data and deletes. Fail without publishing if validation fails.
+Only unversioned [DuckDB attachments](/integrations/duckdb) use the default. Resolve it once at attach time. Require an explicit version if there is no unique active default.
 
-1. PUT requires an authorized publisher and two fields, `descriptor` (immutable HTTPS URL) and `hash` (SHA-256 of the exact descriptor bytes in [dataset notation](/spec/)). Verify the digest, descriptor, references and agreement with the requested name and version before registration. Reject embedded credentials and signed URLs. Public registries reject nonpublic destinations. Private registries may also verify internal hosts explicitly allowed by their administrator. Never forward registry credentials to a data host.
-2. Create the record and its catalog entry atomically (201). Return the same record for identical retries (200). Reject conflicting writes (409), including concurrent writes. GET returns the stored record (200). Successful responses contain `publisher`, `name`, `version`, `descriptor` and `hash`.
-3. Clients check publisher origin, name, version and descriptor digest before accepting a result. Resolve the complete dependency graph before replacing a lock. Unknown (404) or withdrawn (410) releases fail resolution. Never replace a withdrawn release or fall back to another registry.
+## Updating the listing
 
-## Optional default release
+The CLI and deployment job maintain a [static registry](/guides/registry). Hosted services manage their own writes. No common write API is required. Check publishing rights and verify readers can access the descriptor, Iceberg metadata, data files and deletes before switching the listing last. Keep unapproved files out of public storage.
 
-`GET /v1/datasets/{handle}/{name}/default`
-
-A registry may designate one existing release for unversioned DuckDB attachments. Return the same record as exact lookup, including its concrete version. Resolve once at attach time. Reject missing or withdrawn defaults. Never infer a version by sorting labels or retry a failed exact lookup through this endpoint. Changing the default cannot change an open attachment or a lockfile.
+Serialize updates or replace the listing only if its previous state still matches. Accept identical retries. Reject conflicting writes and reuse of withdrawn versions.
 
 ## Harvesting between registries
 
-`GET /v1/datasets`
+Harvest only public listings from administrator-approved FDL registries. Each listing includes only the source’s own public releases and their withdrawal records. Exclude private and harvested entries.
 
-An FDL registry that supports harvesting returns a JSON object with two arrays. Each item is an exact GET record with an additional `handle` field (without the leading `@`).
-
-- `releases` lists all public releases published here. Exclude private and harvested entries.
-- `withdrawn` retains the original records of withdrawn public releases. Never reuse their versions.
-
-Harvest only from administrator-approved FDL registries. Match each entry against the source’s exact GET and verify publisher origin, descriptor digest, table references and readability. Index verified entries for search with their source registry. Keep them out of the receiving registry’s local namespace.
-
-Remove a result when its withdrawal matches the stored record and the source confirms it with HTTP 410. Omission, network errors and failed validation leave existing records intact.
+Validate registry and data origins including redirects, resolve entries as above and verify table readability before indexing results with their source. Install from the original registry. Remove results only on explicit withdrawal matching the stored identity, path and hash. Omission and network errors do not imply withdrawal.

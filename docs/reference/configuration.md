@@ -15,6 +15,8 @@ For a named dataset, use the first applicable setting. A registry URL is an HTTP
 3. The user’s default registry.
 4. The official CLI default, [queria.io](/integrations/queria).
 
+When [generating a static registry](/reference/cli#fdl-publish), always supply `--registry URL` explicitly, regardless of these settings.
+
 ```sh
 fdl config set registry https://registry.example.org
 fdl config set @team:registry https://internal.example.org

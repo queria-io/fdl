@@ -22,6 +22,6 @@ fdl update cafe --from @example/coffee_shop@1.0.1
 
 ## Search across registries
 
-For harvesting, administrators approve individual FDL-compatible registries. queria.io periodically reads their public releases from `GET /v1/datasets` and checks each exact version and its files before indexing it. A missing entry alone does not withdraw a release.
+Both queria.io and static registries serve their catalogs at `GET /datapackage.json`. For harvesting, queria.io periodically fetches catalogs only from FDL-compatible registries approved by an administrator. It checks each release descriptor’s digest and references before indexing the release. Withdrawal requires `fdl:withdrawn` set to `true`. Omission alone does not withdraw a release.
 
 Search results identify the source registry. Use its origin with `--registry` to install the release directly from the source. Harvesting indexes metadata only. See the [registry protocol](/spec/registry).

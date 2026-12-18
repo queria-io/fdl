@@ -2,88 +2,50 @@
 title: Registry API
 ---
 
-`fdl publish @HANDLE/NAME` stages release files in registry-managed storage before sending PUT. The upload method depends on the service.
+Both queria.io and static registries serve a release listing at the root `datapackage.json`. Publication generates this file using the Data Package 2.0 [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). The file does not exist before the first publication.
 
-These [protocol](/spec/registry) examples use a fictional registry. Replace the example digest with the SHA-256 of the exact descriptor bytes. Requests and successful responses with bodies use `application/json`.
+## GET /datapackage.json
 
-## PUT
-
-Authenticate and submit the immutable URL and digest of the release descriptor. The registry accepts only URLs under its control, checks authorization and release files, assigns the publisher ID and lists the release in the catalog.
+This [Registry Protocol](/spec/registry) example uses a placeholder digest.
 
 ```text
-PUT /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
-Host: registry.example.org
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "descriptor": "https://registry.example.org/data/coffee_shop/versions/1.0.0/datapackage.json",
-  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-}
-```
-
-## GET
-
-```text
-GET /v1/datasets/example/coffee_shop/versions/1.0.0 HTTP/1.1
+GET /datapackage.json HTTP/1.1
 Host: registry.example.org
 ```
-
-Both methods return the same record on success.
 
 ```json
 {
-  "publisher": "https://registry.example.org/publishers/p42",
-  "name": "coffee_shop",
-  "version": "1.0.0",
-  "descriptor": "https://registry.example.org/data/coffee_shop/versions/1.0.0/datapackage.json",
-  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-}
-```
-
-## Public release listing
-
-```text
-GET /v1/datasets HTTP/1.1
-Host: registry.example.org
-```
-
-List all public releases from this registry in `releases` and withdrawals in `withdrawn`. Both arrays contain exact lookup records with an additional `handle`. Exclude entries harvested from other registries.
-
-```json
-{
-  "releases": [
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "profile": "data-package-catalog",
+  "resources": [
     {
-      "handle": "example",
-      "publisher": "https://registry.example.org/publishers/p42",
-      "name": "coffee_shop",
-      "version": "1.0.0",
-      "descriptor": "https://registry.example.org/data/coffee_shop/versions/1.0.0/datapackage.json",
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      "name": "coffee-shop-1",
+      "profile": "data-package",
+      "format": "json",
+      "path": "example/coffee_shop/versions/1.0.0/datapackage.json",
+      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "fdl:handle": "example",
+      "fdl:publisher": "https://registry.example.org/publishers/p42",
+      "fdl:name": "coffee_shop",
+      "fdl:version": "1.0.0",
+      "fdl:default": true
     }
-  ],
-  "withdrawn": []
+  ]
 }
 ```
 
-Harvest only from FDL registries approved by the receiving administrator. Confirm each version by exact lookup at the source. Index verified metadata with its source origin for search only. Omission alone never signals withdrawal.
+## Resolve a release
 
-## Optional default lookup
+Each entry in `resources` describes one release. Its `name` is an alias unique within the listing. The following steps resolve `@example/coffee_shop@1.0.0`.
 
-For an unversioned [DuckDB attachment](/integrations/duckdb), the optional endpoint returns the same record with a concrete version. If unavailable, specify the version explicitly.
+1. Match `fdl:handle` (without the leading `@`), `fdl:name` and `fdl:version`. Check that the permanent publisher ID in `fdl:publisher` belongs to the registry origin.
+2. Fetch the [release descriptor](/spec/) at `path`. Use an immutable HTTPS URL or a fixed path relative to the listing.
+3. Compare the SHA-256 of the retrieved bytes with `hash`. Verify the dataset name and version.
 
-```text
-GET /v1/datasets/example/coffee_shop/default HTTP/1.1
-Host: registry.example.org
-```
+The optional fields `fdl:default` and `fdl:withdrawn` are booleans. An unversioned [DuckDB attachment](/integrations/duckdb) uses the single active release with `fdl:default` set to `true`. A missing or withdrawn exact version fails without fallback.
 
-## Errors
+## Harvesting
 
-| HTTP | Meaning |
-| --- | --- |
-| 400 | Invalid reference or failed validation |
-| 401 / 403 | Authentication required or permission denied |
-| 404 / 410 | Unknown or withdrawn release |
-| 409 | Different content or URL for a registered version |
+Read the original listing directly from an administrator-approved FDL registry. Verify the publisher origin, descriptor, table references and readability. Attribute search results to their source. Exclude harvested entries from your own listing.
 
-On a timeout, retry the same PUT or GET the record and compare both URL and digest before treating registration as successful.
+On withdrawal, retain the release information and set `fdl:withdrawn` to `true`. Remove a search result when a withdrawal matches the original record. Omission and network errors alone do not remove results.
