@@ -8,7 +8,13 @@ A registry resolves a dataset name and version to a release descriptor. A publis
 
 A local path or an HTTPS descriptor URL works directly. To share a name instead, give readers the publisher handle, dataset name and version. For example, `@example/coffee_shop@1.0.0` identifies version `1.0.0` of the dataset published by `@example` in the selected registry.
 
-The official CLI uses [Queria](/integrations/queria) by default. Use [`--registry`](/reference/configuration) to choose another compatible registry, such as an internal catalog. Identical names in different registries can refer to different publishers.
+The official CLI uses [Queria](/integrations/queria) by default. Use [`--registry`](/reference/configuration) to choose another compatible registry, such as a private registry. Identical names in different registries can refer to different publishers.
+
+## Registration and synchronization
+
+`fdl push` transfers files. Use `fdl registry publish` to [register a release](/guides/registry) by name.
+
+Organizations can also register a [data catalog](/concepts/catalogs) URL with Queria to enable ongoing synchronization. This requires publisher authorization. Hosting a catalog alone never enables sync.
 
 ## After installation
 

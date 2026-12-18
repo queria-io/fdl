@@ -22,3 +22,7 @@ ORDER BY district
 ```
 
 For a correction, publish a new version. Keep the original files available so readers can reproduce earlier reports.
+
+## Listing the city’s datasets together
+
+Keep population figures in a separate project. List both releases in the [city catalog](/concepts/catalogs) and [enable Queria sync](/integrations/queria) so readers can find them on the city website and in searches across cities.

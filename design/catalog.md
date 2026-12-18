@@ -2,6 +2,8 @@
 
 [日本語](catalog.ja.md) · [Catalog requirements](../docs/reference/catalog.md) · [Release contract](../docs/spec/index.md)
 
+This viewer opens one project or release. A [DCAT catalog](federation.md) lists releases across projects.
+
 ## Decision
 
 Use the same FDL.js and Icebird stack in `fdl preview` and `fdl export --site`. Icebird is the only catalog SQL engine. Do not bundle, download, offer or fall back to DuckDB-Wasm. DuckDB and DuckLake still handle builds. The [native DuckDB extension](duckdb.md) remains a separate client.

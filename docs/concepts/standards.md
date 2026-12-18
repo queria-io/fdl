@@ -20,10 +20,9 @@ The [registry](/concepts/registries) resolves a name and version to the descript
 
 ## Standards used by FDL
 
-Three standards connect the release descriptor to the values in the table.
-
 | Standard | Role |
 | --- | --- |
+| [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) | A [data catalog](/concepts/catalogs) lists datasets and the location of each release. |
 | [Data Package 2.0](https://datapackage.org/standard/data-package/) | The dataset descriptor lists the tables and where to open them. |
 | [Apache Iceberg](https://iceberg.apache.org/spec/) | The table format identifies the files and deletions that apply to a particular snapshot. |
 | [Apache Parquet](https://parquet.apache.org/docs/overview/) | The data file format groups values by column. |

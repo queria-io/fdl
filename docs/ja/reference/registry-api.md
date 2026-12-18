@@ -2,6 +2,8 @@
 title: Registry API
 ---
 
+この API で登録する単位は 1 リリースです。[Queria のカタログ同期](/ja/integrations/queria)はサービスごとの追加機能です。以下の PUT に `catalog.jsonld` を送ることはできません。
+
 [プロトコル](/ja/spec/registry)の例には架空のレジストリを使います。ハッシュは実際の目録のバイト列から計算した SHA-256 に置き換えてください。リクエストと成功応答の本文には `application/json` を使います。
 
 ## PUT

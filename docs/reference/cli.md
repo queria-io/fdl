@@ -167,9 +167,23 @@ Use `registry` or `@HANDLE:registry` as the key. The commands save a user settin
 
 Include the dataset name in the prefix. Pin the selection at startup and fail on missing files. Reuse verified identical objects, adjust destination references and hashes and write `datapackage.json` last. Identical retries succeed. Never overwrite an existing version or change access settings or registry entries. See [distribution](/guides/share).
 
-`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
+## fdl catalog build
+
+`fdl catalog build --from URL [--from URL ...] --output DIR`
+
+Build a [catalog](/concepts/catalogs) of datasets outside the individual projects. Repeat `--from` with the permanent HTTPS URL of each release descriptor (`datapackage.json`) to include in the complete listing.
+
+Write a [DCAT 3 catalog](/spec/catalog) (`catalog.jsonld`) and an `index.html` for browsing to the output directory. This command does not copy data, upload files or register releases.
+
+## fdl registry publish
+
+`fdl registry publish @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
 
 Register a hosted release in a [registry](/guides/registry). Require publisher authorization and a matching dataset name and a valid `version` in the remote descriptor. Register the verified URL and digest together. Repeating the same registration succeeds. Reject a different URL or digest for an existing version.
+
+`fdl registry publish @HANDLE --from CATALOG_URL [--registry URL]`
+
+With only the publisher handle, register the HTTPS URL of a hosted `catalog.jsonld` and authorize periodic synchronization, including future additions. This requires a registry that supports catalog sync. Both forms default to [Queria](/integrations/queria) unless you [select another registry](/reference/configuration).
 
 ## fdl clone
 

@@ -2,6 +2,8 @@
 title: Registry API
 ---
 
+This API registers individual releases. [Catalog sync in Queria](/integrations/queria) is a service extension. The PUT below does not accept `catalog.jsonld`.
+
 These [protocol](/spec/registry) examples use a fictional registry. Replace the example digest with the SHA-256 of the exact descriptor bytes. Requests and successful responses with bodies use `application/json`.
 
 ## PUT

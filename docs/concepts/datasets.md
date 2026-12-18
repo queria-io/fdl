@@ -2,6 +2,8 @@
 title: Datasets
 ---
 
+Each FDL project manages one dataset. A [data catalog](/concepts/catalogs) lists releases from multiple projects.
+
 A dataset groups related tables and their descriptions under one name. For example, `coffee_shop` contains customers, products, orders and sales. Install the dataset once to query all four tables with SQL.
 
 A commit records a dataset under a unique ID. A [tag](/concepts/versioning) gives that commit a name such as `1.0.0`.

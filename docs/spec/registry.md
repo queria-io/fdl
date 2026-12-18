@@ -25,3 +25,9 @@ Use the handle without `@`. Each placeholder is one path segment. Use UTF-8 JSON
 `GET /v1/datasets/{handle}/{name}/default`
 
 A registry may designate one existing release for unversioned DuckDB attachments. Return the same record as exact lookup, including its concrete version. Resolve once at attach time. Reject missing or withdrawn defaults. Never infer a version by sorting labels or retry a failed exact lookup through this endpoint. Changing the default cannot change an open attachment or a lockfile.
+
+## Registration from a catalog
+
+Apply the same authorization, URL and digest checks to releases discovered in a [DCAT 3 catalog](/spec/catalog) as to individual submissions. Bind the publisher ID to the authenticated registration. A catalog URI or publisher label alone grants no authority.
+
+Omission from a listing does not withdraw a release. Source enrollment, polling and cross-catalog search are service extensions. If the selected registry does not support sync, the CLI must fail without contacting another registry.

@@ -6,6 +6,8 @@ FDL turns data files into a static database. Give each table a name, build and t
 
 FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
 
+Each FDL project manages one dataset. A separate [DCAT 3 catalog](docs/concepts/catalogs.md) can list releases from several projects. Publishers can [register one release or enable catalog synchronization](docs/guides/registry.md) with Queria, the default registry.
+
 Edit the root [`datapackage.json`](docs/reference/project.md). Standard fields describe input data, while `fdl:build` declares SQL models. A local build runs `fdl run`, `fdl test` and `fdl commit`. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. A tagged push or site export writes that name as the release version.
 
 The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.

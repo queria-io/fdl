@@ -40,7 +40,7 @@ Use a local DuckDB file for the DuckLake catalog. SQLite is not a default depend
 - `fdl preview [--commit ID]` opens the specified commit, defaulting to the latest. `fdl tag VERSION [--commit ID]` names a commit using the same selection rule. Accept identical retries and reject reassignment.
 - `fdl push PREFIX [--tag VERSION]` transfers to `PREFIX/VERSION/`. `fdl export --site [--tag VERSION] [--base-url URL]` bundles that release. Both default to the only tag on the latest commit. Fail on zero or multiple tags unless a tag is specified. The separate `--from URL` mode references an existing release without selecting a local tag.
 - Write the tag as `version` in the release descriptor. Adjust destination-specific paths and hashes without rerunning models or regenerating profiles or indexes. Validate against the release contract. Transfer only required files, reuse identical content and reject conflicting writes to the same version. Write `datapackage.json` last.
-- `fdl push PREFIX --commit ID` transfers only the selected commit to `PREFIX/commits/ID/` for review. Omit the version, ancestors and working files. Never fall back to another commit when a requested ID or file is missing. Destination permissions determine access. Choose private storage for review. The organization manages approvals. Registry registration is separate.
+- `fdl push PREFIX --commit ID` transfers only the selected commit to `PREFIX/commits/ID/` for review. Omit the version, ancestors and working files. Never fall back to another commit when a requested ID or file is missing. Destination permissions determine access. Choose private storage for review. The organization manages approvals. [Registry registration](federation.md) is separate.
 
 ## What crosses the boundary
 

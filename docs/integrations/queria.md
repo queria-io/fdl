@@ -43,7 +43,7 @@ Expect Latte (15) and Espresso (12). Check [range requests](/guides/share) and c
 Return to the publisher’s `coffee_shop/` project. Authenticate with Queria as a publisher authorized for `@example`. Review the release and its license before making it discoverable.
 
 ```sh
-fdl push @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/dataset/datapackage.json
+fdl registry publish @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/dataset/datapackage.json
 ```
 
 This registers an already public release. Queria verifies the publisher’s authority, the public descriptor and its release references. It records the publisher ID, name, version, URL and descriptor SHA-256. The data files stay on your host. Registration neither uploads the site nor changes access permissions.
@@ -84,3 +84,11 @@ fdl update cafe --from @example/coffee_shop@1.0.1
 ```
 
 Restart `fdl preview` in `report/` to check the updated `cafe` tables. The separate clone still uses version `1.0.0`.
+
+## Sync a catalog with Queria
+
+When you [register a catalog URL](/guides/registry), Queria verifies the publisher’s authority and the source, then periodically fetches the [DCAT 3 listing](/spec/catalog). Registering a single release does not enroll future versions.
+
+Queria verifies each new release’s `datapackage.json` and its references before indexing the metadata. Readers can search across publishers and fetch data directly from the source.
+
+Queria rejects changes to a registered version’s URL or digest. If fetching or validating the catalog fails, existing registrations remain intact. Withdrawing a registered version requires an explicit publisher action even if the entry disappears from the listing.

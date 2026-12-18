@@ -13,7 +13,7 @@ title: レジストリに登録する
 次の例では、二つのドメインと公開者名を自分のものに置き換えます。公開者名の登録権限を持つアカウントでレジストリに認証し、`coffee_shop/` で実行します。バージョンは配布先の `datapackage.json` から読み取ります。
 
 ```sh
-fdl push @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org
+fdl registry publish @example/coffee_shop --from https://data.example.org/coffee_shop/1.0.0/datapackage.json --registry https://registry.example.org
 ```
 
 レジストリに送るのはリリースの参照情報だけです。通信が途切れたら同じ内容で再登録します。URL や内容を変更する場合は、新しいバージョンを配布します。
@@ -32,3 +32,24 @@ SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 ```
 
 [datapackage.lock](/ja/spec/lock) で URL とハッシュを確認します。[依存先を更新](/ja/guides/dependencies)しても SQL の別名は `cafe` のままです。同じ接続先を使い続けるには[設定](/ja/reference/configuration)を、既定のサービスを使うには [Queria](/ja/integrations/queria) を参照してください。
+
+## 複数のデータセットをまとめて登録する
+
+一つのプロジェクトで管理するデータセットは一つです。複数のデータセットを同じ公開者名で配布する場合は、各プロジェクトとは別のディレクトリで[カタログ](/ja/concepts/catalogs)を作成します。掲載するリリースを確認し、すべてのバージョンの URL を指定します。
+
+```sh
+fdl catalog build \
+  --from https://data.example.org/coffee_shop/1.0.0/datapackage.json \
+  --from https://data.example.org/stores/2.0.0/datapackage.json \
+  --output catalog/
+```
+
+`catalog/` の中身を `https://data.example.org/catalog/` に配置し、ブラウザーで一覧を確認します。ここまでの手順で、[DCAT 3 のカタログ](/ja/spec/catalog)を単独で公開できます。
+
+今後追加するリリースも自動で登録する場合は、同期に対応したレジストリにカタログの URL を登録します。次の例では既定の [Queria](/ja/integrations/queria) を使います。
+
+```sh
+fdl registry publish @example --from https://data.example.org/catalog/catalog.jsonld
+```
+
+以降は掲載するリリースの一覧を更新し、カタログを再生成して同じ URL に配置します。一覧から削除しても、登録済みのバージョンは撤回されません。

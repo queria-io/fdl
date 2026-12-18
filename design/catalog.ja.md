@@ -2,6 +2,8 @@
 
 [English](catalog.md) · [カタログの機能仕様](../docs/ja/reference/catalog.md) · [配布形式](../docs/ja/spec/index.md)
 
+この画面では一つのプロジェクトまたはリリースを開きます。複数のプロジェクトのリリースは [DCAT カタログ](federation.ja.md)に掲載します。
+
 ## 決定事項
 
 `fdl preview` と `fdl export --site` は同じ FDL.js と Icebird を使います。カタログの SQL 実行経路は一つです。DuckDB-Wasm は同梱せず、外部からの取得、選択オプション、未対応時の代替実行も設けません。作成側の DuckDB と DuckLake、利用者が別途使う[ネイティブ DuckDB 拡張](duckdb.ja.md)はこの決定の対象外です。

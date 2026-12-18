@@ -43,7 +43,7 @@ Latte（15）と Espresso（12）が返ります。[部分取得の応答](/ja/g
 公開者の `coffee_shop/` に戻ります。Queria で `@example` の登録権限を持つアカウントで認証し、検索できる状態にする前に公開内容とライセンスを確認します。
 
 ```sh
-fdl push @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/dataset/datapackage.json
+fdl registry publish @example/coffee_shop --from https://example.org/coffee_shop/1.0.0/dataset/datapackage.json
 ```
 
 Queria は公開者の権限、公開済みの目録とその参照先を検証し、公開者 ID、名前、バージョン、URL、目録の SHA-256 を記録します。データファイルは自分のサイトに残ります。サイトのアップロードやアクセス権の変更は行いません。
@@ -84,3 +84,11 @@ fdl update cafe --from @example/coffee_shop@1.0.1
 ```
 
 `report/` で `fdl preview` を再起動し、更新した `cafe` のテーブルを確認します。`cafe_analysis/` は引き続き `1.0.0` を参照します。
+
+## カタログを Queria と同期する
+
+[カタログの URL を登録](/ja/guides/registry)すると、Queria は公開者の権限と取得元を確認し、[DCAT 3 の一覧](/ja/spec/catalog)を定期的に取得します。単一のリリースを登録した場合は、ほかのバージョンを自動で登録しません。
+
+Queria は新しいリリースの `datapackage.json` と参照先を検証し、検索用のメタデータを更新します。利用者は複数の公開者のデータセットをまとめて検索し、データは公開元から取得できます。
+
+同じバージョンの URL やハッシュが変わった場合は登録を拒否します。カタログの取得や検証に失敗した場合は前回の登録を維持します。一覧から項目が消えても、登録済みのバージョンを撤回するには公開者による別の操作が必要です。

@@ -167,9 +167,23 @@ fdl config unset KEY
 
 保存先はデータセット名まで指定します。転送開始時に対象を確定し、必要なファイルが欠けていれば停止します。配布先で一致を確認できたファイルは再利用し、参照先とハッシュを調整して `datapackage.json` を最後に書き込みます。同じ内容での再試行は可能です。既存の版を上書きせず、アクセス権や登録情報も変更しません。[配布手順](/ja/guides/share)を参照してください。
 
-`fdl push @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
+## fdl catalog build
+
+`fdl catalog build --from URL [--from URL ...] --output DIR`
+
+各プロジェクトの外で、複数のデータセットをまとめる[カタログ](/ja/concepts/catalogs)を作ります。掲載する全リリースの `datapackage.json` の固定 HTTPS URL を `--from` で一つずつ指定します。
+
+指定したディレクトリに [DCAT 3 の一覧](/ja/spec/catalog)（`catalog.jsonld`）と閲覧用の `index.html` を生成します。データのコピー、アップロード、レジストリへの登録は行いません。
+
+## fdl registry publish
+
+`fdl registry publish @HANDLE/NAME --from HTTPS_DESCRIPTOR [--registry URL]`
 
 配布先にあるリリースを [レジストリに登録](/ja/guides/registry)します。公開者の権限と、プロジェクトと配布先のデータセット名の一致、配布先の `version` が有効であることを確認します。検証した URL とハッシュを一括で登録します。同じ登録は再試行できます。登録済みのバージョンで URL やハッシュが異なる場合は失敗します。
+
+`fdl registry publish @HANDLE --from CATALOG_URL [--registry URL]`
+
+公開者名だけを指定すると、公開済みの `catalog.jsonld` の HTTPS URL を登録し、今後の追加分も含めて定期的な同期を許可します。同期に対応するレジストリで使えます。どちらの形式も[接続先の設定](/ja/reference/configuration)がなければ [Queria](/ja/integrations/queria) を使います。
 
 ## fdl clone
 

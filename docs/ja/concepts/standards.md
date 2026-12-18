@@ -23,6 +23,7 @@ sidebar:
 
 | 仕様 | 役割 |
 | --- | --- |
+| [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/) | [データカタログ](/ja/concepts/catalogs)にデータセットと各バージョンの配布先を記録します。 |
 | [Data Package 2.0](https://datapackage.org/standard/data-package/) | テーブル名と参照先を `datapackage.json` に記録します。 |
 | [Apache Iceberg](https://iceberg.apache.org/spec/) | 指定した時点のテーブルを構成するファイルと削除済みの行を特定します。 |
 | [Apache Parquet](https://parquet.apache.org/docs/overview/) | データを列ごとに保存します。 |
