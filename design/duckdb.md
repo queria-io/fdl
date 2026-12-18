@@ -8,6 +8,8 @@
 
 Read `roots` from `datapackage.lock`, verify pinned references and hashes, and attach each root read-only under its locked name. Never resolve the registry default again or open the working DuckLake catalog. On failure discard the session and identify the failed root and cause.
 
+Store different versions of the same publisher’s dataset as separate releases in `datasets`. Each alias in `roots` points to its own release. In the [version comparison example](../docs/guides/install.md#compare-two-versions-of-a-dataset), adding `population_v2` leaves the reference and hash for `population_v1` intact.
+
 Open the interactive shell by default. Only for `--ui`, call `CALL start_ui()` in the same session after attachment and keep the process alive until interrupted. Do not bundle the UI. If startup fails suggest plain `fdl duckdb`. The standalone FDL extension remains independent of the CLI.
 
 DuckDB owns SQL parsing, planning, execution and result formatting. The compatibility target across engines is the released schema and visible rows, including nulls and duplicate counts. SQL dialects, functions and execution plans can differ. The build backend remains DuckDB with DuckLake.
@@ -30,6 +32,7 @@ DuckDB owns SQL parsing, planning, execution and result formatting. The compatib
 | D04 | Try conflicting aliases, corrupt metadata and a write to the release. | Reject the offending operation. Preserve prior attachments, local writes and the release. |
 | D05 | Compare a release with renamed columns, duplicates and deletes in preview and DuckDB. | Both match the expected visible rows and schema. |
 | D06 | Install by URL and run `SELECT * FROM coffee_shop.main.sales` in `fdl duckdb` and `fdl duckdb --ui`. | Same two rows. Shell startup fetches no UI assets. Interrupting UI mode stops its local server. |
+| D07 | Install both versions under the guide’s aliases, reopen DuckDB and run `EXCEPT ALL` in both directions. District A changes from 100 to 105. District B stays unchanged. | Both aliases retain their pins. New minus old returns only A with 105. Old minus new returns only A with 100. |
 
 ## Open decisions
 

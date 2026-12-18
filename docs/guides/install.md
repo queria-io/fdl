@@ -72,3 +72,23 @@ The Tokyo dataset keeps its original name. If both datasets contain `main.popula
 SELECT * FROM population.main.population;
 SELECT * FROM osaka_population.main.population;
 ```
+
+## Compare two versions of a dataset
+
+In an empty directory, give each version of `tokyo/population` its own alias.
+
+```sh
+fdl install tokyo/population@1.0.0 --as population_v1
+fdl install tokyo/population@2.0.0 --as population_v2
+fdl duckdb --ui
+```
+
+If the columns have the same order and types in both versions, run this query to see rows that appear only in the newer version.
+
+```sql
+SELECT * FROM population_v2.main.population
+EXCEPT ALL
+SELECT * FROM population_v1.main.population;
+```
+
+If the population of a district rose from 100 to 105, the result includes the row with 105. Swap the two queries to see the old row with 100 and any deleted rows. `EXCEPT ALL` preserves differences in duplicate counts.

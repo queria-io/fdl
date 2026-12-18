@@ -72,3 +72,23 @@ fdl duckdb --ui
 SELECT * FROM population.main.population;
 SELECT * FROM osaka_population.main.population;
 ```
+
+## 同じデータセットのバージョンを比較する
+
+空のディレクトリで、`tokyo/population` の 2 つのバージョンにそれぞれ別名を付けます。
+
+```sh
+fdl install tokyo/population@1.0.0 --as population_v1
+fdl install tokyo/population@2.0.0 --as population_v2
+fdl duckdb --ui
+```
+
+両方のテーブルで列の並びと型が同じなら、次の SQL で新版にだけある行を確認できます。
+
+```sql
+SELECT * FROM population_v2.main.population
+EXCEPT ALL
+SELECT * FROM population_v1.main.population;
+```
+
+例えば、ある地域の人口が 100 人から 105 人に変わると、105 人の行が返ります。比較の順序を逆にすると、変更前の 100 人の行や削除された行を確認できます。`EXCEPT ALL` は同じ行が複数ある場合も件数の差を残します。
