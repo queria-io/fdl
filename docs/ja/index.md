@@ -41,5 +41,5 @@ fdl duckdb --ui
 ## さらに詳しく
 
 - [Why FDL?](/ja/why-fdl) — CSV の共有や API での配信とどう違うか
-- [Vision](/ja/vision) — データセットをソフトウェアのライブラリのように使う
+- [Vision](/ja/vision) — 整えたデータを次の人が引き継げるようにする
 - [アーキテクチャ](/ja/concepts/standards) — 公開したデータを手元の SQL で読める仕組み

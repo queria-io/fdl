@@ -41,5 +41,5 @@ In both cases, SQL runs on the reader’s device. The publisher serves files and
 ## Learn more
 
 - [Why FDL?](/why-fdl) — How FDL compares with sharing CSV files or serving data through an API
-- [Vision](/vision) — Using datasets like software libraries
+- [Vision](/vision) — How others can build on the data you prepare
 - [Architecture](/concepts/standards) — How a local SQL query reads published data
