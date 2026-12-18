@@ -121,6 +121,14 @@ List commit IDs, messages and tags.
 
 Assign a [version name](/reference/project) to the selected commit, defaulting to the current commit. A name cannot move to a different commit. Tagging leaves data and `dist/datapackage.json` unchanged.
 
+## fdl duckdb
+
+`fdl duckdb [--ui]`
+
+Open an interactive DuckDB shell with the datasets recorded in the current directory’s `datapackage.lock` attached read-only. Use `coffee_shop.main.sales` in SQL, or `cafe.main.sales` if you installed the dataset with `--as cafe`.
+
+Use `--ui` to open [DuckDB UI](https://duckdb.org/docs/stable/core_extensions/ui) with the same attachments. SQL runs in the local DuckDB process. Loading the UI extension and frontend may require network access. Press Ctrl+C in the terminal to stop the UI.
+
 ## fdl preview
 
 `fdl preview [--commit ID]`

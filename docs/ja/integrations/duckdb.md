@@ -2,9 +2,9 @@
 title: DuckDB
 ---
 
-FDL 拡張を使うと、DuckDB からデータセットを直接開き、手元のテーブルと結合できます。FDL CLI のインストールやプロジェクトの作成は不要です。ブラウザーだけで試すには[サンプルのプレビュー](/ja/getting-started)を使います。
+[Getting Started](/ja/getting-started) でインストールしたデータセットは [`fdl duckdb`](/ja/reference/cli#fdl-duckdb) で開けます。ブラウザーで分析するときは `fdl duckdb --ui` を使います。
 
-拡張はまだ公開されていません。以下は公開時に使う DuckDB の操作仕様です。
+既存の DuckDB セッションに直接接続する場合は、FDL 拡張を使います。FDL CLI やプロジェクトの作成は不要です。
 
 ## 拡張を読み込む
 

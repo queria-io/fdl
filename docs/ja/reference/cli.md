@@ -121,6 +121,14 @@ fdl self update 1.2.0
 
 [バージョン名](/ja/reference/project)を一つのコミットに付けます。ID の省略時は現在のコミットを選びます。同じ名前を別のコミットには付け直せません。データや `dist/datapackage.json` は変更しません。
 
+## fdl duckdb
+
+`fdl duckdb [--ui]`
+
+カレントディレクトリの `datapackage.lock` に記録されたデータセットを読み取り専用で接続し、DuckDB の対話シェルを開きます。SQL では `coffee_shop.main.sales` のように指定します。`--as cafe` でインストールした場合は `cafe.main.sales` です。
+
+`--ui` を付けると、同じデータセットを [DuckDB UI](https://duckdb.org/docs/stable/core_extensions/ui) で開きます。SQL は手元の DuckDB が実行します。UI 拡張や画面の読み込みにはネットワーク接続が必要な場合があります。ターミナルで Ctrl+C を押すと終了します。
+
 ## fdl preview
 
 `fdl preview [--commit ID]`

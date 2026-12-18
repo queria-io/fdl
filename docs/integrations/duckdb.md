@@ -2,9 +2,9 @@
 title: DuckDB
 ---
 
-The FDL extension lets DuckDB open a dataset directly. You can join its tables to local data without installing the FDL CLI or creating a project. For a browser-only walkthrough, use [the sample preview](/getting-started).
+Use [`fdl duckdb`](/reference/cli#fdl-duckdb) to open the datasets you installed in [Getting Started](/getting-started), or `fdl duckdb --ui` to analyze them in a browser.
 
-The extension is not yet published. The examples below specify the DuckDB interface for the extension release.
+To attach a dataset directly in an existing DuckDB session, use the FDL extension. This requires no FDL CLI or project.
 
 ## Load the extension
 

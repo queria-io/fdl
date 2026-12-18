@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-公開データセットをインストールして、ブラウザーで中身を確認します。次に、同じデータセットを CSV から作り、queria.io に公開して別のプロジェクトから使います。
+公開データセットをインストールして、DuckDB で商品別の売上を調べます。次に、同じデータセットを CSV から作り、queria.io に公開して別のプロジェクトから使います。
 
 ## FDL をインストールする
 
@@ -34,15 +34,13 @@ fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 
 FDL は `coffee_shop` のバージョン `1.0.0` と参照先を [datapackage.lock](/ja/spec/lock) に記録します。新しいバージョンが公開されても、[依存先を更新](/ja/guides/dependencies)するまで同じデータを使えます。
 
-## インストールしたテーブルを開く
+## DuckDB で売上を調べる
 
 ```sh
-fdl preview
+fdl duckdb --ui
 ```
 
-表示された URL をブラウザーで開き、[カタログ](/ja/reference/catalog)で `coffee_shop` の `main.sales` を選びます。商品ごとに 1 行あり、列名や型を確認できます。公開者が作成したテーブルをそのまま使えるので、`fdl build` は不要です。
-
-SQL エディターでは、テーブル名の先頭に `coffee_shop.` を付けます。販売数（`units`）と売上（`revenue`、ドル単位）を売上順に表示してみましょう。
+ブラウザーで [DuckDB UI](/ja/reference/cli#fdl-duckdb) が開きます。`coffee_shop` はすでに接続されています。次の SQL を実行すると、商品ごとの販売数（`units`）と売上（`revenue`、ドル単位）が売上順に並びます。
 
 ```sql
 SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
@@ -54,7 +52,7 @@ Latte         3       15
 Espresso      4       12
 ```
 
-Ctrl+C でプレビューを終了します。ここまでで、公開データを使う準備は完了です。
+`coffee_shop.main.sales` は「データセット名.スキーマ名.テーブル名」です。ターミナルで Ctrl+C を押すと DuckDB UI が終了します。
 
 ## queria.io から名前でインストールする（任意）
 
@@ -163,16 +161,16 @@ cd ..
 mkdir check_release
 cd check_release
 fdl install @example/coffee_shop@1.0.0 --registry https://queria.io
-fdl preview
+fdl duckdb --ui
 ```
 
-表示された URL を開き、`coffee_shop` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
+DuckDB UI で `coffee_shop` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
 
 ```sql
 SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-Ctrl+C でプレビューを終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。
+Ctrl+C で DuckDB UI を終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。
 
 ## カタログを URL で共有する（任意）
 
