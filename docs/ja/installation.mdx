@@ -1,0 +1,75 @@
+---
+title: Installation
+---
+
+## FDL をインストールする
+
+<CodeGroup>
+
+```sh macOS・Linux
+curl -fsSL https://fdl.queria.io/install.sh | sh
+```
+
+```powershell Windows (PowerShell)
+irm https://fdl.queria.io/install.ps1 | iex
+```
+
+```sh Homebrew
+brew install queria-io/tap/fdl
+```
+
+</CodeGroup>
+
+公式インストーラーは OS と CPU に合う実行ファイルを取得し、チェックサムを検証してからユーザー専用のディレクトリに保存します。管理者権限は不要です。
+
+### 手動でインストールする
+
+[GitHub Releases](https://github.com/queria-io/fdl/releases/latest) から OS と CPU に合うアーカイブをダウンロードして展開します。`fdl`（Windows では `fdl.exe`）があるディレクトリを `PATH` に追加します。
+
+## バージョンを確認する
+
+`PATH` を変更した場合は、ターミナルを開き直してから実行します。
+
+```sh
+fdl --version
+```
+
+## FDL を更新する
+
+### 公式インストーラーを使った場合
+
+```sh
+fdl self update
+```
+
+[`fdl self update` の使い方](/ja/reference/cli#fdl-self-update)
+
+### Homebrew
+
+```sh
+brew upgrade fdl
+```
+
+### 手動でインストールした場合
+
+[GitHub Releases](https://github.com/queria-io/fdl/releases/latest) から最新版をダウンロードし、実行ファイルを入れ替えます。
+
+## `fdl` が見つからない、またはバージョンが違うとき
+
+ターミナルがどの `fdl` を使っているか確認します。
+
+### macOS・Linux
+
+```sh
+command -v fdl
+```
+
+### Windows (PowerShell)
+
+```powershell
+where.exe fdl
+```
+
+見つからない場合は、`fdl` があるディレクトリを `PATH` に追加します。古いバージョンが表示される場合は、使いたいバージョンのディレクトリを `PATH` の先頭に移します。
+
+[Getting Started でサンプルを試す](/ja/getting-started)

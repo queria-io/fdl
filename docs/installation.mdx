@@ -1,0 +1,75 @@
+---
+title: Installation
+---
+
+## Install FDL
+
+<CodeGroup>
+
+```sh macOS and Linux
+curl -fsSL https://fdl.queria.io/install.sh | sh
+```
+
+```powershell Windows (PowerShell)
+irm https://fdl.queria.io/install.ps1 | iex
+```
+
+```sh Homebrew
+brew install queria-io/tap/fdl
+```
+
+</CodeGroup>
+
+The official installer detects your OS and processor, downloads the matching binary and verifies its checksum before installing it in a user directory. It requires no administrator privileges.
+
+### Install manually
+
+Download the archive for your OS and processor from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest). Extract it and add the directory containing `fdl` (`fdl.exe` on Windows) to your `PATH`.
+
+## Check the installed version
+
+If you changed your `PATH`, open a new terminal first.
+
+```sh
+fdl --version
+```
+
+## Update FDL
+
+### Official installer
+
+```sh
+fdl self update
+```
+
+[`fdl self update` reference](/reference/cli#fdl-self-update)
+
+### Homebrew
+
+```sh
+brew upgrade fdl
+```
+
+### Manual installation
+
+Download the latest archive from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest) and replace the executable.
+
+## If `fdl` is missing or reports the wrong version
+
+Check which executable your terminal uses.
+
+### macOS and Linux
+
+```sh
+command -v fdl
+```
+
+### Windows (PowerShell)
+
+```powershell
+where.exe fdl
+```
+
+If the command finds no executable, add its directory to `PATH`. If an older version runs, move the directory containing the version you want to the front of `PATH`.
+
+[Try the sample in Getting Started](/getting-started)

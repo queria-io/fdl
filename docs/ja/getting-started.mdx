@@ -22,43 +22,17 @@ brew install queria-io/tap/fdl
 
 </CodeGroup>
 
-`PATH` を変更したらターミナルを開き直し、バージョンを確認します。
+手動インストール、バージョンの確認、更新方法は [Installation](/ja/installation) をご覧ください。
+
+## URL からデータセットをインストールする
+
+空のディレクトリで、FDL のサイトからコーヒーショップのサンプルをインストールします。
 
 ```sh
-fdl --version
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
-<Accordion>
-  <AccordionItem title="手動インストール・更新・トラブルシューティング">
-
-手動でインストールする
-
-[GitHub Releases](https://github.com/queria-io/fdl/releases/latest) から OS と CPU に合うアーカイブをダウンロードして展開します。`fdl`（Windows では `fdl.exe`）があるディレクトリを `PATH` に追加します。
-
-FDL を更新する
-
-公式インストーラーで導入した FDL の更新には [`fdl self update`](/ja/reference/cli#fdl-self-update)、Homebrew の場合は `brew upgrade fdl` を使います。
-
-バージョンが違うとき
-
-バージョンが違う場合は、macOS・Linux では `command -v fdl`、Windows では `where.exe fdl` で実行ファイルの場所を確認します。
-
-公式インストーラーの仕組み
-
-公式インストーラーは OS と CPU に合う実行ファイルを取得し、チェックサムを検証してからユーザー専用のディレクトリに保存します。管理者権限は不要です。
-
-  </AccordionItem>
-</Accordion>
-
-## 公開データセットをインストールする
-
-空のディレクトリで、[queria.io](/ja/integrations/queria) に公開されているコーヒーショップのサンプルをインストールします。
-
-```sh
-fdl install @example/coffee_shop
-```
-
-FDL は使用するバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。新しいバージョンが公開されても、[依存先を更新](/ja/guides/dependencies)するまで同じデータを使えます。
+FDL は `coffee_shop` のバージョン `1.0.0` と参照先を [datapackage.lock](/ja/spec/lock) に記録します。新しいバージョンが公開されても、[依存先を更新](/ja/guides/dependencies)するまで同じデータを使えます。
 
 ## インストールしたテーブルを開く
 
@@ -81,6 +55,14 @@ Espresso      4       12
 ```
 
 Ctrl+C でプレビューを終了します。ここまでで、公開データを使う準備は完了です。
+
+## queria.io から名前でインストールする（任意）
+
+[queria.io](/ja/integrations/queria) に公開されたデータセットは、公開者名とデータセット名で指定できます。こちらも試す場合は、別の空のディレクトリで実行してください。
+
+```sh
+fdl install @example/coffee_shop
+```
 
 ## 同梱の CSV からデータセットを作る
 

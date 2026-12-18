@@ -49,5 +49,6 @@ Chrome 159 と Icebird 0.10.8 のローカル試験では、サンプルと同�
 | C09 | 引用なしの `main.sales` と依存先同士の結合ガイドを実行 | 売上合計は 27。結合例は更新前 11、geo だけ更新後は 4 と 7。出力サイトでは依存先を拒否。 |
 | C10 | 表名を含む文字列、コメント、列の別名、CTE、未知の表、未対応関数を試す | 表参照以外を書き換えず、不正な参照は失敗。別エンジンへの切り替えなし。 |
 | C11 | 空のディレクトリで `fdl install @example/coffee_shop`、`fdl preview`、`SELECT * FROM coffee_shop.main.sales` を順に試す | 初期化なしで 2 行を取得。同名の別データセットは拒否し、`--as cafe` なら元の参照を保って追加できる。 |
+| C12 | 空のディレクトリで `fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json`、`fdl preview`、`SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC` を実行 | レジストリに接続せず、1.0.0 の Latte、Espresso の順で 2 行を取得。 |
 
 以上は未実施です。実際の配布物で相対パス、アクセス制御、完全性を検証します。

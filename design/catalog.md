@@ -49,5 +49,6 @@ The test JS bundle weighed 172,732 bytes gzipped. A separate DuckDB-Wasm EH meas
 | C09 | Run unquoted `main.sales` and the dependency join guide | Sales sum to 27. The join returns 11 before updating geo alone and 4 and 7 after. Export rejects dependency aliases. |
 | C10 | Exercise dotted literals, comments, column aliases, CTEs, unknown tables and unsupported functions | Only relation references change. Invalid bindings fail without engine fallback. |
 | C11 | In an empty directory run `fdl install @example/coffee_shop`, `fdl preview` and `SELECT * FROM coffee_shop.main.sales` | Return two rows without initialization. Reject a different dataset with the same name. Accept it with `--as cafe` and preserve the original binding. |
+| C12 | In an empty directory run `fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json`, `fdl preview` and `SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC` | Return Latte then Espresso from version 1.0.0 without contacting a registry. |
 
 These tests are pending. Verify relative paths, access controls and integrity on actual exported sites.

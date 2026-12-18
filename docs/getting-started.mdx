@@ -22,43 +22,17 @@ brew install queria-io/tap/fdl
 
 </CodeGroup>
 
-Open a new terminal if you changed your `PATH`. Check that the terminal can find FDL.
+See [Installation](/installation) for manual setup, version checks and updates.
+
+## Install a dataset from a URL
+
+In an empty directory, install the coffee shop sample directly from the FDL site.
 
 ```sh
-fdl --version
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
-<Accordion>
-  <AccordionItem title="Manual installation, updates and troubleshooting">
-
-Manual installation
-
-Download the archive for your OS and processor from [GitHub Releases](https://github.com/queria-io/fdl/releases/latest). Extract it and add the directory containing `fdl` (`fdl.exe` on Windows) to your `PATH`.
-
-Update FDL
-
-To update the CLI, run [`fdl self update`](/reference/cli#fdl-self-update) for an installer-managed copy or `brew upgrade fdl` for Homebrew.
-
-Unexpected version
-
-If you see an unexpected version, use `command -v fdl` on macOS or Linux, or `where.exe fdl` on Windows, to check which executable runs first.
-
-How the official installer works
-
-The official installer detects your OS and processor, downloads the matching binary and verifies its checksum before installing it in a user directory. It requires no administrator privileges.
-
-  </AccordionItem>
-</Accordion>
-
-## Install a published dataset
-
-In an empty directory, install the coffee shop sample from [queria.io](/integrations/queria).
-
-```sh
-fdl install @example/coffee_shop
-```
-
-FDL records the version and location in [datapackage.lock](/spec/lock). You keep using that version until you [update the dependency](/guides/dependencies).
+FDL records version `1.0.0` of `coffee_shop` and its URL in [datapackage.lock](/spec/lock). You keep using that version until you [update the dependency](/guides/dependencies).
 
 ## Open an installed table
 
@@ -83,6 +57,14 @@ Espresso      4       12
 ```
 
 Press Ctrl+C to stop the preview. You can now use the published dataset in your project.
+
+## Install by name from queria.io (optional)
+
+For datasets published on [queria.io](/integrations/queria), use the publisher handle and dataset name. To try this route too, run the command in a separate empty directory.
+
+```sh
+fdl install @example/coffee_shop
+```
 
 ## Build from the bundled CSV files
 
