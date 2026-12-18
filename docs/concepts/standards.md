@@ -4,15 +4,13 @@ sidebar:
   label: Architecture
 ---
 
-FDL uses DuckLake to manage tables during development and Apache Iceberg to distribute them.
+Publishers group related tables into a [dataset](/concepts/datasets) and publish a version. Each project adds the version it needs as a dependency.
 
-DuckLake tracks inserts and corrections in transactions. [At commit time](/concepts/storage), FDL generates Iceberg metadata for all tables from the same snapshot. Readers can query the files in a [release](/concepts/versioning) without connecting to the author’s DuckLake catalog.
+![A city publishes population data to a registry. A map app uses version 1.1.0 while a research report keeps 1.0.0.](/architecture.svg)
 
-![FDL manages changes in DuckLake and creates Iceberg metadata at commit time. Readers query the released files in a browser.](/architecture.svg)
+The city [builds the dataset](/concepts/storage) and [tags the commit](/concepts/versioning) as `1.1.0`. Once the city publishes it to a [registry](/concepts/registries), readers can request `@city/population@1.1.0`.
 
-Parquet files hold the data. When the [reuse conditions](/concepts/storage) are met, the working tables and the release can share those files. If a file still contains private rows, FDL writes a separate file with only the rows readers may access.
-
-In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL.
+[Updating the dependency](/guides/dependencies) in the map app leaves the report’s `datapackage.lock` pinned to `1.0.0`. Both projects can query the data without connecting to the city’s development database.
 
 ## From a name to a table
 
@@ -26,4 +24,4 @@ The [registry](/concepts/registries) keeps a version list for each dataset. FDL 
 | --- | --- | --- |
 | `datapackage.json` | Table names and the location of each table’s Iceberg metadata. | [Data Package 2.0](https://datapackage.org/standard/data-package/) |
 | Iceberg metadata | References to the data files and deletion information for this version. | [Apache Iceberg](https://iceberg.apache.org/spec/) |
-| Parquet files | Values such as product names and sales amounts, stored by column. | [Apache Parquet](https://parquet.apache.org/docs/overview/) |
+| Parquet files | Values such as district names and population counts, stored by column. | [Apache Parquet](https://parquet.apache.org/docs/overview/) |

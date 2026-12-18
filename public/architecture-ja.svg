@@ -1,30 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 624" width="640" height="624" role="img" aria-labelledby="title">
-  <title id="title">DuckLake で更新したテーブルを、FDL がコミット時に Iceberg 形式にまとめます。利用者は配布されたファイルをブラウザーで読み取ります。</title>
-  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff;text-anchor:middle}</style>
-  <rect width="640" height="624" rx="16" fill="#101824"/>
-  <text class="stage" x="320" y="33">01   開発   /   テーブルを更新する</text>
-  <rect x="22" y="49" width="596" height="66" rx="9" fill="#233650"/>
-  <text class="label" x="171" y="75">DuckDB</text>
-  <text class="note" x="171" y="100">CSV・Parquet を取り込む</text>
-  <text class="label" x="469" y="75">DuckLake</text>
-  <text class="note" x="469" y="100">行の追加・訂正を管理</text>
-  <path d="M320 120v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="note" x="320" y="166">コミット時に FDL が Iceberg メタデータを生成</text>
-  <text class="stage" x="320" y="198">02   配布   /   リリースに含めるファイル</text>
-  <rect x="22" y="215" width="596" height="66" rx="9" fill="#17454b"/>
-  <text class="label" x="320" y="241">datapackage.json</text>
-  <text class="note" x="320" y="266">Data Package 2.0   ·   テーブル名と参照先</text>
-  <path d="M320 286v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <rect x="22" y="313" width="596" height="66" rx="9" fill="#17454b"/>
-  <text class="label" x="320" y="339">Apache Iceberg</text>
-  <text class="note" x="320" y="364">読み込むファイルと除外する行を指定</text>
-  <path d="M320 384v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <rect x="22" y="411" width="596" height="66" rx="9" fill="#17454b"/>
-  <text class="label" x="320" y="437">Apache Parquet</text>
-  <text class="note" x="320" y="462">データを列ごとに保存</text>
-  <path d="M320 482v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="stage" x="320" y="531">03   利用者   /   ブラウザーで SQL を実行</text>
-  <rect x="22" y="548" width="596" height="52" rx="9" fill="#39345d"/>
-  <text class="label" x="320" y="580">FDL.js + Icebird</text>
-  <path d="M320 62v40" stroke="#ffffff" stroke-opacity=".25"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 472" width="640" height="472" role="img" aria-labelledby="title">
+  <title id="title">人口統計の公開と利用</title>
+  <style>text{font:18px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff}.cmd{font:17px monospace}</style>
+  <rect width="640" height="472" rx="16" fill="#101824"/>
+  <text class="stage" x="320" y="33">01   /   市のデータセット</text>
+  <rect x="22" y="46" width="596" height="90" rx="9" fill="#233650"/>
+  <text class="label" x="320" y="82">人口統計のテーブルをまとめ、バージョンを付ける</text>
+  <text class="cmd" x="320" y="112">fdl build  ·  fdl tag 1.1.0</text>
+  <path d="M320 144v21m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <text class="cmd" x="447" y="159">fdl publish</text>
+  <text class="stage" x="320" y="188">02   /   レジストリ</text>
+  <rect x="22" y="201" width="596" height="90" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="237">@city/population</text>
+  <text class="cmd" x="320" y="267">1.0.0     /     1.1.0</text>
+  <path d="M320 299v21m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <text class="cmd" x="447" y="314">fdl install / fdl update</text>
+  <text class="stage" x="320" y="343">03   /   利用者のプロジェクト</text>
+  <rect x="22" y="356" width="596" height="90" rx="9" fill="#38345e"/>
+  <path d="M320 373v56" stroke="#74718b"/>
+  <text class="label" x="171" y="392">地図アプリ</text>
+  <text class="note" x="171" y="422">1.1.0 に更新</text>
+  <text class="label" x="469" y="392">調査レポート</text>
+  <text class="note" x="469" y="422">1.0.0 を引き続き使用</text>
 </svg>

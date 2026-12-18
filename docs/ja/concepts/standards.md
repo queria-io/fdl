@@ -4,15 +4,13 @@ sidebar:
   label: アーキテクチャ
 ---
 
-FDL は、開発中のテーブルを DuckLake で管理し、配布するテーブルを Apache Iceberg 形式で書き出します。
+公開者は関連するテーブルを一つの[データセット](/ja/concepts/datasets)にまとめ、バージョンを付けて公開します。利用者はそのバージョンをプロジェクトの依存関係に加えます。
 
-DuckLake は行の追加や訂正をトランザクションで管理します。FDL は[コミット時](/ja/concepts/storage)に、同じ時点の各テーブルを読み取るための Iceberg メタデータを生成します。利用者は作成者の DuckLake に接続せず、[リリース](/ja/concepts/versioning)に含まれるファイルだけで検索・集計できます。
+![市が人口統計をレジストリに公開し、地図アプリがバージョン 1.1.0、調査レポートが 1.0.0 を使う例。](/architecture-ja.svg)
 
-![DuckLake で更新したテーブルを、FDL がコミット時に Iceberg 形式にまとめます。利用者は配布されたファイルをブラウザーで読み取ります。](/architecture-ja.svg)
+例えば、市の担当者は、[ビルド](/ja/concepts/storage)で保存したコミットに `1.1.0` の[タグ](/ja/concepts/versioning)を付けます。これを[レジストリ](/ja/concepts/registries)に公開すると、利用者は `@city/population@1.1.0` を指定してインストールできます。
 
-データ本体は Parquet ファイルに入っています。[再利用の条件](/ja/concepts/storage)を満たせば、開発中と配布用で同じファイルを使えます。例えば、公開できない行がファイルに残っている場合は、配布できる行だけを別に書き出します。
-
-ブラウザーの[カタログ](/ja/reference/catalog)では、FDL.js がリリースとテーブル名を対応付け、Icebird がテーブルを読み取って SQL を実行します。
+地図アプリで[依存先を更新](/ja/guides/dependencies)しても、調査レポートの `datapackage.lock` には `1.0.0` が残ります。どちらのプロジェクトも、市の開発用データベースに接続せずに人口統計を集計できます。
 
 ## 名前からテーブルを開くまで
 
@@ -26,4 +24,4 @@ DuckLake は行の追加や訂正をトランザクションで管理します�
 | --- | --- | --- |
 | `datapackage.json` | テーブル名と、各テーブルの Iceberg メタデータの場所。 | [Data Package 2.0](https://datapackage.org/standard/data-package/) |
 | Iceberg メタデータ | 読み込むファイルと削除済みの行を特定する情報。 | [Apache Iceberg](https://iceberg.apache.org/spec/) |
-| Parquet ファイル | 商品名や売上金額など、列ごとに保存したデータ。 | [Apache Parquet](https://parquet.apache.org/docs/overview/) |
+| Parquet ファイル | 地域名や人口など、列ごとに保存したデータ。 | [Apache Parquet](https://parquet.apache.org/docs/overview/) |

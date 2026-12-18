@@ -13,7 +13,7 @@
   <rect x="98" y="120" width="444" height="46" rx="9" fill="#17454b"/>
   <text class="label" x="320" y="149">datapackage.json</text>
   <path d="M320 166v32m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
-  <text class="note" x="425" y="187">main.sales</text>
+  <text class="note" x="425" y="187">main.population</text>
   <rect x="98" y="200" width="444" height="46" rx="9" fill="#17454b"/>
   <text class="label" x="320" y="229">Iceberg metadata</text>
   <path d="M320 246v24m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2" stroke-linejoin="round"/>
