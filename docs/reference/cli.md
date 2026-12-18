@@ -189,7 +189,9 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example
 
 `--output` writes the release and [listing](/reference/registry-api) to a dedicated local directory. It requires the final HTTPS origin in `--registry` and uploads nothing.
 
-Start with an empty directory. For updates, restore the entire existing registry and allow only one writer at a time. FDL generates a permanent ID for each publisher on first use and retains it across updates. Deploy the release files through CI or another tool and publish the root `datapackage.json` last.
+Start with an empty directory. For updates, restore the entire existing registry and allow only one writer at a time. FDL generates a permanent ID for each publisher on first use and retains it across updates.
+
+Deploy release files through CI or another tool, then publish the version listing at `HANDLE/NAME/datapackage.json`. Update the root dataset listing last, only when adding a new dataset.
 
 ### Distribute directly to storage
 
@@ -215,7 +217,7 @@ Create a new project in a new directory named with a valid dataset name. Install
 
 Bind a local descriptor or HTTPS URL to an unused SQL alias. Verify the dependency graph and retain verified local files by digest under `.fdl/`. Record the selection in [datapackage.lock](/spec/lock).
 
-For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `@HANDLE/NAME@VERSION`. Resolve the exact version via the configured registry and verify the descriptor against the registered digest before changing the lock.
+For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `@HANDLE/NAME@VERSION`. Resolve the exact version directly from the registry’s version listing and verify the descriptor against the registered digest before changing the lock.
 
 ## fdl update
 

@@ -4,7 +4,7 @@
   <rect width="640" height="332" rx="16" fill="#101824"/>
   <rect x="20" y="18" width="290" height="66" rx="9" fill="#233650"/>
   <text class="label" x="165" y="44">Name and version</text>
-  <text class="note" x="165" y="69">Look up in registry</text>
+  <text class="note" x="165" y="69">Read dataset version list</text>
   <rect x="330" y="18" width="290" height="66" rx="9" fill="#233650"/>
   <text class="label" x="475" y="44">URL or path</text>
   <text class="note" x="475" y="69">Open directly</text>

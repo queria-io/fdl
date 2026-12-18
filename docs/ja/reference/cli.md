@@ -189,7 +189,9 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example
 
 `--output` は専用のローカルディレクトリにリリースと[一覧ファイル](/ja/reference/registry-api)を生成します。公開先のオリジンを `--registry` で必ず指定します。アップロードは行いません。
 
-初回は空のディレクトリを用意します。更新時は既存のレジストリ全体を復元し、一度に一つのプロセスだけで書き込みます。公開者ごとに初回に生成した ID は以後も保持します。CI などで配布用ファイルを配置し、最後にルートの `datapackage.json` を公開します。
+初回は空のディレクトリを用意します。更新時は既存のレジストリ全体を復元し、一度に一つのプロセスだけで書き込みます。公開者ごとに初回に生成した ID は以後も保持します。
+
+CI などで配布用ファイルを配置してから、`HANDLE/NAME/datapackage.json` のバージョン一覧を公開します。新しいデータセットを追加する場合だけ、最後にルートのデータセット一覧を更新します。
 
 ### ストレージに直接配布する
 
@@ -215,7 +217,7 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example
 
 ローカルの目録または HTTPS URL に未使用の SQL 名を付けます。依存関係を検証し、ローカルのファイルは検証後にハッシュ単位で `.fdl/` に保持します。選択結果を [datapackage.lock](/ja/spec/lock) に記録します。
 
-`install`、`clone`、`update` の `DESCRIPTOR` には `@HANDLE/NAME@VERSION` も指定できます。設定したレジストリで指定のバージョンを解決し、登録済みのハッシュと目録を照合してからロックを変更します。
+`install`、`clone`、`update` の `DESCRIPTOR` には `@HANDLE/NAME@VERSION` も指定できます。レジストリのバージョン一覧を直接取得し、登録済みのハッシュと目録を照合してからロックを変更します。
 
 ## fdl update
 

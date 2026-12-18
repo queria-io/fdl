@@ -45,16 +45,20 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example
 
 ```text
 registry/
-├── datapackage.json                         # 公開リリースの一覧
-└── example/coffee_shop/versions/1.0.0/
-    ├── datapackage.json                     # このバージョンのテーブル一覧
-    └── tables/
+├── datapackage.json              # データセット一覧
+└── example/coffee_shop/
+    ├── datapackage.json          # バージョン一覧
+    └── versions/1.0.0/
+        ├── datapackage.json      # このバージョンのテーブル一覧
+        └── tables/
 ```
 
-1. CI などで `../registry/` の中身を配信します。各リリースのファイルを先に配置し、ルートの `datapackage.json` を最後に差し替えます。
-2. `https://registry.example.org/datapackage.json` を開き、`resources` に `coffee_shop` の `1.0.0` があることを確認します。各項目の `path` は、そのバージョンの `datapackage.json` を指します。
+1. CI などで `../registry/` の中身を配信します。リリースのファイル、バージョン一覧、データセット一覧の順に配置します。既存のデータセットにバージョンを追加するときは、ルートの一覧は更新しません。公開を停止したバージョンもバージョン一覧に記録を残し、ルートからのリンクを維持します。
+2. `https://registry.example.org/example/coffee_shop/datapackage.json` を開きます。`1.0.0` の `path` が `versions/1.0.0/datapackage.json` を指すことを確認します。
 3. 別のプロジェクトで次のコマンドを実行します。
 
 ```sh
 fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
 ```
+
+名前でインストールすると、FDL はバージョン一覧を直接開きます。公開者 ID、公開停止の有無、ハッシュを確認し、指定したリリースの `datapackage.json` を取得してハッシュを照合します。固定 URL やロックファイルからリリースを読むときは、どちらの一覧も不要です。

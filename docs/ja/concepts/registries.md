@@ -16,10 +16,10 @@ title: レジストリ
 
 [セルフホストの手順](/ja/guides/registry)で生成したファイルを HTTPS で配信します。利用者は queria.io と同じ[読み取り手順](/ja/spec/registry)で、2 つの `datapackage.json` を順番に開きます。
 
-1. ルートの `/datapackage.json` から、データセット名とバージョンに合う配布先を探します。
-2. 選んだリリースの `datapackage.json` から、テーブル名と Iceberg メタデータの場所を取得します。
+1. `/example/coffee_shop/datapackage.json` で `1.0.0` の配布先とハッシュを確認します。
+2. `versions/1.0.0/datapackage.json` を開き、テーブル名と Iceberg メタデータの場所を取得します。
 
-ルートの一覧は公開時に自動で更新されます。カタログ用のプロジェクトや常駐サーバーは不要です。
+ルートの `/datapackage.json` はカタログの閲覧と Harvesting にだけ使います。新しいバージョンを公開しても、更新する一覧は `coffee_shop` のバージョン一覧だけです。
 
 ## 直接配布する場合
 

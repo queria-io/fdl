@@ -22,6 +22,10 @@ fdl update cafe --from @example/coffee_shop@1.0.1
 
 ## 複数のレジストリを横断して検索する
 
-queria.io と静的レジストリは、どちらも `GET /datapackage.json` でカタログを公開します。queria.io は管理者が許可した FDL 互換レジストリから定期的にカタログを取得します（Harvesting）。各リリースの `datapackage.json` のハッシュと参照先を検証してから検索に反映します。公開停止は `fdl:withdrawn` が `true` のときに反映します。一覧から消えただけでは公開停止とみなしません。
+queria.io は管理者が許可した FDL 互換レジストリから定期的にメタデータを収集します（Harvesting）。
+
+1. `/datapackage.json` からデータセット一覧を取得します。`fdl:next` があれば、同一オリジンの相対パスをたどって全ページを読みます。
+2. データセットごとに `path` が指すバージョン一覧を開きます。例えば `example/coffee_shop/datapackage.json` です。バージョンを追加してもデータセット一覧は変わらないため、毎回確認します。
+3. リリースの `datapackage.json` のハッシュと参照先を検証して検索に反映します。公開停止は `fdl:withdrawn` が `true` の場合に限ります。
 
 検索結果には公開元のレジストリを表示します。`--registry` にその URL を指定すると、公開元から直接インストールできます。詳しくは[レジストリのプロトコル](/ja/spec/registry)を参照してください。

@@ -16,10 +16,10 @@ Installation records the publisher ID, version, descriptor URL and digest in the
 
 [Generate the registry files](/guides/registry) and serve them over HTTPS. Readers follow the same [two steps](/spec/registry) as on queria.io.
 
-1. Look up a dataset name and version in the root `/datapackage.json` to find its release.
-2. Open that release’s `datapackage.json` for table names and Iceberg metadata locations.
+1. Read `/example/coffee_shop/datapackage.json` for the location and digest of `1.0.0`.
+2. Open `versions/1.0.0/datapackage.json` for table names and Iceberg metadata locations.
 
-Publication updates the root listing automatically. No separate catalog project or application server is required.
+The root `/datapackage.json` serves only catalog browsing and harvesting. Publishing another version updates only the `coffee_shop` version list and adds the new release files.
 
 ## Distribute files directly
 

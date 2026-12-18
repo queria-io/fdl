@@ -45,16 +45,20 @@ With `--output`, FDL writes the release files and catalog locally. It assigns a 
 
 ```text
 registry/
-├── datapackage.json                         # Published releases
-└── example/coffee_shop/versions/1.0.0/
-    ├── datapackage.json                     # Tables in this release
-    └── tables/
+├── datapackage.json              # Datasets
+└── example/coffee_shop/
+    ├── datapackage.json          # Versions
+    └── versions/1.0.0/
+        ├── datapackage.json      # Tables in this release
+        └── tables/
 ```
 
-1. Deploy the contents of `../registry/` with your hosting tool or CI job. Upload the release files first and replace the root `datapackage.json` last.
-2. Open `https://registry.example.org/datapackage.json` and find `coffee_shop` version `1.0.0` in `resources`. Each entry’s `path` points to that version’s `datapackage.json`.
+1. Deploy `../registry/` with your hosting tool or CI job. Upload the release files, then the version list, then the dataset list. Adding a version to an existing dataset leaves the root list unchanged. Keep withdrawn versions marked in the version list and preserve the link from the root.
+2. Open `https://registry.example.org/example/coffee_shop/datapackage.json`. Check that `path` for `1.0.0` points to `versions/1.0.0/datapackage.json`.
 3. From a separate project, run the following command.
 
 ```sh
 fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://registry.example.org
 ```
+
+When installing by name, FDL goes straight to the version list. It checks the publisher ID, withdrawal status and expected digest, then fetches the requested release descriptor and verifies its digest. Reading a release from a fixed URL or a lockfile skips both lists.

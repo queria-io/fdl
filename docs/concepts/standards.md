@@ -16,7 +16,7 @@ In the [browser catalog](/reference/catalog), FDL.js binds table names to a rele
 
 ![Open the descriptor through a registry or URL and follow Iceberg metadata to Parquet.](/lookup.svg)
 
-The [registry](/concepts/registries) lists releases in its root `datapackage.json`. FDL looks up the name and version there to locate the release’s `datapackage.json`. Readers who know the URL or path can open it directly. Installing the dataset in a project records the selected release in [datapackage.lock](/spec/lock).
+The [registry](/concepts/registries) keeps a version list for each dataset. FDL looks up the version there to locate the release’s `datapackage.json`. Readers who know the URL or path can open it directly. Installing the dataset in a project records the selected release in [datapackage.lock](/spec/lock).
 
 ## Standards used by FDL
 

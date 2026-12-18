@@ -4,7 +4,7 @@
   <rect width="640" height="332" rx="16" fill="#101824"/>
   <rect x="20" y="18" width="290" height="66" rx="9" fill="#233650"/>
   <text class="label" x="165" y="44">名前とバージョン</text>
-  <text class="note" x="165" y="69">レジストリで検索</text>
+  <text class="note" x="165" y="69">バージョン一覧を参照</text>
   <rect x="330" y="18" width="290" height="66" rx="9" fill="#233650"/>
   <text class="label" x="475" y="44">URL またはパス</text>
   <text class="note" x="475" y="69">目録を直接指定</text>
