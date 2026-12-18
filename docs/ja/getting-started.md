@@ -2,9 +2,9 @@
 title: Getting Started
 ---
 
-公開されたデータセットをプロジェクトに追加し、ブラウザーでテーブルを開きます。後半では、同じデータセットを CSV から作って共有します。
+公開データセットをインストールして、ブラウザーで中身を確認します。次に、同じデータセットを CSV から作り、queria.io に公開して別のプロジェクトから使います。
 
-> このページは開発中の CLI 向けです。`@example/coffee_shop` は説明用の名前です。公開済みのサンプルを利用できない場合は、FDL のインストール後に[同梱の CSV からデータセットを作る](#同梱の-csv-からデータセットを作る)へ進んでください。
+> このガイドは開発中の CLI 向けです。FDL 0.49.1 では `fdl install`、`fdl preview`、`fdl publish` は使えません。`@example/coffee_shop` は説明用の名前です。公開済みのサンプルがない場合は、[同梱の CSV からデータセットを作る](#同梱の-csv-からデータセットを作る)へ進んでください。
 
 ## FDL をインストールする
 
@@ -105,6 +105,8 @@ coffee_shop/
 
 ## データセットをビルドする
 
+`fdl build` は、4 つの CSV をテーブルに変換し、検証した結果を一つのコミットとして手元に保存します。この段階では外部にデータを送りません。
+
 ```sh
 fdl build
 ```
@@ -144,14 +146,53 @@ fdl preview
 
 プログラムでは `resources` から `name` が `main.sales` の項目を探し、`schema.fields` を読みます。データ本体を開かずに列名と型がわかります。
 
-## データセットを URL で共有する
+## 共有するバージョンを決める
 
-プレビューの URL は手元の端末でのみ使えます。ほかの人と共有するには、カタログとデータを一緒に配布します。
-
-Ctrl+C でプレビューを終了します。確認したコミットに [タグ](/ja/concepts/versioning) `1.0.0` を付けて、カタログとデータを出力します。
+Ctrl+C でプレビューを終了し、`coffee_shop/` で確認したコミットに [タグ](/ja/concepts/versioning)を付けます。
 
 ```sh
 fdl tag 1.0.0
+```
+
+タグは手元のコミットに付けた名前です。ここからは、名前でインストールしてもらう方法と、URL でカタログを共有する方法を選べます。
+
+## queria.io に公開する
+
+[queria.io](/ja/integrations/queria) に公開すると、ほかの人がこのデータセットをカタログで見つけて、冒頭と同じ `fdl install` で使えます。
+
+公開権限のあるアカウントで認証し、4 つのテーブルと添付ファイルを配布できるか、ライセンスも含めて確認します。以下の `@example` はすべて自分の公開者名に置き換えます。
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0 --registry https://queria.io
+```
+
+`fdl publish` はタグで選んだリリースを送ります。`pending` とコミット ID が返った場合は[レビュー待ち](/ja/guides/registry)です。承認と配信が済んでから次に進みます。
+
+### 別のプロジェクトから使う
+
+`coffee_shop/` の隣に確認用のプロジェクトを作ります。
+
+```sh
+cd ..
+fdl init check_release
+cd check_release
+fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://queria.io
+fdl preview
+```
+
+表示された URL を開き、`cafe` に 4 つのテーブルがあることを確認します。SQL エディターで次のクエリを実行すると、売上が多い順に Latte、Espresso が並びます。
+
+```sql
+SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
+```
+
+Ctrl+C でプレビューを終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。
+
+## カタログを URL で共有する（任意）
+
+ブラウザーで見てもらう場合は、`coffee_shop/` で同じタグからカタログとデータを出力します。queria.io への公開は不要です。
+
+```sh
 fdl export --site --tag 1.0.0
 ```
 
@@ -175,7 +216,7 @@ site/
 
 ## 次のステップ
 
-- [データセットをレジストリに公開する](/ja/guides/registry)
+- [レジストリの公開手順とセルフホスト](/ja/guides/registry)
 - [自分の CSV からテーブルを作る](/ja/guides/csv)
 - [外部ツールでデータを作る](/ja/guides/scripts)
 - [既存の dbt プロジェクトを使う](/ja/integrations/dbt)

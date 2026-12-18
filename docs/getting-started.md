@@ -2,9 +2,9 @@
 title: Getting Started
 ---
 
-Add a published dataset to a project and explore its tables in a browser. In the second part, build and share the same dataset from CSV files.
+Install a published dataset and explore it in your browser. Then build the same dataset from CSV files, publish it to queria.io and use it in another project.
 
-> This guide describes the CLI under development. `@example/coffee_shop` is a placeholder. If you don't have a published copy of the sample, install FDL and skip to [Build from the bundled CSV files](#build-from-the-bundled-csv-files).
+> This guide describes the CLI under development. FDL 0.49.1 does not support `fdl install`, `fdl preview` or `fdl publish`. `@example/coffee_shop` is a placeholder. If you don’t have a published sample, skip to [Build from the bundled CSV files](#build-from-the-bundled-csv-files).
 
 ## Install FDL
 
@@ -107,6 +107,8 @@ The [project file](/reference/project) lists four CSV files in `resources`. The 
 
 ## Build the dataset
 
+`fdl build` converts the four CSV files into tables, validates them and saves them together in a local commit. This step keeps the sample on your machine.
+
 ```sh
 fdl build
 ```
@@ -146,14 +148,53 @@ The table list and column definitions you saw in the catalog are also in `dist/d
 
 In your own code, find the entry in `resources` whose `name` is `main.sales`. Read its `schema.fields` to get column names and types without opening the data files.
 
-## Share the dataset by URL
+## Choose a version to share
 
-The preview URL works only on your device. To let others open the same catalog, distribute the viewer and the data together.
-
-Stop the preview with Ctrl+C. [Tag the commit](/concepts/versioning) you reviewed as `1.0.0` and export the catalog and data.
+Stop the preview with Ctrl+C. In `coffee_shop/`, [tag the commit](/concepts/versioning) you reviewed.
 
 ```sh
 fdl tag 1.0.0
+```
+
+The tag names a local commit. You can now let others install the dataset by name or share a catalog by URL.
+
+## Publish to queria.io
+
+Publishing to [queria.io](/integrations/queria) lets others find your dataset in the catalog and use `fdl install` just as you did at the start.
+
+Authenticate with an account that can publish. Check the license and confirm that you can distribute all four tables and any attachments. Replace `@example` throughout with your publisher handle.
+
+```sh
+fdl publish @example/coffee_shop --tag 1.0.0 --registry https://queria.io
+```
+
+`fdl publish` sends the release selected by the tag. If you receive `pending` and a commit ID, the submission is [under review](/guides/registry). Wait for approval and deployment before continuing.
+
+### Use the release in another project
+
+Create a test project alongside `coffee_shop/`.
+
+```sh
+cd ..
+fdl init check_release
+cd check_release
+fdl install @example/coffee_shop@1.0.0 --as cafe --registry https://queria.io
+fdl preview
+```
+
+Open the displayed URL and check that `cafe` contains four tables. Run this query in the SQL editor. You should see Latte followed by Espresso in descending revenue order.
+
+```sql
+SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
+```
+
+Stop the preview with Ctrl+C and run `cd ../coffee_shop` to return to your project.
+
+## Share the catalog by URL (optional)
+
+To let people browse the catalog, export the viewer and data from the same tag in `coffee_shop/`. You can skip publishing to queria.io for this option.
+
+```sh
 fdl export --site --tag 1.0.0
 ```
 
@@ -177,7 +218,7 @@ Before sharing the link, open the hosted site with the local preview stopped and
 
 ## Next steps
 
-- [Publish the dataset to a registry](/guides/registry)
+- [Registry publishing and self-hosting](/guides/registry)
 - [Build a table from your own CSV](/guides/csv)
 - [Generate data with external tools](/guides/scripts)
 - [Use an existing dbt project](/integrations/dbt)
