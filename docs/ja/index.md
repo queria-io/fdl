@@ -1,5 +1,7 @@
 ---
 title: FDL · Frozen Data Lake
+sidebar:
+  label: Overview
 ---
 
 FDL（Frozen Data Lake）は、データセットのパッケージマネージャーです。npm でライブラリを使うように、名前とバージョンを指定して、公開されたデータセットを自分のプロジェクトに追加できます。

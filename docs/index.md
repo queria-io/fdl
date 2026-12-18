@@ -1,5 +1,7 @@
 ---
 title: FDL · Frozen Data Lake
+sidebar:
+  label: Overview
 ---
 
 FDL (Frozen Data Lake) is a package manager for datasets. You can add a published dataset to a project by name and version, much like installing a library with npm.
