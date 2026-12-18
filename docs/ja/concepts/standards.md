@@ -4,11 +4,13 @@ sidebar:
   label: アーキテクチャ
 ---
 
-作成者は、テーブルの定義とデータファイルを一つの[リリース](/ja/concepts/versioning)にまとめて配布します。利用者は作成者のデータベースに接続せず、手元でテーブルを検索・集計できます。
+FDL は、開発中のテーブルを DuckLake で管理し、配布するテーブルを Apache Iceberg 形式で書き出します。
 
-![作成者がデータセットをビルドし、リリースを配布する。利用者はブラウザーで SQL を実行する。](/architecture-ja.svg)
+DuckLake は行の追加や訂正をトランザクションで管理します。FDL は[コミット時](/ja/concepts/storage)に、同じ時点の各テーブルを読み取るための Iceberg メタデータを生成します。利用者は作成者の DuckLake に接続せず、[リリース](/ja/concepts/versioning)に含まれるファイルだけで検索・集計できます。
 
-[Getting Started](/ja/getting-started) では、[ビルド](/ja/concepts/storage)時に集計済みの `sales.csv` を取り込みます。利用者は `main.sales` というテーブル名で参照できます。
+![DuckLake で更新したテーブルを、FDL がコミット時に Iceberg 形式にまとめます。利用者は配布されたファイルをブラウザーで読み取ります。](/architecture-ja.svg)
+
+データ本体は Parquet ファイルに入っています。[再利用の条件](/ja/concepts/storage)を満たせば、開発中と配布用で同じファイルを使えます。例えば、公開できない行がファイルに残っている場合は、配布できる行だけを別に書き出します。
 
 ブラウザーの[カタログ](/ja/reference/catalog)では、FDL.js がリリースとテーブル名を対応付け、Icebird がテーブルを読み取って SQL を実行します。
 

@@ -4,11 +4,13 @@ sidebar:
   label: Architecture
 ---
 
-FDL lets authors build tables in one environment and readers query them in another. A [release](/concepts/versioning) connects the two through a dataset descriptor and the files it references.
+FDL uses DuckLake to manage tables during development and Apache Iceberg to distribute them.
 
-![Authors build tables and distribute a release. Readers run SQL in the browser.](/architecture.svg)
+DuckLake tracks inserts and corrections in transactions. [At commit time](/concepts/storage), FDL generates Iceberg metadata for all tables from the same snapshot. Readers can query the files in a [release](/concepts/versioning) without connecting to the author’s DuckLake catalog.
 
-In [Getting Started](/getting-started), the [build](/concepts/storage) imports the sales totals from `sales.csv`. Readers query the published table by its name, `main.sales`.
+![FDL manages changes in DuckLake and creates Iceberg metadata at commit time. Readers query the released files in a browser.](/architecture.svg)
+
+Parquet files hold the data. When the [reuse conditions](/concepts/storage) are met, the working tables and the release can share those files. If a file still contains private rows, FDL writes a separate file with only the rows readers may access.
 
 In the [browser catalog](/reference/catalog), FDL.js binds table names to a release and Icebird reads tables and runs SQL.
 
