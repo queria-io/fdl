@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-公開データセットをインストールして、DuckDB で商品別の売上を調べます。次に、同じデータセットを CSV から作り、queria.io に公開して別のプロジェクトから使います。
+まず、公開データセットを使って DuckDB でデータを分析します。次に、自分でデータセットを作り、ほかの人と共有します。
 
 ## FDL をインストールする
 
@@ -24,9 +24,11 @@ brew install queria-io/tap/fdl
 
 手動インストール、バージョンの確認、更新方法は [Installation](/ja/installation) をご覧ください。
 
-## データセットをインストールする
+## 公開データセットを使う
 
-空のディレクトリで、次のどちらかのコマンドを実行して `coffee_shop` をインストールします。
+### データセットをインストールする
+
+コーヒーショップのサンプル `coffee_shop` を使います。取得先を選び、空のディレクトリでコマンドを実行します。
 
 <CodeGroup>
 
@@ -34,17 +36,13 @@ brew install queria-io/tap/fdl
 fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
-```sh レジストリ
+```sh queria.io
 fdl install @example/coffee_shop
 ```
 
 </CodeGroup>
 
-URL では FDL サイトの `1.0.0` を指定しています。[レジストリ](/ja/concepts/registries)からは、公開者名とデータセット名を指定して [queria.io](/ja/integrations/queria) の既定のバージョンを取得します。
-
-FDL はバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。[依存先を更新](/ja/guides/dependencies)するまで同じデータを使えます。
-
-## DuckDB で売上を調べる
+### DuckDB でデータを分析する
 
 ```sh
 fdl duckdb --ui
@@ -64,9 +62,13 @@ Espresso      4       12
 
 `coffee_shop.main.sales` は「データセット名.スキーマ名.テーブル名」です。ターミナルで Ctrl+C を押すと DuckDB UI が終了します。
 
-## 同梱の CSV からデータセットを作る
+## データセットを作って配布する
 
-今度は、同じデータセットを自分で作ります。`fdl init --example` でサンプルの CSV と設定を `coffee_shop/` に用意します。
+今度は `coffee_shop` を自分で作り、ほかの人が使えるように公開します。
+
+### プロジェクトを作成する
+
+`fdl init --example` で、サンプルの CSV と設定ファイルを `coffee_shop/` に用意します。
 
 ```sh
 fdl init --example
@@ -89,7 +91,7 @@ coffee_shop/
 
 [datapackage.json](/ja/reference/project) の `resources` に 4 つの CSV が並びます。`sales.csv` には商品ごとの販売数と売上を集計した結果が入っています。
 
-## データセットをビルドする
+### データセットをビルドする
 
 `fdl build` は、4 つの CSV をテーブルに変換し、検証した結果を一つのコミットとして手元に保存します。この段階では外部にデータを送りません。
 
@@ -101,7 +103,7 @@ fdl build
 2. `main.customers`（顧客）、`main.products`（商品）、`main.orders`（注文）、`main.sales`（売上）の 4 つのテーブルを作ります。
 3. [DuckLake の同じスナップショット](/ja/concepts/storage)から 4 つのテーブルを Iceberg 形式で書き出します。列定義とデータを検証してから `dist/` を更新します。
 
-### ビルド結果を確認する
+#### ビルド結果を確認する
 
 ビルドに成功すると、FDL は結果をコミットとして保存し、ID を表示します。最新の結果は `dist/` にあります。
 
@@ -112,7 +114,7 @@ fdl build
 
 [ビルド前後の datapackage.json](/ja/concepts/datasets) で `main.sales` の `path` を比べてください。開発用では `data/sales.csv`、ビルド後は Iceberg メタデータを指します。元の CSV と設定は変わりません。
 
-## データセットのカタログを開く
+### データセットのカタログを開く
 
 ```sh
 fdl preview
@@ -124,7 +126,7 @@ fdl preview
 
 カタログには列名、型、[テーブルや列の説明](/ja/guides/metadata)が表示されます。[統計とプレビュー](/ja/reference/profiles)があれば、行数、欠損値の数、先頭の数行も確認できます。
 
-### AI エージェントやツールでテーブルと列を調べる
+#### AI エージェントやツールでテーブルと列を調べる
 
 ローカルファイルを読める AI エージェントには、カタログと同じ情報を `dist/datapackage.json` から取得するよう依頼できます。
 
@@ -132,7 +134,7 @@ fdl preview
 
 プログラムでは `resources` から `name` が `main.sales` の項目を探し、`schema.fields` を読みます。データ本体を開かずに列名と型がわかります。
 
-## 共有するバージョンを決める
+### 共有するバージョンを決める
 
 Ctrl+C でプレビューを終了し、`coffee_shop/` で確認したコミットに [タグ](/ja/concepts/versioning)を付けます。
 
@@ -142,7 +144,7 @@ fdl tag 1.0.0
 
 タグを付けたデータセットは、レジストリに公開したり、カタログを URL で共有したりできます。
 
-## queria.io に公開する
+### queria.io に公開する
 
 [queria.io](/ja/integrations/queria) に公開すると、ほかの人がこのデータセットをカタログで見つけて、冒頭と同じ `fdl install` で使えます。
 
@@ -154,7 +156,7 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://queria.io
 
 `fdl publish` はタグで選んだリリースを送ります。`pending` とコミット ID が返った場合は[レビュー待ち](/ja/guides/registry)です。承認と配信が済んでから次に進みます。
 
-### 別のプロジェクトから使う
+#### 別のプロジェクトから使う
 
 `coffee_shop/` の隣に確認用のプロジェクトを作ります。
 
@@ -174,7 +176,7 @@ SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 
 Ctrl+C で DuckDB UI を終了し、`cd ../coffee_shop` で元のプロジェクトに戻ります。
 
-## カタログを URL で共有する（任意）
+### カタログを URL で共有する（任意）
 
 ブラウザーで見てもらう場合は、`coffee_shop/` で同じタグからカタログとデータを出力します。queria.io への公開は不要です。
 

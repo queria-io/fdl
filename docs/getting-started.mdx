@@ -2,7 +2,7 @@
 title: Getting Started
 ---
 
-Install a published dataset and analyze sales in DuckDB. Then build the same dataset from CSV files, publish it to queria.io and use it in another project.
+First, analyze a published dataset in DuckDB. Then create and share a dataset of your own.
 
 ## Install FDL
 
@@ -24,9 +24,11 @@ brew install queria-io/tap/fdl
 
 See [Installation](/installation) for manual setup, version checks and updates.
 
-## Install a dataset
+## Use a published dataset
 
-In an empty directory, run either command to install `coffee_shop`.
+### Install a dataset
+
+Choose a source for the `coffee_shop` sample and run the command in an empty directory.
 
 <CodeGroup>
 
@@ -34,17 +36,13 @@ In an empty directory, run either command to install `coffee_shop`.
 fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
 ```
 
-```sh Registry
+```sh queria.io
 fdl install @example/coffee_shop
 ```
 
 </CodeGroup>
 
-The URL points to version `1.0.0` on the FDL site. The [registry](/concepts/registries) command uses the publisher handle and dataset name to fetch the default version from [queria.io](/integrations/queria).
-
-FDL records the version and location in [datapackage.lock](/spec/lock). You keep using that version until you [update the dependency](/guides/dependencies).
-
-## Explore sales in DuckDB
+### Analyze data in DuckDB
 
 ```sh
 fdl duckdb --ui
@@ -66,9 +64,13 @@ Espresso      4       12
 
 In `coffee_shop.main.sales`, the three parts are the dataset, schema and table. Press Ctrl+C in the terminal to stop DuckDB UI.
 
-## Build from the bundled CSV files
+## Create and share a dataset
 
-Now build the same dataset yourself. `fdl init --example` puts the sample CSV files and project settings in `coffee_shop/`.
+Now create your own copy of `coffee_shop` and publish it for others to use.
+
+### Create a project
+
+`fdl init --example` puts the sample CSV files and project settings in `coffee_shop/`.
 
 ```sh
 fdl init --example
@@ -91,7 +93,7 @@ coffee_shop/
 
 The [project file](/reference/project) lists four CSV files in `resources`. The sample includes ready-made totals for units sold and revenue per product in `sales.csv`.
 
-## Build the dataset
+### Build the dataset
 
 `fdl build` converts the four CSV files into tables, validates them and saves them together in a local commit. This step keeps the sample on your machine.
 
@@ -103,7 +105,7 @@ fdl build
 2. It creates four tables named `main.customers`, `main.products`, `main.orders` and `main.sales`.
 3. FDL prepares Iceberg tables for distribution from a [single DuckLake snapshot](/concepts/storage). It verifies the schemas and data of all four tables before updating `dist/`.
 
-### Inspect the build output
+#### Inspect the build output
 
 A successful build saves a commit and prints its ID. Open `dist/` to inspect the latest result.
 
@@ -114,7 +116,7 @@ A successful build saves a commit and prints its ID. Open `dist/` to inspect the
 
 Compare the `path` for `main.sales` in the [project and build copies of datapackage.json](/concepts/datasets). It points to `data/sales.csv` in the project and to Iceberg metadata in the build. The original CSV files and project settings stay unchanged.
 
-## Open the dataset catalog
+### Open the dataset catalog
 
 ```sh
 fdl preview
@@ -126,7 +128,7 @@ Select `main.sales` and check what each row represents. Each product has one row
 
 You can inspect column names, types, and any [table and column descriptions](/guides/metadata) without writing SQL. When [statistics and previews](/reference/profiles) are available, you can also see row counts, null counts, and the first few rows.
 
-### Explore tables and columns with an AI agent or another tool
+#### Explore tables and columns with an AI agent or another tool
 
 The table list and column definitions you saw in the catalog are also in `dist/datapackage.json`. Try this prompt with an AI agent that can read local files.
 
@@ -134,7 +136,7 @@ The table list and column definitions you saw in the catalog are also in `dist/d
 
 In your own code, find the entry in `resources` whose `name` is `main.sales`. Read its `schema.fields` to get column names and types without opening the data files.
 
-## Choose a version to share
+### Choose a version to share
 
 Stop the preview with Ctrl+C. In `coffee_shop/`, [tag the commit](/concepts/versioning) you reviewed.
 
@@ -144,7 +146,7 @@ fdl tag 1.0.0
 
 Once you tag a commit, you can publish the dataset to a registry or share its catalog by URL.
 
-## Publish to queria.io
+### Publish to queria.io
 
 Publishing to [queria.io](/integrations/queria) lets others find your dataset in the catalog and use `fdl install` just as you did at the start.
 
@@ -156,7 +158,7 @@ fdl publish @example/coffee_shop --tag 1.0.0 --registry https://queria.io
 
 `fdl publish` sends the release selected by the tag. If you receive `pending` and a commit ID, the submission is [under review](/guides/registry). Wait for approval and deployment before continuing.
 
-### Use the release in another project
+#### Use the release in another project
 
 Create a test project alongside `coffee_shop/`.
 
@@ -176,7 +178,7 @@ SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 
 Stop DuckDB UI with Ctrl+C and run `cd ../coffee_shop` to return to your project.
 
-## Share the catalog by URL (optional)
+### Share the catalog by URL (optional)
 
 To let people browse the catalog, export the viewer and data from the same tag in `coffee_shop/`. You can skip publishing to queria.io for this option.
 
