@@ -7,7 +7,9 @@ description: リリースをバージョンごとに保存し、HTTP で配布�
 
 ## 共同でレビューする場合
 
-開発履歴を共有するには、チーム専用のリポジトリを用意し、`fdl push ../private/places` を実行します。現在のコミットからたどれる履歴も転送されます。レビュー担当者は `fdl clone --repository ../private/places review` で履歴を取得し、`review/` で `fdl preview --commit ID` を実行します。`ID` は確認するコミットの ID です。以後の更新は `fdl pull` で取り込めます。履歴が分岐している場合は停止します。
+`main` で `fdl push ../private/places` を実行し、チーム専用のリポジトリに履歴を送ります。レビュー担当者は `fdl clone --repository ../private/places review` で `main` を取得し、`review/` で `fdl preview --commit ID` を実行します。`ID` は確認するコミットの ID です。
+
+`fdl push` と `fdl pull` は現在のブランチだけを同期し、履歴が分岐している場合は停止します。作業を分けるには `fdl branch correction` でブランチを作り、切り替えます。コミット後は `fdl switch main` で戻り、`fdl merge correction` で統合します。データセットでは早送りできる場合だけ統合できます。
 
 ## バージョンごとに保存する
 

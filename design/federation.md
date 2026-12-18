@@ -2,7 +2,7 @@
 
 [日本語](federation.ja.md) · [Registry protocol](../docs/spec/registry.md) · [Release format](../docs/spec/index.md)
 
-Each project owns one dataset. The registry generates its catalog from published releases. Every listed dataset must open as a static database.
+Each dataset repository owns one dataset. A separate private FDL repository manages the registry. The registry generates its catalog from published releases. Every listed dataset must open as a static database.
 
 ## Shared read path
 
@@ -26,19 +26,25 @@ Optionally split the catalog into same-origin child catalogs. A child reference 
 
 Pin a local tag using the [build rules](build.md). Verify the dataset name. Stage only the tagged release with its version, excluding history and scripts. Apply the [file reuse rules](storage.md). Verify the Iceberg metadata and data files before exposing the release. Identical retries succeed. Reject conflicting content and version reuse after withdrawal.
 
-`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]` uses the registry's publishing mechanism (default `queria.io`). Check publisher authorization before publishing the release, then the version listing, then each ancestor up to the root. Enforce the same visibility for reads and search. Uploads are service-specific.
+A registry commit records listing metadata and pinned release references. Reserve one permanent publisher ID per handle before creating proposals. Serialize first allocation in the authoritative registry and distribute that mapping to working copies before concurrent submissions. Never mint independent IDs on proposal branches. Retain the referenced objects independently of dataset history and tags. Keep pending objects and references private even if their URLs are guessed.
 
-For static hosting, generate files locally:
+### Hosted submission
 
-```sh
-fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
-```
+`fdl publish @HANDLE/NAME [--tag VERSION] [--registry URL]` submits to the configured service (default `queria.io`). The service checks publisher authorization and either conditionally advances `main` or commits to a private proposal branch according to policy. When review is required return `pending` and the registry commit ID. Search results and public files stay unchanged. Operators enforce branch protection and approval outside FDL. Review a specific commit ID and repeat review if it changes.
 
-1. Serialize all writers, including CI deployments. Restore the entire previous registry in a dedicated local directory. Start empty only for a new registry. Validate existing files before updating.
-2. Generate the publisher ID on first publication for a handle. Preserve it across releases and withdrawals. Keep all prior entries. Write immutable release files first, then atomically replace the version listing. On every addition or withdrawal, record the changed JSON digest in its parent and propagate changes up to the root last. For withdrawals preserve identity, path and digest in the version listing and set `fdl:withdrawn` to true.
-3. The command performs no deployment. Deploy separately in the same order. Retry incomplete switches after failure. A retry must start from the same publisher identity and current registry state.
+### Static registry
 
-`fdl push` transfers development history. `fdl publish PREFIX` writes directly to storage. Neither updates the registry. [Preview and site export](catalog.md) show one dataset.
+1. The operator runs `fdl init NAME --registry URL` to create a private repository with a public origin and an empty initial commit on `main`. Use [branches](storage.md) to isolate proposals.
+2. From the dataset run `fdl publish @HANDLE/NAME --tag VERSION --repository DIR`. DIR is the local registry working copy. Automatically commit to its current branch without transferring or deploying anything remotely. Reject simultaneous use of `--registry`.
+3. After operator review and integration into `main`, trusted CI verifies the latest main commit. Run `fdl export --registry --output DIR` in the registry to generate distribution files in a dedicated empty directory. Deploy separately.
+
+### Delivery and recovery
+
+Both modes serve only the latest operator-authorized `main`. Exclude proposals and history. Generate releases first, then version listings and parent catalogs, updating the root last. Recompute ancestor digests on additions and withdrawals. Preserve identity, path and digest when setting `fdl:withdrawn` to true.
+
+Serialize deployments per registry. Recheck the `main` ID and destination generation immediately before a conditional switch. Abort stale jobs and restart from current state on generation conflicts. Keep incomplete output private and retain the previous deployment until success. Apply the same visibility rules to search.
+
+Dataset `fdl push` transfers development history. `fdl publish PREFIX` writes directly to storage. Neither updates the registry. [Preview and site export](catalog.md) show one dataset.
 
 ## Harvesting
 
@@ -72,3 +78,8 @@ Omission alone does not withdraw a release. A matching withdrawal record in the 
 | F12 | Evict cached content or change the URL or identity with the same digest. | Revalidate without relying on the prior result. |
 | F13 | Interrupt deployment before updating a parent, poll, then resume deployment. | Preserve both index and sync state during the mismatch and update both on retry. |
 | F14 | Withdraw a release without changing its files. | Digests change up to the root. Remove the search result. |
+| F15 | Submit pending proposals in both modes and try direct URLs. | No public files, listings or search results. Hosted submission returns pending and an ID. |
+| F16 | Race two writers against one branch generation. | Only one succeeds. The other stops without overwriting it. |
+| F17 | Resume stale CI after a newer deployment. | The published state never rolls back. |
+| F18 | Submit to a local proposal branch, review, merge and export. | Submission only commits. Exporting current main still requires separate deployment. |
+| F19 | Submit two initial datasets concurrently under one handle. | Both proposals share one publisher ID and can merge. |

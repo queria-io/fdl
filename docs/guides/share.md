@@ -7,7 +7,9 @@ Start in the `places/` directory from [Build a table from CSV](/guides/csv). Sto
 
 ## Optional team review
 
-Use `fdl push ../private/places` to send the current commit and its reachable history to a private team repository. A reviewer can run `fdl clone --repository ../private/places review`, enter `review/` and run `fdl preview --commit ID` with the proposed commit ID. Use `fdl pull` for subsequent updates. It stops if the histories diverge.
+On `main`, run `fdl push ../private/places` to share its history with the team. A reviewer can run `fdl clone --repository ../private/places review` to check out `main`, then run `fdl preview --commit ID` in `review/` using the proposed commit ID.
+
+`fdl push` and `fdl pull` synchronize the current branch only and stop if histories diverge. To work separately, run `fdl branch correction`. After committing, run `fdl switch main` and `fdl merge correction`. A dataset merge requires a fast-forward.
 
 ## Save a version
 

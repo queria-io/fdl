@@ -20,7 +20,11 @@ shared/population/                       # Optional shared files
 
 This layout is illustrative. Keep private history outside the public site root. Reject identical or overlapping repository and distribution paths. When sharing is unavailable, include all necessary files with each release.
 
-## Synchronizing history
+## Branches and history sync
+
+Datasets and [registries](/spec/registry) have independent repositories. Each branch, including `main`, points to a commit within its repository. Reject merges across repositories.
+
+`fdl clone --repository` opens `main`. By default, `fdl push` and `fdl pull` synchronize the current branch with its remote namesake. `fdl pull --branch NAME` fetches the named branch, creates or fast-forwards its local counterpart and switches to it. Refuse to switch on divergence or unsaved changes.
 
 `fdl push` follows the parents of the current commit and transfers missing history and referenced files. Advance the remote ref conditionally after verification. Grant access only to collaborators who may read all that history, including earlier and unapproved data. Tags stay local.
 

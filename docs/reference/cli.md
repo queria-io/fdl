@@ -2,7 +2,7 @@
 title: CLI
 ---
 
-Run project commands in the directory containing [datapackage.json](/reference/project). Relative command arguments start there.
+Run dataset commands in the directory containing [datapackage.json](/reference/project). Manage a registry in its own repository.Relative paths start in the working directory.
 
 ## fdl --version
 
@@ -30,6 +30,8 @@ Both `fdl self` commands work outside a project. For Homebrew installations, use
 
 ## fdl init
 
+### Dataset
+
 `fdl init NAME` creates a directory named after the dataset. It fails if a file or directory with that name already exists.
 
 `fdl init` uses the current directory. If its name violates the [dataset naming rules](/reference/project), supply a name with `fdl init --name sales_data`. The `--name` option applies only when initializing the current directory.
@@ -45,6 +47,12 @@ With `"resources": []`, this is a working draft. Omit `$schema` until the first 
 ### Sample project
 
 `fdl init --example` creates [coffee_shop/](/getting-started) with four CSV tables, including the precomputed `data/sales.csv`, already registered. It uses bundled files and requires no network access. Run it without `NAME` or `--name`. An existing `coffee_shop` file or directory blocks creation.
+
+### Registry
+
+`fdl init NAME --registry URL`
+
+Create a private registry repository in `NAME` with an empty initial commit on `main`. Use the final HTTPS origin as `URL`.Generate the publisher ID on first publication and retain it across updates.
 
 ## fdl add
 
@@ -153,11 +161,34 @@ fdl config unset KEY
 
 Use `registry` or `@HANDLE:registry` as the key. The commands save a user setting, display the effective origin or remove the setting, respectively.
 
+## fdl branch
+
+`fdl branch NAME`
+
+Create a branch at the current commit and switch to it. Branch commands work in dataset and registry repositories. Start each name with a letter or digit and use only letters, digits, `_` and `-`.
+
+## fdl switch
+
+`fdl switch NAME`
+
+Switch to an existing branch.
+
+## fdl merge
+
+`fdl merge NAME`
+
+Merge the named branch into the current branch.
+
+- Datasets allow only fast-forward merges.
+- Registries compare changes against the common ancestor. Merge changes to different datasets automatically. If both branches changed the same dataset, accept identical results and stop on conflicting changes. Recompute listing digests after merging.
+
+Operators enforce branch protection and review. FDL does not grant approvals.
+
 ## fdl push
 
 `fdl push [REMOTE]`
 
-Sync the current commit and reachable history to a development [repository](/spec/storage). Manage source CSV and SQL files separately. Use a team-only destination because history can include unapproved data. Exclude uncommitted changes and local tags. Distribution files and registry entries stay unchanged.
+Push the current branch’s history to a private [repository](/spec/storage). Updates to the remote branch of the same name must fast-forward. Exclude uncommitted changes and local tags. Manage source CSV and SQL files separately. Deployment is a separate operation.
 
 `REMOTE` is a repository path or URL. The first successful `push` or `pull` records it if no default exists. Fail if neither a destination nor a default is available, or if histories diverge.
 
@@ -165,11 +196,15 @@ Sync the current commit and reachable history to a development [repository](/spe
 
 `fdl pull [REMOTE]`
 
-Fetch development history and fast-forward the local commit. Stop on unsaved changes or divergent histories. Use [fdl update](#fdl-update) for installed dependencies.
+Fast-forward the current branch from the same branch on the remote. Stop on unsaved changes or divergent histories. Use [fdl update](#fdl-update) for installed dependencies.
+
+`fdl pull [REMOTE] --branch NAME`
+
+To review a proposal on another machine, create or fast-forward the matching local branch and switch to it. Leave other branches unchanged.
 
 ## fdl publish
 
-Publish a tagged commit. Omit `--tag` only when the current commit has exactly one tag.
+Run in a dataset repository. Send only the tagged release and exclude development history. Omit `--tag` only when the current commit has exactly one tag.
 
 ### Publish to a registry
 
@@ -177,21 +212,16 @@ Publish a tagged commit. Omit `--tag` only when the current commit has exactly o
 
 The default destination is [queria.io](/integrations/queria). You can [select another registry](/reference/configuration). Publishing requires authorization for `HANDLE`. The dataset name must match `NAME`.
 
-File transfers depend on the service. After validation, the registry [lists the release in its catalog](/guides/registry). Identical retries succeed. You cannot overwrite an existing version.
+The service validates the release and commits its catalog entry and immutable release reference to the registry repository. Existing versions cannot be overwritten.Identical retries succeed.
 
-### Generate a static registry
+- If direct publication is allowed, update `main` only if its tip has not changed since validation.
+- If review is required, commit to a private proposal branch and return `pending` with the commit ID. The release appears in the [catalog](/guides/registry) only after integration into `main` and deployment.
 
-`fdl publish @HANDLE/NAME --registry URL --output DIR [--tag VERSION]`
+### Add to a local registry
 
-```sh
-fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
-```
+`fdl publish @HANDLE/NAME --tag VERSION --repository DIR`
 
-`--output` writes the release and [listing](/reference/registry-api) to a dedicated local directory. It requires the final HTTPS origin in `--registry` and uploads nothing.
-
-Start with an empty directory. For updates, restore the entire existing registry and allow only one writer at a time. FDL generates a permanent ID for each publisher on first use and retains it across updates.
-
-Deploy release files through CI or another tool, followed by the version listing at `HANDLE/NAME/datapackage.json`, any parent catalogs and the root last. Each addition or withdrawal requires updated digests all the way to the root.
+`DIR` is a registry working copy. Commit the catalog entry and immutable release reference on its current branch without pushing or deploying. This form excludes `--registry`.
 
 ### Distribute directly to storage
 
@@ -201,11 +231,19 @@ Include the dataset name in the [distribution prefix](/guides/share). This does 
 
 Write the version in `PREFIX/versions/VERSION/datapackage.json` and update `PREFIX/latest` last. Use `--no-latest` to backfill an older version. Reject conflicting content at an existing version. Leave permissions and registry entries unchanged.
 
+## fdl export --registry
+
+`fdl export --registry --output DIR`
+
+Run in trusted CI from the latest approved `main` of the registry repository. Write public releases and [listings](/reference/registry-api) to a dedicated empty directory. Exclude private history and proposals.
+
+Deploy separately. Publish release files first, then version listings, any parent catalogs and the root last. Each addition or withdrawal requires updated digests all the way to the root.
+
 ## fdl clone
 
 `fdl clone --repository REMOTE DIRECTORY`
 
-Fetch development history into a new directory and set `REMOTE` as the default for `push` and `pull`.
+Clone a dataset or registry repository into a new directory, check out `main` and set `REMOTE` as the default for `push` and `pull`.
 
 `fdl clone DESCRIPTOR DIRECTORY [--registry URL]`
 

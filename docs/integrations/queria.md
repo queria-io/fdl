@@ -14,7 +14,7 @@ fdl tag 1.0.1
 fdl publish @example/coffee_shop --tag 1.0.1
 ```
 
-The catalog now lists both versions. Projects pinned to `1.0.0` keep using it. In a project that installed the dataset as `cafe`, run the following to switch versions.
+After deployment, the catalog lists both versions. Projects pinned to `1.0.0` keep using it. In a project that installed the dataset as `cafe`, run the following to switch versions.
 
 ```sh
 fdl update cafe --from @example/coffee_shop@1.0.1

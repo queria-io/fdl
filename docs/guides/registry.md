@@ -12,7 +12,10 @@ Start with the [coffee shop project](/getting-started) tagged `1.0.0`. Check the
 fdl publish @example/coffee_shop --tag 1.0.0
 ```
 
-FDL stages the tagged release in registry storage. The registry checks `datapackage.json` and its files before listing the release. Development history stays separate. Retry with the same tag after a network error. Changes require a new version.
+FDL sends only the tagged release. The registry verifies its files and commits the listing and a pinned reference to the release in its own repository.
+
+- For direct publication, the service updates `main` only if its previous commit still matches the expected ID.
+- If review is required, the service returns `pending` and a commit ID for a private proposal branch. The operator handles review and branch protection. Wait until the change reaches `main` and the service deploys it before installing.
 
 ## Check from a separate project
 
@@ -35,16 +38,55 @@ For services that accept uploads, add `--registry https://registry.example.org` 
 
 ## Host a static registry
 
-Choose a dedicated directory and an HTTPS origin. Start with an empty directory. For updates, restore the entire published registry first. Run only one job at a time from restore through deployment, even when publishing different datasets.
+### Prepare the registry
+
+From the parent of `coffee_shop/`, create a private registry repository with an initial commit on `main` and an empty catalog. Create and switch to a branch for the proposal.
 
 ```sh
-fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
+fdl init registry --registry https://registry.example.org
+cd registry
+fdl branch coffee-1
 ```
 
-With `--output`, FDL writes the release files and catalog locally. It assigns a publisher ID on first use and preserves it on updates. No separate catalog project is needed.
+For a team registry, an administrator runs `fdl push REMOTE` before `fdl branch` to send the initial `main` to a private remote. Other team members get a working copy with `fdl clone --repository REMOTE registry`.
+
+### Propose a release
+
+From the dataset directory, target the registry working copy. Use `--repository` alone, without `--registry`.
+
+```sh
+cd ../coffee_shop
+fdl publish @example/coffee_shop --tag 1.0.0 --repository ../registry
+```
+
+This commits the proposal to `coffee-1` locally. Nothing is deployed. Use the operator’s review process to check the proposed commit, including its files and license. FDL has no approval command.
+
+To review on another machine, run `fdl push` on `coffee-1` in the registry repository with a private team remote configured. In a working copy with the same remote, the reviewer runs `fdl pull --branch coffee-1` to fetch and switch to the proposal without changing `main`.
+
+### Merge after approval
+
+In the registry working copy, confirm the approved branch tip and merge into the latest `main`.
+
+```sh
+cd ../registry
+fdl switch main
+fdl merge coffee-1
+```
+
+With a team remote, run `fdl pull` immediately after `fdl switch main` to get the latest changes.
+
+A three-way merge combines changes to different datasets and recalculates catalog hashes. If both branches changed the same dataset, the changes must be identical or the merge stops.
+
+### Deploy the catalog
+
+If using a team remote, run `fdl push` on `main` after merging. Run this in trusted CI on the latest approved `main`. Use a dedicated empty output directory.
+
+```sh
+fdl export --registry --output ../public
+```
 
 ```text
-registry/
+public/
 ├── datapackage.json              # Datasets
 └── example/coffee_shop/
     ├── datapackage.json          # Versions
@@ -53,7 +95,7 @@ registry/
         └── tables/
 ```
 
-1. Deploy `../registry/` with your hosting tool or CI job. Upload release files, then the version list, then any parent catalogs, updating the root `datapackage.json` last. When adding or withdrawing a version, update each reference’s `hash` all the way to the root.
+1. Deploy only `../public/` with your hosting tool or CI job. Upload release files, then the version list, then any parent catalogs, updating the root `datapackage.json` last. When adding or withdrawing a version, update each reference’s `hash` all the way to the root.
 2. Open `https://registry.example.org/example/coffee_shop/datapackage.json`. Check that `path` for `1.0.0` points to `versions/1.0.0/datapackage.json`.
 3. From a separate project, run the following command.
 

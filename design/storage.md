@@ -8,8 +8,20 @@ A Repository stores private commits and references. Distribution exposes selecte
 
 A repository clone sets the default remote. If unset, remember the first explicit remote after a successful push or pull. Require an explicit destination until then. Tags stay local. Source files are managed separately.
 
-- `fdl push [REMOTE]` pins the current commit, transfers missing ancestors and referenced objects, then advances the private remote reference conditionally. Never upload the live DuckLake catalog, credentials or uncommitted edits. Reject divergence. A review must identify a specific commit.
-- `fdl clone --repository REMOTE DIRECTORY` initializes a working copy from verified history. `fdl pull [REMOTE]` requires a clean workspace and a fast-forward. Validate before switching local state. A consumer's `fdl clone DESCRIPTOR DIRECTORY` installs a release in a new project without granting access to development history.
+- `fdl push [REMOTE]` pins the current commit, transfers missing ancestors and referenced objects, then advances the matching private remote branch conditionally. Never upload the live DuckLake catalog, credentials or uncommitted edits. Reject divergence. A review must identify a specific commit.
+- `fdl clone --repository REMOTE DIRECTORY` checks out `main` from verified history. `fdl pull [REMOTE]` requires a clean workspace and a fast-forward. Validate before switching local state. A consumer's `fdl clone DESCRIPTOR DIRECTORY` installs a release in a new project without granting access to development history.
+
+## Branches
+
+In both dataset and [registry](federation.md) repositories, `fdl branch NAME` creates a branch at the current commit and switches to it. `fdl switch NAME` selects an existing branch. Refuse switching or merging with uncommitted edits. By default push and pull synchronize only the current branch with its remote namesake. Create new references only if absent and fast-forward existing references only.
+
+Branch names match `^[A-Za-z0-9][A-Za-z0-9_-]*$`. On another machine, `fdl pull [REMOTE] --branch NAME` verifies the requested remote branch, creates or fast-forwards its local namesake and switches to it. Leave all other branch references intact. With uncommitted edits or divergence, refuse without moving any reference or switching branches.
+
+`fdl merge NAME` merges the named branch into the current branch. Fast-forward where possible and do nothing if already integrated. For divergent histories:
+
+- Refuse a dataset merge.
+- For registries compare the common ancestor and both tips per dataset. Accept one-sided changes. If both sides changed a dataset, require identical listing metadata and pinned references. Even distinct new versions of the same dataset conflict.
+- Revalidate publisher identities and destinations. Regenerate listings and hashes from merged records instead of merging generated JSON. After validation conditionally advance the current reference to a two-parent commit. Stop on conflicts or concurrent updates without overwriting existing references.
 
 ## Direct distribution
 
@@ -35,3 +47,8 @@ Protect references from both namespaces during writes, reads, compaction and cle
 | S04 | Share an unchanged file, then compact the repository. | The retained release still reads identical rows. |
 | S05 | Publish a projection with deleted rows and inspect raw files. | No excluded values or private references are retrievable. |
 | S06 | Publish locally with no remote and backfill with `--no-latest`. | The historical version resolves directly and the pointer stays unchanged. |
+| S07 | Create and push a branch, then clone the repository elsewhere. | Clone selects main. Pushing the proposal leaves main unchanged. |
+| S08 | Merge divergent dataset history. | Reject without moving either branch. |
+| S09 | Merge changes to distinct datasets in a registry. | Both survive with valid hashes up to the root. |
+| S10 | Change the same dataset on both sides. | Identical changes merge. Different changes leave references intact. |
+| S11 | Pull a named proposal on a second machine. | Switch to the local namesake without moving main. Invalid names and divergent histories leave checkout unchanged. |

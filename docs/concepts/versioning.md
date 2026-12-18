@@ -6,6 +6,14 @@ A commit saves a dataset under an ID. Changing data, descriptions, profiles or i
 
 A tag names a commit with a version. A release is a distribution copy of a tagged commit. Storage permissions control access.
 
+## Work on a branch
+
+`fdl branch update-facilities` creates a branch at the current commit and switches to it. Return with `fdl switch main` and integrate changes with `fdl merge update-facilities`.
+
+FDL stops if dataset histories diverge. It cannot reconcile independent row edits. A [registry repository](/concepts/registries) can merge changes to different datasets by comparing their listings.
+
+A dataset tag selects the contents of a release. The registry’s `main` branch determines which releases to distribute.
+
 ## Distribute a reviewed commit
 
 An editor builds a municipal facilities directory and sends the printed commit ID to the reviewer. Assume the ID is `a1b2c3`.

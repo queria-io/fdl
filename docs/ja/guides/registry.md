@@ -12,7 +12,10 @@ title: レジストリに公開する
 fdl publish @example/coffee_shop --tag 1.0.0
 ```
 
-FDL はタグが指すリリースをレジストリの保存先に転送します。レジストリは `datapackage.json` と参照先のファイルを検証してから掲載します。開発履歴は送りません。通信が途切れたら同じタグで再試行できます。内容を変更するときは新しいバージョンを付けます。
+FDL はタグを付けたリリースだけを送ります。レジストリはファイルを検証し、掲載情報とリリースへの固定参照を専用のリポジトリにコミットします。
+
+- 直接公開する場合、サービスは `main` の先頭が想定したコミットのままなら更新します。
+- レビューが必要な場合、サービスは非公開の提案ブランチに記録し、`pending` とコミット ID を返します。レビューとブランチの保護は運営者が管理します。`main` に反映されて配信が済んでからインストールしてください。
 
 ## 別のプロジェクトから確認する
 
@@ -35,16 +38,55 @@ SELECT product, revenue FROM cafe.main.sales ORDER BY revenue DESC;
 
 ## 静的サイトでレジストリを運営する
 
-レジストリ専用のディレクトリと HTTPS の配信先を用意します。初回は空のディレクトリを使います。更新時は、公開中のレジストリ全体を復元してから実行してください。複数のデータセットを扱う場合も、復元から配信まで一度に一つのジョブで処理します。
+### レジストリを用意する
+
+`coffee_shop/` の親ディレクトリで、レジストリ専用の非公開リポジトリを作ります。`main` の初期コミットには空のカタログがあります。続けて提案用のブランチを作り、切り替えます。
 
 ```sh
-fdl publish @example/coffee_shop --tag 1.0.0 --registry https://registry.example.org --output ../registry
+fdl init registry --registry https://registry.example.org
+cd registry
+fdl branch coffee-1
 ```
 
-`--output` を付けると、FDL は配布ファイルとカタログを手元に生成します。初回に自動で割り当てた公開者 ID は、更新後も引き継ぎます。カタログ用のプロジェクトは不要です。
+チームで運営する場合は、`fdl branch` の前に管理者が `fdl push REMOTE` で初期の `main` を非公開の共有先に送ります。ほかの担当者は `fdl clone --repository REMOTE registry` で作業コピーを取得します。
+
+### 公開を提案する
+
+データセット側でレジストリの作業コピーを指定します。`--repository` と `--registry` は併用できません。
+
+```sh
+cd ../coffee_shop
+fdl publish @example/coffee_shop --tag 1.0.0 --repository ../registry
+```
+
+`coffee-1` に手元でコミットした段階では、まだ配信されません。運営者の手順に沿って、提案されたコミットのファイルとライセンスを確認します。FDL に承認コマンドはありません。
+
+別の端末でレビューする場合は、レジストリ側の `coffee-1` で `fdl push` を実行し、チーム専用のリモートに提案を送ります。レビュー担当者は同じリモートを設定した作業コピーで `fdl pull --branch coffee-1` を実行します。`main` を変更せずに提案ブランチを取得して切り替えます。
+
+### 承認後に統合する
+
+レジストリ側で提案ブランチの先頭が承認済みのコミットと一致することを確認し、最新の `main` に統合します。
+
+```sh
+cd ../registry
+fdl switch main
+fdl merge coffee-1
+```
+
+共有先がある場合は、`fdl switch main` の直後に `fdl pull` で最新の変更を取り込みます。
+
+レジストリのマージでは共通の祖先と両ブランチを比較します。別々のデータセットへの変更は自動で統合し、カタログのハッシュを再計算します。同じデータセットを両方で変更した場合、内容が一致しなければ停止します。
+
+### カタログを配信する
+
+チームのリモートを使う場合は、統合後に `main` で `fdl push` を実行します。信頼できる CI で、承認済みの最新の `main` から配信用ファイルを生成します。出力専用の空ディレクトリを指定してください。
+
+```sh
+fdl export --registry --output ../public
+```
 
 ```text
-registry/
+public/
 ├── datapackage.json              # データセット一覧
 └── example/coffee_shop/
     ├── datapackage.json          # バージョン一覧
@@ -53,7 +95,7 @@ registry/
         └── tables/
 ```
 
-1. CI などで `../registry/` の中身を配信します。リリースのファイル、バージョン一覧、親のカタログの順に配置し、ルートの `datapackage.json` を最後に更新します。バージョンの追加や公開停止でも、変更した一覧からルートまで参照先の `hash` を更新します。
+1. `../public/` の中身だけを配信します。リリースのファイル、バージョン一覧、親のカタログの順に配置し、ルートの `datapackage.json` を最後に更新します。バージョンの追加や公開停止でも、変更した一覧からルートまで参照先の `hash` を更新します。
 2. `https://registry.example.org/example/coffee_shop/datapackage.json` を開きます。`1.0.0` の `path` が `versions/1.0.0/datapackage.json` を指すことを確認します。
 3. 別のプロジェクトで次のコマンドを実行します。
 

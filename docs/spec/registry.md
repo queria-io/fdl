@@ -60,6 +60,15 @@ Fetch `GET /HANDLE/NAME/datapackage.json` directly without requesting the root. 
 
 Only unversioned [DuckDB attachments](/integrations/duckdb) use the default. Resolve it once at attach time. Require an explicit version if there is no unique active default.
 
+## Registry history and visibility
+
+Each registry has an independent FDL repository. A commit records listing state per dataset and immutable references to verified releases. One repository covers the full catalog hierarchy. Exclude dataset development history.
+
+1. Operators decide whether to allow direct updates to remote `main` or require review. The service or CI checks permissions and the commit under review. FDL leaves the review process to the operator.
+2. Keep pending branches and all staged files private, including direct file URLs. Search, name resolution and harvesting use only the deployed state of `main`.
+3. For divergent histories compare each dataset’s listing on both branches with the common ancestor. Accept one-sided changes and identical edits. Stop on conflicting edits to the same dataset. Regenerate JSON from the merged state.
+4. Advance `main` only if its observed head still matches. Otherwise repeat integration and policy checks against the new head. Deployment jobs must never overwrite a newer deployment with an older commit.
+
 ## Updating the listing
 
 The CLI and deployment job maintain a [static registry](/guides/registry). Hosted services manage their own writes. No common write API is required. Check publishing rights and verify readers can access the descriptor, Iceberg metadata, data files and deletes before switching the version list. On additions, withdrawals and default changes, record the new list hash in its parent. Propagate hashes from child to parent and replace the root last. Keep unapproved files out of public storage.
