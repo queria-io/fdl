@@ -4,7 +4,7 @@ sidebar:
   label: Architecture
 ---
 
-Publishers group related tables into a [dataset](/concepts/datasets). Each project chooses which version to use and runs SQL locally.
+FDL groups related tables into a [dataset](/concepts/datasets) that you can share as a read-only database. Readers choose a version for each project and run SQL locally with the original table names and column types.
 
 ## Publishing and updating a dataset
 
@@ -33,3 +33,9 @@ In `population.main.population`, the first `population` is the project’s local
 | `datapackage.json` | Table names and the location of each table’s Iceberg metadata. | [Data Package 2.0](https://datapackage.org/standard/data-package/) |
 | Iceberg metadata | References to the data files and deletion information for this version. | [Apache Iceberg](https://iceberg.apache.org/spec/) |
 | Parquet files | Values such as district names and population counts, stored by column. | [Apache Parquet](https://parquet.apache.org/docs/overview/) |
+
+## Static databases
+
+The city serves files. Readers run SQL on their own devices to group the same population figures by district or age. The city has no query server to maintain.
+
+This pattern of serving files and running queries on the reader’s device is called a static database. See [staticdatabase.org](https://staticdatabase.org/) for details and examples beyond FDL.

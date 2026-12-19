@@ -2,27 +2,57 @@
 title: Internal data catalog
 ---
 
-A finance team publishes monthly sales totals. Each reporting team chooses when to adopt a correction without changing the figures in an earlier report.
+Finance lists monthly sales in the company catalog. Reporting teams can check the period and currency, then choose which version to use in each report.
 
-## Pin the reporting period
+## Connect to the internal registry
 
-1. Restrict access to the descriptor, tables and statistics on the internal host. Check that a user without access cannot fetch a data file directly.
-2. Configure the [internal registry](/reference/configuration) for the finance team before using its dataset name. The finance team runs `fdl publish finance/sales --tag 1.0.0` and checks the listing in the internal catalog after deployment.
-3. Install the selected release in the reporting project and commit [the lockfile](/spec/lock) with the report SQL.
+This example assumes an internal [registry](/concepts/registries) that accepts `fdl publish`. Administrators restrict access to the catalog, descriptors, tables, statistics and other files. Check that unauthorized users cannot download files directly by URL.
+
+Both the finance team and report authors [configure the registry](/reference/configuration) for the finance team's handle, `finance`, on their own machines. Substitute your internal URL and follow your organization's sign-in procedure.
 
 ```sh
-fdl install finance/sales@1.0.0 --as sales
+fdl config set finance:registry https://internal.example.org
+fdl config get finance:registry
+```
+
+Check that the printed URL points to the internal registry. This setting leaves other handles unchanged.
+
+## Publish monthly sales
+
+Finance records one row per month in `main.monthly`, with sales in the `revenue` column. Document the reporting period and currency in the [table and column descriptions](/guides/metadata), then run these commands in the sales project.
+
+```sh
+fdl build
+fdl tag 1.0.0
+fdl publish finance/sales --tag 1.0.0
+```
+
+If the registry returns `pending`, the release [awaits review](/guides/registry). Once approved, merged into `main` and deployed, version `1.0.0` appears under `finance/sales` in the [internal catalog](/concepts/catalogs).
+
+## Pin a version for a report
+
+Open `finance/sales` in the catalog and check the version and table description. In the report directory, specify the version to use.
+
+```sh
+fdl install finance/sales@1.0.0
 fdl preview
 ```
 
-Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
+Open the printed URL and run this query in the SQL editor to total sales for the reporting period.
 
 ```sql
-SELECT sum(revenue) FROM sales.main.monthly;
+SELECT sum(revenue) AS total_revenue FROM sales.main.monthly;
 ```
+
+Stop the preview with Ctrl+C in the terminal. Commit [datapackage.lock](/spec/lock) alongside the SQL. To let others reproduce the total on another machine, finance keeps version `1.0.0` available. Each reader still needs access to the files.
 
 ## Review a correction
 
-Reproduce the original total from a second authorized workstation. Then [update the dependency](/guides/dependencies) in a separate copy of the report. Restart `fdl preview`, repeat the query and review the change in totals alongside the lockfile diff.
+When finance publishes a correction as `1.0.1`, `fdl update` skips the dependency pinned to `1.0.0`. To check the impact, [switch versions with `--from`](/guides/dependencies) in a copy of the report.
 
-A lockfile identifies the release. Each reader still needs access to its files.
+```sh
+fdl update sales --from finance/sales@1.0.1
+fdl preview
+```
+
+Run the same SQL and compare the total with the original report. If you adopt the correction, commit the updated `datapackage.lock` with the report.

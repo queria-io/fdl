@@ -4,48 +4,36 @@ sidebar:
   order: -3
 ---
 
-People using the same data often need different columns, filters and calculations. Publishers have to decide how much of that work to do before distributing the data.
+Why do people working with the same data keep doing the same preparation work?
 
-Files give readers the freedom to analyze data locally, but each reader has to import and prepare it. An API or a shared database can do more of that work for readers, but the publisher has to keep processing their requests.
+## It takes time to get data ready
 
-## What makes data distribution difficult?
+Before you can run your first calculation, you may need to read several file formats, standardize labels and remove duplicate records.
 
-### Files leave each reader to prepare the data
+What counts as a duplicate? How should you treat rows with missing values? Answering these questions can mean digging through source documents or contacting the people who collected the data.
 
-Publishing a CSV can be as simple as putting it on a website. To combine several files, each reader has to align column types and identify the keys to join on. When files change on different schedules, readers also need to work out which versions belong together.
+## Prepared data rarely travels with the results
 
-Publishers can save readers time by offering several formats and precomputed summaries. Each correction to the source data then requires the publisher to regenerate and check every affected file.
+A report often includes a chart and a link to the source. The table behind the chart tends to stay on the analyst’s computer.
 
-### APIs limit what readers can request
+![Three people independently import, clean and check the same source data for analysis, app development and visualization.](/preparation.svg)
 
-A search API works well for retrieving a few matching records. If it doesn’t support a particular calculation, readers need the underlying records to run it locally. A limit on results per request can mean many round trips.
+Anyone who wants to explore a different question has to follow the link and prepare the data all over again. So does anyone building an app.
 
-If the API doesn’t expose the records they need, readers have to ask the publisher to extend it.
+## Sharing data is hard
 
-### Direct database access puts the workload on the publisher
+Why not share the prepared tables? Even when the tables are ready, it takes work to let someone else query them freely in their own environment.
 
-Readers can join tables and run their own calculations in SQL. Those queries run on the publisher’s database, where several large queries can slow down other readers.
+| Method | Work for the provider | Work for the recipient |
+| --- | --- | --- |
+| Files | Choose a format and export each update | Import files and specify column types |
+| API | Decide which fields and filters to support and run the service | Write code to retrieve data from each API |
+| Database connection | Manage permissions and server load | Set up a connection and request access |
 
-The publisher has to manage access and provision enough capacity to handle demand.
+## It can be hard to tell which data you used
 
-## FDL distributes tables so readers can query them locally
+Once someone corrects the data, repeating the same calculation can give a different result from the one in a report.
 
-Publishers [prepare the data](/guides/scripts) before distribution, handling common tasks such as aligning column types and removing duplicates. They group related tables and column descriptions into a [dataset](/concepts/datasets) and publish a version.
+If the source link now points to updated data and the original is gone, you can’t tell which corrections affected the result. This can happen even when you revisit your own report.
 
-Readers open the tables in a browser or [DuckDB](/integrations/duckdb) and run SQL on their own devices. They can [join tables across datasets](/guides/join) or select the rows and columns they need and [export the results as CSV or JSON](/reference/storage).
-
-This is how a [static database](/concepts/static-database) works. Publishers pay to build, store and serve files without having to run a server for readers’ SQL queries.
-
-## When to use FDL
-
-FDL works well when you publish data on a schedule and many readers want to search or aggregate it in different ways.
-
-- [Open data](/use-cases/open-data) can serve people browsing online and people querying the same tables in analysis tools.
-- [Static sites](/use-cases/search) can serve data alongside the site and let visitors filter it in the browser.
-- [Teams sharing data](/use-cases/internal-catalog) can reproduce an analysis after an update by selecting a [previous version](/guides/dependencies) that the publisher has retained.
-
-## When to use another approach
-
-- If concurrent writers need to see updates immediately, use a transactional database.
-- If readers have different row permissions, separate the data before distribution or enforce access through an API or database. Browser filters cannot restrict access to rows already delivered.
-- If a query exceeds the reader’s bandwidth or memory budget, aggregate the data before publishing or run the query on a server.
+We built FDL so people could share the data they prepared exactly as they used it.

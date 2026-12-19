@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 374" width="640" height="374" role="img" aria-labelledby="title">
+  <title id="title">データセットを組み合わせて再利用する</title>
+  <style>
+    text { text-anchor: middle; font: 600 18px system-ui, sans-serif; fill: #edf4ff }
+    .source { fill: #253852 }
+    .work { fill: #412e24; stroke: #ed9a56 }
+    .data { fill: #103e51; stroke: #52caef }
+    .use { fill: #1b2a40 }
+    .arrow { fill: none; stroke: #8da9c9; stroke-width: 2; marker-end: url(#tip) }
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 8 4 0 8Z" fill="#8da9c9"/>
+    </marker>
+  </defs>
+  <rect width="640" height="374" rx="16" fill="#101824"/>
+  <rect x="22" y="20" width="184" height="46" rx="9" class="data"/>
+  <text x="114" y="49">データセット A</text>
+  <rect x="228" y="20" width="184" height="46" rx="9" class="data"/>
+  <text x="320" y="49">データセット B</text>
+  <rect x="434" y="20" width="184" height="46" rx="9" class="data"/>
+  <text x="526" y="49">データセット C</text>
+  <path class="arrow" d="M114 66V86H217V104"/>
+  <path class="arrow" d="M320 66V86H217V104"/>
+  <rect x="125" y="108" width="184" height="46" rx="9" class="data"/>
+  <text x="217" y="137">データセット D</text>
+  <path class="arrow" d="M217 154V176H320V202"/>
+  <path class="arrow" d="M526 66V176H320V202"/>
+  <rect x="228" y="206" width="184" height="46" rx="9" class="data"/>
+  <text x="320" y="235">データセット E</text>
+  <path class="arrow" d="M320 252V276H217V304"/>
+  <path class="arrow" d="M320 252V276H423V304"/>
+  <rect x="125" y="308" width="184" height="46" rx="9" class="use"/>
+  <text x="217" y="337">分析</text>
+  <rect x="331" y="308" width="184" height="46" rx="9" class="use"/>
+  <text x="423" y="337">アプリ</text>
+</svg>

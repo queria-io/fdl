@@ -1,6 +1,6 @@
-# FDL · Frozen Data Lake
+# ❄️ FDL — Frozen Data Lake
 
-FDL turns data files into a static database. Give each table a name, build and tag a dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Both projects work offline with local files.
+FDL turns data files into a static database. Give each table a name, build and tag a dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Offline use requires local access to all referenced files.
 
 [Getting started](docs/getting-started.mdx) · [日本語ドキュメント](docs/ja/index.md)
 
@@ -65,23 +65,23 @@ fdl tag 1.0.0
 fdl publish ../releases/inventory --tag 1.0.0
 ```
 
-For large datasets, [write data directly to remote storage](docs/reference/storage.md) and keep working state in `.fdl/`.
+To distribute a release over HTTPS, follow the [storage publication guide](docs/guides/share.md).
 
-To share development history with collaborators, use `fdl push` and `fdl pull` against a private [repository](docs/spec/storage.md). You can publish directly from a local commit without a remote repository. Publication does not register a dataset.
+To share development history with collaborators, use `fdl push` and `fdl pull` against a private [repository](docs/spec/storage.md). You can publish directly from a local commit without a remote repository. Publishing to a storage path leaves the registry unchanged.
 
 ## Share a browser viewer
 
-Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
+Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site --tag 1.0.0`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
 
-You can also [host a single dataset on a static site](docs/guides/site.md). This does not publish it to a registry.
+To support `fdl install` from the site, [export with `--base-url`](docs/guides/site.md) using the final HTTPS URL.
 
 ## Use a dataset
 
-Leave the inventory directory and create a report that depends on the inventory.
+From the inventory directory, create a report project and install the release.
 
 ```sh
 cd ..
-fdl init report
+mkdir report
 cd report
 fdl install ../releases/inventory/versions/1.0.0/datapackage.json --as warehouse
 fdl preview

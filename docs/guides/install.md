@@ -2,44 +2,67 @@
 title: Get a dataset
 ---
 
-`fdl install` adds a dataset to the current directory. You can skip `fdl init`.
-
-## Choose a source
-
-In `example/coffee_shop`, `example` is the publisher handle and `coffee_shop` is the dataset name.
+In your project directory, get the coffee shop dataset from [queria.io](/integrations/queria) and open DuckDB UI. You can skip `fdl init` and `fdl build`.
 
 ```sh
 fdl install example/coffee_shop
+fdl duckdb --ui
 ```
 
-For a local file, start a relative path with `./` or `../`, as in `./example/coffee_shop/datapackage.json`.
+`example` is the publisher handle and `coffee_shop` is the dataset name. In SQL, omit the handle and use `dataset.schema.table`.
+
+```sql
+SELECT * FROM coffee_shop.main.sales;
+```
+
+`fdl install` records the selected version and source in [datapackage.lock](/spec/lock) in the current directory. You keep that version until you [update the dependency](/guides/dependencies).
+
+Press Ctrl+C in the terminal to stop DuckDB UI before running the next commands.
 
 ## Choose a version
 
-Append `@VERSION` to the dataset name to get a specific version from [queria.io](/integrations/queria).
+If you omit the version, the first install selects the publisher’s default. If there is no default or you need a particular release, append a version such as `@1.0.0`.
 
-```sh
-fdl install example/coffee_shop@1.0.0
-```
-
-If you omit the version, the first install selects the publisher’s default. You can also pass an HTTPS URL or local path to a release’s `datapackage.json`.
-
-## Choose an alias
-
-Use `--as` to distinguish datasets with the same name. Try this example in a separate empty directory.
+Add version `1.0.0` in the same directory. Since `coffee_shop` is already in use, give this installation a SQL alias with `--as`.
 
 ```sh
 fdl install example/coffee_shop@1.0.0 --as cafe
 fdl duckdb --ui
 ```
 
-Use the alias in place of the dataset name in your query.
-
 ```sql
-SELECT * FROM cafe.main.sales
+SELECT * FROM cafe.main.sales;
 ```
 
-FDL records the selected version and source in [datapackage.lock](/spec/lock). You keep that version until you [update the dependency](/guides/dependencies).
+Running `fdl update` updates `coffee_shop` to the current default. The alias `cafe` stays at `1.0.0`.
+
+## Choose a source
+
+To try an alternative source, run one of the following examples in a separate empty directory.
+
+### Another registry
+
+Pass the [registry URL](/reference/configuration) with `--registry`. Replace the URL and dataset identifier with your own.
+
+```sh
+fdl install city/population --registry https://registry.example.org
+```
+
+### HTTPS URL or local path
+
+Point directly to a release’s `datapackage.json` to bypass the registry.
+
+```sh
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
+```
+
+For a local release, use an absolute path or a relative path starting with `./` or `../`.
+
+```sh
+fdl install ../releases/coffee_shop/versions/1.0.0/datapackage.json
+```
+
+URLs and paths also pin the release. Use [`fdl update` with `--from`](/guides/dependencies) to switch versions.
 
 ## When dataset names collide
 
@@ -83,7 +106,7 @@ fdl install tokyo/population@2.0.0 --as population_v2
 fdl duckdb --ui
 ```
 
-If the columns have the same order and types in both versions, run this query to see rows that appear only in the newer version.
+If the columns have the same order and types in both versions, run this query to see new rows and the updated values of changed rows.
 
 ```sql
 SELECT * FROM population_v2.main.population

@@ -2,61 +2,63 @@
 title: Publish a dataset
 ---
 
-Start in `coffee_shop/` after [building the dataset](/guides/create). You can publish on your own site or [store the data directly on queria.io](#store-the-data-directly-on-queriaio).
+Publish the [dataset you built](/guides/create) on your own site or [directly on queria.io](#publish-directly-on-queriaio). Run the publishing commands in `coffee_shop/`.
 
-## Choose a version to share
+## Choose a version
 
-[Tag the commit](/concepts/versioning) you reviewed.
+Check that you can share all four tables and any attachments under their licenses. [Tag the commit](/concepts/versioning) you reviewed.
 
 ```sh
 fdl tag 1.0.0
 ```
 
-Before publishing, check that the license and permissions allow you to share all four tables and any attachments.
+You can now refer to the current commit as `1.0.0`. The data is still local.
 
 ## Publish on your own site
 
-Share the catalog and data together so anyone with the URL can browse the tables and run SQL. You don't need a queria.io account.
+Create a [static site](/guides/site) where readers can browse the tables. To let readers use `fdl install` from another project, set `--base-url` to the HTTPS URL where you’ll host the site. Replace the example URL and keep the trailing slash.
 
 ```sh
-fdl export --site --tag 1.0.0
+fdl export --site --tag 1.0.0 --base-url https://data.example.org/coffee_shop/1.0.0/
 ```
 
-This creates `site/` locally. Deploy only its contents to a static host such as [GitHub Pages](/integrations/github-pages) or to object storage that serves files over HTTPS.
+This creates `site/` locally. Deploy only its contents to the specified URL using a host such as [GitHub Pages](/integrations/github-pages). If you move the site, export it again with the new URL.
 
-For example, if you deploy to `https://data.example.org/coffee_shop/1.0.0/`, open that URL with the preview stopped and check that all four tables appear. Share the URL with your readers.
+Open the published page and check that all four tables appear. Share the page URL with readers who want to browse the data.
 
-To share just the data, [host the release](/guides/share) on [Amazon S3](/integrations/amazon-s3) or [Cloudflare R2](/integrations/cloudflare-r2).
+### Install from another project
 
-### Use the release in another project
-
-Give readers who use DuckDB locally the URL of `datapackage.json`. Replace the example URL with your own and run these commands in an empty directory.
+Give readers who want to analyze the data locally the URL of `dataset/datapackage.json` on your site. To try it, replace the example URL and run these commands in an empty directory.
 
 ```sh
 fdl install https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json
 fdl duckdb --ui
 ```
 
-Run the following query. You should see Latte followed by Espresso.
+Run this query in DuckDB UI to check the sales data.
 
 ```sql
-SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-## List your dataset on queria.io (optional)
+### List your site’s dataset on queria.io (optional)
 
-A listing on [queria.io](/integrations/queria) lets readers find the dataset in the catalog and run `fdl install example/coffee_shop`. Choose one option based on where you want to store the data.
+Select your publisher on [queria.io](/integrations/queria) and register the fixed URL of `dataset/datapackage.json` above. Your site continues to serve the data. Keep the registered files unchanged and register each new version at a separate URL.
 
-### Keep the data on your site
+## Share only the data
 
-Select your publisher on queria.io and register the `datapackage.json` URL from the previous step. Your site continues to serve the data. Keep the files for the registered version available and unchanged.
+If you don’t need a browser interface, use `fdl publish` to [send the release to storage](/guides/share). Publishing to [Amazon S3](/integrations/amazon-s3) or [Cloudflare R2](/integrations/cloudflare-r2) doesn’t add the dataset to a registry catalog.
 
-### Store the data directly on queria.io
+## Publish directly on queria.io
 
-To skip hosting your own site, go straight from tagging the release to this step. Authenticate with an account that can publish. In `coffee_shop/`, replace `example` with your publisher handle and run:
+If you want queria.io to store the data, you can publish immediately after tagging. You don’t need your own site.
+
+Check that your [configured registry](/reference/configuration) is `queria.io` and authenticate with an account that can publish. In `coffee_shop/`, replace `example` with your publisher handle and run the command below.
 
 ```sh
 fdl publish example/coffee_shop --tag 1.0.0
 ```
 
-queria.io stores the data and lists the dataset in its catalog. If you receive `pending`, wait for [review and deployment](/guides/registry).
+`fdl publish` sends the data and descriptions for the selected version. Your development history stays local. If you receive `pending` and a commit ID, the dataset appears in the catalog after [review and deployment](/guides/registry).
+
+Once listed, others can install the same version with `fdl install example/coffee_shop@1.0.0`.

@@ -2,11 +2,15 @@
 title: dbt
 ---
 
-Build an existing dbt model and export its result to Parquet. FDL runs the command in [`fdl:scripts`](/guides/scripts) and reads the file listed in `resources`.
+Export the results of an existing dbt model to Parquet and package them with FDL. Readers can use the results without running dbt.
 
-This example uses dbt Core, dbt-duckdb and the DuckDB Python package. Configure dbt to build `main.town_counts` in `warehouse.duckdb` at the project root, with a text postal code and an integer town count.
+## Check your dbt environment
 
-## Export the model result
+This example uses dbt Core, dbt-duckdb and the Python `duckdb` package. Make sure you can run `dbt` and `python3` from the directory containing `dbt_project.yml`.
+
+Configure dbt to use `warehouse.duckdb` at the project root. The `town_counts` model creates `main.town_counts` with the same columns as the [town count example](/guides/scripts), a text postal code (`postal_code`) and an integer count (`towns`).
+
+## Export the model result to Parquet
 
 Save `build_dbt.py` next to `dbt_project.yml`.
 
@@ -23,14 +27,16 @@ with duckdb.connect("warehouse.duckdb", read_only=True) as db:
     """)
 ```
 
-Create `datapackage.json` in the same directory.
+## Register the script and its output
+
+Create `datapackage.json` in the same directory. Set `build` in [`fdl:scripts`](/reference/project#fdlscripts) to the command and `path` in `resources` to the file the script generates.
 
 ```json
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "town_counts",
   "fdl:scripts": {
-    "build": "python build_dbt.py"
+    "build": "python3 build_dbt.py"
   },
   "resources": [
     {
@@ -40,14 +46,8 @@ Create `datapackage.json` in the same directory.
       "path": "town_counts.parquet",
       "schema": {
         "fields": [
-          {
-            "name": "postal_code",
-            "type": "string"
-          },
-          {
-            "name": "towns",
-            "type": "integer"
-          }
+          {"name": "postal_code", "type": "string"},
+          {"name": "towns", "type": "integer"}
         ]
       }
     }
@@ -55,9 +55,33 @@ Create `datapackage.json` in the same directory.
 }
 ```
 
+## Build and check the result
+
 ```sh
 fdl build
 fdl preview
 ```
 
-If dbt fails, the script stops before exporting and FDL keeps the previous commit. Keep dbt settings and credentials out of the release.
+`fdl build` runs `build_dbt.py` once. The script runs `dbt build` and exports the results to Parquet on success. FDL imports that file, checks column names and types, and commits the dataset.
+
+If dbt fails, the script stops before export. Even if an older Parquet file remains, `fdl build` skips the import and preserves the previous commit.
+
+Open the URL printed by `fdl preview` and run this query in the SQL editor.
+
+```sql
+SELECT postal_code, towns
+FROM main.town_counts
+ORDER BY postal_code;
+```
+
+Press Ctrl+C in the terminal to stop the preview.
+
+## Inspect Parquet before committing
+
+Use these steps in place of `fdl build`.
+
+1. Run `fdl run build` to execute only the script. If it succeeds, inspect `town_counts.parquet`.
+2. Run `fdl test` to validate the file’s column names and types. This skips dbt tests.
+3. Run `fdl commit` to import, validate and save the file you inspected.
+
+Running `fdl build` here would run dbt again.

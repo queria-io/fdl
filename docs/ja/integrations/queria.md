@@ -2,17 +2,40 @@
 title: queria.io
 ---
 
-公式 CLI の既定のレジストリは queria.io です。[タグを付けて公開](/ja/guides/registry)すると、queria.io がデータを保存し、公開者のカタログに掲載します。事前に[接続先の設定](/ja/reference/configuration)を確認してください。
+queria.io は FDL の既定の[レジストリ](/ja/concepts/registries)です。カタログで見つけたデータセットを、公開者名とデータセット名で取得できます。
 
-## 自分のサイトで公開したデータセットを登録する
+## データセットを取得する
 
-queria.io で公開者を選び、[公開済みのリリース](/ja/guides/share)の `datapackage.json` を指す固定 HTTPS URL を登録します。サイトのトップページや `latest` は指定できません。
+[Getting Started](/ja/getting-started) のサンプルを使います。空のディレクトリで実行してください。
 
-queria.io はリリースを検証し、URL とハッシュを記録します。データは元のサイトから配信します。新しいバージョンは別の URL で登録します。掲載の審査中も、元のサイトの公開範囲は変わりません。
+```sh
+fdl install example/coffee_shop
+fdl duckdb --ui
+```
 
-## 新しいバージョンを公開する
+`example` は公開者名、`coffee_shop` はデータセット名です。DuckDB UI では `coffee_shop.main.sales` で売上テーブルを参照できます。
 
-`example/coffee_shop@1.0.0` の公開後に `coffee_shop/` のデータを修正したとします。`example` は自分の公開者名に置き換えます。
+バージョンを省略すると、公開者が指定した既定の版を取得します。既定の版がない場合や、特定の版を使いたい場合は `example/coffee_shop@1.0.0` のように指定します。
+
+## queria.io にデータを預ける
+
+[データセットにタグを付けた](/ja/guides/publish)ら、公開権限のあるアカウントで認証します。以下の `example` は自分の公開者名に置き換えてください。
+
+`coffee_shop/` で[接続先](/ja/reference/configuration)を確認します。
+
+```sh
+fdl config get example:registry
+```
+
+`https://queria.io` と表示されたら、タグを指定して公開します。
+
+```sh
+fdl publish example/coffee_shop --tag 1.0.0
+```
+
+queria.io がリリースを保存し、カタログに掲載します。`pending` とコミット ID が返った場合は[レビュー待ち](/ja/guides/registry)です。承認後、配信が済むと利用者が取得できます。
+
+データを訂正したら、新しいバージョンを公開します。公開済みの `1.0.0` はそのまま残ります。
 
 ```sh
 fdl build
@@ -20,20 +43,42 @@ fdl tag 1.0.1
 fdl publish example/coffee_shop --tag 1.0.1
 ```
 
-組織がレビューを必須にしている場合、`fdl publish` は `pending` と提案のコミット ID を返します。queria.io で承認されるまで、利用者が取得できるのは `1.0.0` のままです。
+## 自分のサイトにデータを置いたまま登録する
 
-配信が済むと、カタログには両方のバージョンが載ります。`1.0.0` を使っているプロジェクトはそのままです。既定の名前でインストールしたプロジェクトでは、次のコマンドで切り替えます。
+公開先の HTTPS URL を `--base-url` に指定して[静的サイトを出力・配信](/ja/guides/site)した場合は、queria.io の画面で公開者を選び、バージョンごとの `datapackage.json` の固定 HTTPS URL を登録します。
+
+```text
+https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json
+```
+
+サイトのトップページや `latest` は指定できません。queria.io は公開者と配信元の管理権限を確認し、リリースを検証して URL とハッシュを記録します。
+
+データは引き続き自分のサイトから配信します。掲載の審査中も元のサイトの公開範囲は変わりません。登録したファイルは上書きせず、新しい版は別の URL で登録します。
+
+## 取得したデータセットを更新する
+
+新版が公開されても、利用中のプロジェクトは [datapackage.lock](/ja/spec/lock) に記録した版を使い続けます。更新するときは、データセットを取得したディレクトリで実行します。
+
+バージョンを省略して取得した場合は、次のコマンドで公開者が指定した既定の版に更新できます。
+
+```sh
+fdl update coffee_shop
+```
+
+`@1.0.0` のように版を指定して取得した場合は、通常の更新対象から外れます。`1.0.1` に切り替えて固定するには、`--from` で指定します。
 
 ```sh
 fdl update coffee_shop --from example/coffee_shop@1.0.1
 ```
 
-## 複数のレジストリを横断して検索する
+[`--as` で別名を付けた場合](/ja/guides/dependencies)は、`fdl update` の直後にその別名を指定します。
 
-queria.io は管理者が許可した FDL 互換レジストリから定期的にメタデータを収集します（Harvesting）。
+## ほかのレジストリのデータを取得する
 
-1. 初回は `/datapackage.json` からすべての参照をたどります。通常はルートから各データセットのバージョン一覧を直接参照します。カタログを階層化することもできます。
-2. 各参照の `hash` は、参照先の JSON の元のバイト列から計算した SHA-256（`sha256:` 接頭辞付き）です。次回からは、解決後の URL、識別情報、`hash` が前回の検証結果と一致する部分だけを再利用します。
-3. リリースの `datapackage.json` のハッシュと参照先を検証して検索に反映します。公開停止は `fdl:withdrawn` が `true` の場合に限ります。
+queria.io は管理者が許可した FDL 互換レジストリから[メタデータを定期的に収集](/ja/spec/registry)し、検索結果に公開元を表示します。データ本体は公開元にあります。
 
-検索結果には公開元のレジストリを表示します。`--registry` にその URL を指定すると、公開元から直接インストールできます。詳しくは[レジストリのプロトコル](/ja/spec/registry)を参照してください。
+検索結果に表示された公開元の URL を `--registry` に指定します。
+
+```sh
+fdl install example/coffee_shop@1.0.0 --registry https://registry.example.org
+```

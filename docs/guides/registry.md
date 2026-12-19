@@ -2,98 +2,79 @@
 title: Publish to a registry
 ---
 
-[Publishing to a registry](/concepts/registries) makes a dataset searchable in its [catalog](/concepts/catalogs). Readers can install a specific version by name.
+Publish to a [registry](/concepts/registries) so readers can find your dataset in its [catalog](/concepts/catalogs) and install a version by name, such as `example/coffee_shop@1.0.0`.
 
-## Publish the sample
+Use the [coffee_shop project tagged 1.0.0](/guides/publish). Check the tables, attachments and license before publishing. Replace `example` throughout with your publisher handle.
 
-Start with the [coffee shop project](/guides/publish) tagged `1.0.0`. Check the license and every table and file included in the release. Authenticate with publishing rights for your handle and replace `example` below. The [default registry](/reference/configuration) is [queria.io](/integrations/queria).
+## Publish to queria.io
+
+In `coffee_shop/`, check the [registry configured for your handle](/reference/configuration).
+
+```sh
+fdl config get example:registry
+```
+
+The default is `https://queria.io`. Authenticate with an account that can publish under that handle, then run the following command.
 
 ```sh
 fdl publish example/coffee_shop --tag 1.0.0
 ```
 
-FDL sends only the tagged release. The registry verifies its files and commits the listing and a pinned reference to the release in its own repository.
+FDL sends only the release selected by `--tag`. Your development history stays local. You cannot replace a published version with different content.
 
-- For direct publication, the service updates `main` only if its previous commit still matches the expected ID.
-- If review is required, the service returns `pending` and a commit ID for a private proposal branch. The operator handles review and branch protection. Wait until the change reaches `main` and the service deploys it before installing.
+- For direct publication, the registry verifies the release and lists it in the catalog.
+- If you receive `pending` and a registry commit ID, the proposal awaits review. The listing appears after approval, merge into `main` and deployment.
 
-## Check from a separate project
+If you already serve the release yourself, you can [register its fixed URL on queria.io](/integrations/queria) and keep hosting the data.
+
+## Check from another project
+
+Once listed, install the release in an empty directory. Append `@` and the version to the dataset name.
 
 ```sh
 fdl install example/coffee_shop@1.0.0
 fdl preview
 ```
 
-Open the printed URL and run this query in the SQL editor. Stop the preview with Ctrl+C in the terminal when you finish.
+Open the printed URL and run this query in the SQL editor.
 
 ```sql
 SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-Check the URL and digest in [datapackage.lock](/spec/lock). The SQL name remains `coffee_shop` when you [update the dependency](/guides/dependencies).
+The sample returns two rows. Stop the preview with Ctrl+C and check the version and location in [datapackage.lock](/spec/lock).
 
-## Use another registry
-
-For services that accept uploads, add `--registry https://registry.example.org` to both `fdl publish` and `fdl install`, replacing the example origin. [Publishing to a storage path](/guides/share) alone creates no registry entry.
+For another service that accepts uploads, add `--registry https://registry.example.org` to both `fdl publish` and `fdl install`. Replace the example URL with your registry origin.
 
 ## Host a static registry
 
-For a personal registry, skip `fdl branch coffee-1` in the example below. Keep the working copy passed to `fdl publish --repository` on `main`. Skip the merge and run `fdl export --registry --output ../public` locally from the registry directory. CI is optional.
+Update the catalog locally and serve the exported files over HTTPS. You can do this without a publishing API or CI.
 
-### Example permissions for a municipal registry
+### Create the registry
 
-Keep the private repository separate from the public site. Set storage permissions for each role.
-
-- Editors can submit their own proposal branches. They cannot write to shared `main` or the public site.
-- Administrators review proposals and can update shared `main`.
-- Only the deployment job can write to the public site. Keep deployment credentials out of proposal jobs.
-
-This example relies on manual review. To enforce approval, grant write access to `main` only to a job that checks approval records.
-
-### Prepare the registry
-
-From the parent of `coffee_shop/`, create a private registry repository with an initial commit on `main` and an empty catalog. Create and switch to a branch for the proposal.
+Start in the parent of `coffee_shop/`. Substitute your hosting origin. The new `registry/` directory holds a private repository separate from the dataset.
 
 ```sh
 fdl init registry --registry https://registry.example.org
-cd registry
-fdl branch coffee-1
 ```
 
-For a team registry, an administrator runs `fdl push REMOTE` before `fdl branch` to send the initial `main` to a private remote. Other team members get a working copy with `fdl clone --repository REMOTE registry`.
+### Add the dataset
 
-### Propose a release
-
-From the dataset directory, target the registry working copy. Use `--repository` alone, without `--registry`.
+From the dataset directory, specify the registry working copy with `--repository`. You cannot combine it with `--registry`.
 
 ```sh
-cd ../coffee_shop
+cd coffee_shop
 fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry
 ```
 
-This commits the proposal to `coffee-1` locally. Nothing is deployed. Use the operator’s review process to check the proposed commit, including its files and license. FDL has no approval command.
+This commits the listing and release reference to the current branch in `registry/`, here `main`. Nothing is deployed yet.
 
-To review on another machine, run `fdl push` on `coffee-1` in the registry repository with a private team remote configured. In a working copy with the same remote, the reviewer runs `fdl pull --branch coffee-1` to fetch and switch to the proposal without changing `main`.
+### Export the files
 
-### Merge after approval
-
-In the registry working copy, confirm the approved branch tip and merge into the latest `main`. If the proposal commit ID has changed since review, review it again.
+Run the export on the latest registry `main`. Use a dedicated empty output directory.
 
 ```sh
 cd ../registry
-fdl switch main
-fdl merge coffee-1
-```
-
-With a team remote, run `fdl pull` immediately after `fdl switch main` to get the latest changes.
-
-A three-way merge combines changes to different datasets and recalculates catalog hashes. If both branches changed the same dataset, the changes must be identical or the merge stops.
-
-### Deploy the catalog
-
-If using a team remote, run `fdl push` on `main` after merging. Run this in trusted CI on the latest approved `main`. Use a dedicated empty output directory.
-
-```sh
 fdl export --registry --output ../public
 ```
 
@@ -104,15 +85,65 @@ public/
     ├── datapackage.json          # Versions
     └── versions/1.0.0/
         ├── datapackage.json      # Tables in this release
+        ├── profiles/  # When profiles are included
         └── tables/
 ```
 
-1. Deploy only `../public/` with your hosting tool or CI job. Upload release files, then the version list, then any parent catalogs, updating the root `datapackage.json` last. When adding or withdrawing a version, update each reference’s `hash` all the way to the root.
-2. Open `https://registry.example.org/example/coffee_shop/datapackage.json`. Check that `path` for `1.0.0` points to `versions/1.0.0/datapackage.json`.
-3. From a separate project, run the following command.
+### Serve over HTTPS
+
+Deploy only the contents of `public/`. Stage releases, version lists, parent catalogs and finally the root in private. [Switch the full deployment](/spec/registry) only if the latest `main` commit ID and deployment generation still match.
+
+Install from the hosting origin in another empty directory.
 
 ```sh
 fdl install example/coffee_shop@1.0.0 --registry https://registry.example.org
 ```
 
-When installing by name, FDL goes straight to the version list. It checks the publisher ID, withdrawal status and expected digest, then fetches the requested release descriptor and verifies its digest. Reading a release from a fixed URL or a lockfile skips both lists.
+FDL opens the [version list](/reference/registry-api) directly. In this example, the entry for `1.0.0` in `/example/coffee_shop/datapackage.json` points to `versions/1.0.0/datapackage.json`.
+
+## Review changes as a team
+
+In this municipal example, an editor submits the data and an administrator reviews it. FDL handles branches and merges. The operator manages reviews and permissions.
+
+### Set up the shared repository
+
+After initialization and before adding the dataset, the administrator runs `fdl push REMOTE` on `main` in `registry/`. Replace `REMOTE` with the private remote.
+
+- Editors can write only to their own proposal branches.
+- Administrators update shared `main` after review. To enforce approval, allow only a job that checks approval records to update it.
+- Only deployment CI can write to the public site. Keep its credentials out of proposal jobs.
+
+### Submit a proposal
+
+On the editor’s machine, start in the parent of `coffee_shop/`.
+
+```sh
+fdl clone --repository REMOTE registry
+cd registry
+fdl branch coffee-1
+cd ../coffee_shop
+fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry
+cd ../registry
+fdl push
+```
+
+### Review and merge
+
+The administrator fetches the proposal in their own `registry/` directory and checks the files and license.
+
+```sh
+fdl pull --branch coffee-1
+```
+
+For manual review, the administrator runs the following commands. When approval is enforced, only a trusted job runs them after matching the repository, target branch and proposal commit ID against the approval record. Review again if the ID changes.
+
+```sh
+fdl switch main
+fdl pull
+fdl merge coffee-1
+fdl push
+```
+
+Changes to different datasets merge automatically. Conflicting changes to the same dataset stop the merge.
+
+Deployment CI runs `fdl export --registry --output ../public` on the latest approved `main`. Deploy one change at a time. If `main` or the destination changes before the switch, restart from the latest state.

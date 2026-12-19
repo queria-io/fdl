@@ -2,11 +2,17 @@
 title: datapackage.json
 ---
 
-1 プロジェクトで 1 データセットを管理します。
+データセットを作るときに編集するのは、プロジェクト直下の `datapackage.json` です。一つのプロジェクトで一つの[データセット](/ja/concepts/datasets)を定義します。入力ファイルや列の定義には Data Package 2.0 の標準項目を使い、FDL の拡張項目には `fdl:` を付けます。
 
-[開発用の定義](/ja/concepts/datasets)には Data Package 2.0 の標準項目を使います。ビルド手順などの [FDL 独自の拡張項目](https://datapackage.org/standard/glossary/) にだけ `fdl:` を付けます。`fdl.yml` は不要です。
+## 開発用の定義
 
-ルートの `datapackage.json` は、[手書きでも生成でも](/ja/guides/metadata) 用意できます。[CSV からテーブルを作る](/ja/guides/csv) で CSV を追加すると、次の内容になります。
+`fdl init` の直後は `resources` が空で、`$schema` はありません。[CSV からテーブルを作る](/ja/guides/csv)の例では、最初の入力ファイルを次のように登録します。
+
+```sh
+fdl add data/places.csv --table main.places --type postal_code=string
+```
+
+登録後の `datapackage.json` は次のとおりです。
 
 ```json
 {
@@ -29,7 +35,7 @@ title: datapackage.json
 }
 ```
 
-`datapackage.json` と、依存先を固定した `datapackage.lock` をバージョン管理します。手元の `.fdl/` と生成物の `dist/`、`site/` は除外します。
+`datapackage.json` をバージョン管理し、依存先があれば `datapackage.lock` も一緒に保存します。手元の `.fdl/` と生成物の `dist/`、`site/` は除外します。
 
 ## Table Schema と Data Package の関係
 
@@ -49,7 +55,7 @@ Table Schema は単独でも使えます。Data Resource の仕様では、こ�
 
 ## テーブル
 
-CSV または Parquet ファイルごとに `resources` に要素を追加します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。Parquet の場合は `format` に `parquet` を指定します。
+CSV または Parquet ファイルごとに `resources` に要素を追加します。`type` は `table` とし、`name` には重複しない `スキーマ名.テーブル名` を指定します。`path` はこのファイルからの相対パスです。CSV の場合は `format` を `csv` とし、`schema.fields` に見出しの順で列を並べます。CSV は UTF-8 で、列名の重複は認めません。Parquet の場合は `format` に `parquet` を指定します。
 
 区切り文字（`delimiter`）など、CSV の読み取り設定は [Table Dialect](https://datapackage.org/standard/table-dialect/) に従って `dialect` に記述します。入力 CSV だけに適用します。
 
@@ -64,58 +70,43 @@ CSV または Parquet ファイルごとに `resources` に要素を追加しま
 
 ## fdl:scripts
 
-外部ツールで入力ファイルを作る場合は、開発用の `datapackage.json` にコマンド名と実行する文字列を記述します。CSV や Parquet がすでにある場合は省略できます。以下はルートに追加する項目の例です。
+[スクリプトで CSV を生成する](/ja/guides/scripts)例では、`town_counts` のプロジェクトで次の項目を `resources` と同じ階層に追加します。入力ファイルがすでにある場合は省略できます。
 
 ```json
 {
   "fdl:scripts": {
-    "build": "python scripts/build.py",
-    "test": "python -m unittest"
+    "build": "python3 count_towns.py"
   }
 }
 ```
 
-`fdl build` が自動で呼ぶのは `build` だけです。[スクリプト](/ja/guides/scripts)が生成するファイルを `resources` の `path` に指定します。`fdl run test` はこの例の単体テストを実行します。FDL のスキーマ検証はスクリプトで置き換えられません。
+生成先の `town_counts.csv` をリソースの `path` に指定します。`fdl build` は取り込み前に `build` を一度だけ実行します。`fdl run build` はスクリプトだけを実行し、`fdl commit` はスクリプトを実行せずに既存のファイルを取り込んで検証します。
 
 コマンドはプロジェクトのルートで OS のシェルを通して実行します。必要なツールは開発者が用意します。第三者のプロジェクトをビルドする前にコマンドと参照先のコードを確認してください。配布用ファイルに `fdl:scripts` は含めません。
 
-## ビルド後のテーブル
+## fdl:dependencies
 
+`fdl install` で取得しただけのデータセットは、配布用の依存先にはなりません。例えば、別のプロジェクトから売上データを参照し、その依存関係も配布する場合は、まずバージョンと別名を指定して取得します。
 
-ローカルビルドで生成した `dist/datapackage.json` の `resources` から、4 つのテーブルのうち売上テーブルを抜粋します。ハッシュは例示用です。実際の値は参照先のメタデータファイルから計算します。
-
-```json
-{
-  "name": "main.sales",
-  "type": "table",
-  "format": "iceberg",
-  "path": "tables/main/sales/metadata/00001.metadata.json",
-  "schema": {"fields": [
-    {"name": "product", "type": "string"},
-    {"name": "units", "type": "integer"},
-    {"name": "revenue", "type": "integer"}
-  ]},
-  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-}
+```sh
+fdl install example/coffee_shop@1.0.0 --as cafe
 ```
 
-## 配布する依存先
-
-レジストリからインストールした依存先を利用者と共有するには、SQL の別名とバージョンを含む参照を `resources` と同じ階層に追加します。
+次に、開発用の `datapackage.json` で `resources` と同じ階層に次の項目を追加します。キーは SQL で使う別名、値は `handle/dataset@version` です。
 
 ```json
 {
   "fdl:dependencies": {
-    "products": "example/products@1.0.0"
+    "cafe": "example/coffee_shop@1.0.0"
   }
 }
 ```
 
-上の例は定義の一部です。ビルド時に各項目を [datapackage.lock](/ja/spec/lock) と照合し、未解決や不一致があれば停止します。配布用には解決済みの識別情報、不変の HTTPS 目録 URL とハッシュを記録します。他のインストール済みデータセットは含めません。
+ビルド時に宣言と [datapackage.lock](/ja/spec/lock) を照合し、未解決や不一致があれば停止します。配布用の `fdl:dependencies` には、宣言した別名ごとに `publisher`、`name`、`version`、固定の HTTPS 目録 URL（`descriptor`）、`hash` を記録します。
 
-## テーブルごとのファイルの記述ルール
+## テーブルごとの説明ファイル
 
-`SCHEMA.TABLE` に対して、プロジェクトのルートから次のどちらか一つを任意で追加できます。
+`SCHEMA.TABLE` に対して、プロジェクトのルートから次のどちらか一つを任意で追加できます。[説明ファイルの作成例](/ja/guides/metadata)も参照してください。
 
 - `SCHEMA/TABLE.fdl.yml` に YAML で記述します。
 - `SCHEMA/TABLE.fdl.md` の冒頭に同じ YAML を frontmatter として記述します。残りの本文は配布物の `docs/SCHEMA/TABLE.md` に入ります。
@@ -124,8 +115,37 @@ CSV または Parquet ファイルごとに `resources` に要素を追加しま
 
 テーブルや列が存在しない、テーブル名が一致しない、キーや列指定が重複する、同じテーブルに両形式がある、ガイドの出力先が重複する場合はビルドに失敗します。JSON と YAML に同じ項目があっても、値が同じなら受け付けます。値が異なる場合は両方のパスと項目名を示して停止します。テーブルごとのファイルは FDL の作成用の拡張です。配布時は Data Package の標準項目に説明をまとめます。
 
-## ビルド結果
+## ビルド結果と配布用の目録
 
-`fdl build` は必要に応じてファイルを生成し、取り込みと検証が済むとコミットを作ります。ローカルの `dist/datapackage.json` には `version` を含めません。データセット名、説明、テーブル名、列定義を引き継ぎ、各テーブルの参照先を固定した Iceberg メタデータファイルに変更して、そのファイルのハッシュを記録します。
+`fdl build` や `fdl commit` が生成する `dist/datapackage.json` には、直近のコミットのテーブルが並びます。各テーブルの `path` は、この目録を基準とした Iceberg メタデータファイルへの相対パスです。入力 CSV の `dialect` や `fdl:scripts` は残りません。
 
-`fdl tag 1.0.0` はコミットに名前を付けるだけです。`fdl publish` や `fdl export --site` でタグを指定すると、[配布用のデータセット](/ja/spec/)の `datapackage.json` に `"version": "1.0.0"` が入ります。
+`fdl tag 1.0.0` を実行しても `dist/datapackage.json` に `version` は入りません。`fdl publish` や `fdl export --site` でそのタグを指定すると、[配布用の目録](/ja/spec/)に `"version": "1.0.0"` が入ります。
+
+次は [coffee_shop の配布用の目録](/examples/coffee_shop/1.0.0/datapackage.json)の `resources` から売上テーブルを抜粋したものです。`hash` と任意項目の `bytes` は、`path` が指すメタデータファイルの SHA-256 とバイト数です。
+
+```json
+{
+  "name": "main.sales",
+  "type": "table",
+  "format": "iceberg",
+  "path": "tables/main/sales/metadata/00001.metadata.json",
+  "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+  "bytes": 1244,
+  "schema": {
+    "fields": [
+      {
+        "name": "product",
+        "type": "string"
+      },
+      {
+        "name": "units",
+        "type": "integer"
+      },
+      {
+        "name": "revenue",
+        "type": "integer"
+      }
+    ]
+  }
+}
+```

@@ -2,7 +2,14 @@
 title: CLI
 ---
 
-Run dataset commands in the directory containing [datapackage.json](/reference/project). Manage a registry in its own repository.Relative paths start in the working directory.
+Relative paths start in the working directory. Brackets mark optional arguments.
+
+| Task | Commands | Working directory |
+| --- | --- | --- |
+| Use data | [install](#fdl-install), [duckdb](#fdl-duckdb), [update](#fdl-update) | Your analysis or app directory. No initialization required. |
+| Create a dataset | [add](#fdl-add), [build](#fdl-build), [preview](#fdl-preview) | The directory containing the project [datapackage.json](/reference/project) |
+| Distribute a release | [tag](#fdl-tag), [publish](#fdl-publish) | The dataset project |
+| Export a catalog | [export --registry](#fdl-export-registry) | The registry repository |
 
 ## fdl --version
 
@@ -52,7 +59,7 @@ With `"resources": []`, this is a working draft. Omit `$schema` until the first 
 
 `fdl init NAME --registry URL`
 
-Create a private registry repository in `NAME` with an empty initial commit on `main`. Use the final HTTPS origin as `URL`.Generate the publisher ID on first publication and retain it across updates.
+Create a private registry repository in `NAME` with an empty initial commit on `main`. Use the final HTTPS origin as `URL`. Allocate one publisher ID per handle before the first proposal. Reuse it across concurrent proposals and later updates.
 
 ## fdl add
 
@@ -64,7 +71,11 @@ Append the CSV or Parquet file to `resources` in `datapackage.json`. Repeat `--t
 
 `fdl build [--no-profile] [--no-index]`
 
-Check locked dependencies, then run the optional `build` entry once using the same runner as `fdl run build`. Import the CSV or Parquet files listed in `resources`, validate columns and types, and commit. Print the ID and refresh `dist/` on success. Failure preserves the last commit and output. This command does not publish.
+Check the project definition and locked dependencies. Run the optional `build` entry in `fdl:scripts` once. Import the CSV or Parquet files in `resources`, validate columns, types and descriptions, then commit. On success, print the ID and refresh `dist/` without a release version. This command does not publish.
+
+By default the commit includes [statistics and sample rows](/reference/profiles) and configured search indexes. Use `--no-profile` to exclude statistics and sample rows or `--no-index` to exclude indexes, even if already generated.
+
+Failure preserves the previous commit and `dist/`. FDL cannot undo changes made by scripts.
 
 ## fdl run
 
@@ -95,7 +106,7 @@ Generate configured search indexes from the working data after applying deletes.
 
 `fdl commit [-m MESSAGE] [--no-profile] [--no-index]`
 
-Validate and save the current data and descriptions, including Iceberg metadata and referenced files. On success, print the ID, select the new commit and refresh the local `dist/` output. Import and check changed inputs without running any scripts.
+Import changed inputs and validate data and descriptions without running scripts. After `fdl restore`, use the restored snapshot. Save the Iceberg metadata and referenced files, print the new commit ID and refresh `dist/` on success.
 
 Reuse valid test results and run missing checks. Include profiles and configured indexes by default, generating only what cannot be reused. `--no-profile` excludes statistics and samples, and `--no-index` excludes indexes, even if already generated. Required checks still run.
 
@@ -137,7 +148,12 @@ Use `--commit` to inspect a saved [commit](/concepts/versioning). An unknown ID 
 
 See the [dataset catalog](/reference/catalog) for available metadata and SQL restrictions.
 
-Start a local web server and print a loopback URL. Run read-only SQL in the browser against the selected commit (by default, the current commit) (`schema.table`) and installed dependencies (`alias.schema.table`). Dependencies work without a local build. Stop the server with Ctrl+C. For native SQL sessions, [open the release in DuckDB](/integrations/duckdb).
+Start a local web server and print a loopback URL. Run read-only SQL in the browser. Press Ctrl+C to stop the server.
+
+- Use `main.sales` for a table in the current or selected commit.
+- Use `coffee_shop.main.sales` for an installed table. A `datapackage.lock` is enough to open installed datasets without a build.
+
+To query installed tables in local DuckDB, use [fdl duckdb](#fdl-duckdb).
 
 ## fdl export --site
 
@@ -147,17 +163,17 @@ Start a local web server and print a loopback URL. Run read-only SQL in the brow
 
 Local export selects a tag as in [publish](#fdl-publish) and writes it as the release `version`.
 
-Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This command does not build tables, start a server or upload files.
+Write the `fdl preview` viewer to `site/` as a [static site](/guides/site). This command does not build tables, start a server or upload files. Installed dependencies visible in the preview are not bundled.
 
 - `--base-url` sets the final HTTPS site directory, ending in `/`. Bundle the local release, resolve Iceberg references under `dataset/` for that destination and recompute affected hashes. Fail on unresolved local paths. Re-export for a different location.
 - By default, bundle the selected commit under `site/dataset/`. The viewer maps references in the pinned snapshot to relative paths within the site. Leave `dist/` unchanged. Fail if any required file cannot be bundled.
-- With `--from`, pin the HTTPS URL and SHA-256 of a published descriptor without copying data files. Reject embedded credentials and signed URLs.
+- With `--from`, pin the HTTPS URL and SHA-256 of a published descriptor without copying data files. Reject embedded credentials and signed URLs. This option excludes `--tag` and `--base-url`.
 
 Replace previous output only after generation and validation succeed. Refuse to write into a nonempty directory unless it is a recognized FDL site output.
 
 ## Registry selection
 
-For named datasets, [configure the registry](/reference/configuration) or use `--registry URL` for one command. Paths and direct URLs bypass registry lookup.
+For named datasets, [configure the registry](/reference/configuration) or use `--registry URL` for one command. Direct descriptor paths and URLs and local publication with `--repository DIR` bypass these settings.
 
 ### fdl config
 
@@ -218,7 +234,9 @@ Start local relative paths with `./` or `../`. Absolute paths also work. Even if
 
 ## fdl publish
 
-Run in a dataset repository. Send only the tagged release and exclude development history. Omit `--tag` only when the current commit has exactly one tag.
+Run in the dataset project. Distribute the tagged commit without rebuilding or sending development history.
+
+`--repository` requires `--tag`. For other destinations, omit `--tag` only when the current commit has exactly one tag.
 
 ### Publish to a registry
 
@@ -251,7 +269,7 @@ Write the version in `PREFIX/versions/VERSION/datapackage.json` and update `PREF
 
 The operator or a trusted deployment job runs this from the latest registry `main`. If review is required, the operator checks approval before export. Write public releases and [listings](/reference/registry-api) to a dedicated empty directory. Exclude private history and proposals.
 
-Deploy separately. Publish release files first, then version listings, any parent catalogs and the root last. Each addition or withdrawal requires updated digests all the way to the root.
+Deploy separately. On additions, withdrawals and default changes, update digests from the version list through the root. Keep staged files private until the [deployment switch](/spec/registry).
 
 ## fdl clone
 
@@ -267,15 +285,22 @@ Create a new project in a new directory named with a valid dataset name. Install
 
 `fdl install DESCRIPTOR [--as ALIAS] [--registry URL]`
 
-You can install without running `fdl init`. Installation does not create `datapackage.json`. SQL uses the dataset name unless you supply an alias with `--as`.
+Run in the directory where you want to use the data. It can already contain files. You can skip `fdl init`. Installation does not create `datapackage.json`.
 
-If another dataset already uses that name, the command fails without changing `datapackage.lock`. [Retry with an unused alias using `--as`](/guides/install#when-dataset-names-collide).
+Use one of these forms for `DESCRIPTOR` in `install`, `clone` and `update --from`.
 
-On first install, `HANDLE/NAME` selects the registry’s default version (`fdl:default`). If there is no default, specify `HANDLE/NAME@VERSION`.
+| Source | Example | Regular `fdl update` |
+| --- | --- | --- |
+| Registry default | `example/coffee_shop` | Update |
+| Exact version | `example/coffee_shop@1.0.0` | Pinned |
+| HTTPS descriptor | `https://data.example.org/coffee_shop/1.0.0/datapackage.json` | Pinned |
+| Local descriptor | `../releases/coffee_shop/versions/1.0.0/datapackage.json` | Pinned |
 
-Bind a local descriptor or HTTPS URL to an unused SQL alias. Verify the dependency graph and retain verified local files by digest under `.fdl/`. Record the selection in [datapackage.lock](/spec/lock).
+For registry installs, select a release from the version list and verify the descriptor against the registered digest. Specify `@VERSION` if there is no unique default (`fdl:default`).
 
-For `install`, `clone` and `update`, `DESCRIPTOR` also accepts `HANDLE/NAME@VERSION`. Resolve the exact version directly from the registry’s version listing and verify the descriptor against the registered digest before changing the lock.
+SQL uses the dataset name unless you supply an alias with `--as`. A name collision fails without changing the lockfile. Choose an unused alias to [install datasets with the same name or multiple versions of one dataset](/guides/install#when-dataset-names-collide).
+
+Verify dependencies before recording versions and references in [datapackage.lock](/spec/lock). Keep verified local files by digest under `.fdl/`. Reading remote data may still require network access.
 
 ## fdl update
 
@@ -289,7 +314,11 @@ With no arguments, update all direct dependencies installed from a registry with
 
 Both forms skip dependencies pinned by `@VERSION`, HTTPS URL or local path, even when named explicitly. An unknown alias is an error.
 
-Use `--from` to change a pin. Pass `HANDLE/NAME@VERSION` to pin a specific version or `HANDLE/NAME` to resume following the default.
+Use `--from` to change a pin. Pass `HANDLE/NAME@VERSION` to pin a specific version or `HANDLE/NAME` to switch to the default immediately and follow it on future updates.
+
+```sh
+fdl update coffee_shop --from example/coffee_shop@1.0.1
+```
 
 If verification fails, the entire lockfile stays unchanged. See [dependency updates](/guides/dependencies).
 

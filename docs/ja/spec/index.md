@@ -6,7 +6,17 @@ title: データセットの配布形式
 
 配布するテーブルは Apache Iceberg 形式で、データファイルには Parquet を使います。[統計](/ja/reference/profiles)、ガイド、添付ファイルを配布するときは、同じリリースの配下に置いて目録より先に転送し、公開後は変更しません。各テーブルの[配布用の参照先](/ja/reference/storage)を一つに固定します。
 
-この仕様はタグ付きのコミットを `fdl publish` または `fdl export --site` で配布用に書き出した結果に適用します。`version` はタグ名です。ローカルの `dist/datapackage.json` には `version` がありません。[開発履歴の同期](/ja/spec/storage)だけでは、インストールできるリリースは作成されません。
+## 配布用の目録はどこにあるか
+
+`fdl build` が作る `dist/datapackage.json` には `version` がありません。タグを付けたコミットを配布するときに、タグ名を `version` に記録します。再ビルドは不要です。`fdl push` は[開発履歴を同期](/ja/spec/storage)するだけです。
+
+| 配布方法 | 配布用の `datapackage.json` |
+| --- | --- |
+| `fdl publish PREFIX --tag VERSION` | `PREFIX/versions/VERSION/datapackage.json` |
+| `fdl publish HANDLE/NAME --tag VERSION` | [レジストリのバージョン一覧](/ja/spec/registry)で該当するバージョンの `path` が指すファイル |
+| `fdl export --site --tag VERSION` | `site/dataset/datapackage.json` |
+
+[静的サイト](/ja/guides/site)から `fdl install` で取得できるようにするには、出力時に `--base-url` で公開先の HTTPS URL を指定します。`fdl export --site --from URL` は既存の目録の URL と SHA-256 を固定し、閲覧画面だけを出力します。
 
 統計、サンプル行、検索索引はコミットに含めたものだけを配布します。後から追加する場合は、新しいコミットに別のタグを付けます。配布時は保存先に依存する参照とハッシュを更新し、データと生成物の内容を維持します。
 
@@ -16,7 +26,7 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 ルートの `$schema` には `https://datapackage.org/profiles/2.0/datapackage.json` を指定します。このプロファイルで目録を検証した後、以下の FDL の規則を確認します。プロファイルだけではリソース名の重複や Iceberg のスナップショットを正しく読み取れるかどうかを検証できません。
 
-開発用の `fdl:scripts` と入力 CSV の `dialect` は除外します。明示的に共有する依存先だけを、バージョンと参照先を確定して [`fdl:dependencies`](/ja/spec/lock) に記録します。読み取り時にプロジェクトのコードは実行しません。
+開発用の `fdl:scripts` と入力 CSV の `dialect` は除外します。明示的に共有する依存先だけを、[`fdl:dependencies`](/ja/spec/lock) に別名ごとに記録します。各項目には `publisher`、`name`、`version`、目録の固定 HTTPS URL（`descriptor`）とその `hash` が必要です。読み取り時にプロジェクトのコードは実行しません。
 
 各リソースは一つのテーブルに対応します。
 
@@ -42,27 +52,29 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 ## 配布用の目録の例
 
-[開発用の定義](/ja/reference/project)からビルドしたコミットに `1.0.0` のタグを付け、転送した例です。例のハッシュとサイズは仮の値です。実際の値は Iceberg メタデータファイルのバイト列から計算します。
+[coffee_shop 1.0.0 の目録](/examples/coffee_shop/1.0.0/datapackage.json)から、4 テーブルのうち `main.sales` だけを抜粋しました。`hash` と `bytes` は [Iceberg メタデータ JSON](/examples/coffee_shop/1.0.0/tables/main/sales/metadata/00001.metadata.json) の値です。
 
 ```json
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
-  "name": "places",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
   "version": "1.0.0",
   "resources": [
     {
-      "name": "main.places",
+      "name": "main.sales",
       "type": "table",
-      "path": "tables/main/places/metadata/00001.metadata.json",
       "format": "iceberg",
+      "path": "tables/main/sales/metadata/00001.metadata.json",
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
       "schema": {
         "fields": [
-          {"name": "postal_code", "type": "string"},
-          {"name": "town", "type": "string"}
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
         ]
-      },
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-      "bytes": 4096
+      }
     }
   ]
 }
@@ -70,6 +82,8 @@ UTF-8 の [Data Package 2.0](https://datapackage.org/standard/data-package/) オ
 
 ## 配布と読み取り
 
-ローカルのディレクトリでもリモートの保存先でも同じ相対パスを使います。ローカルでは全体を検証してから成果物を置き換えます。直接書き込む場合は、保存済みのファイルを検証して不足分だけを転送します。目録の作成前でも個々のファイルには直接アクセスできるため、書き込み前に権限を設定します。`fdl publish` では `PREFIX/versions/VERSION/` にリソースを先に作り、最後に目録を条件付きで作成します。同時に書き込む場合は内容が同一のときだけ成功とします。この条件を保証できない配布先では失敗とします。中断した転送を再試行しても過去のリリースは変更しません。
+ローカルのディレクトリでもリモートの保存先でも同じ相対パスを使います。ローカルでは全体を検証してから成果物を置き換えます。直接書き込む場合は、保存済みのファイルを検証して不足分だけを転送します。目録の作成前でも個々のファイルには直接アクセスできるため、書き込み前に権限を設定します。
+
+ストレージに直接配布する場合は、リソースの検証後に目録を上書き禁止で作成します。同じバージョンへの同時書き込みや再試行は、内容が一致する場合だけ成功します。最後に、転送開始時から `PREFIX/latest` が変わっていなければ、目録への相対パスを 1 行で書き込みます。`--no-latest` を指定するとこの更新を省きます。配布先が条件付きの書き込みに対応していない場合は停止します。
 
 可変の参照はセッションごとに一度だけ解決します。目録と各ファイルのハッシュは個別に検証します。部分読み取りだけでファイル全体を検証済みとしてはいけません。切り戻すには保持中のリリースを選びます。整理時は保持中の全リリースから参照されるファイルを保護します。

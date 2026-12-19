@@ -2,61 +2,63 @@
 title: データセットを公開する
 ---
 
-[データセットを作成する](/ja/guides/create) でビルドした `coffee_shop/` から始めます。自分のサイトで公開するか、[queria.io に直接保存する](#queriaio-に直接保存する)かを選べます。
+[作成したデータセット](/ja/guides/create)を、自分のサイトか [queria.io](#queriaio-に直接公開する) で公開します。ここでは `coffee_shop/` で作業します。
 
-## 共有するバージョンを決める
+## バージョンを付ける
 
-確認したコミットに [タグ](/ja/concepts/versioning)を付けます。
+4 つのテーブルと添付ファイルの内容やライセンスを確認し、公開できるコミットに[タグ](/ja/concepts/versioning)を付けます。
 
 ```sh
 fdl tag 1.0.0
 ```
 
-公開前に、4 つのテーブルと添付ファイルを配布してよいか、ライセンスも含めて確認します。
+これで現在のコミットを `1.0.0` として指定できます。まだデータは手元にあります。
 
 ## 自分のサイトで公開する
 
-カタログとデータを一緒に公開すれば、受け取った人は URL を開くだけでテーブルを閲覧し、SQL を実行できます。queria.io のアカウントは不要です。
+ブラウザーでテーブルを閲覧できる[静的サイト](/ja/guides/site)を作ります。ほかのプロジェクトからも `fdl install` で取得できるように、`--base-url` に公開先の HTTPS URL を指定します。例の URL は実際の公開先に置き換え、末尾に `/` を付けてください。
 
 ```sh
-fdl export --site --tag 1.0.0
+fdl export --site --tag 1.0.0 --base-url https://data.example.org/coffee_shop/1.0.0/
 ```
 
-このコマンドは手元に `site/` を作ります。`site/` の中身だけを [GitHub Pages](/ja/integrations/github-pages) などの静的サイトや、HTTPS で配信できるオブジェクトストレージに配置します。
+コマンドは手元に `site/` を作ります。[GitHub Pages](/ja/integrations/github-pages) などで `site/` の中身だけを指定した URL に配置します。公開先を変える場合は、新しい URL で出力し直します。
 
-例えば `https://data.example.org/coffee_shop/1.0.0/` に配置したら、プレビューを停止したままその URL を開き、4 つのテーブルが表示されることを確認します。この URL を相手に送れば共有は完了です。
+公開したページを開き、4 つのテーブルが表示されることを確認します。閲覧する人には、このページの URL を共有します。
 
-データだけを配布する場合は、[Amazon S3](/ja/integrations/amazon-s3) や [Cloudflare R2](/ja/integrations/cloudflare-r2) に[リリースを配置](/ja/guides/share)できます。
+### 別のプロジェクトから取得する
 
-### 別のプロジェクトから使う
-
-手元の DuckDB で分析する人には、`datapackage.json` の URL を渡します。次の例の URL を実際の配信先に置き換え、空のディレクトリで実行します。
+手元で分析する人には、公開したサイトの `dataset/datapackage.json` の URL を渡します。空のディレクトリで、次の URL を実際のものに置き換えて実行します。
 
 ```sh
 fdl install https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json
 fdl duckdb --ui
 ```
 
-次の SQL を実行すると、Latte、Espresso の順に並びます。
+DuckDB UI で次の SQL を実行し、売上データを確認します。
 
 ```sql
-SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-## queria.io のカタログに載せる（任意）
+### queria.io のカタログにも載せる（任意）
 
-[queria.io](/ja/integrations/queria) に掲載すると、利用者はカタログでデータセットを探し、`fdl install example/coffee_shop` で取得できます。保存先に合わせて、どちらか一方を選びます。
+[queria.io](/ja/integrations/queria) で公開者を選び、上の `dataset/datapackage.json` の固定 URL を登録します。掲載後もデータは自分のサイトから配信します。登録したファイルは残し、新しいバージョンは別の URL で登録します。
 
-### 自分のサイトにデータを置いたまま登録する
+## データだけを配布する
 
-queria.io で公開者を選び、先ほどの `datapackage.json` の URL を登録します。データは引き続き自分のサイトから配信します。登録したバージョンのファイルは上書きせずに残してください。
+閲覧画面が不要なら、`fdl publish` で[リリースをストレージに配布](/ja/guides/share)できます。[Amazon S3](/ja/integrations/amazon-s3) や [Cloudflare R2](/ja/integrations/cloudflare-r2) への配布だけでは、レジストリのカタログには載りません。
 
-### queria.io に直接保存する
+## queria.io に直接公開する
 
-自分で配信先を用意せずに公開する場合は、タグを付けた時点からこの手順に進めます。公開権限のあるアカウントで認証し、`coffee_shop/` で `example` を自分の公開者名に置き換えて実行します。
+queria.io にデータを保存する場合は、タグを付けたらそのまま公開できます。自分のサイトは不要です。
+
+[公開先の設定](/ja/reference/configuration)が `queria.io` であることを確認し、公開権限のあるアカウントで認証します。`coffee_shop/` で `example` を自分の公開者名に置き換えて実行します。
 
 ```sh
 fdl publish example/coffee_shop --tag 1.0.0
 ```
 
-queria.io がデータを保存し、カタログに掲載します。`pending` が返った場合は[レビューと配信](/ja/guides/registry)が済むまで待ちます。
+`fdl publish` は指定したバージョンのデータと説明を送ります。開発履歴は送りません。`pending` とコミット ID が返った場合は、[レビューと配信](/ja/guides/registry)が済むとカタログに載ります。
+
+掲載後は、ほかの人も `fdl install example/coffee_shop@1.0.0` で同じバージョンを取得できます。

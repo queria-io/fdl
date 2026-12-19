@@ -2,17 +2,40 @@
 title: queria.io
 ---
 
-The official CLI uses queria.io by default. [Publish a tagged dataset](/guides/registry) to store its files on queria.io and list it in the publisher’s catalog. Check [registry settings](/reference/configuration) first.
+queria.io is the default [registry](/concepts/registries) for the FDL CLI. Find a dataset in the catalog and install it using the publisher handle and dataset name.
 
-## Register a dataset hosted on your site
+## Install a dataset
 
-Select a publisher on queria.io and register the fixed HTTPS URL of the [published release](/guides/share)’s `datapackage.json`. A site homepage or `latest` cannot identify a fixed release.
+Try the [Getting Started](/getting-started) sample in an empty directory.
 
-queria.io verifies the release and records its URL and hash. Your site serves the data. Register each new version at a separate URL. Listing review does not affect access to the original site.
+```sh
+fdl install example/coffee_shop
+fdl duckdb --ui
+```
 
-## Publish an update
+`example` is the publisher handle and `coffee_shop` is the dataset name. In DuckDB UI, query the sales table as `coffee_shop.main.sales`.
 
-After publishing `example/coffee_shop@1.0.0`, edit the data in `coffee_shop/`. Use your own handle.
+Omitting the version selects the publisher’s default release. If there’s no default or you need a specific version, use a name such as `example/coffee_shop@1.0.0`.
+
+## Host your data on queria.io
+
+After [tagging your dataset](/guides/publish), authenticate with an account that can publish under your handle. Replace `example` below with your handle.
+
+Check the [registry setting](/reference/configuration) in `coffee_shop/`.
+
+```sh
+fdl config get example:registry
+```
+
+If the command prints `https://queria.io`, publish the tagged release.
+
+```sh
+fdl publish example/coffee_shop --tag 1.0.0
+```
+
+queria.io stores the release and lists it in the catalog. If the command returns `pending` and a commit ID, the proposal [awaits review](/guides/registry). Readers can install the release after approval and deployment.
+
+After correcting the data, publish a new version. The original `1.0.0` remains available.
 
 ```sh
 fdl build
@@ -20,20 +43,42 @@ fdl tag 1.0.1
 fdl publish example/coffee_shop --tag 1.0.1
 ```
 
-If the organization requires review, `fdl publish` returns `pending` and the proposal commit ID. Only `1.0.0` remains available until approval on queria.io and deployment.
+## Register a dataset hosted on your site
 
-After deployment, the catalog lists both versions. Projects pinned to `1.0.0` keep using it. In a project that installed the dataset as `coffee_shop`, run the following to switch versions.
+If you [exported and published a static site](/guides/site) with its public HTTPS URL in `--base-url`, select a publisher on queria.io and register the fixed HTTPS URL of the version’s `datapackage.json`.
+
+```text
+https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json
+```
+
+A site homepage or `latest` cannot identify a fixed release. queria.io checks your publishing rights and control of the host, verifies the release and records its URL and hash.
+
+Your site continues to serve the data. Listing review leaves access to your site unchanged. Keep the registered files intact and register each new version at a separate URL.
+
+## Update an installed dataset
+
+Projects keep using the version recorded in [datapackage.lock](/spec/lock) when a new release appears. Run updates in the directory where you installed the dataset.
+
+If you omitted the version during installation, update to the publisher’s current default with this command.
+
+```sh
+fdl update coffee_shop
+```
+
+Regular updates skip installations pinned to a version such as `@1.0.0`. Use `--from` to switch to `1.0.1` and pin it.
 
 ```sh
 fdl update coffee_shop --from example/coffee_shop@1.0.1
 ```
 
-## Search across registries
+If you [set an alias with `--as`](/guides/dependencies), use it immediately after `fdl update`.
 
-queria.io periodically harvests metadata only from FDL-compatible registries approved by an administrator.
+## Install from another registry
 
-1. On the first pass, follow every reference from `/datapackage.json`. The root normally links directly to each dataset’s version list. Nested catalogs are optional.
-2. Each `hash` contains the `sha256:` prefix and the SHA-256 digest of the referenced JSON’s exact bytes. On later passes, reuse a verified entry and its contents only if the resolved URL, identity and `hash` all match the verified values.
-3. Verify the release descriptor’s digest and references before indexing it. Treat a release as withdrawn only when `fdl:withdrawn` is `true`.
+queria.io periodically [harvests metadata](/spec/registry) from FDL-compatible registries approved by an administrator. Search results identify the source registry, which continues to serve the data.
 
-Search results identify the source registry. Use its origin with `--registry` to install the release directly from the source. Harvesting indexes metadata only. See the [registry protocol](/spec/registry).
+Set `--registry` to the source URL shown in the search results.
+
+```sh
+fdl install example/coffee_shop@1.0.0 --registry https://registry.example.org
+```

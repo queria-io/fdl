@@ -2,11 +2,17 @@
 title: datapackage.json
 ---
 
-Each project defines one dataset.
+To create a dataset, edit the project’s root `datapackage.json`. Each project defines one [dataset](/concepts/datasets). Use standard Data Package 2.0 fields for inputs and columns. FDL extensions use the `fdl:` prefix.
 
-Edit the [project descriptor](/concepts/datasets) here. FDL uses Data Package 2.0 fields for data and metadata. It reserves the `fdl:` prefix for [extensions](https://datapackage.org/standard/glossary/) such as build instructions. No separate `fdl.yml` is needed.
+## Project descriptor
 
-The project root contains `datapackage.json`. You can [write it by hand or generate it](/guides/metadata). The following example is the result of adding the CSV in [Build a table from CSV](/guides/csv).
+A plain `fdl init` creates an empty `resources` array and omits `$schema`. In [Build a table from CSV](/guides/csv), the following command registers the first input.
+
+```sh
+fdl add data/places.csv --table main.places --type postal_code=string
+```
+
+The resulting `datapackage.json` looks like this.
 
 ```json
 {
@@ -49,7 +55,7 @@ Omit `version` from the project descriptor. FDL ignores any existing value when 
 
 ## Tables
 
-Each CSV or Parquet input occupies one entry in `resources`. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names. For Parquet, use `format: parquet`.
+Each CSV or Parquet input occupies one entry in `resources`. Set `type` to `table` and give each entry a unique `schema.table` name. Resolve `path` relative to this file. For CSV inputs, set `format` to `csv` and list each column in `schema.fields` in header order. The UTF-8 header must have unique names. For Parquet, use `format: parquet`.
 
 Use the standard [Table Dialect](https://datapackage.org/standard/table-dialect/) field `dialect` for CSV parsing options such as `delimiter`. These options apply only to the source CSV.
 
@@ -64,57 +70,43 @@ An unquoted empty field is null. A quoted empty field is an empty string. Conver
 
 ## fdl:scripts
 
-To generate input files with external tools, define command names and command strings in the development `datapackage.json`. Omit this optional field for existing CSV or Parquet files. This fragment belongs at the top level.
+In [Generate a CSV with a script](/guides/scripts), the `town_counts` project adds this property alongside `resources`. Omit it if the input files already exist.
 
 ```json
 {
   "fdl:scripts": {
-    "build": "python scripts/build.py",
-    "test": "python -m unittest"
+    "build": "python3 count_towns.py"
   }
 }
 ```
 
-`fdl build` invokes only `build` automatically. Declare the files a [script](/guides/scripts) produces in `resources` using `path`. Here, `fdl run test` runs the project’s unit tests. Scripts cannot replace FDL schema checks.
+Set the resource’s `path` to the output file, `town_counts.csv`. The `fdl build` command runs the `build` script once before import. Use `fdl run build` to run just the script or `fdl commit` to import and validate existing files without running scripts.
 
 Commands run in the platform shell from the project root. Install the tools yourself and review commands and referenced code before building someone else’s project. Release descriptors omit `fdl:scripts`.
 
-## Built table example
+## fdl:dependencies
 
-After a local build, the sales entry is one of four resources in `dist/datapackage.json`. The example digest is a placeholder. Compute it from the referenced metadata file.
+Installing a dataset does not add it to your release’s dependencies. To distribute a reference to the sales data from another project, first install it with an explicit version and alias.
 
-```json
-{
-  "name": "main.sales",
-  "type": "table",
-  "format": "iceberg",
-  "path": "tables/main/sales/metadata/00001.metadata.json",
-  "schema": {"fields": [
-    {"name": "product", "type": "string"},
-    {"name": "units", "type": "integer"},
-    {"name": "revenue", "type": "integer"}
-  ]},
-  "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-}
+```sh
+fdl install example/coffee_shop@1.0.0 --as cafe
 ```
 
-## Dependencies to share
-
-To share an installed registry dependency, declare its SQL alias and exact reference at the project root. For example, add the following property alongside `resources`.
+Add this property alongside `resources` in the project descriptor. The key is the SQL alias and the value is `handle/dataset@version`.
 
 ```json
 {
   "fdl:dependencies": {
-    "products": "example/products@1.0.0"
+    "cafe": "example/coffee_shop@1.0.0"
   }
 }
 ```
 
-This is a fragment. During the build, match each entry to its selection in [datapackage.lock](/spec/lock). Fail on a missing or mismatched pin. Emit the resolved identity, immutable HTTPS descriptor URL and hash in the release. Other installed datasets stay local.
+The build checks each declaration against [datapackage.lock](/spec/lock) and stops on missing or mismatched entries. In the release, each declared alias maps to an object containing `publisher`, `name`, `version`, an immutable HTTPS descriptor URL (`descriptor`) and `hash`.
 
 ## Optional table files
 
-For an input or output table named `SCHEMA.TABLE`, use at most one of these paths relative to the project root.
+For an input or output table named `SCHEMA.TABLE`, use at most one of these paths relative to the project root. See the [metadata guide](/guides/metadata) for an example.
 
 - `SCHEMA/TABLE.fdl.yml` contains a YAML mapping.
 - `SCHEMA/TABLE.fdl.md` uses the same mapping as YAML front matter. The remaining Markdown is the guide at `docs/SCHEMA/TABLE.md` in the release.
@@ -123,8 +115,37 @@ The mapping names the table with `name: TABLE`. Its optional `title` and `descri
 
 Fail the build on unknown tables or fields, mismatched names, duplicate keys or column entries, both file variants for one table, or a guide path collision. Equal declarations in JSON and YAML are accepted. Conflicting values fail with both source paths and the field name. These files are FDL authoring inputs. The release stores the merged descriptions in standard Data Package fields.
 
-## Build output
+## Build output and release descriptor
 
-`fdl build` optionally generates files, then imports, validates and commits the dataset. The local `dist/datapackage.json` omits `version` and keeps the dataset name, descriptions, table names and field definitions. Each resource now points to a fixed Iceberg metadata file and records its digest.
+Both `fdl build` and `fdl commit` write the latest committed tables to `dist/datapackage.json`. Each `path` now points to an Iceberg metadata file relative to the descriptor. The output omits the input CSV `dialect` and `fdl:scripts`.
 
-`fdl tag 1.0.0` names the commit. Selecting that tag with `fdl publish` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
+Running `fdl tag 1.0.0` leaves `dist/datapackage.json` unversioned. Selecting that tag with `fdl publish` or `fdl export --site` writes `"version": "1.0.0"` into the [release descriptor](/spec/).
+
+This sales table entry comes from `resources` in the [coffee_shop release descriptor](/examples/coffee_shop/1.0.0/datapackage.json). The `hash` and optional `bytes` give the SHA-256 and byte count of the metadata file at `path`.
+
+```json
+{
+  "name": "main.sales",
+  "type": "table",
+  "format": "iceberg",
+  "path": "tables/main/sales/metadata/00001.metadata.json",
+  "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+  "bytes": 1244,
+  "schema": {
+    "fields": [
+      {
+        "name": "product",
+        "type": "string"
+      },
+      {
+        "name": "units",
+        "type": "integer"
+      },
+      {
+        "name": "revenue",
+        "type": "integer"
+      }
+    ]
+  }
+}
+```

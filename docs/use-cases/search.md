@@ -2,23 +2,58 @@
 title: Serverless search
 ---
 
-Let readers search a product manual in their browsers. The static host serves the viewer and files. It runs no search process.
+Publish a product manual’s article list as a static site. Readers can search by category and title in the browser’s SQL editor. Their browsers run the queries, so you don’t need a search server.
 
-## Start with title search
+## Create the article list
 
-Create a `main.articles` table with one row per article and columns for its title, category and URL. Run this query in [the preview](/guides/site) to find setup articles about printers.
+```sh
+fdl init manual
+cd manual
+```
+
+Save the following as `manual/articles.csv`. Replace the sample URLs with your article URLs before publishing.
+
+```csv
+title,category,url
+Connect a printer,Setup,https://example.org/setup/printer
+Connect a scanner,Setup,https://example.org/setup/scanner
+Clear a printer jam,Troubleshooting,https://example.org/help/paper-jam
+```
+
+[Register the CSV](/guides/csv), build the dataset and start the preview.
+
+```sh
+fdl add articles.csv --table main.articles
+fdl build
+fdl preview
+```
+
+## Filter by category and title
+
+Open the displayed URL. In the SQL editor, find setup articles with “printer” in the title.
 
 ```sql
 SELECT title, url
 FROM main.articles
 WHERE category = 'Setup' AND lower(title) LIKE '%printer%'
-ORDER BY title, url
+ORDER BY title, url;
 ```
 
-Export the site and repeat the query with the preview stopped. Check that each link opens the matching article.
+Only “Connect a printer” matches.
+
+## Publish the static site
+
+Press Ctrl+C in the terminal to stop the preview. Tag the commit you checked and [export the viewer and data](/guides/site).
+
+```sh
+fdl tag 1.0.0
+fdl export --site --tag 1.0.0
+```
+
+The export includes the entire table, even rows the query filtered out. Check that every row and column is public, then serve the contents of `site/` on [GitHub Pages](/integrations/github-pages) or another static host. Run the same SQL on the published site and check that you find the same article.
 
 ## When the manual grows
 
-A substring match can scan the entire title column. Measure the bytes transferred with the browser cache disabled. [HTTP Range](/guides/share) allows partial downloads but does not guarantee a selective scan.
+This `LIKE` query uses no search index. It may scan the entire title column even with [HTTP Range](/guides/share) support. Measure the transfer size with the browser cache disabled.
 
-Full-text search requires a compatible index built for the same release. After removing an article, verify that the new release excludes it from both the table and search results.
+For full-text search in an app, include the article body in the table and configure an index on that column before running [`fdl build`](/reference/profiles). The build includes the configured index in the same commit as the table. Use the table and index from the same release in your app. After deleting an article, check that it disappears from both the table and search results.

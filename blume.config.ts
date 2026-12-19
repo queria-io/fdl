@@ -26,6 +26,8 @@ export default defineConfig({
     },
   },
   redirects: [
+    { from: "/concepts/static-database", to: "/concepts/standards" },
+    { from: "/ja/concepts/static-database", to: "/ja/concepts/standards" },
     { from: "/spec/catalog", to: "/spec/registry" },
     { from: "/ja/spec/catalog", to: "/ja/spec/registry" },
     { from: "/guides/dbt", to: "/integrations/dbt" },

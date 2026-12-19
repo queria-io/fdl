@@ -2,11 +2,11 @@
 title: Table profiles and previews
 ---
 
-A profile summarizes one table in one commit. A reader can open the profile to preview a large table without scanning its rows. Descriptions and column meanings come from [datapackage.json](/guides/metadata).
+FDL stores statistics and sample rows for each table in a profile with the commit. The [catalog](/reference/catalog) uses the profile to show row counts and sample values without reading the entire table. Table and column descriptions come from [datapackage.json](/guides/metadata).
 
 ## Read a profile
 
-For `main.places` in release `1.0.0`, the optional file `profiles/main/places.json` sits under the same release root as `datapackage.json`.
+For version `1.0.0` of [the CSV example](/guides/csv), the profile for `main.places` is at `profiles/main/places.json` relative to the release’s `datapackage.json`.
 
 ```json
 {
@@ -19,33 +19,55 @@ For `main.places` in release `1.0.0`, the optional file `profiles/main/places.js
       "distinct_count": 1,
       "values": [{"value": "0012345", "count": 2}]
     },
-    {"name": "town", "type": "string", "null_count": 0, "distinct_count": 2}
+    {
+      "name": "town",
+      "type": "string",
+      "null_count": 0,
+      "distinct_count": 2,
+      "values": [
+        {"value": "East", "count": 1},
+        {"value": "West", "count": 1}
+      ]
+    }
+  ],
+  "head": [
+    {"postal_code": "0012345", "town": "East"},
+    {"postal_code": "0012345", "town": "West"}
   ]
 }
 ```
 
-There are two towns and one postal code. After [the correction](/guides/dependencies), version `1.0.1` has two distinct codes. Reading the old profile alongside the corrected table would give the wrong answer.
+Both towns have the postal code `0012345`, so `distinct_count` for `postal_code` is 1. In [the corrected release](/guides/dependencies) `1.0.1`, West’s code changes to `0012346`. The table still has two rows, but now has two distinct codes.
 
-## Display rules
+| Field | Meaning |
+| --- | --- |
+| `rows` | Total rows after applying deletions |
+| `null_count` | Rows with a null in this column |
+| `distinct_count` | Number of distinct non-null values |
+| `values` | Values and their frequencies. The list may be partial. |
+| `head` | Sample rows for the preview. Row order is not guaranteed. |
 
-- Missing statistics are unknown. Display zero only for a measured zero. Label estimates explicitly. Use exact counts for the fields shown above.
-- `values` gives frequencies for a column. A partial list cannot establish that an unlisted value is absent.
-- `head` contains preview rows. For maps, `geometry` can include a column name, feature count, bounds, geometry types and a GeoJSON sample. Protect samples and frequencies with the same access controls as the rows.
+For maps, `geometry` can include a column name, feature count, bounds, geometry types and a GeoJSON sample. Samples and frequencies can reveal source values. Apply the same access controls to profiles as to their tables.
+
+## Display in the catalog
+
+The catalog shows only statistics for the selected commit or release. It labels estimates and omits missing statistics instead of displaying zero. It never scans a table automatically to fill gaps. To get an exact count, run a SQL query on the selected table.
 
 ## Build and reuse
 
-By default, `fdl build` and `fdl commit` include profiles and configured search indexes. Use `--no-profile` to exclude statistics and sample rows, or `--no-index` to exclude search indexes. Both options exclude previously generated files as well.
+[`fdl build` and `fdl commit`](/reference/cli#fdl-build) include profiles by default. `fdl preview` displays the saved results.
 
-This example skips profiles in the first commit and adds them in the second.
+This example omits statistics and sample rows from the first commit and adds them to the next one.
 
 ```sh
 fdl build --no-profile
 fdl profile
 fdl commit
+fdl preview
 ```
 
-`fdl profile` generates profiles and `fdl index` builds configured indexes in the working dataset. `fdl commit` fills in missing outputs and saves a new commit. Existing commits and tags stay unchanged. Give the new commit a new tag before distribution.
+`fdl profile` generates statistics and sample rows in the workspace. If you skip this step, `fdl commit` generates missing profiles. Earlier commits and tags remain unchanged. To distribute the new profiles, [tag and publish the new commit](/guides/share).
 
-Reuse a profile only when the underlying table state, schema and calculation rules match. File statistics can save a scan if they account for the visible rows, including deletions. Distinct counts across files cannot simply be added. Omit expensive optional statistics when exact values are unavailable.
+`--no-profile` excludes even previously generated profiles from that commit. Search indexes are independent. Use `fdl index` to generate configured indexes and `--no-index` on build or commit to exclude them.
 
-If the profile is missing or stale, omit the preview or query the pinned table with permission. Keep the release fixed throughout the read.
+FDL reuses a profile only when the table state, column definitions, settings and calculation method match. Counts based on file statistics must account for deletions. Values can occur in multiple files, so adding individual files’ `distinct_count` values can overcount them.

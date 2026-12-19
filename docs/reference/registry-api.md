@@ -2,11 +2,20 @@
 title: Registry API
 ---
 
-Both queria.io and static registries use the Data Package 2.0 [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/) for two listings. The [Registry Protocol](/spec/registry) defines which file to read for each operation.
+queria.io and static registries share an [HTTPS read protocol](/spec/registry). Listings reflect the deployed state of `main` and exclude pending releases. [Publishing](/guides/registry) depends on the registry. The protocol defines no common write API.
+
+| Operation | First document to read |
+| --- | --- |
+| Browse or harvest the catalog | Root dataset listing |
+| `fdl install example/coffee_shop@1.0.0` | Version listing for `example/coffee_shop` |
+| Regular `fdl update` | Original version listing recorded for each eligible dependency |
+| Read a fixed URL or locked reference | Release descriptor, skipping both listings |
+
+Both listings follow the Data Package 2.0 [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Use UTF-8 JSON and reject duplicate keys.
 
 ## GET /datapackage.json
 
-First publication creates the root listing for browsing and harvesting. Each resource normally points directly to a dataset’s version listing through `path`. Its `name` is a unique local alias.
+Each resource normally points to a same-origin version listing. The resource `name` is unique within the listing. Resolve dataset names using `fdl:handle` and `fdl:name`.
 
 ```text
 GET /datapackage.json HTTP/1.1
@@ -23,7 +32,7 @@ Host: registry.example.org
       "profile": "data-package",
       "format": "json",
       "path": "example/coffee_shop/datapackage.json",
-      "hash": "sha256:1cd506d842c3e5c834dbe08503045aca3077910fa91edc80cf09e6b5a2a76abe",
+      "hash": "sha256:fa3060a1e212c091b390662bd03855867149bf5dfae060847341b2f33710f949",
       "fdl:handle": "example",
       "fdl:publisher": "https://registry.example.org/publishers/p42",
       "fdl:name": "coffee_shop"
@@ -32,13 +41,13 @@ Host: registry.example.org
 }
 ```
 
-Every reference requires a `hash`. Prefix the SHA-256 of the original JSON bytes with `sha256:`. The digest above covers the version listing below, including its final LF.
+Each `hash` covers the JSON bytes after HTTP decompression and before parsing. Use `sha256:` followed by 64 lowercase hexadecimal digits. The value above covers the version listing below, including whitespace and the final LF.
 
 Large listings can link to same-origin child catalogs. Each child reference contains only `name`, `profile` (`data-package`), `format` (`json`), `path` and `hash`. The absence of all three fields `fdl:handle`, `fdl:name` and `fdl:publisher` identifies a child catalog. Reject partial sets of these fields, cycles and duplicates.
 
 ## GET /HANDLE/NAME/datapackage.json
 
-Named lookups read this version listing directly, skipping the root. Each resource describes one release. This example uses a placeholder digest.
+Named lookups skip the root. Both `example/coffee_shop` and `example/coffee_shop@1.0.0` use the request below. The URL never includes `@1.0.0`.
 
 ```text
 GET /example/coffee_shop/datapackage.json HTTP/1.1
@@ -55,7 +64,7 @@ Host: registry.example.org
       "profile": "data-package",
       "format": "json",
       "path": "versions/1.0.0/datapackage.json",
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "sha256:132edecaa71fdbdcbbe10569ca2b22478dbb33620ef236d36d975a789e5a3e07",
       "fdl:handle": "example",
       "fdl:publisher": "https://registry.example.org/publishers/p42",
       "fdl:name": "coffee_shop",
@@ -66,22 +75,30 @@ Host: registry.example.org
 }
 ```
 
+Every entry must match the handle and dataset name in the URL and share the same permanent `fdl:publisher` ID under the registry origin. Reject duplicate versions.
+
+- With `@1.0.0`, match `fdl:version` exactly.
+- For unversioned installs, [regular updates](/reference/cli#fdl-update) and [direct DuckDB attachments](/integrations/duckdb) without a version, select the single active entry with `fdl:default` set to `true`.
+
+Both `fdl:default` and `fdl:withdrawn` default to `false`. Stop if there is no unique match or the selected release is withdrawn (`fdl:withdrawn` is `true`). Never fall back to another version or registry.
+
 ## Resolve a release
 
-The following steps resolve `example/coffee_shop@1.0.0`.
+Resolve the selected `path` relative to the version listing URL. The example below uses a relative path. If the entry supplies an absolute HTTPS URL, use it directly.
 
-1. In the version listing, match `fdl:handle`, `fdl:name` and `fdl:version`.
-2. Verify the origin of the publisher ID in `fdl:publisher` and the digest format. Stop if the version is missing or `fdl:withdrawn` is `true`.
-3. Fetch the immutable [release descriptor](/spec/) at `path`, a path relative to the listing or an HTTPS URL. Compare the SHA-256 of the retrieved bytes with `hash`. Verify the dataset name and version.
+```text
+GET /example/coffee_shop/versions/1.0.0/datapackage.json HTTP/1.1
+Host: registry.example.org
+```
 
-The optional fields `fdl:default` and `fdl:withdrawn` are booleans. An unversioned [DuckDB attachment](/integrations/duckdb) uses the single active release with `fdl:default` set to `true`. Direct immutable URLs and [locked references](/spec/lock) bypass both listings.
+Reject signed URLs and URLs containing credentials. Never forward registry credentials to another origin.
+
+Verify the [release descriptor](/spec/) against the listed digest, name and version. The example digest comes from the [sample descriptor](/examples/coffee_shop/1.0.0/datapackage.json). On installation, verify all dependencies before recording the publisher ID, name, version, resolved URL and digest in [datapackage.lock](/spec/lock).
 
 ## Harvesting
 
-Start at the root of an administrator-approved FDL registry. On the first run, follow all references and verify their digests. On subsequent runs, read the root again. Reuse a verified entry and its descendants only when the same entry’s resolved URL, identity and digest all match the verified values. Fetch changed references again and reject updates with a digest mismatch.
+Start at the root of an administrator-approved registry. Verify all references on the first run. On later runs, reuse a verified entry and its descendants only if the verification record still exists and the same entry’s resolved URL, kind, identity and digest all match.
 
-Each addition or withdrawal changes the version listing. The publisher updates the digest in each parent catalog in turn and publishes the root last.
+For new or changed entries, check identities across listings, verify digests and confirm release readability. Update the search index and sync state together after verification. On failure, keep the previous state and retry from the root. Attribute results to their source and exclude harvested entries from your own listing.
 
-Match the publisher ID, name and handle across both listings. Verify the descriptor, table references and readability. Attribute search results to their source. Exclude harvested entries from your own listing.
-
-On withdrawal, retain the release information in the version listing and set `fdl:withdrawn` to `true`. Remove a search result when a withdrawal matches the original record. Omission and network errors alone do not remove results.
+When adding or withdrawing a release or changing the default, update the version listing and propagate digests up the catalog tree. [Switch the entire deployment](/spec/registry) after verifying the new root and its contents. To withdraw a release, retain its identity, path and digest and set `fdl:withdrawn` to `true`. Apply only withdrawals matching the original record. Omission and network failures alone never remove results.

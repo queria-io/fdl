@@ -2,65 +2,23 @@
 title: Describe tables and columns
 ---
 
-In [Build a table from CSV](/guides/csv), two towns share one postal code. A reader who joins on that code might accidentally count deliveries twice. Put this warning next to the column so it travels with the data.
+In [Build a table from CSV](/guides/csv), East and West share a postal code in `main.places`. Add a note to `postal_code` so readers know the code alone cannot identify a town.
 
-## Generate a template from an existing table
+## Create a description file
 
-From the commit saved by `fdl build`, generate a table description file.
+Run this command in `places/`. If the preview is running, stop it with Ctrl+C first.
 
 ```sh
 fdl docs init main.places
 ```
 
-FDL checks column names and types and uses existing comments to create `main/places.fdl.yml`. It avoids duplicating definitions. Omit the table name to cover all tables. Existing `.fdl.yml` and `.fdl.md` files stay intact.
+[`fdl docs init`](/reference/cli#fdl-docs) creates `main/places.fdl.yml` from the working table’s column definitions and existing comments. If there is no working table, it uses the current commit.
 
-After editing, validate the descriptions, save a new commit and open the catalog.
+Omit the table name to generate files for all tables that lack descriptions. Existing `.fdl.yml` and `.fdl.md` files stay intact.
 
-```sh
-fdl docs validate
-fdl commit
-fdl preview
-```
+## Describe the table and its columns
 
-## Edit datapackage.json
-
-Open the file in the project root. Keep the SQL names stable and use `title` for display labels. This example uses English labels. You can write them in your readers’ language.
-
-```json
-{
-  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
-  "name": "places",
-  "title": "Town directory",
-  "description": "Example towns grouped by postal code.",
-  "resources": [
-    {
-      "name": "main.places",
-      "title": "Towns",
-      "description": "One row per town.",
-      "type": "table",
-      "format": "csv",
-      "path": "data/places.csv",
-      "schema": {
-        "fields": [
-          {
-            "name": "postal_code",
-            "type": "string",
-            "title": "Postal code",
-            "description": "Keep leading zeros. Multiple towns can share a code."
-          },
-          {"name": "town", "type": "string", "title": "Town name"}
-        ]
-      }
-    }
-  ]
-}
-```
-
-Run `fdl build` and inspect `dist/datapackage.json`. The table still has the SQL name `main.places`. Its path points to the Iceberg metadata file and the warning stays with `postal_code`. A catalog can show it without downloading the table.
-
-## Write one file per table
-
-Keep the dataset title, dataset description and resource declarations in `datapackage.json`. Move the table and field titles and descriptions from the example into `main/places.fdl.yml`. Keep the field names and types in the resource so the CSV remains readable on its own.
+Edit `main/places.fdl.yml` as shown below. Use the table’s `description` to explain what one row represents. Column descriptions can explain how to interpret values and what to watch for when aggregating them.
 
 ```yaml
 name: places
@@ -69,16 +27,52 @@ description: One row per town.
 columns:
   - name: postal_code
     title: Postal code
-    description: Keep leading zeros. Multiple towns can share a code.
+    description: A seven-digit string including leading zeros. Multiple towns can share a postal code.
   - name: town
     title: Town name
 ```
 
-`fdl commit` matches `main/places` to `main.places` and matches columns by name. The release contains the same descriptions as the inline example. Your source files stay intact.
+The directory name supplies the schema `main`, so the file uses `places` for `name`. The `title` fields supply display labels. Your SQL still uses `main.places` and `postal_code`.
 
-## Include a Markdown guide
+## Validate and save the descriptions
 
-To keep the table definition and a longer guide together, use `main/places.fdl.md` instead of the YAML file. Put the same YAML between the two delimiters.
+```sh
+fdl docs validate
+```
+
+`fdl docs validate` checks table and column names against their definitions and detects duplicate or conflicting entries. Resolve any errors before continuing.
+
+```sh
+fdl commit
+fdl preview
+```
+
+`fdl commit` saves a new commit with the descriptions. It reuses data files when only descriptions changed. If you also edited input files, the commit includes those changes.
+
+Open the URL printed by `fdl preview` and select `main.places` in the [catalog](/reference/catalog). Check the description of `postal_code`, then stop the preview with Ctrl+C.
+
+The descriptions also appear in `dist/datapackage.json`. Earlier releases stay unchanged. To share the updated descriptions, [tag and distribute](/guides/share) the new commit.
+
+## Other ways to write descriptions
+
+### Edit datapackage.json directly
+
+You can add column descriptions to the project’s [datapackage.json](/reference/project). Find the `postal_code` entry in `schema.fields` for `main.places` and add `title` and `description`.
+
+```json
+{
+  "name": "postal_code",
+  "type": "string",
+  "title": "Postal code",
+  "description": "A seven-digit string including leading zeros. Multiple towns can share a postal code."
+}
+```
+
+If you supply the same field in both JSON and YAML, the values must match or validation fails.
+
+### Include examples in Markdown
+
+For longer notes and examples, rename `main/places.fdl.yml` to `main/places.fdl.md` and enclose the same YAML between the opening delimiters. Only one of these files can exist for a given table.
 
 ```markdown
 ---
@@ -88,34 +82,22 @@ description: One row per town.
 columns:
   - name: postal_code
     title: Postal code
-    description: Keep leading zeros. Multiple towns can share a code.
+    description: A seven-digit string including leading zeros. Multiple towns can share a postal code.
   - name: town
     title: Town name
 ---
 
-# Looking up a town
+# Look up a town by postal code
 
-A lookup for `0012345` returns both East and West.
-Check the town name before joining delivery records.
+If a postal code matches several towns, check the town name before selecting a row.
 ```
 
-The body becomes `docs/main/places.md` in the release. The catalog uses the short `description` for the table list. Readers need only the published descriptor and guide.
+The body becomes `docs/main/places.md` in the release. For either format, run `fdl docs validate` and `fdl commit` after editing.
 
-## Combine with generated metadata
+To reuse descriptions from [dbt](/integrations/dbt) or another tool, convert them to table files in a [build script](/guides/scripts). Run `fdl build` to execute the script. `fdl commit` skips scripts.
 
-To reuse descriptions from [dbt](/integrations/dbt), convert them to table files in your [script](/guides/scripts). Conflicting descriptions fail the build. See the [authoring rules](/reference/project).
+## What to document
 
-## Where each fact belongs
-
-| Scope | What to record |
-| --- | --- |
-| Dataset | Give the dataset a title and a description. Credit contributors, identify sources and state the applicable licenses. |
-| Table | Explain what one row means. Record any sources and licenses specific to this table. |
-| Column | Document units, codes, missing values and safe joins in the field description. |
-| Keys | Declare a primary key only when it uniquely identifies each row. Use foreign keys for references to other tables. |
-
-Use the [Data Package](https://datapackage.org/standard/data-package/) and [Table Schema](https://datapackage.org/standard/table-schema/) fields for these declarations. Keep longer examples, translations, metric definitions and notes about source models in Markdown alongside the project. Include any guides and attachments you intend to share in the release and check their links from a clean copy.
-
-## Declared and observed coverage
-
-A nationwide survey can have missing regions. Keep the author’s declared scope visible. Label dates and regions derived from the rows as observed coverage. A sample cannot establish complete coverage. See [table profiles](/reference/profiles) and [exporting results](/reference/storage).
+- Credit contributors, identify sources and state licenses for the dataset. Record any table-specific sources or terms on the table.
+- Distinguish intended coverage from the records available. For example, note missing regions in a nationwide survey. [Sample rows](/reference/profiles) alone cannot establish coverage.
+- Document units, missing values and join conditions. A column with repeated values, such as the postal code in this example, cannot serve as a primary key on its own.

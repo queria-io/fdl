@@ -2,48 +2,23 @@
 title: Build a table from CSV
 ---
 
-Start with a new project alongside `coffee_shop/`. This example preserves leading zeros in postal codes.
+Create a table called `main.places` from a CSV of postal codes and town names. Read postal codes as strings to preserve leading zeros.
 
 ## Create a project
 
+Start in a directory with no file or folder named `places`. If you are in the [sample project](/guides/create) directory `coffee_shop/`, run `cd ..` first.
+
 ```sh
 fdl init places
-```
-
-FDL creates a directory with three files.
-
-```text
-places/
-├── datapackage.json
-├── README.md
-└── .gitignore
-```
-
-Describe the dataset in `README.md`. The `.gitignore` file excludes the working directory `.fdl/` and generated files in `dist/` and `site/` from Git.
-
-[datapackage.json](/reference/project) contains the dataset name and an empty list of resources.
-
-```json
-{
-  "name": "places",
-  "resources": []
-}
-```
-
-To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments. FDL uses the directory name as the dataset name. Skip `cd places` in the next step.
-
-This draft is not yet a Data Package 2.0 descriptor. When you add the first CSV, `fdl add` sets `$schema` to the [2.0 profile](https://datapackage.org/profiles/2.0/datapackage.json) and records the input in `resources`.
-
-## Add a table
-
-Enter the project and create a directory for the CSV file.
-
-```sh
 cd places
 mkdir data
 ```
 
-Save these three lines as `data/places.csv` in a text editor.
+`fdl init places` creates `datapackage.json`, `README.md` and `.gitignore` in `places/`. To use an existing directory, run [`fdl init`](/reference/cli#fdl-init) inside it without arguments.
+
+## Register the CSV
+
+Use a text editor to save these three lines as `data/places.csv`.
 
 ```csv
 postal_code,town
@@ -51,39 +26,47 @@ postal_code,town
 0012345,West
 ```
 
-Give the table the name `main.places`. Set the postal code type to `string` to keep the leading zeros.
+Use `--table` to name the table and `--type` to set a column’s type. Reading `0012345` as a number would turn it into `12345`, so set `postal_code` to `string`.
 
 ```sh
 fdl add data/places.csv --table main.places --type postal_code=string
 ```
 
-## Build and query
+`fdl add` records the CSV path, table name and column definitions in the `resources` list in [datapackage.json](/reference/project). FDL infers that `town` is a string from the values in the CSV.
+
+## Build and check the postal codes
 
 ```sh
 fdl build
 fdl preview
 ```
 
-Open the printed URL in your browser and run this query in the SQL editor.
+[`fdl build`](/concepts/storage) reads the registered CSV and checks column names and types. On success it saves a local commit and updates `dist/`.
+
+Open the URL printed by `fdl preview` in your browser and run this query in the SQL editor.
 
 ```sql
-SELECT town FROM main.places WHERE postal_code = '0012345' ORDER BY town
+SELECT postal_code, town
+FROM main.places
+WHERE postal_code = '0012345'
+ORDER BY town;
 ```
 
-Both towns share the same postal code. The query returns two rows.
+Both rows show the full postal code, `0012345`.
 
-```text
-town
-East
-West
-```
+| postal_code | town |
+| --- | --- |
+| `0012345` | East |
+| `0012345` | West |
 
-Stop the preview with Ctrl+C in your terminal.
+Press Ctrl+C in the terminal to stop the preview.
 
-## What to do next
+## Update the CSV
 
-A successful build saves a commit. Find the latest result in `dist/`. If you edit the CSV, run `fdl build` again to see the changes.
+After adding rows or correcting values, run `fdl build` again. Repeating `fdl add` with the same table name returns an error. If you also change column names or types, edit `schema.fields` in `datapackage.json` before building.
 
-- [Describe the table and its columns](/guides/metadata).
-- [Share the release](/guides/share).
-- [Generate a CSV with a script](/guides/scripts).
+## Next steps
+
+- [Generate a CSV with a script](/guides/scripts)
+- [Describe the table and its columns](/guides/metadata)
+- [Share the release](/guides/share)

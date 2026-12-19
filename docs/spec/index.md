@@ -6,7 +6,17 @@ This specification defines a portable release. Readers start at `datapackage.jso
 
 Each published table uses Apache Iceberg with Parquet data files. When shipping [profiles](/reference/profiles), guides or attachments, publish them under the same immutable release before the descriptor. Use [one published state](/reference/storage) per table.
 
-This specification applies to a tagged commit distributed by `fdl publish` or `fdl export --site`. The tag supplies `version`. Local `dist/datapackage.json` omits `version`. [Repository sync](/spec/storage) preserves development history without creating an installable release.
+## Locating the release descriptor
+
+`fdl build` writes `dist/datapackage.json` without a `version`. Publishing or exporting a tagged commit sets `version` to the tag name without rebuilding. `fdl push` only [syncs development history](/spec/storage).
+
+| Command | Release descriptor |
+| --- | --- |
+| `fdl publish PREFIX --tag VERSION` | `PREFIX/versions/VERSION/datapackage.json` |
+| `fdl publish HANDLE/NAME --tag VERSION` | File referenced by the selected version’s `path` in the [registry version list](/spec/registry) |
+| `fdl export --site --tag VERSION` | `site/dataset/datapackage.json` |
+
+To support `fdl install` from a [static site](/guides/site), specify the public HTTPS URL with `--base-url` during export. `fdl export --site --from URL` pins an existing descriptor’s URL and SHA-256 and exports only the viewer.
 
 Include only the profiles, sample rows and indexes saved in the selected commit. Adding them later requires a new commit and tag. Adapt destination-specific references and hashes while preserving the data and generated content.
 
@@ -16,7 +26,7 @@ Use a UTF-8 [Data Package 2.0](https://datapackage.org/standard/data-package/) o
 
 Set the root `$schema` to `https://datapackage.org/profiles/2.0/datapackage.json`. Validate the descriptor against this profile, then check the FDL rules below. The profile alone cannot verify unique resource names or read an Iceberg snapshot.
 
-Omit `fdl:scripts` and input CSV dialects. Include [`fdl:dependencies`](/spec/lock) only for explicitly shared dependencies, with exact pins. Readers never execute project code.
+Omit `fdl:scripts` and input CSV dialects. Include [`fdl:dependencies`](/spec/lock) only for explicitly shared dependencies, keyed by alias. Each entry requires `publisher`, `name`, `version`, an immutable HTTPS descriptor URL (`descriptor`) and its `hash`. Readers never execute project code.
 
 Each resource describes one table.
 
@@ -42,27 +52,29 @@ Finalize all referenced locations for the destination. Validate access to manife
 
 ## Example release
 
-This example shows the distribution copy after building the [source descriptor](/reference/project), tagging the commit `1.0.0` and publishing it. The digest and size below are placeholders. Compute both from the exact Iceberg metadata file bytes.
+This excerpt from the [coffee_shop 1.0.0 descriptor](/examples/coffee_shop/1.0.0/datapackage.json) shows only `main.sales` out of four tables. The digest and byte count cover the [Iceberg metadata JSON](/examples/coffee_shop/1.0.0/tables/main/sales/metadata/00001.metadata.json).
 
 ```json
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
-  "name": "places",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
   "version": "1.0.0",
   "resources": [
     {
-      "name": "main.places",
+      "name": "main.sales",
       "type": "table",
-      "path": "tables/main/places/metadata/00001.metadata.json",
       "format": "iceberg",
+      "path": "tables/main/sales/metadata/00001.metadata.json",
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
       "schema": {
         "fields": [
-          {"name": "postal_code", "type": "string"},
-          {"name": "town", "type": "string"}
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
         ]
-      },
-      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-      "bytes": 4096
+      }
     }
   ]
 }
@@ -70,6 +82,8 @@ This example shows the distribution copy after building the [source descriptor](
 
 ## Publication and reads
 
-A local directory and a remote prefix use the same relative paths. Verify the complete build before replacing local output. For direct writes, verify existing objects and transfer only missing files. Writing data before the descriptor delays discovery through the dataset. It does not restrict direct access to objects. Set permissions before writing. For `fdl publish`, create resources under `PREFIX/versions/VERSION/` first and conditionally create the descriptor last. A competing writer can succeed only with identical bytes. Fail if the destination cannot enforce that condition. Retry incomplete uploads without changing earlier releases.
+A local directory and a remote prefix use the same relative paths. Verify the complete build before replacing local output. For direct writes, verify existing objects and transfer only missing files. Writing data before the descriptor delays discovery through the dataset. It does not restrict direct access to objects. Set permissions before writing.
+
+For direct storage publication, verify the resources before conditionally creating the descriptor without overwriting it. Concurrent writes and retries for the same version succeed only if the bytes match. Finally, write the relative descriptor path as one line to `PREFIX/latest` only if the pointer has not changed since the upload began. Skip this update with `--no-latest`. Fail if the destination cannot enforce conditional writes.
 
 Resolve any mutable pointer once per session. Verify descriptor and file digests separately. Partial reads cannot establish a whole-file digest. Roll back by selecting a retained release. Protect files reachable from any retained release during cleanup.

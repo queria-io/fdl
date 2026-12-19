@@ -1,11 +1,13 @@
 ---
 title: 依存関係を固定して更新する
-description: リリースを固定し、SQL でテーブルを参照してから、訂正を取り込みます。
+description: 同じデータセットを別名で使い分け、更新するバージョンを選びます。
 ---
+
+`fdl install` で取得したデータセットを依存先と呼びます。FDL は使うバージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。公開者が新版を出しても、手元の分析には引き続き同じ版を使えます。
 
 ## 一括更新と個別更新
 
-月次レポートには `1.0.0` を残し、日々の分析には公開者が指定した既定のバージョンを使います。空のディレクトリで次の例を試せます。
+月次レポートと日々の分析で、同じ売上データを使う例です。空のディレクトリで、レポート用の `monthly` は `1.0.0` に固定し、分析用の `daily` はバージョンを省略して取得します。
 
 ```sh
 fdl install example/coffee_shop@1.0.0 --as monthly
@@ -13,49 +15,60 @@ fdl install example/coffee_shop --as daily
 fdl install example/coffee_costs
 ```
 
-| コマンド | 更新するデータセット |
+更新するかどうかは別名ごとに決まります。バージョンを省略してレジストリから取得したものだけが、通常の更新対象です。
+
+| コマンド | 更新対象 |
 | --- | --- |
 | `fdl update` | `daily` と `coffee_costs` |
 | `fdl update daily` | `daily` のみ |
-| `fdl update monthly` | なし。`monthly` は `1.0.0` に固定 |
+| `fdl update monthly` | なし。固定した版はスキップします。 |
 
-例えば、`coffee_shop` の既定のバージョンが `1.0.1` に変わると、`fdl update daily` で `daily` だけが `1.0.1` になります。`monthly` も訂正版に固定するには、更新先を指定します。
+更新先は、取得元のレジストリで公開者が指定した既定の版です。例えば、`coffee_shop` の既定の版が `1.0.1` に変わった後で `fdl update daily` を実行すると、`daily` は `1.0.1`、`monthly` は `1.0.0` になります。
+
+一括更新で 1 件でも検証に失敗すると、ほかの依存先も含めて `datapackage.lock` は変わりません。
+
+## 固定したバージョンを変更する
+
+月次レポートに訂正版を使うには、`--from` で更新先を指定します。SQL ではこれまでどおり `monthly.main.sales` を使えます。
 
 ```sh
 fdl update monthly --from example/coffee_shop@1.0.1
 ```
 
-## ローカルファイルの更新
-
-URL やローカルパスで取得したデータセットも固定されます。ここからは別の例で、郵便番号の訂正を取り込みます。
-
-配布されたフォルダーを使う場合は、現在のディレクトリに `releases/places/versions/1.0.0/` として置き、最初の `cd ..` を省略します。別のデータセットを使う場合は、目録のパスとテーブル名を読み替えてください。
-
-[リリース 1.0.0 の保存](/ja/guides/share) を終えたら、`places/` から始めます。`places`、`releases` と同じ階層に `report` を作ります。
-
-### インストールしたテーブルを参照する
+これで `monthly` は `1.0.1` に固定されます。固定を解除したい場合は、バージョンを省略します。実行時に既定の版に切り替わり、次回から `fdl update` の対象になります。
 
 ```sh
-cd ..
-fdl init report
+fdl update monthly --from example/coffee_shop
+```
+
+## URL やローカルパスで取得した版を切り替える
+
+HTTPS URL やローカルパスを指定した場合も、取得した版は固定されます。切り替えるときは、別のリリースの `datapackage.json` を `--from` で指定します。
+
+ここからは、郵便番号を訂正した前後で SQL の結果を比べます。[リリースを配布する](/ja/guides/share)で作った `releases/` と同じ階層で始めます。`places/` にいる場合は `cd ..` で一つ上に移動してください。
+
+### 1.0.0 のデータを確認する
+
+```sh
+mkdir report
 cd report
 fdl install ../releases/places/versions/1.0.0/datapackage.json --as geo
 fdl preview
 ```
 
-表示された URL を開き、SQL エディターで次のクエリを実行します。確認後、ターミナルで Ctrl+C を押して終了します。
+表示された URL を開き、SQL エディターで次のクエリを実行します。
 
 ```sql
 SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town;
 ```
 
-結果は `East` と `West` です。別名の `geo` はこのプロジェクトで、スキーマ名 `main` とテーブル名 `places` は配布元で決めます。`report` に独自のテーブルがなくても SQL を実行できます。
+結果は `East` と `West` です。ターミナルで Ctrl+C を押してプレビューを終了します。
 
-`datapackage.lock` には選んだリリースと `datapackage.json` のハッシュが記録されます。両ファイルをバージョン管理し、検証済みのファイルを保存する `.fdl/` は管理対象から外します。新しい環境でもインストールできるように、配布元のリリースを残してください。
+### 訂正版を用意する（公開者）
 
-### 郵便番号を訂正する
+すでに `1.0.1` を受け取っている場合は、`../releases/places/versions/1.0.1/` に置いて次に進みます。
 
-`../places/data/places.csv` の `0012345,West` を `0012346,West` に書き換えます。`report/` から次のコマンドを実行します。
+自分で訂正する場合は、`../places/data/places.csv` の `0012345,West` を `0012346,West` に変更し、`report/` から次のコマンドを実行します。
 
 ```sh
 cd ../places
@@ -63,24 +76,25 @@ fdl build
 fdl tag 1.0.1
 fdl publish ../releases/places --tag 1.0.1
 cd ../report
-fdl preview
 ```
 
-`report` はまだ `1.0.0` を参照しています。プレビューで同じ SQL を実行し、両方の町が返ることを確認したら Ctrl+C で終了します。
+### 訂正を取り込む（利用者）
 
-### 訂正を取り込む
+`1.0.1` を配布しただけでは、`report/` の `geo` は `1.0.0` のままです。次のコマンドで参照先を切り替えます。
 
 ```sh
 fdl update geo --from ../releases/places/versions/1.0.1/datapackage.json
 fdl preview
 ```
 
-同じ SQL を実行し、結果が `East` だけになったことを確認したら Ctrl+C で終了します。`datapackage.lock` の差分を確認してコミットします。検証に失敗するとバージョンは変わりません。配布先のパスとファイルのハッシュを確認して再試行してください。
+同じ SQL を実行すると、今度は `East` だけが返ります。Ctrl+C で終了し、`datapackage.lock` の変更を確認します。
 
-以前の集計結果を再現するには、保存しておいたリリースを指定します。
+分析に使った SQL と一緒に `datapackage.lock` を保存します。検証済みのファイルを置く `.fdl/` はバージョン管理から外します。別の環境でも同じ版を使えるよう、配布元のリリースも残してください。
+
+### 以前の版に戻す
 
 ```sh
 fdl update geo --from ../releases/places/versions/1.0.0/datapackage.json
 ```
 
-FDL プロジェクトを作らずに直接検索する場合は、利用するバージョンの[目録を DuckDB に接続](/ja/integrations/duckdb)します。
+次のガイド「[データセットを結合する](/ja/guides/join)」では、このまま `report/` で作業を続けます。

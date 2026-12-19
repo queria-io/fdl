@@ -2,51 +2,59 @@
 title: Registries
 ---
 
-A registry stores versioned datasets and serves each release as a [static database](/concepts/static-database). Publishing a dataset automatically lists it in that registry’s [catalog](/concepts/catalogs).
+A registry distributes datasets by publisher, name and version. Published datasets appear in the registry’s [catalog](/concepts/catalogs).
 
-## What each repository tracks
+## Get a dataset
 
-A city publishes its population statistics and facilities directory through one registry.
+FDL uses [queria.io](/integrations/queria) by default. To get the `coffee_shop` dataset from the publisher `example`, run:
 
-| Repository | What a commit records |
-| --- | --- |
-| Population | Changes to figures and column descriptions |
-| Facilities | New facilities, relocations and other edits |
-| City registry | Which releases of each dataset to list |
+```sh
+fdl install example/coffee_shop
+```
 
-When the editor runs `fdl publish city/population --tag 1.1.0`, the registry receives the files and listing information for `1.1.0`. The population project keeps its own editing history.
+FDL selects the release the publisher marked as the default. If there is no default or you need a specific version, specify it as `example/coffee_shop@1.0.0`.
 
-## Who decides when a release goes live?
+The same handle can identify different publishers across registries. Use [`--registry` to select your organization’s registry](/reference/configuration).
 
-FDL provides branches and merges. The operator decides who can update `main` and whether changes require review. Static files alone cannot enforce approval.
+## How a release reaches the catalog
 
-| Operator | How a release goes live |
-| --- | --- |
-| Individual | The owner commits directly to `main`, exports locally and deploys the files. |
-| Municipality | An editor submits a branch. An administrator reviews and merges it. CI deploys from `main`. |
-| queria.io | The service publishes directly or holds the proposal for approval according to the organization’s policy. |
+The dataset and the registry each have their own FDL repository. The dataset repository tracks changes to data and descriptions. The registry repository tracks which releases to list and where to find them.
 
-The [self-hosting guide](/guides/registry) shows how to separate editor and administrator permissions.
+To publish the release [tagged](/concepts/versioning) `1.0.0` to queria.io, run:
 
-If both editors submit changes at once, the registry can merge the two datasets independently. FDL generates the catalog’s `datapackage.json` from the merged state.
+```sh
+fdl publish example/coffee_shop --tag 1.0.0
+```
 
-## Share a name and version
+`fdl publish` sends only the selected release. The development history stays in the dataset repository. The registry validates the release and records the listing.
 
-`example/coffee_shop@1.0.0` identifies version `1.0.0` of `coffee_shop` from `example`. The same reference selects the original release after the [publisher](/guides/registry) adds another version.
+- If direct publication is allowed, the registry commits the listing to its `main` branch.
+- If review is required, the registry commits the proposal to a private branch and returns `pending` and the registry commit ID. After approval, the operator merges the change into `main`.
 
-The official CLI defaults to [queria.io](/integrations/queria). For a self-hosted FDL registry, [select the same registry](/reference/configuration) when publishing and installing. The same handle can identify different publishers across registries.
-
-Installation records the publisher ID, version, descriptor URL and digest in the [lockfile](/spec/lock).
+The catalog updates when the registry deploys `main`. Publishers need no separate catalog editing step. [Distributing files directly](/guides/share) to a shared folder or object store leaves the catalog unchanged.
 
 ## Host a registry with static files
 
-[Generate the registry files](/guides/registry) and serve them over HTTPS. Readers follow the same [two steps](/spec/registry) as on queria.io.
+A [self-hosted registry](/guides/registry) can serve static files over HTTPS. Readers install datasets the same way as on queria.io. No publishing API is required.
 
-1. Read `/example/coffee_shop/datapackage.json` for the location and digest of `1.0.0`.
-2. Open `versions/1.0.0/datapackage.json` for table names and Iceberg metadata locations.
+1. In the dataset project, run `fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry`. This commits the listing to the current branch of the local registry checkout.
+2. In the registry repository, bring the changes into `main`. On `main`, run `fdl export --registry --output ../public` to generate the releases and listings in an empty directory.
+3. The operator or CI deploys the generated files. The export excludes private history and pending proposals.
 
-The root `/datapackage.json` serves only catalog browsing and harvesting. When you publish a version, FDL updates the `coffee_shop` version list and [records its new hash in the catalog](/concepts/catalogs).
+An individual can commit directly to `main`. Teams can use separate branches and have an administrator [merge](/reference/cli#fdl-merge) reviewed changes. FDL combines edits to different datasets and stops if edits to the same dataset disagree.
 
-## Distribute files directly
+The operator uses storage permissions or CI to control who can update `main` and enforce review requirements.
 
-Readers can open a [release in a shared folder or object store](/guides/share) by path or URL. Direct distribution leaves registry catalogs unchanged.
+## Dataset and version lists
+
+Each `datapackage.json` serves a different purpose.
+
+| Purpose | Example path |
+| --- | --- |
+| Browse the catalog | `/datapackage.json` |
+| Select a version of `coffee_shop` | `/example/coffee_shop/datapackage.json` |
+| Open the tables in `1.0.0` | `/example/coffee_shop/versions/1.0.0/datapackage.json` |
+
+`fdl install example/coffee_shop@1.0.0` goes straight to the version list for `coffee_shop`. FDL follows the release URL in that list, verifies the descriptor against its hash and records the publisher ID, version, URL and hash in the [lockfile](/spec/lock).
+
+The root list supports browsing and [harvesting between FDL registries](/concepts/catalogs). Each dataset entry includes the hash of its version list so a harvester can tell which lists changed since the last sync. See the [registry protocol](/spec/registry) for details.

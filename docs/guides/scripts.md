@@ -2,11 +2,22 @@
 title: Generate a CSV with a script
 ---
 
-Count towns by postal code in the [sample CSV](/guides/csv) and distribute only the counts. This example uses the Python 3 standard library.
+Count towns by postal code using `places.csv` from the [CSV guide](/guides/csv). Python writes the counts to `town_counts.csv`. Register only that output file with FDL.
 
-## Count towns
+## Create a project for the counts
 
-Run `fdl init town_counts`. Copy the input `places.csv` into `town_counts/` and save this code there as `count_towns.py`.
+This example uses the Python 3 standard library. Stop the preview with Ctrl+C and run these commands from `places/`.
+
+```sh
+cd ..
+fdl init town_counts
+cd town_counts
+cp ../places/data/places.csv .
+```
+
+## Write the script
+
+Save the following code as `count_towns.py` in `town_counts/`. The source CSV has one row per town, so the script counts rows for each postal code.
 
 ```python
 import csv
@@ -21,14 +32,16 @@ with open("town_counts.csv", "w", encoding="utf-8", newline="") as output:
     writer.writerows(sorted(counts.items()))
 ```
 
-Replace `town_counts/datapackage.json` with the following. Use `python3` if your system requires it.
+## Run the script during the build
+
+Replace `datapackage.json` in `town_counts/` with the following. Set `build` in [`fdl:scripts`](/reference/project#fdlscripts) to the command to run and `path` in `resources` to the file it generates. If you start Python 3 with `python`, replace `python3` with `python`.
 
 ```json
 {
   "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
   "name": "town_counts",
   "fdl:scripts": {
-    "build": "python count_towns.py"
+    "build": "python3 count_towns.py"
   },
   "resources": [
     {
@@ -38,14 +51,8 @@ Replace `town_counts/datapackage.json` with the following. Use `python3` if your
       "path": "town_counts.csv",
       "schema": {
         "fields": [
-          {
-            "name": "postal_code",
-            "type": "string"
-          },
-          {
-            "name": "towns",
-            "type": "integer"
-          }
+          {"name": "postal_code", "type": "string"},
+          {"name": "towns", "type": "integer"}
         ]
       }
     }
@@ -53,24 +60,39 @@ Replace `town_counts/datapackage.json` with the following. Use `python3` if your
 }
 ```
 
-## Run the script
-
-FDL runs commands in the project root using the system shell. Review scripts before running them.
-
-```sh
-cd town_counts
-fdl run build
-```
-
-`fdl run build` runs only the script. Check for `0012345,2` in `town_counts.csv`. No commit is created.
+FDL runs commands from the project root using the system shell. Review commands and scripts before building someone else’s project.
 
 ```sh
 fdl build
 fdl preview
 ```
 
-`fdl build` checks dependencies and runs the same script again. It imports the output, validates it and saves a commit. For routine builds, skip the separate script run. The release descriptor omits scripts.
+`fdl build` runs `count_towns.py` once and imports the generated CSV. If the column names and types pass validation, FDL saves `main.town_counts` in a local commit. The release excludes the original `places.csv` and the script.
 
-If you add a script called `test`, run it with `fdl run test`. The built-in `fdl test` checks declared outputs without running scripts.
+Open the URL printed by `fdl preview` and run this query in the SQL editor.
+
+```sql
+SELECT postal_code, towns
+FROM main.town_counts
+ORDER BY postal_code;
+```
+
+East and West share a postal code in the original sample, so the query returns one row.
+
+| postal_code | towns |
+| --- | ---: |
+| `0012345` | 2 |
+
+Press Ctrl+C in the terminal to stop the preview.
+
+## Inspect the CSV before committing
+
+To inspect the generated file yourself, use these steps in place of `fdl build`.
+
+1. Run `fdl run build` to execute just the script.
+2. Inspect `town_counts.csv`. Run `fdl test` to check the column names and types without committing.
+3. Run `fdl commit` to import, validate and save the CSV you inspected.
+
+Neither `fdl test` nor `fdl commit` runs scripts. If you define a custom `test` script, use `fdl run test` to run it.
 
 See [dbt](/integrations/dbt) for a Parquet example.

@@ -2,27 +2,37 @@
 title: Export the preview as a static site
 ---
 
-Share a URL where readers can browse tables and run SQL without installing FDL. The site runs the same viewer as `fdl preview`. A static file host serves the page and data. Queries run in the reader’s browser.
+Use `fdl export --site` to share the [preview interface](/reference/catalog) as a static site. Readers can browse tables and run SQL in their browser without installing FDL.
 
-## Check the viewer locally
+## Check the preview locally
 
-Preview the current commit in the [coffee_shop project](/guides/create).
+Open the current commit in the [coffee_shop project you built](/guides/create). Run this command in `coffee_shop/`.
 
 ```sh
 fdl preview
 ```
 
-Open the printed URL. Select `main.sales` to inspect the columns and sample rows. Run this query in the SQL editor.
+Open the printed URL and run this query in the SQL editor.
 
 ```sql
-SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
+SELECT product, units, revenue
+FROM main.sales
+ORDER BY revenue DESC;
 ```
 
-The sample returns Latte and Espresso. Stop the preview with Ctrl+C in your terminal.
+Check that the query returns two rows, then press Ctrl+C in the terminal to stop the preview.
+
+[Installed datasets](/guides/install) are available in the local preview only. To share the result of a join with another dataset, build the result as a table in your release first.
 
 ## Bundle the viewer and data
 
-If the reviewed commit has no tag yet, run `fdl tag 1.0.0`. The export writes the selected tag to `version` in `site/dataset/datapackage.json`.
+Tag the commit you reviewed. Skip this step if it already has the tag `1.0.0`.
+
+```sh
+fdl tag 1.0.0
+```
+
+For browser access alone, bundle the viewer and data with this command.
 
 ```sh
 fdl export --site --tag 1.0.0
@@ -34,27 +44,38 @@ site/
 ├── assets/
 └── dataset/
     ├── datapackage.json
+    ├── profiles/  # When profiles are included
     └── tables/
 ```
 
-Serve the entire `site/` directory over HTTP or HTTPS. Open the page and repeat the query. The same two products should appear with the preview stopped. Relative links also work under a path such as `/coffee_shop/1.0.0/`.
+`fdl export` uses the tagged commit without rebuilding or uploading it. It sets `version` to `1.0.0` in `site/dataset/datapackage.json` and leaves `dist/` unchanged.
 
-The export includes the viewer, [FDL.js and Icebird](/reference/catalog), and the complete local release. Anyone who can fetch these files can download all the data, including columns hidden in the UI. Check redistribution rights and access settings before sharing. Exporting creates local files only.
+### Allow installation from other projects
 
-To let other projects install the bundled dataset over HTTPS, set `--base-url` when exporting. You can also [publish the tagged dataset to a registry](/guides/registry).
+To let readers [use `fdl install`](/guides/publish), add `--base-url` to the export command above. Specify the site’s HTTPS URL with a trailing slash.
+
+```sh
+fdl export --site --tag 1.0.0 --base-url https://data.example.org/coffee_shop/1.0.0/
+```
+
+In this example, readers install from `https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json`. If you move the site, export it again with the new URL.
 
 ## Reuse a published release
 
-For large datasets, [publish the release](/guides/share) first. Replace the example URL with its versioned descriptor.
+If you’ve already [published a release](/guides/share), you can export just the viewer. Omit `--tag` and `--base-url` and pass the version-specific HTTPS URL of `datapackage.json` to `--from`. Signed URLs and URLs containing credentials are rejected.
 
 ```sh
 fdl export --site --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
 ```
 
-The site records the URL and descriptor digest instead of bundling `dataset/`. Readers need access to the original release. Keep its files available. The viewer rejects a changed descriptor and never switches to a newer version on its own.
+This export omits `dataset/` from `site/`. Keep the original files available so readers’ browsers can fetch them directly. The site records the descriptor URL and hash and stops loading the release if the descriptor changes.
 
-For cross-origin reads, allow the site origin to fetch the descriptor and all referenced files via CORS. Check [HTTP Range responses](/guides/share) on the data host. A query may still scan the entire table.
+## Publish the site
 
-## Catalog features
+Anyone who can download the bundled files can read columns hidden in the viewer. Check redistribution rights and access settings before publishing.
 
-See the [catalog reference](/reference/catalog) for metadata, SQL, downloads and error handling. To share a join with a local dependency, build the result as a table in the release.
+Deploy only the contents of `site/` to a host such as [GitHub Pages](/integrations/github-pages). If you specified `--base-url`, deploy to that URL.
+
+For cross-origin reads, allow the site to fetch the descriptor and all referenced files via CORS. Check [HTTP Range responses](/guides/share) on the data host.
+
+Open the published URL and run the first query again. It should return the same two rows as the preview.

@@ -2,98 +2,79 @@
 title: レジストリに公開する
 ---
 
-データセットを[レジストリ](/ja/concepts/registries)に公開すると、[カタログ](/ja/concepts/catalogs)に自動で掲載されます。利用者は名前とバージョンを指定してインストールできます。
+[レジストリ](/ja/concepts/registries)に公開すると、利用者は[カタログ](/ja/concepts/catalogs)でデータセットを見つけ、`example/coffee_shop@1.0.0` のように名前とバージョンを指定して取得できます。
 
-## サンプルを公開する
+[タグを付けた](/ja/guides/publish) `coffee_shop` のバージョン `1.0.0` を使います。公開前にテーブル、添付ファイル、ライセンスを確認し、以下の `example` は自分の公開者名に置き換えてください。
 
-[データセットを公開する](/ja/guides/publish) で `1.0.0` のタグを付けた `coffee_shop/` を使います。配布するテーブル、ファイル、ライセンスを確認します。公開権限のあるアカウントで認証し、`example` を自分の公開者名に置き換えてください。[既定のレジストリ](/ja/reference/configuration)は [queria.io](/ja/integrations/queria) です。
+## queria.io に公開する
+
+`coffee_shop/` で、公開者名に適用される[接続先](/ja/reference/configuration)を確認します。
+
+```sh
+fdl config get example:registry
+```
+
+初期設定は `https://queria.io` です。公開権限のあるアカウントで認証し、次のコマンドを実行します。
 
 ```sh
 fdl publish example/coffee_shop --tag 1.0.0
 ```
 
-FDL はタグを付けたリリースだけを送ります。レジストリはファイルを検証し、掲載情報とリリースへの固定参照を専用のリポジトリにコミットします。
+`--tag` で選んだリリースだけを送ります。開発履歴は送りません。公開済みのバージョンを別の内容で上書きすることはできません。
 
-- 直接公開する場合、サービスは `main` の先頭が想定したコミットのままなら更新します。
-- レビューが必要な場合、サービスは非公開の提案ブランチに記録し、`pending` とコミット ID を返します。レビューとブランチの保護は運営者が管理します。`main` に反映されて配信が済んでからインストールしてください。
+- 直接公開できる場合は、レジストリがリリースを検証し、カタログに掲載します。
+- `pending` とレジストリのコミット ID が返った場合はレビュー待ちです。承認後、変更が `main` に取り込まれ、配信が済むと掲載されます。
+
+すでに自分のサイトで配布している場合は、データを移さずに [queria.io に固定 URL を登録](/ja/integrations/queria)することもできます。
 
 ## 別のプロジェクトから確認する
+
+掲載後、空のディレクトリで公開した版を取得します。バージョンはデータセット名の後に `@` を付けて指定します。
 
 ```sh
 fdl install example/coffee_shop@1.0.0
 fdl preview
 ```
 
-表示された URL を開き、SQL エディターで次のクエリを実行します。確認後、ターミナルで Ctrl+C を押して終了します。
+表示された URL を開き、SQL エディターで次のクエリを実行します。
 
 ```sql
 SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-[datapackage.lock](/ja/spec/lock) で URL とハッシュを確認します。[依存先を更新](/ja/guides/dependencies)しても SQL で使う名前は `coffee_shop` のままです。
+サンプルでは 2 件の売上が返ります。Ctrl+C でプレビューを終了し、[datapackage.lock](/ja/spec/lock) でバージョンと参照先を確認します。
 
-## 別のレジストリを使う
+別のサービスに公開する場合は、`fdl publish` と `fdl install` の両方に `--registry https://registry.example.org` を付けます。URL は実際の接続先に置き換えてください。
 
-公開 API があるサービスでは、`fdl publish` と `fdl install` の両方に `--registry https://registry.example.org` を付け、URL を接続先に置き換えます。[ストレージのパスに配布](/ja/guides/share)しただけでは、レジストリのカタログには載りません。
+## 静的ファイルでレジストリを運営する
 
-## 静的サイトでレジストリを運営する
+静的レジストリでは、手元で掲載内容を更新し、配信用のファイルを HTTPS で公開します。公開用の API や CI は不要です。
 
-個人で運営する場合は、次の例で `fdl branch coffee-1` を省きます。`fdl publish` の `--repository` で指定した作業コピーの `main` に直接コミットし、マージを省いて手元で `fdl export --registry --output ../public` を実行します。CI は不要です。
+### レジストリを作る
 
-### 自治体で担当者と管理者を分ける例
-
-非公開のリポジトリと公開用の配信先を分け、ストレージの書き込み権限を次のように設定します。
-
-- 担当者は自分の提案ブランチに変更を送れます。共有の `main` と公開先には書き込めません。
-- 管理者は提案を確認し、共有の `main` を更新できます。
-- 配信用 CI だけが公開先に書き込めます。提案ブランチのジョブには配信用の認証情報を渡しません。
-
-この例では管理者が手動でレビューします。承認を必須にする場合は、承認記録を確認するジョブだけに `main` の更新を許可します。
-
-### レジストリを用意する
-
-`coffee_shop/` の親ディレクトリで、レジストリ専用の非公開リポジトリを作ります。`main` の初期コミットには空のカタログがあります。続けて提案用のブランチを作り、切り替えます。
+`coffee_shop/` の親ディレクトリで実行します。URL は実際の配信先に置き換えます。新しくできる `registry/` は、データセットとは別の非公開リポジトリです。
 
 ```sh
 fdl init registry --registry https://registry.example.org
-cd registry
-fdl branch coffee-1
 ```
 
-チームで運営する場合は、`fdl branch` の前に管理者が `fdl push REMOTE` で初期の `main` を非公開の共有先に送ります。ほかの担当者は `fdl clone --repository REMOTE registry` で作業コピーを取得します。
+### データセットを追加する
 
-### 公開を提案する
-
-データセット側でレジストリの作業コピーを指定します。`--repository` と `--registry` は併用できません。
+データセット側から `--repository` でレジストリの作業コピーを指定します。`--registry` とは併用できません。
 
 ```sh
-cd ../coffee_shop
+cd coffee_shop
 fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry
 ```
 
-`coffee-1` に手元でコミットした段階では、まだ配信されません。運営者の手順に沿って、提案されたコミットのファイルとライセンスを確認します。FDL に承認コマンドはありません。
+掲載情報とリリースへの参照が `registry/` の現在のブランチ（ここでは `main`）にコミットされます。まだ外部には配信されません。
 
-別の端末でレビューする場合は、レジストリ側の `coffee-1` で `fdl push` を実行し、チーム専用のリモートに提案を送ります。レビュー担当者は同じリモートを設定した作業コピーで `fdl pull --branch coffee-1` を実行します。`main` を変更せずに提案ブランチを取得して切り替えます。
+### 配信用のファイルを作る
 
-### 承認後に統合する
-
-レジストリ側で提案ブランチの先頭が承認済みのコミットと一致することを確認し、最新の `main` に統合します。レビュー後に提案のコミット ID が変わったら、もう一度内容を確認します。
+レジストリ側の最新の `main` で実行します。出力先には専用の空ディレクトリを使います。
 
 ```sh
 cd ../registry
-fdl switch main
-fdl merge coffee-1
-```
-
-共有先がある場合は、`fdl switch main` の直後に `fdl pull` で最新の変更を取り込みます。
-
-レジストリのマージでは共通の祖先と両ブランチを比較します。別々のデータセットへの変更は自動で統合し、カタログのハッシュを再計算します。同じデータセットを両方で変更した場合、内容が一致しなければ停止します。
-
-### カタログを配信する
-
-チームのリモートを使う場合は、統合後に `main` で `fdl push` を実行します。信頼できる CI で、承認済みの最新の `main` から配信用ファイルを生成します。出力専用の空ディレクトリを指定してください。
-
-```sh
 fdl export --registry --output ../public
 ```
 
@@ -104,15 +85,65 @@ public/
     ├── datapackage.json          # バージョン一覧
     └── versions/1.0.0/
         ├── datapackage.json      # このバージョンのテーブル一覧
+        ├── profiles/  # 統計を含む場合
         └── tables/
 ```
 
-1. `../public/` の中身だけを配信します。リリースのファイル、バージョン一覧、親のカタログの順に配置し、ルートの `datapackage.json` を最後に更新します。バージョンの追加や公開停止でも、変更した一覧からルートまで参照先の `hash` を更新します。
-2. `https://registry.example.org/example/coffee_shop/datapackage.json` を開きます。`1.0.0` の `path` が `versions/1.0.0/datapackage.json` を指すことを確認します。
-3. 別のプロジェクトで次のコマンドを実行します。
+### HTTPS で配信する
+
+`public/` の中身だけを配信します。非公開の領域でリリース、バージョン一覧、親カタログ、ルートの順に準備します。最新の `main` のコミット ID と配信先の世代が変わっていないことを確認し、[全体を一度に切り替えます](/ja/spec/registry)。
+
+別の空のディレクトリで、配信先を指定して取得します。
 
 ```sh
 fdl install example/coffee_shop@1.0.0 --registry https://registry.example.org
 ```
 
-名前でインストールすると、FDL はバージョン一覧を直接開きます。公開者 ID、公開停止の有無、ハッシュを確認し、指定したリリースの `datapackage.json` を取得してハッシュを照合します。固定 URL やロックファイルからリリースを読むときは、どちらの一覧も不要です。
+FDL は[バージョン一覧](/ja/reference/registry-api)を直接開きます。この例では `/example/coffee_shop/datapackage.json` の `1.0.0` が `versions/1.0.0/datapackage.json` を指します。
+
+## チームで公開前にレビューする場合
+
+自治体で担当者がデータを提出し、管理者が確認する例です。FDL はブランチとマージを扱います。レビューと書き込み権限は運営者が管理します。
+
+### 管理者が共有先を用意する
+
+レジストリの初期化後、データセットを追加する前に `registry/` の `main` で `fdl push REMOTE` を実行します。`REMOTE` は非公開の共有先に置き換えます。
+
+- 担当者は自分の提案ブランチだけに書き込めます。
+- 管理者はレビュー後に共有先の `main` を更新します。承認を必須にする場合は、承認記録を確認するジョブだけに更新を許可します。
+- 公開先には配信用 CI だけが書き込めます。提案ブランチのジョブには配信用の認証情報を渡しません。
+
+### 担当者が提案を送る
+
+担当者の端末で、`coffee_shop/` の親ディレクトリから始めます。
+
+```sh
+fdl clone --repository REMOTE registry
+cd registry
+fdl branch coffee-1
+cd ../coffee_shop
+fdl publish example/coffee_shop --tag 1.0.0 --repository ../registry
+cd ../registry
+fdl push
+```
+
+### 管理者がレビューして統合する
+
+管理者は自分の `registry/` で提案を取得し、対象のファイルとライセンスを確認します。
+
+```sh
+fdl pull --branch coffee-1
+```
+
+手動レビューでは管理者が次の操作を行います。承認を必須にする場合は、対象リポジトリ、統合先、提案のコミット ID を承認記録と照合したジョブだけが実行します。ID が変わったら再度レビューします。
+
+```sh
+fdl switch main
+fdl pull
+fdl merge coffee-1
+fdl push
+```
+
+別々のデータセットへの変更は自動で統合されます。同じデータセットへの変更が異なる場合は、マージが停止します。
+
+配信用 CI は承認済みの最新の `main` から `fdl export --registry --output ../public` でファイルを生成します。配信は一度に 1 件ずつ行い、切り替え直前に `main` や配信先が変わっていたら、最新の状態からやり直します。

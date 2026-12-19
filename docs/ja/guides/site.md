@@ -2,27 +2,37 @@
 title: プレビューを静的サイトとして出力する
 ---
 
-`fdl preview` と同じ画面とデータを静的サイトで配信できます。URL を開くと、利用者は FDL をインストールせずにブラウザーでテーブルを閲覧し、SQL を実行できます。
+`fdl export --site` で、[プレビューの画面](/ja/reference/catalog)を静的サイトに書き出せます。閲覧する人は FDL をインストールせずに、ブラウザーでテーブルを開いて SQL を実行できます。
 
-## 手元で画面を確認する
+## 手元で確認する
 
-[データセットを作成する](/ja/guides/create) でビルドした `coffee_shop/` で、現在のコミットを確認します。
+[ビルドしたプロジェクト](/ja/guides/create)の `coffee_shop/` で、現在のコミットを開きます。
 
 ```sh
 fdl preview
 ```
 
-表示された URL を開き、`main.sales` を選んで列とデータの先頭行を確認します。SQL エディターで次のクエリを実行します。
+表示された URL を開き、SQL エディターで次のクエリを実行します。
 
 ```sql
-SELECT product, units, revenue FROM main.sales ORDER BY revenue DESC
+SELECT product, units, revenue
+FROM main.sales
+ORDER BY revenue DESC;
 ```
 
-サンプルでは Latte と Espresso が返ります。ターミナルで Ctrl+C を押してプレビューを終了します。
+2 件の結果を確認したら、ターミナルで Ctrl+C を押してプレビューを終了します。
+
+プレビューで使える[インストール済みのデータセット](/ja/guides/install)は、サイトには含まれません。別のデータセットと結合した結果を共有するには、事前にその結果をテーブルにしてビルドします。
 
 ## 画面とデータをまとめて出力する
 
-確認したコミットにまだタグがなければ、`fdl tag 1.0.0` を実行します。出力時にタグを指定すると、`site/dataset/datapackage.json` の `version` にその値が入ります。
+確認したコミットにバージョンを付けます。すでに `1.0.0` を付けていれば、この手順は省けます。
+
+```sh
+fdl tag 1.0.0
+```
+
+ブラウザーで閲覧するだけなら、次のコマンドで画面とデータをまとめて出力します。
 
 ```sh
 fdl export --site --tag 1.0.0
@@ -34,27 +44,38 @@ site/
 ├── assets/
 └── dataset/
     ├── datapackage.json
+    ├── profiles/  # 統計を含む場合
     └── tables/
 ```
 
-`site/` の中身をすべて HTTP または HTTPS で配信します。ページを開き、プレビューを停止したまま同じ SQL で 2 件が返ることを確認します。相対パスで参照するため、`/coffee_shop/1.0.0/` のようなサブディレクトリにも配置できます。
+`fdl export` はタグで指定したコミットを使います。再ビルドやアップロードは行いません。`site/dataset/datapackage.json` の `version` は `1.0.0` になり、元の `dist/` は変わりません。
 
-出力には画面、[FDL.js と Icebird](/ja/reference/catalog)、ローカルのリリース一式が含まれます。ファイルを取得できる人は、画面で非表示にした列も含めて全データをダウンロードできます。共有前に再配布の条件とアクセス権を確認してください。コマンドを実行しただけでは外部に公開されません。
+### ほかのプロジェクトからも取得できるようにする
 
-別のプロジェクトから同梱のデータセットを HTTPS で利用するには、出力時に `--base-url` を指定します。タグを付けたデータセットを[レジストリに公開](/ja/guides/registry)することもできます。
+サイトのデータを [`fdl install` で取得](/ja/guides/publish)できるようにするには、上の出力コマンドに `--base-url` を付けます。公開先の HTTPS URL を末尾の `/` まで指定します。
+
+```sh
+fdl export --site --tag 1.0.0 --base-url https://data.example.org/coffee_shop/1.0.0/
+```
+
+この例での取得先は `https://data.example.org/coffee_shop/1.0.0/dataset/datapackage.json` です。公開先を変える場合は、新しい URL で出力し直します。
 
 ## 配布済みのリリースを参照する
 
-データが大きいときは、先に[リリースを配布](/ja/guides/share)します。次の URL を、バージョンを固定した目録の URL に置き換えます。
+すでに[リリースを配布](/ja/guides/share)している場合は、画面だけを出力できます。`--tag` と `--base-url` は使わず、`--from` に特定のバージョンの `datapackage.json` を指定します。認証情報を含む URL や署名付き URL は使えません。
 
 ```sh
 fdl export --site --from https://data.example.org/coffee_shop/versions/1.0.0/datapackage.json
 ```
 
-`dataset/` を同梱せず、サイトに目録の URL とハッシュを記録します。目録が変わると読み込みを停止し、新しいバージョンには自動で切り替わりません。元のリリースのファイルは残してください。
+この場合、`site/` に `dataset/` は含まれません。ブラウザーは配布元から直接データを読むため、元のファイルを残してください。サイトは目録の URL とハッシュを記録し、目録が変わると読み込みを停止します。
 
-サイトとデータの配信元が異なる場合は、目録と参照先の各ファイルについて、サイトからの読み取りを CORS で許可します。データの配信先で [HTTP Range の応答](/ja/guides/share)も確認してください。SQL によってはテーブル全体の読み込みが必要です。
+## サイトを公開する
 
-## カタログの機能
+データを同梱する場合、ファイルを取得できる人は画面で非表示にした列も読めます。公開前に、データの再配布条件と公開先のアクセス権を確認します。
 
-[カタログの機能仕様](/ja/reference/catalog)で、表示項目、SQL、ダウンロード、エラー時の動作を確認できます。手元の依存先との結合結果を共有するには、結果をテーブルとしてビルドしてリリースに含めます。
+`site/` の中身だけを [GitHub Pages](/ja/integrations/github-pages) などで配信します。`--base-url` を指定した場合は、その URL に配置します。
+
+サイトとデータの配信元が異なる場合は、目録と参照先の各ファイルをサイトから読めるように CORS を設定します。データの配信先で [HTTP Range の応答](/ja/guides/share)も確認してください。
+
+公開した URL を開き、最初の SQL でプレビューと同じ 2 件が返ることを確認します。

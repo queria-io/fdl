@@ -2,43 +2,61 @@
 title: Read a release and export results
 ---
 
-A [repository and distribution](/spec/storage) may share a bucket. Keep development history private and grant readers access only to approved files.
-
-Start with the release’s `datapackage.json`. It identifies one state of each table. You can query that state without knowing how the publisher built it or opening the publisher’s working catalog.
+A release’s `datapackage.json` identifies the state of each table to read. This example filters towns by postal code and saves the results as CSV.
 
 ## Query by name
 
-After [installing the towns as geo](/guides/dependencies), open `fdl preview` and use the browser editor. In [DuckDB](/integrations/duckdb), attach the release as `geo` first.
+Use version `1.0.0` of `places` from [Distribute a release](/guides/share). Run these commands in an analysis directory alongside `releases/`. If you already installed this release as `geo`, run only the second command.
+
+```sh
+fdl install ../releases/places/versions/1.0.0/datapackage.json --as geo
+fdl duckdb
+```
+
+[`fdl duckdb`](/integrations/duckdb) attaches the release recorded in [datapackage.lock](/spec/lock) for read-only access. The project alias is `geo`, and the table in the release is `main.places`.
 
 ```sql
-SELECT town
+SELECT postal_code, town
 FROM geo.main.places
 WHERE postal_code = '0012345'
-ORDER BY town
+ORDER BY town;
 ```
-
-Release `1.0.0` returns East and West. Release `1.0.1` returns East. The selected release determines which rows you see. A change in the publisher’s workspace cannot change the result of a pinned query.
-
-## Choose an output format
-
-Use your query tool to export the result as CSV for a spreadsheet, JSON for an application or Parquet for analysis. Export the selected rows and columns from the same release. An export does not create another dataset version. Record the release and query alongside it if you need to reproduce the result.
-
-Read postal codes as text when reopening a CSV export to preserve the leading zeros.
-
-## Working files and remote data
-
-Keep the project definition and dependency lock with your source code. FDL stores the working catalog, commit history, tags and caches in `.fdl/`. Keep this directory locally to preserve history, but exclude it from Git and releases. Retain remote files for as long as a commit references them.
 
 ```text
-places/
-  datapackage.json
-  datapackage.lock
-  .fdl/
+postal_code  town
+0012345      East
+0012345      West
 ```
 
-For a local handoff, [tag the commit and publish to a shared folder](/guides/share). With a writable remote store, the builder can write new data files directly there. A complete local copy is optional. If direct writes are unavailable, stage new files locally until upload.
+After you [switch to the corrected release](/guides/dependencies) `1.0.1` and reopen DuckDB, the same SQL returns only East. Publishing a new release leaves `geo` pinned to `1.0.0` until you change it.
 
-For example, a remote release can contain these objects. The paths are relative to its release directory.
+## Save query results to a file
+
+Run `COPY` in the same DuckDB shell to write the column names and matching rows to `towns.csv` in the working directory.
+
+```sql
+COPY (
+  SELECT postal_code, town
+  FROM geo.main.places
+  WHERE postal_code = '0012345'
+  ORDER BY town
+) TO 'towns.csv' (FORMAT CSV, HEADER);
+```
+
+Read `postal_code` as text when opening the CSV to preserve leading zeros. For other formats, replace the last line of the SQL above with one of the following.
+
+| Format | Last line |
+| --- | --- |
+| Parquet | `) TO 'towns.parquet' (FORMAT PARQUET);` |
+| JSON array | `) TO 'towns.json' (FORMAT JSON, ARRAY true);` |
+
+Exporting results does not create a release. To reproduce the result later, save the SQL and `datapackage.lock` together and retain the referenced release.
+
+The [`fdl preview` catalog](/reference/catalog) also accepts the `SELECT` above. Its read-only editor rejects `COPY`. Use the catalog’s CSV download to save the entire table.
+
+## Release files
+
+This [distribution](/spec/storage) includes optional [profiles](/reference/profiles). Readers do not need the author’s development history or `.fdl/` directory.
 
 ```text
 places/versions/1.0.0/
@@ -46,25 +64,18 @@ places/versions/1.0.0/
   profiles/main/places.json
   tables/main/places/
     metadata/
+      00001.metadata.json
     data/
 ```
 
-The relative path `tables/main/places/metadata/00001.metadata.json` in a descriptor at `https://data.example.org/places/versions/1.0.0/datapackage.json` resolves to the pinned Iceberg metadata under that release. Readers never need the author’s `.fdl/`.
+Find the entry named `main.places` in the descriptor’s `resources`. Its `path` resolves relative to the descriptor, here to `tables/main/places/metadata/00001.metadata.json`. Its `hash` covers that metadata file.
 
-## Publish one consistent state
+Read the [Iceberg metadata pinned by the descriptor](/spec/). Scanning every Parquet file in a directory can include replaced or deleted rows.
 
-Publish one authoritative reference per table. Pin the tables, descriptions and [profiles](/reference/profiles) together. Readers must never choose between a working catalog and a published copy, or discover rows by listing all the Parquet files in a directory. A listing can include replaced files and miss deletions.
-
-See [builds and releases](/concepts/storage) for how DuckLake tables become Iceberg tables.
-
-Reuse immutable Parquet files only when column IDs, types, defaults, permissions and row visibility agree. Materialize inline rows and translate deletes or rewrite affected files. Reject publication if the Iceberg result differs. Protect every retained release from cleanup in both systems.
-
-Check access using the recipient’s permissions. Keep credentials outside the dataset. Offline use requires all referenced files and metadata to be available locally.
+Remote releases may still require network access at query time. Offline use requires local access to all referenced metadata, data files and delete files.
 
 ## Using an Iceberg REST catalog
 
-Built-in imports and local queries open files directly without starting a catalog server or listening on a local port. Only an explicit `fdl preview` starts a local web server for the browser. A query engine can also use a managed Iceberg REST catalog to discover tables by name. Uploading files to the catalog’s bucket does not guarantee registration. Before sharing files, check whether the provider accepts existing metadata, supports the table’s format version and applies its deletes correctly.
+FDL reads release files directly without an Iceberg REST catalog. To share tables with other tools through a catalog, check support for registering existing metadata, the table format version and deletes. Verify catalog and file permissions separately.
 
-The catalog’s current table can advance independently. To reproduce a release, follow the metadata pinned in `datapackage.json` for every table. Check both catalog permissions and access to the underlying objects.
-
-Choose one writer for each table. Before enabling snapshot expiration or cleanup, verify that maintenance protects every file required by retained releases. If the catalog cannot protect those files, isolate its managed tables from the release files.
+The catalog’s current state can change independently. To reproduce a release, use the metadata pinned for each table by the release descriptor. Choose one writer per table and [protect files from cleanup](/spec/storage) for all retained releases. Use separate storage if the catalog cannot protect those files.

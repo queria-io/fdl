@@ -4,7 +4,7 @@ sidebar:
   label: アーキテクチャ
 ---
 
-公開者は関連するテーブルを一つの[データセット](/ja/concepts/datasets)にまとめて配布します。利用者はプロジェクトごとに使うバージョンを選び、手元で SQL を実行します。
+FDL では、関連するテーブルを一つの[データセット](/ja/concepts/datasets)にまとめ、読み取り専用のデータベースとして共有できます。利用者はプロジェクトごとに使うバージョンを選び、元のテーブル名や列の型をそのまま使って手元で SQL を実行します。
 
 ## 公開と更新の流れ
 
@@ -33,3 +33,9 @@ sidebar:
 | `datapackage.json` | テーブル名と、各テーブルの Iceberg メタデータの場所。 | [Data Package 2.0](https://datapackage.org/standard/data-package/) |
 | Iceberg メタデータ | 読み込むファイルと削除済みの行を特定する情報。 | [Apache Iceberg](https://iceberg.apache.org/spec/) |
 | Parquet ファイル | 地域名や人口など、列ごとに保存したデータ。 | [Apache Parquet](https://parquet.apache.org/docs/overview/) |
+
+## 静的データベース
+
+市は人口統計のファイルを配信します。地域別に集計するか、年代別に集計するかは、利用者が手元で SQL を書いて決めます。市が利用者の SQL を処理するサーバーを運用する必要はありません。
+
+このように、データをファイルで配信し、利用者の端末で検索や集計を行う仕組みを静的データベースと呼びます。詳しい仕組みや FDL 以外の実例は [staticdatabase.org](https://staticdatabase.org/ja/) で紹介しています。

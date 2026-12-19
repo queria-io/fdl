@@ -3,58 +3,86 @@ title: Share a release
 description: Save a versioned release and serve its files over HTTP.
 ---
 
-Start in the `places/` directory from [Build a table from CSV](/guides/csv). Stop the preview with Ctrl+C if it is running.
+Share the `places` dataset from [Build a table from CSV](/guides/csv) so another project can install it.
 
-## Optional team review
+## Save a release
 
-On `main`, run `fdl push ../private/places` to share its history with the team. A reviewer can run `fdl clone --repository ../private/places review` to check out `main`, then run `fdl preview --commit ID` in `review/` using the proposed commit ID.
-
-`fdl push` and `fdl pull` synchronize the current branch only and stop if histories diverge. To work separately, run `fdl branch correction`. After committing, run `fdl switch main` and `fdl merge correction`. A dataset merge requires a fast-forward.
-
-## Save a version
-
-You can publish a local commit without a remote repository. To select a reviewed commit, replace the first line with `fdl tag 1.0.0 --commit ID`.
+In `places/`, press Ctrl+C if the preview is running. Tag the commit you checked and include the dataset name in the destination path.
 
 ```sh
 fdl tag 1.0.0
 fdl publish ../releases/places --tag 1.0.0
 ```
 
-`fdl tag` names the current commit. `fdl publish` transfers only the files needed for that commit and writes the release descriptor `datapackage.json` with `version` set to `1.0.0`. It skips script execution and leaves commit history behind. You can rebuild `dist/` while readers continue to use the saved release.
+`fdl tag` names the current commit. To select another commit, replace the first line with `fdl tag 1.0.0 --commit ID`.
 
-After the release is complete, `fdl publish` writes `versions/1.0.0/datapackage.json` to `latest`. Use `--no-latest` when adding an older release. Set access permissions at the destination. To list the dataset in a catalog, [publish to a registry](/guides/registry) using its name.
-
-This example uses a standalone copy. Even on shared storage, [reuse a data file](/spec/storage) only if readers may access the entire file and its contents and retention are guaranteed.
+`fdl publish` saves only the files needed for the selected release. It skips script execution. You can publish without running `fdl push`, which [shares development history](/concepts/versioning).
 
 ```text
-../releases/places/versions/1.0.0/
-├── datapackage.json
-└── tables/main/places/
-    ├── metadata/
-    │   ├── 00001.metadata.json
-    │   └── …
-    └── data/
-        └── …
+../releases/places/
+├── latest
+└── versions/
+    └── 1.0.0/
+        ├── datapackage.json
+        ├── profiles/  # When profiles are included
+        └── tables/
 ```
 
-Give readers the path to `datapackage.json`. In this example, the entry for `main.places` pins `tables/main/places/metadata/00001.metadata.json` relative to the descriptor. Readers open that Iceberg table without access to the working DuckLake catalog.
+This example saves files locally. Permissions at the destination stay the same. To list the dataset in a catalog, see [Publish to a registry](/guides/registry).
 
-## Serve files over HTTP
+## Install from another project
 
-1. Choose the final release URL and check permissions before uploading. Iceberg metadata and manifests can contain absolute URIs. Copying a local directory to a new host can leave references pointing to the original location.
-2. Prepare the Iceberg table for its destination. Write or reuse immutable files. With reader permissions, verify the pinned snapshot’s manifest list, manifests, data files and any applicable delete files. Check that a query returns the expected rows.
-3. Verify the metadata digest in the descriptor, then publish `datapackage.json` before updating `latest`. Share its versioned URL, for example `https://data.example.org/places/versions/1.0.0/datapackage.json`.
+Give readers the versioned path to `datapackage.json`. Try these commands in an empty directory next to `releases/`.
 
-To check byte ranges, replace the example URL with a Parquet data file URI from a manifest.
+```sh
+fdl install ../releases/places/versions/1.0.0/datapackage.json --as geo
+fdl preview
+```
+
+Open the printed URL and look up a postal code in the SQL editor.
+
+```sql
+SELECT town FROM geo.main.places WHERE postal_code = '0012345' ORDER BY town;
+```
+
+The sample returns `East` and `West`. Press Ctrl+C to stop the preview.
+
+## Add an older version
+
+The `latest` file points to the default release descriptor. In the first example it contains `versions/1.0.0/datapackage.json`. FDL does not compare version numbers.
+
+For example, suppose you’ve published `1.0.1` and still have an unpublished tag named `0.9.0`. Run this command in `places/` with `--no-latest` to keep `latest` pointing to `1.0.1`.
+
+```sh
+fdl publish ../releases/places --tag 0.9.0 --no-latest
+```
+
+Updating `latest` leaves existing installations unchanged. Keep older releases available so projects can use them until [readers switch versions](/guides/dependencies#switch-releases-installed-by-url-or-local-path).
+
+## Retry an interrupted publication
+
+Repeat `fdl publish` with the same destination and tag. FDL reuses identical files and refuses to overwrite different content. If you corrected the data, rebuild and assign a new tag.
+
+If someone switches `latest` to another release during publication, FDL keeps your release and reports that the switch failed. Retrying preserves the other publisher’s change.
+
+## Serve a release over HTTPS
+
+When hosting on [Amazon S3](/integrations/amazon-s3) or [Cloudflare R2](/integrations/cloudflare-r2), choose the public URL and access permissions first. Iceberg metadata can contain absolute paths. Copying a local directory can leave references pointing to the original location.
+
+1. Check that data and metadata references match the [storage layout](/spec/storage). Verify access to all required files, including delete files, with reader permissions.
+2. Recompute affected hashes and recorded byte counts after changing references. Transfer and verify every resource, including profiles and attachments. Create the versioned `datapackage.json` without overwriting it. Update `latest` last, only if unchanged since publication began.
+3. Share the fixed URL with readers. Use it in place of the local path in the earlier install command.
+
+```sh
+fdl install https://data.example.org/places/versions/1.0.0/datapackage.json --as geo
+```
+
+### Check byte range support
+
+Replace the example URL with the URL of a Parquet file on your host.
 
 ```sh
 curl -sS -D - -o /dev/null -r 0-3 https://data.example.org/places/versions/1.0.0/tables/main/places/data/part-00001.parquet
 ```
 
 Look for status `206` and a `Content-Range` starting with `bytes 0-3/`. A `200` response can transfer the entire file.
-
-## Retry an interrupted publication
-
-Repeat `fdl publish` with the same tag. A retry cannot roll back a newer `latest`. FDL accepts identical files and refuses to overwrite different content. If the data changed, rebuild and assign a [new tag](/concepts/versioning). Keep older releases available to projects that depend on them.
-
-Next, [install this release in another project](/guides/dependencies).
