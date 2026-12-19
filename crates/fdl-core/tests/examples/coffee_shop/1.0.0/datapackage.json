@@ -1,0 +1,104 @@
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.customers",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/customers/metadata/00001.metadata.json",
+      "hash": "sha256:fe9771aec676e57a5b0f8878bb15b64cfd94edafb68ed551d2ea4b253df34cfa",
+      "bytes": 1203,
+      "schema": {
+        "fields": [
+          {
+            "name": "customer_id",
+            "type": "integer"
+          },
+          {
+            "name": "customer",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "main.products",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/products/metadata/00001.metadata.json",
+      "hash": "sha256:c509661c16bfb9bceb47417c6fb44c2c9cfc30e3449ce04cd35855d5ea19ab4e",
+      "bytes": 1253,
+      "schema": {
+        "fields": [
+          {
+            "name": "product_id",
+            "type": "integer"
+          },
+          {
+            "name": "product",
+            "type": "string"
+          },
+          {
+            "name": "price",
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    {
+      "name": "main.orders",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/orders/metadata/00001.metadata.json",
+      "hash": "sha256:a03fba8a30d6fadef1fa96c43716cfffdf93a1e49c537d9391b0a97b2679b86d",
+      "bytes": 1310,
+      "schema": {
+        "fields": [
+          {
+            "name": "order_id",
+            "type": "integer"
+          },
+          {
+            "name": "customer_id",
+            "type": "integer"
+          },
+          {
+            "name": "product_id",
+            "type": "integer"
+          },
+          {
+            "name": "quantity",
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/sales/metadata/00001.metadata.json",
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
+      "schema": {
+        "fields": [
+          {
+            "name": "product",
+            "type": "string"
+          },
+          {
+            "name": "units",
+            "type": "integer"
+          },
+          {
+            "name": "revenue",
+            "type": "integer"
+          }
+        ]
+      }
+    }
+  ]
+}
