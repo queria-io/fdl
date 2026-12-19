@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 408" width="640" height="408" role="img" aria-labelledby="title">
+  <title id="title">Reading population data in the report</title>
+  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff}.cmd{font:17px monospace}</style>
+  <rect width="640" height="408" rx="16" fill="#101824"/>
+  <text class="cmd" x="320" y="34">SELECT * FROM population.main.population</text>
+  <path d="M320 43v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <rect x="22" y="70" width="596" height="62" rx="9" fill="#38345e"/>
+  <text class="label" x="320" y="95">datapackage.lock</text>
+  <text class="note" x="320" y="118">population is pinned to 1.0.0</text>
+  <path d="M320 128v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <rect x="22" y="155" width="596" height="62" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="180">datapackage.json</text>
+  <text class="note" x="320" y="203">Location of main.population</text>
+  <path d="M320 213v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <rect x="22" y="240" width="596" height="62" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="265">Iceberg metadata</text>
+  <text class="note" x="320" y="288">Files to read and rows to exclude</text>
+  <path d="M320 298v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <rect x="22" y="325" width="596" height="62" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="350">Parquet files</text>
+  <text class="note" x="320" y="373">District names and population counts</text>
+</svg>

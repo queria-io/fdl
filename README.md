@@ -1,122 +1,107 @@
-# fdl
+# ❄️ FDL — Frozen Data Lake
 
-[![PyPI](https://img.shields.io/pypi/v/fdl-cli)](https://pypi.org/project/fdl-cli/)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/fdl-cli/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+FDL turns data files into a static database. Give each table a name, build and tag a dataset and share it without running a database server. Readers query tables by name without knowing the original file paths or CSV settings. A colleague can install the exact version you used and join it with their own tables. Offline use requires local access to all referenced files.
 
-Versions of [DuckLake](https://ducklake.select/) metadata on object storage, kept the way Git keeps commits.
+[Getting started](docs/getting-started.mdx) · [日本語ドキュメント](docs/ja/index.md)
 
-FDL is a storage layout and a tool for it. Each version is a frozen metadata file with a record of its parent, author and message; refs such as `refs/heads/main` say which version readers get. Data files are shared between versions and never rewritten. All it needs is a store that can read, write and write on condition: a folder, S3, R2 or anything S3-compatible. There is no server.
+FDL uses DuckDB and DuckLake to build and update tables. Releases expose Apache Iceberg tables through a Data Package 2.0 descriptor. Readers need no access to the working catalog.
 
-```
-<root>/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    parents, author, message, sha256
-    metadata.db                     the frozen metadata
-  tables/main/towns/ducklake-….parquet
-```
+Each dataset project manages one dataset. [Publish a tagged release](docs/guides/registry.md) with `fdl publish example/coffee_shop --tag 1.0.0`. The [registry](docs/concepts/registries.md) has its own FDL repository. Its operator can allow direct updates to `main` or require review. Pending proposals stay private. The deployed `main` commit determines which releases readers can find and install. The CLI defaults to [queria.io](docs/integrations/queria.md). You can also [host a registry with static files](docs/guides/registry.md). Both use the same [read protocol](docs/spec/registry.md). The root `datapackage.json` lists datasets for browsing and harvesting. Each entry includes a hash so harvesters can skip unchanged version lists. Large catalogs can group entries in optional subcatalogs. Named installs go straight to the dataset’s version list, then open the selected release’s table descriptor.
 
-The documentation and the specification are at [fdl.queria.io](https://fdl.queria.io).
+In a dataset project, edit the root [`datapackage.json`](docs/reference/project.md). List the CSV or Parquet files in `resources`. If `fdl:scripts.build` is defined, `fdl build` runs that command once before importing, checking and committing the files. The [build descriptor](docs/concepts/datasets.md) in `dist/` lists finished tables without a version. Tag a commit to name it. Publishing or exporting a tagged dataset writes that name as the release version.
 
-## Quick start
+The FDL core and official CLI are written in Rust. The [dataset release format](docs/spec/index.md) is language-independent. Readers can open a release without installing Rust or invoking the CLI.
 
-```bash
-pip install 'fdl-cli[s3]'
+To generate files with [an external tool](docs/guides/scripts.md), define a command in `fdl:scripts`. Run `fdl run NAME` to execute just that command. [dbt](docs/integrations/dbt.md) is one optional example. Review unfamiliar scripts before running or building a project. Installing a release never runs scripts.
 
-fdl init s3://my-bucket/towns/
-fdl clone s3://my-bucket/towns/ work/lake.sqlite
+## Install FDL
+
+On macOS or Linux, use the shell installer.
+
+```sh
+curl -fsSL https://fdl.queria.io/install.sh | sh
 ```
 
-The package is `fdl-cli` on PyPI. It installs the `fdl` command and the `fdl` Python package (`import fdl`).
+On Windows, run this command in PowerShell.
 
-`fdl init` makes the dataset in the store itself, as `git init --bare` does on a server. Your own copy to write to is the working metadata that `clone` makes, a SQLite file.
+```powershell
+irm https://fdl.queria.io/install.ps1 | iex
+```
 
-Write to the working metadata with DuckDB, attached the way `clone` prints:
+Open a new terminal if your `PATH` changed, then run `fdl --version`. Use `fdl self update` to update the CLI. For Homebrew and manual installation, see [Installation](docs/installation.mdx).
+
+## Try the coffee shop example
+
+```sh
+fdl init --example
+cd coffee_shop
+fdl build
+fdl preview
+```
+
+Stop the preview with Ctrl+C, then run `fdl tag 1.0.0` followed by `fdl export --site --tag 1.0.0` to save the viewer and all four tables in `site/`. See [Publish a dataset](docs/guides/publish.md) for the expected results.
+
+## Build a dataset
+
+`fdl init inventory` creates an `inventory/` directory with `datapackage.json`, `README.md` and `.gitignore`. To start inside an existing directory, run [`fdl init`](docs/reference/cli.md#fdl-init) there and skip the directory change.
+
+In a POSIX shell, create a CSV and query it by table name.
+
+```sh
+fdl init inventory
+cd inventory
+printf 'item,quantity\npen,12\n' > stock.csv
+fdl add stock.csv --table main.stock
+fdl build
+fdl preview
+```
+
+In the browser, run `SELECT sum(quantity) FROM main.stock` to get `12`. Stop the preview with Ctrl+C. Edit `datapackage.json` in the project root to change the input, column types or dataset metadata. This local build generates `dist/datapackage.json` with paths to the packaged files. Use [fdl publish](docs/guides/share.md) to publish the Iceberg metadata and referenced files at another location. The recipient needs no access to your source files or account.
+
+Tag the commit and [publish a release](docs/guides/share.md) to a local directory. This does not change access permissions.
+
+```sh
+fdl tag 1.0.0
+fdl publish ../releases/inventory --tag 1.0.0
+```
+
+To distribute a release over HTTPS, follow the [storage publication guide](docs/guides/share.md).
+
+To share development history with collaborators, use `fdl push` and `fdl pull` against a private [repository](docs/spec/storage.md). You can publish directly from a local commit without a remote repository. Publishing to a storage path leaves the registry unchanged.
+
+## Share a browser viewer
+
+Run `fdl preview` to browse tables and try SQL locally. Stop it with Ctrl+C, then run `fdl export --site --tag 1.0.0`. Serve the contents of `site/` on a static host. Readers run SQL in their browsers without installing FDL. The site includes the full release by default. For large datasets, [reference a published release](docs/guides/site.md) instead.
+
+To support `fdl install` from the site, [export with `--base-url`](docs/guides/site.md) using the final HTTPS URL.
+
+## Use a dataset
+
+From the inventory directory, create a report project and install the release.
+
+```sh
+cd ..
+mkdir report
+cd report
+fdl install ../releases/inventory/versions/1.0.0/datapackage.json --as warehouse
+fdl preview
+```
+
+Run `SELECT item FROM warehouse.main.stock WHERE quantity > 0` in the browser to get `pen`. Keep `datapackage.lock` with the report to record the exact release.
+
+## Query a release directly in DuckDB
+
+The [FDL extension for DuckDB](docs/integrations/duckdb.md) connects directly to a release without an FDL project. The extension is not yet published. With it loaded, run the following in DuckDB from the inventory directory.
 
 ```sql
-ATTACH 'ducklake:work/lake.sqlite' AS lake (
-  DATA_PATH 's3://my-bucket/towns/tables/', OVERRIDE_DATA_PATH true,
-  META_TYPE 'sqlite', DATA_INLINING_ROW_LIMIT 0, META_JOURNAL_MODE 'WAL', BUSY_TIMEOUT 5000
-);
-CREATE TABLE lake.main.towns AS SELECT * FROM 'towns.csv';
+ATTACH '../releases/inventory/versions/1.0.0/datapackage.json' AS warehouse (TYPE fdl);
+SELECT item FROM warehouse.main.stock WHERE quantity > 0;
 ```
 
-Rows have to go to Parquet, not into the metadata (`DATA_INLINING_ROW_LIMIT 0`): a version is read over HTTP, and inlined rows would not be in it.
+## Documentation
 
-Declare which columns identify a row, so that a merge can match rows by them:
-
-```bash
-fdl table work/lake.sqlite main.towns --primary-key town_code
-```
-
-Then make a version and move `main` to it:
-
-```bash
-fdl commit work/lake.sqlite -m "First towns" --author alice
-fdl push work/lake.sqlite
-fdl log s3://my-bucket/towns/
-```
-
-Anyone who can read the bucket can attach it:
-
-```bash
-fdl url s3://my-bucket/towns/
-```
-
-```sql
-ATTACH 'ducklake:s3://my-bucket/towns/versions/019a3c4e-…/metadata.db' AS towns (
-  DATA_PATH 's3://my-bucket/towns/tables/', OVERRIDE_DATA_PATH true, READ_ONLY
-);
-```
-
-Credentials and the endpoint come from boto3's usual places (`AWS_*` environment variables, `AWS_ENDPOINT_URL` for R2 and other S3-compatible stores). A folder works as a dataset too: pass its path instead of an `s3://` URL.
-
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `fdl init <remote>` | Start a dataset (`fdl.json` and `HEAD`) |
-| `fdl clone <remote> <working>` | Make a working metadata file from the version the default branch (`main` unless `HEAD` names another) holds |
-| `fdl table <working> [<schema.name>] …` | Show or set a table's primary key, asset columns and profile |
-| `fdl dependency add\|remove\|list <working> …` | Manage the other datasets the views read |
-| `fdl commit <working> -m … --author …` | Freeze the working metadata into a version |
-| `fdl push <working>` | Upload the committed version and move the cloned branch to it |
-| `fdl log <remote>` | List versions from the default branch back to the first |
-| `fdl status <working>` | What the working metadata changed since the clone |
-| `fdl diff <remote> [version]` | What a version changed since its parent: tables, rows, columns, data files, declarations |
-| `fdl show <remote> [version]` | A version's record, its tables and its changes |
-| `fdl url <remote> [--attach]` | Print the metadata URL of the version the default branch holds, or a read-only `ATTACH` statement with the data path |
-| `fdl mirror <origin> <destination>` | Copy the version the default branch holds, with its files, to your own store |
-| `fdl tag <remote> [name] [version]` | List tags, tag a version, or delete a tag (`-d`) |
-| `fdl branch <remote> [name] [version]` | List branches, start a branch at a version, or delete a branch (`-d`) |
-| `fdl merge <ref> <working> --author …` | Merge another branch into the working metadata's branch, cells matched by primary key |
-| `fdl expire <remote> --keep N` | Mark older versions as past retention and delete their metadata files |
-| `fdl gc <remote> --yes` | Delete data files no live version reaches, after the grace period |
-| `fdl withdraw <remote> <version>…` | Remove versions that hold data that must not be published |
-| `fdl assets <folder>` | List files for an asset column (path, sha256, bytes, media type) |
-
-A push that is not built on what its branch holds now is refused: clone again and redo the work, or work on a branch and merge it.
-
-## Python
-
-```python
-from fdl import repo
-from fdl.stores import open_store
-
-store = open_store("s3://my-bucket/towns/")
-for version in repo.log(store):
-    print(version.seq, version.id, version.message)
-```
-
-`fdl.repo` has the operations without a terminal (`init`, `clone`, `commit`, `push`, `log`, `expire`, `prune`), for tools and services that build on FDL.
-
-## Earlier releases
-
-Releases up to 0.11 were a different tool for managing a single frozen metadata file, published as `frozen-ducklake`. Their code is at the [`legacy`](https://github.com/queria-io/fdl/tree/legacy) branch.
-
-## License
-
-MIT
+- [Share a release](docs/guides/share.md)
+- [Install and update dependencies](docs/guides/dependencies.md)
+- [CLI](docs/reference/cli.md) · [datapackage.json](docs/reference/project.md)
+- [Dataset release format](docs/spec/index.md) · [Dependency lock](docs/spec/lock.md)
+- [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)

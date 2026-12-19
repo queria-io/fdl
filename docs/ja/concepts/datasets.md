@@ -1,45 +1,92 @@
 ---
 title: データセット
-description: データセットとは何か、置き場に何が求められるか、何をホストに任せるか。
 ---
 
-データセットは、置き場の 1 つのプレフィックスの下にあるもの全部です。S3・R2・ほかの S3 互換ストレージの `s3://bucket/lake/` か、ディスク上のフォルダです。サーバー上の Git の bare リポジトリにあたります。索引ファイルも、データセットを持つプロセスもありません。読み手も書き手も、[仕様](/ja/spec)の決まりに従って同じファイルを扱います。
+データセットは、関連するテーブルとその説明を一つの名前にまとめたものです。[Getting Started](/ja/getting-started) で取得した `coffee_shop` には、顧客、商品、注文、売上の 4 つのテーブルがあります。売上テーブル `main.sales` の 1 行は、1 商品の販売数と売上を表します。
 
-## 置き場に求めること
+一つのプロジェクトで一つのデータセットを管理します。[レジストリ](/ja/concepts/registries)に公開すると、そのレジストリの[カタログ](/ja/concepts/catalogs)に掲載されます。
 
-| 操作 | 使う人 | 用途 |
+## どの datapackage.json を編集する？
+
+編集するのはプロジェクト直下の[開発用ファイル](/ja/reference/project)だけです。FDL は開発から配布まで、[Data Package 2.0](https://datapackage.org/standard/data-package/) に沿ってデータセットの内容を記述します。
+
+| 段階 | ファイルの内容 | `version` |
 | --- | --- | --- |
-| オブジェクトを読む | 読み手と書き手 | ref、`version.json`、メタデータ、データファイル |
-| オブジェクトを書く | 書き手 | データファイル、メタデータ、`version.json` |
-| 条件付きで書く | 書き手 | ref: 無いときだけ作る、変わっていないときだけ置き換える |
-| プレフィックスの一覧を取る | 保守 | どのバージョンも参照していないデータファイルを探す |
-| 消す | 保守 | 保持期間を過ぎたバージョンのメタデータと、使われていないデータファイル |
+| 開発用 | `datapackage.json` に入力ファイルと列を指定します。 | 省略 |
+| ビルド結果 | `dist/datapackage.json` は直近のコミットの Iceberg テーブルを指します。 | なし |
+| 配布用 | 配布先の `datapackage.json` はタグで選んだコミットのテーブルを指します。 | タグ名 |
 
-2 人の書き手を安全にするのが条件付き書き込みです。ref は `If-None-Match: *` で作り、`If-Match: <読んだときの ETag>` で動かします。その間にほかの人が動かしていれば、置き場は書き込みを断り、何も変わりません。S3 と R2 はこれに対応しています。フォルダの置き場はロックを取らずに条件を確かめるので、書き手が 1 人のときに使ってください（[置き場](/ja/guides/stores)を参照）。条件付き書き込みのない置き場からは読めますが、push してはいけません。最後に書いた人が、ほかの人のバージョンを黙って置き換えてしまいます。
+[`fdl build`](/ja/concepts/storage) で手元にコミットを保存し、[`fdl tag 1.0.0`](/ja/concepts/versioning) でそのコミットに名前を付けます。このタグを指定して `fdl publish` または `fdl export --site` を実行すると、配布用ファイルに `"version": "1.0.0"` が入ります。
 
-読み手は読むだけです。データセットの前に静的な HTTP サーバーを置けば足ります。
+## 開発用と配布用の例
 
-## データセットの中身
+`resources` の各項目（[Data Resource](https://datapackage.org/standard/data-resource/)）が一つのテーブルに対応し、`schema.fields`（[Table Schema](https://datapackage.org/standard/table-schema/)）に列名と型が並びます。どちらの例も、4 つのテーブルのうち `main.sales` だけを抜粋しています。
 
+### 開発用
+
+[データセットを作成する](/ja/guides/create)で使う `data/sales.csv` には、商品ごとの集計結果が入っています。`path` には開発用ファイルからの相対パスを指定します。
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "csv",
+      "path": "data/sales.csv",
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
+    }
+  ]
+}
 ```
-<root>/
-  fdl.json                 設定: 形式のバージョン、ID、データファイルの場所
-  HEAD                     既定のブランチ
-  refs/heads/<name>        ブランチ
-  refs/tags/<name>         タグ
-  versions/<ID>/           バージョンごとのフォルダ
-  tables/                  Parquet ファイル。全バージョンで共有
-  assets/<sha256>          テーブルの行が指すファイル（PDF・画像など）
+
+### 配布用
+
+[サンプルの配布用ファイル](/examples/coffee_shop/1.0.0/datapackage.json)でもテーブル名と列は同じです。`path` は Iceberg メタデータのファイルを指します。`hash` と `bytes` はこのファイルのハッシュとバイト数です。
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/sales/metadata/00001.metadata.json",
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
+    }
+  ]
+}
 ```
 
-データセットには、バージョンのフォルダの外にメタデータを置きません。作業メタデータも置きません。どちらも、公開していない状態を読み手に渡してしまいます。
+CSV の[区切り文字などの設定](https://datapackage.org/standard/table-dialect/)や `fdl:scripts` のコマンドは[配布用ファイル](/ja/spec/)に含まれません。
 
-## FDL がホストに任せること
+## SQL でのテーブル名
 
-FDL が決めるのはファイルのことです。誰が読めるか、誰が `main` を動かせるか、URL がどんな形かは決めません。それはデータセットを預かる側が決めます。
+`fdl install example/coffee_shop` で取得すると、`main.sales` の先頭にデータセット名を付けて参照できます。
 
-- 権限。1 つのデータセットの中身は、すべて同じ人が読めます。一部の表だけを公開するときは、データセットを 2 つに分けます（[公開と非公開](/ja/guides/public-and-private)を参照）
-- 承認。ホストは書き手に ref を動かさせず、確認したあとで自分で動かしてもかまいません（[ホストを作る](/ja/guides/building-a-host)を参照）
-- 認証、URL の形、バージョンを残す期間
+```sql
+SELECT * FROM coffee_shop.main.sales
+```
 
-形式の中に、ホストやサービスの名前は出てきません。データセットは、ファイルをコピーすれば別のホストへ移せます。
+[`--as cafe` で別名を付けた場合](/ja/guides/install)は、`cafe.main.sales` と書きます。別名と取得したバージョンは手元の [datapackage.lock](/ja/spec/lock) に記録されます。配布用ファイルのテーブル名は `main.sales` のままです。

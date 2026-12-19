@@ -1,5 +1,27 @@
 # Contributing to fdl
 
+## Engineering design
+
+See the [design index](design/README.md), [build acceptance cases](design/build.md) and [DuckDB attachment cases](design/duckdb.md). When changing behavior, update the public contract, the related internal decisions and the acceptance cases together. Link executable tests when available and mark cases that still need automation.
+
+## Build compatibility
+
+Every official backend must import declared CSV and Parquet files without requiring an external modeling tool or catalog server. Run the [sample project](docs/getting-started.mdx) offline. Compare types, descriptions, duplicate rows and query results across all four tables.
+
+- Run a named [project script](docs/guides/scripts.md) directly and check that it creates no FDL commit. A full build must invoke the optional build command exactly once before validating and committing its outputs.
+- Fail the command, omit an output and supply an incompatible schema in separate trials. Check that each failure preserves the previous commit and distribution files.
+- Verify that installation, preview and publication never run project commands. Test optional integrations independently of the core build.
+
+## Replacing DuckLake in the builder
+
+Keep DuckLake as the baseline. An Iceberg-only builder must pass the local import and script checks above and the following comparisons using identical inputs and changes.
+
+- Measure a large append, a known partition replacement and repeated corrections and deletes across partitions. Include change detection, publication and subsequent reads. Report elapsed time, peak memory, temporary disk, bytes transferred and request counts.
+- Interrupt publication before and after the release becomes visible. Retry the same batch and race two writers against the same parent. Verify that readers see complete releases, no rows are duplicated and no accepted update is silently lost.
+- Compact after repeated updates, then run cleanup. Compare schemas and rows including duplicates for the current release and each retained release. Restore an older release and repeat the checks.
+
+Document which operations use supported library APIs, which require FDL code and which need manual recovery. Compare that ongoing work with maintaining the DuckLake-to-Iceberg conversion. Switch only if the replacement reduces overall maintenance without requiring FDL to implement a database engine.
+
 ## Prerequisites
 
 - Python 3.10 or later
@@ -20,7 +42,8 @@ uv run pytest
 
 ```
 docs/                 — the documentation site (Blume); docs/spec/ is the specification, docs/ja/ the Japanese mirror
-cases/                — gc.json and expire.json, the cases every implementation of collection and expiry must pass
+design/               — implementation decisions, open questions and acceptance cases outside the docs site
+cases/                — collection and expiry fixtures for the existing Python implementation
 src/fdl/
 ├── layout.py         — where each file of a dataset sits
 ├── version.py        — version.json and version IDs

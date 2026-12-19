@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 222" width="640" height="222" role="img" aria-labelledby="title">
+  <title id="title">The creator prepares and shares a dataset that others can use directly for analysis or app development.</title>
+  <style>
+    text { font: 600 19px system-ui, sans-serif; text-anchor: middle; fill: #edf4ff }
+    .role { fill: #b6c8df; font-size: 17px }
+    .data { fill: #91e3ff; font-size: 19px }
+    .arrow { stroke: #6fd5f6; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round }
+  </style>
+  <rect width="640" height="222" rx="16" fill="#101824"/>
+  <g transform="translate(110 88)">
+    <text class="role" y="-52">Creator</text>
+    <circle r="37" fill="#ffbc79" fill-opacity=".12" stroke="#ffbc79" stroke-opacity=".55"/>
+    <circle cy="-10" r="11" fill="#ffbc79"/>
+    <path d="M-21 19C-21-2 21-2 21 19Q0 33-21 19Z" fill="#ffbc79"/>
+    <text y="77">Prepare and</text>
+    <text y="103">share the data</text>
+  </g>
+  <g transform="translate(530 88)">
+    <text class="role" y="-52">User</text>
+    <circle r="37" fill="#7de1c1" fill-opacity=".12" stroke="#7de1c1" stroke-opacity=".55"/>
+    <circle cy="-10" r="11" fill="#7de1c1"/>
+    <path d="M-21 19C-21-2 21-2 21 19Q0 33-21 19Z" fill="#7de1c1"/>
+    <text y="77">Analyze the data</text>
+    <text y="103">or build an app</text>
+  </g>
+  <path class="arrow" d="M160 88H266l-7-7m7 7-7 7M374 88H480l-7-7m7 7-7 7"/>
+  <g transform="translate(320 88)">
+    <rect x="-40" y="-32" width="80" height="64" rx="9" fill="#103e51" stroke="#52caef" stroke-width="2"/>
+    <path d="M-39-12H39M-39 10H39M-13-12V31M13-12V31" stroke="#70dcff" stroke-width="1.5"/>
+    <path d="M-29-22H-8" stroke="#91e3ff" stroke-width="3" stroke-linecap="round"/>
+    <text class="data" y="77">Dataset</text>
+  </g>
+</svg>

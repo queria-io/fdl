@@ -1,45 +1,92 @@
 ---
 title: Datasets
-description: What a dataset is, what it needs from the store it lives in, and what it leaves to the host.
 ---
 
-A dataset is everything under one prefix of a store: `s3://bucket/lake/` on S3, R2 or another S3-compatible store, or a folder on disk. It is what a bare Git repository is on a server. There is no index file and no process that owns it. Every reader and writer works on the same files, under the rules in the [specification](/spec).
+A dataset groups related tables and their descriptions under one name. In [Getting Started](/getting-started), installing `coffee_shop` gives you four tables for customers, products, orders and sales. Each row in `main.sales` represents one product.
 
-## What a store has to do
+Each project manages one dataset. When you publish a release to a [registry](/concepts/registries), it appears in that registry’s [catalog](/concepts/catalogs).
 
-| Operation | Used by | For |
+## Which datapackage.json do I edit?
+
+Edit only the [project file](/reference/project) at the project root. FDL uses [Data Package 2.0](https://datapackage.org/standard/data-package/) to describe the dataset at each stage.
+
+| Stage | What the file describes | `version` |
 | --- | --- | --- |
-| read an object | readers and writers | refs, `version.json`, metadata files, data files |
-| write an object | writers | data files, metadata files, `version.json` |
-| write on condition | writers | refs: create only if absent, replace only if unchanged |
-| list a prefix | maintenance | finding data files that no version names |
-| delete | maintenance | metadata files of versions past retention, and unused data files |
+| Project | `datapackage.json` lists the input files and columns. | Omit it |
+| Build | `dist/datapackage.json` points to the Iceberg tables in the latest local commit. | Absent |
+| Release | The distributed `datapackage.json` points to the tables in the tagged commit. | Tag name |
 
-Conditional writes are what make two writers safe. A ref is created with `If-None-Match: *` and moved with `If-Match: <the ETag that was read>`. If someone else moved it in between, the store refuses the write and nothing changes. S3 and R2 support this. The folder store checks the condition without a lock, so it suits one writer at a time (see [Stores](/guides/stores)). A store without conditional writes can still be read from, but must not be pushed to: the last writer would silently replace someone else's version.
+[`fdl build`](/concepts/storage) saves a local commit. [`fdl tag 1.0.0`](/concepts/versioning) names that commit. FDL writes `"version": "1.0.0"` to the release descriptor when you run `fdl publish` or `fdl export --site` with that tag.
 
-Readers only read. A static HTTP server in front of the dataset is enough for them.
+## The same table before and after publishing
 
-## What is in a dataset
+Each entry in `resources` describes a table ([Data Resource](https://datapackage.org/standard/data-resource/)). Its `schema.fields` lists the columns and their types ([Table Schema](https://datapackage.org/standard/table-schema/)). Both examples show only `main.sales` out of the four tables.
 
+### Project file
+
+In [Create a dataset](/guides/create), `data/sales.csv` already contains the totals for each product. Set `path` relative to the project file.
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "csv",
+      "path": "data/sales.csv",
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
+    }
+  ]
+}
 ```
-<root>/
-  fdl.json                 settings: format version, ID, where data files are
-  HEAD                     the default branch
-  refs/heads/<name>        branches
-  refs/tags/<name>         tags
-  versions/<ID>/           one folder per version
-  tables/                  Parquet files, shared by all versions
-  assets/<sha256>          files the rows of a table point at, such as PDFs and images
+
+### Release file
+
+In the [sample release](/examples/coffee_shop/1.0.0/datapackage.json), the table name and columns stay the same. The `path` now points to an Iceberg metadata file. Both `hash` and `bytes` refer to that file.
+
+```json
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_shop",
+  "title": "Coffee Shop",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.sales",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/sales/metadata/00001.metadata.json",
+      "hash": "sha256:595875cf946d049a23deeacbf91694263d15a634d969d291f571dd6531058501",
+      "bytes": 1244,
+      "schema": {
+        "fields": [
+          {"name": "product", "type": "string"},
+          {"name": "units", "type": "integer"},
+          {"name": "revenue", "type": "integer"}
+        ]
+      }
+    }
+  ]
+}
 ```
 
-The dataset holds no metadata outside a version folder, and never a working metadata file. Either would hand readers a state that was never published.
+The [release](/spec/) omits CSV settings such as the [delimiter](https://datapackage.org/standard/table-dialect/) and any `fdl:scripts` commands.
 
-## What FDL leaves to the host
+## Table names in SQL
 
-FDL describes files. It does not say who may read them, who may move `main`, or what a URL looks like. Those belong to whoever hosts the dataset:
+After `fdl install example/coffee_shop`, prefix `main.sales` with the dataset name.
 
-- access control. Everything in one dataset is readable by the same people. To publish some tables and keep the rest private, use two datasets (see [Public and private data](/guides/public-and-private))
-- approval. A host may keep writers from moving refs and move them itself after a review (see [Building a host](/guides/building-a-host))
-- authentication, URL shapes and how long versions are kept
+```sql
+SELECT * FROM coffee_shop.main.sales
+```
 
-Nothing in the format names a host or a service. A dataset can move from one host to another by copying its files.
+If you [install with an alias](/guides/install) such as `--as cafe`, use `cafe.main.sales`. The alias and selected version are recorded in your project’s [datapackage.lock](/spec/lock). The release still calls the table `main.sales`.

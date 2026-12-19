@@ -1,323 +1,333 @@
 ---
-title: コマンドライン
-description: fdl のコマンド、オプション、断られるとき。
+title: コマンド一覧
 ---
 
-`<remote>` はデータセットで、`s3://bucket/prefix/`、`https://host/path/`、またはフォルダです。S3 の認証情報とエンドポイントは boto3 の通常の場所から読みます（`AWS_*` の環境変数、R2 などの S3 互換ストレージには `AWS_ENDPOINT_URL`）。HTTP のデータセットには、`FDL_TOKEN` か credential helper でトークンを渡します（[HTTP のトークン](#http-のトークン)）。
+相対パスはコマンドを実行したディレクトリが起点です。以下の書式では `[ ]` 内を省略できます。
 
-## HTTP のトークン
+| 目的 | 主なコマンド | 実行する場所 |
+| --- | --- | --- |
+| データを使う | [install](#fdl-install)、[duckdb](#fdl-duckdb)、[update](#fdl-update) | 分析やアプリのディレクトリ。初期化は不要です。 |
+| データセットを作る | [add](#fdl-add)、[build](#fdl-build)、[preview](#fdl-preview) | 開発用の [datapackage.json](/ja/reference/project) があるディレクトリ |
+| リリースを配布する | [tag](#fdl-tag)、[publish](#fdl-publish) | 配布するデータセットのプロジェクト |
+| カタログを出力する | [export --registry](#fdl-export-registry) | レジストリ専用のリポジトリ |
 
-fdl はトークンを保存せず、ログインのコマンドもありません。HTTP のデータセットは、手元のマシン（`localhost`）を除いて `https` でなければなりません。fdl はトークンをデータセットと同じオリジンにだけ送り、別のオリジンへのリダイレクトの後には送りません。トークンは次の順に見つけたものを `Authorization: Bearer` で送ります。
+## fdl --version
 
-1. `FDL_TOKEN` があればそれ（CI 向け）。コマンドで指定したデータセットにだけ送ります。ビューの依存先のように、データセットが指定したデータセットには送りません。`FDL_TOKEN_URL` に URL のプレフィックスを設定すると、`FDL_TOKEN` はそのプレフィックスより下の URL にだけ送ります。誰が指定した URL かは問いません
-2. 無ければ、fdl の設定でデータセットの URL に設定した credential helper が答えたもの。helper が無ければトークンを送りません
+インストール済みの CLI のバージョンを表示して終了します。プロジェクトの外でも実行できます。
 
-設定は `~/.config/fdl/config.toml`（`$XDG_CONFIG_HOME/fdl/config.toml`、または `FDL_CONFIG` で指定したファイル）です。helper は URL の前方一致で設定し、パスが一番長く一致したものを使います。
+## fdl self update
 
-```toml
-[credential."https://data.example.org"]
-helper = "example-cli fdl-credential"
+`fdl self update [VERSION]`
+
+公式インストーラーで導入した FDL を更新します。バージョンを省略すると最新の安定版を取得します。以前のバージョンも指定できます。
+
+```sh
+fdl self update 1.2.0
 ```
 
-fdl は `<helper> get` を実行し、標準入力に `protocol=`・`host=`・`path=` の行と空行を渡して、出力の `password=` の行を読みます。何も出さないか、エラーで終わったら、トークンは無いものとします。トークンの保存と helper の書き込みは、ホストの側の道具が行います。
+チェックサムの検証に失敗した場合は、現在の実行ファイルを残して終了します。データセットやロックファイルは変更しません。依存データセットを更新するには `fdl update` を使います。
 
-helper から得たトークンにホストが 401 を返すと、fdl は helper をもう一度実行し、別のトークンが返ればそれでリクエストを送り直します。helper は期限の短いトークンを渡せます。`fdl commit` はデータファイルの読み込みを始める前にも helper を実行し、期限の切れていないトークンを DuckDB に渡します。`FDL_TOKEN` のトークンは取り直しません。
+## fdl self uninstall
+
+`fdl self uninstall`
+
+公式インストーラーで導入した FDL 本体を削除します。プロジェクト、データ、ロックファイルは残ります。
+
+どちらの `fdl self` コマンドもプロジェクトの外で実行できます。Homebrew で導入した場合は `brew upgrade fdl` または `brew uninstall fdl` を使います。手動で展開した場合は実行ファイルを自分で置き換えるか削除します。
 
 ## fdl init
 
-```bash
-fdl init <remote>
-```
+### データセット
 
-`fdl.json` と `HEAD` を書きます。既にあるデータセットに流すと、何も変えずに設定を表示します。
+`fdl init NAME` はデータセットと同名のディレクトリを作ります。同名のファイルやディレクトリがあると失敗します。
 
-## fdl clone
+引数なしの `fdl init` は現在のディレクトリを使います。ディレクトリ名が[データセット名の規則](/ja/reference/project)に合わないときは、`fdl init --name sales_data` のように指定します。`--name` は現在のディレクトリでのみ使えます。
 
-```bash
-fdl clone <remote> [<working.sqlite>] [--branch <name>] [--storage s3://bucket/prefix/]
-```
+名前が無効な場合や `datapackage.json` がすでにある場合は、ファイルを変更せずに終了します。初期化すると次の 3 ファイルが揃います。
 
-ブランチが指すバージョンのメタデータから作業メタデータ（SQLite の DuckLake）を作ります。最初のバージョンの前は空のものを作ります。`<working.sqlite>` を省くと、今のフォルダにデータセットの URL の最後の部分の名前で作ります（`https://example.com/towns/` なら `towns.sqlite`）。`--branch` には `main` のようなブランチ名か、`refs/heads/main` のような ref を渡します。省くと[既定のブランチ](/ja/spec/refs#既定のブランチ)の上に作ります。隣のフォルダ `<working.sqlite>.fdl/` に、データセット、ブランチ、元のバージョンを記録します。Git の作業ツリーの `.git/` に当たります。書くときの `ATTACH` 文を表示します。
+- `datapackage.json` にデータセット名、空の `resources` を記録します。
+- `README.md` がなければ、データセット名を見出しにして作ります。既存の内容は変更しません。
+- `.gitignore` がなければ作成し、`/.fdl/`、`/dist/`、`/site/` のうち未記載の行だけを末尾に追加します。既存の行は残します。
 
-HTTP のデータセットでは、新しいデータファイルは `<working.sqlite>.fdl/data/` に書かれ、push でアップロードされます。データセットに既にあるファイルは、その場所から HTTP で読みます。push はアップロードを終えると、新しいバージョンから作業メタデータを作り直して手元のコピーを削除するので、このフォルダにはまだ push していないファイルだけが残ります。
+`"resources": []` の間は開発中の定義です。最初の入力リソースを追加するまで `$schema` を省略します。この状態でも依存先をインストールして検索できます。生成する[配布用の目録](/ja/spec/)にはテーブルが 1 件以上必要です。
 
-`--storage` を付けると、作業メタデータはデータセットのストレージで直接データファイルを読み書きします。`--storage` にはそのストレージでのデータセットの根を渡します。新しいファイルはその `tables/` の下に直接書かれるので、push でアップロードするものはありません。鍵は `AWS_*` の環境変数（R2 などの S3 互換ストレージは `AWS_ENDPOINT_URL`）か、自分で作った DuckDB の secret から取ります。作業メタデータに書くビルドにも同じ鍵が要ります。
+### サンプルプロジェクト
 
-`<working.sqlite>.fdl/` には、バージョンの[宣言](/ja/spec/versions#宣言)（主キー・アセット列・profile・dependencies）も保存します。`fdl table` と `fdl dependency` がそれを変え、次のコミットが書きます。作業メタデータとこのフォルダの外には何も書きません。
+`fdl init --example` は [coffee_shop/](/ja/guides/create) を作ります。集計済みの `data/sales.csv` を含む CSV 4 件が登録済みです。付属のファイルを使うため通信は発生しません。`NAME` や `--name` とは併用できません。`coffee_shop` というファイルやディレクトリがすでにある場合は何も変更せずに終了します。
 
-バージョンの保持期間が過ぎているとき、メタデータの sha256 が `version.json` の記録と違うとき、メタデータがデータフォルダの外のデータファイルを指しているときは断られます。
+### レジストリ
 
-## fdl config
+`fdl init NAME --registry URL`
 
-```bash
-fdl config author.name "Alice"
-fdl config author.email alice@example.com
-fdl config author.name
-```
+`NAME` に専用の非公開リポジトリを作り、空の初期コミットを `main` に保存します。`URL` は配信先の HTTPS オリジンです。初めて提案を作る前に、ハンドルごとに一つの公開者 ID を割り当てます。並行する提案や以後の更新でも同じ ID を使います。
 
-コミットするバージョンの作者を設定します。設定はデータセットとは別に `~/.config/fdl/config.toml` の `[author]` テーブル（`$XDG_CONFIG_HOME` があればその下、`FDL_CONFIG` があればそのファイル）に保存します。credential helper の設定も同じファイルに置きます。値を省くと、設定した値を表示します。`fdl commit`・`fdl revert`・`fdl merge` は、作者を `--author`、環境変数 `FDL_AUTHOR_NAME` と `FDL_AUTHOR_EMAIL`、この設定の順に探し、どれにも名前が無ければ断ります。
+## fdl add
 
-## fdl commit
+`fdl add PATH --table SCHEMA.TABLE [--type COLUMN=TYPE]...`
 
-```bash
-fdl commit <working.sqlite> -m "What changed" [--author alice] [--allow-empty] [--assets files/]
-```
+`datapackage.json` の `resources` に CSV または Parquet ファイルを追加します。型を指定する列ごとに `--type` を繰り返します。指定した型と他の列の推論結果を `schema.fields` に記録します。テーブル名が重複すると失敗します。入力を変更するには既存の設定を編集します。
 
-作業メタデータを、クローンした（または最後に push した）バージョンを親とする新しいバージョンに固め、`fdl push` で送るまで `<working.sqlite>.fdl/pending/` に置きます。データセットは何も変わりません。新しいバージョン ID と `seq` を表示します。push する前にもう一度コミットすると、まだ push していないバージョンを置き換えます。
+## fdl build
 
-コマンドはまず、作業メタデータの隣に保存した宣言（`fdl table` と `fdl dependency` を参照）をテーブルとビューに照らして確認します。コミットは親の宣言から始めます。dbt の `CREATE OR REPLACE` のように同じ名前で作り直したテーブルは宣言を引き継ぎ、削除したテーブルは宣言を失い、宣言のあとに名前を変えた列は新しい名前で宣言されます。
+`fdl build [--no-profile] [--no-index]`
 
-バージョンの `tables.json`（[tables.json](/ja/spec/versions#tablesjson)）には、テーブルごとのデータファイルと列、`primary_key`・`assets`・`profile`、ビューごとの SQL とクエリが返す列、`dependencies` を書きます。ビューの列を求めるときは、dependencies をそれぞれの名前で、その既定のブランチが指すバージョンで ATTACH し、そのバージョンの ID を `version` に書きます。クエリを解決できないビューは列なしで載せます。メタデータのコメント（`COMMENT ON`）はそのまま残し、読みません。
+定義と依存先を確認し、`fdl:scripts` に `build` があれば一度だけ実行します。`resources` に指定した CSV や Parquet を取り込み、列、型、説明を検証してコミットします。成功すると ID を表示し、バージョンを付けずに `dist/` を更新します。配布は行いません。
 
-`assets` で宣言した列は、ファイルの sha256 を持ちます（[アセット](/ja/spec/versions#アセット)）。コマンドはその列の値を読み、push がデータセットに無いファイルを `--assets` のフォルダから `assets/<sha256>` にアップロードします。ファイルは中身で照合するので、フォルダの中のファイル名は問いません。データセットの文書（`README.md` とその画像など）は、`sha256` 列をアセット列として宣言した自分のテーブルに載せ、そのファイルを `--assets` のフォルダに置きます（`fdl assets` を参照）。
+既定では[統計とサンプル行](/ja/reference/profiles)、設定済みの検索索引も保存します。`--no-profile` は統計とサンプル行を、`--no-index` は索引を、生成済みのものも含めて今回のコミットから除外します。
 
-宣言も含めて親と同じ中身になるとき（[変更がないとき](/ja/spec/writing#変更がないとき)）は `Nothing to commit` と表示し、何も作らずに終了コード 0 で終わります。同じ行を新しいファイルに書き直しただけの作り直しも、変更なしとみなします。`--allow-empty` を付けると、それでもバージョンを作ります。行を読めず判定できないときは、警告を出してバージョンを作ります。
+失敗しても前のコミットと `dist/` は残ります。ただし、スクリプトが変更したファイルは元に戻りません。
 
-次のときは断られます。
+## fdl run
 
-- 宣言がテーブルに無い列や同じ列を 2 回挙げるとき、アセット列が `varchar` でないとき、ビューに主キーかアセット列を付けたとき、dependencies の名前が英小文字・数字・`_` でないか `memory`・`system`・`temp` のとき、その `url` が `/` で終わる絶対 URL でないか `version` がバージョン ID でないとき
-- 作業メタデータが行をメタデータの中に持っているとき
-- アセットの列が sha256 でない値を持つとき
-- データファイルが、データディレクトリの外を指す絶対パスで記録されているとき
+`fdl run NAME`
 
-## fdl table
+開発用の [`fdl:scripts`](/ja/reference/project#fdlscripts) から指定したコマンドだけをプロジェクトのルートで実行します。名前の省略、未定義の名前、コマンドの失敗はエラーです。`clone`、`install`、`update`、`preview`、`publish` はスクリプトを実行しません。FDL は取り込みやコミットを行いません。
 
-```bash
-fdl table <working.sqlite> [<schema.name>] [--primary-key <column>]... [--no-primary-key] [--assets <column>]... [--no-assets] [--profile | --no-profile] [--json]
-```
+例えば `fdl run build` はファイルの生成まで、`fdl build` は生成からコミットまでを行います。通常は `fdl build` だけで十分です。[外部ツールの使い方](/ja/guides/scripts)を参照してください。
 
-次のコミットがテーブルやビューについて[宣言](/ja/spec/versions#宣言)する内容を表示し、変更します。宣言は `<working.sqlite>.fdl/` に保存し、作業メタデータをクローンしたバージョンの宣言から始まります。コミットがそれを `tables.json` に書きます。
+## fdl test
 
-```bash
-fdl table lake.sqlite main.population --primary-key code --primary-key year
-fdl table lake.sqlite main.reports --assets pdf_sha256
-fdl table lake.sqlite main.stg_population --no-profile
-```
+定義済みのファイルとスキーマを照合し、失敗したテーブルと理由を表示します。コミットは作りません。プロジェクト独自の `test` スクリプトを実行する場合は `fdl run test` を使います。
 
-- `--primary-key` は、テーブルの行を識別する列を、1 つのオプションに 1 列ずつ設定します。[セル単位のマージ](/ja/spec/writing#主キーでのセルのマージ)に使います。`--no-primary-key` で主キーを外します
-- `--assets` は、ファイルの sha256 を持つテーブルの `varchar` 列を、1 つのオプションに 1 列ずつ設定します。`--no-assets` で外します
-- `--no-profile` は、ビルドの中間テーブルなどに push が profile を書かないようにします。`--profile` でそれを外します
-- これらのオプションが無いときは、そのテーブルかビューの宣言を 1 行に 1 つ表示します。`<schema.name>` を省くと、すべてのテーブルとビューの宣言を表示します。作業メタデータに無い名前は断ります。`--json` を付けると、`primary_keys`・`assets`・`unprofiled` を持つ 1 つのオブジェクトで表示します
+## fdl docs
 
-テーブルとビューに照らして通らない変更は断ります。無いテーブルや列、ビューへの主キーやアセット列、`varchar` でないアセット列です。
-
-## fdl dependency
-
-```bash
-fdl dependency add <working.sqlite> <name> <url>
-fdl dependency remove <working.sqlite> <name>
-fdl dependency list <working.sqlite> [--json]
-```
-
-ビューの SQL が読む別のデータセット（[tables.json](/ja/spec/versions#tablesjson) の `dependencies`）を、SQL が使う名前で管理します。コミットのたびに、依存先の既定のブランチが指すバージョンを読み、ビューをそれに結び付けて tables.json に記録します。
-
-```bash
-fdl dependency add lake.sqlite census https://example.org/census/
-```
-
-- `add` は依存先を追加します。既にあれば URL を変えます。コミットが断る名前や `url` は断ります
-- `remove` は依存先を外します
-- `list` はそれぞれの名前と URL を 1 行に 1 つ表示します。`--json` を付けると 1 つのオブジェクトで表示します
-
-## fdl push
-
-```bash
-fdl push <working.sqlite> [--no-profile]
-```
-
-`fdl commit` が作ったバージョンをアップロードし、条件付きでブランチをそこへ動かします（[書き込みの順番](/ja/spec/writing#書き込みの順番)）。ブランチ、バージョン ID、`seq` を表示します。fast-forward の `fdl merge` のあとは、何もアップロードせず、ブランチをマージしたバージョンへ動かします。コミットしたものが無いときは `Nothing to push` と表示します。HTTP のホストが push を止めない警告を返したときは、1 つずつ `warning: …` と表示します（[HTTP での push](/ja/spec/http)）。
-
-アップロードの前に、テーブルとビューごとの profile（[profiles/](/ja/spec/versions#profiles)）を書き、`version.json` より前にアップロードします。ブランチが動く時点で profile がデータセットにあります。読むのは、データファイルか列が親から変わったテーブルだけで、ほかのテーブルは親の profile を引き継ぎます。ビューは、そのクエリか、クエリが読むテーブル・ビューが変わると、クエリを実行して測り直します。`profile` を `false` と宣言したテーブルとビューには profile を書きません。読めなかったテーブルには profile を書かず、警告を出します。コミットのあとに作業メタデータが変わっていたときは profile を書かずに警告します。`--no-profile` を付けると profile を書きません。`fdl profile` であとから足せます。
-
-作業メタデータがデータセットに書いたデータファイルは push の前からありますが、push するまでどのバージョンも参照しません。push しなかったファイルは猶予期間のあとに削除されます。
-
-次のときは断られます。
-
-- クローンのあとにブランチが動き、バージョンがいまブランチの指すバージョンの子孫でないとき。クローンし直して作業をやり直す
-- メタデータが参照するデータファイルがデータセットに無いとき
-- `tables.json` が `version.json` の記録と合わないとき、またはメタデータが参照するデータファイルと削除ファイルを並べていないとき
-- アセットの列が、データセットにも `--assets` にも無いファイルを指すとき
-
-断られても、コミットしたバージョンはそのまま残るので、原因を直してからもう一度送れます。
-
-## fdl assets
-
-```bash
-fdl assets <folder> > files.csv
-```
-
-フォルダより下のファイル（隠しファイルを除く）を、`path`・`sha256`・`bytes`・`media_type` の CSV で表示します。DuckDB の `read_csv` などでテーブルに読み込み、その `sha256` 列をアセット列として宣言し、`--assets <folder>` を付けてコミットします。ファイルの sha256 はここで 1 回だけ計算し、SQL でファイルを読む必要はありません。
-
-```sql
-CREATE TABLE lake.docs.files AS
-SELECT path, sha256, bytes::BIGINT AS bytes, media_type FROM read_csv('docs.csv', all_varchar = true);
-```
-
-```bash
-fdl table lake.sqlite docs.files --assets sha256
-```
-
-## fdl log
-
-```bash
-fdl log <remote> [--ref HEAD]
-```
-
-ref が指すバージョンから最初のバージョンまで、最初の親をたどって並べます。`seq`、ID、時刻、作者、メッセージを表示します。保持期間を過ぎたバージョンには `(expired)` が付きます。
-
-## fdl status
-
-```bash
-fdl status <working.sqlite> [--json]
-```
-
-作業メタデータが clone してから何を変えたかを、`fdl diff` と同じ区分で表示します。元のバージョンと同じ内容なら `Nothing to commit` と表示します。`~ declarations <name>` はテーブルかビューの宣言が元のバージョンと違うこと、`~ dependency <name>` は dependencies を追加・削除・変更したことを示します。依存先の既定のブランチが動いたことは表示しません。`fdl status` はほかのデータセットを読まず、新しいバージョンは `fdl commit` が記録します。コミットしてまだ push していないバージョンがあれば、先にそれを表示し、変更はそのバージョンから数えます。`--json` では `pending` にその ID を入れます。fast-forward の `fdl merge` のあとは、`fdl push` でブランチが動くことを表示します。
-
-`--json` には、作業メタデータの clone 元と書き込み先も入ります。`remote`、`ref`（push 先のブランチ）、`base`（clone したバージョン、または最後に push したバージョンの ID。ブランチにバージョンが無かったときは `null`）、`data_path`（新しいデータファイルの置き場。HTTP ではローカルのフォルダ、`--storage` ではデータセットのストレージ、それ以外はデータセットのデータの URL）です。スクリプトはこれらを `<working>.fdl/` の中のファイルからではなく、ここから読みます。
-
-## fdl diff
-
-```bash
-fdl diff <remote> [<version>] [--against <version>] [--json]
-```
-
-バージョン（既定は `HEAD` が指すもの）が親から、または `--against` で指定したバージョンから何を変えたかを表示します。バージョンはバージョン ID か ref で指定します。1 行が 1 つの変更です。
-
-```
-+ table main.roads
-- table main.old_towns
-~ rows main.towns: 1,741 -> 1,802
-+ column main.towns.note
-- column main.towns.area  (breaking)
-~ column main.towns.name -> town  (breaking)
-~ column main.towns.id: int32 -> int64
-~ data main.towns
-```
-
-親と比べるときは、バージョンの `diff` から取ります（[diff](/ja/spec/versions#diff)）。それ以外のときは、行数・データファイル・列・宣言を `tables.json` から取り、列は名前で比べます。そのため列名の変更は見分けられません。`~ data` は、行が同じでもテーブルのデータファイルが変わったことを示します。`~ declarations` はテーブルかビューの[宣言](/ja/spec/versions#宣言)が変わったこと、`~ dependency` は dependencies を追加・削除したか、`url` か `version` を変えたことを示します。`--json` を付けると、同じ内容を `tables`（`added`・`dropped`）・`rows`・`columns`・`data`・`declarations`・`dependencies` を持つオブジェクトで表示します。
-
-## fdl show
-
-```bash
-fdl show <remote> [<version>] [--json]
-```
-
-バージョンの番号・ID・親・作者・時刻・メッセージと、テーブルとその行数、ビュー、親からの変更を表示します。
-
-## fdl url
-
-```bash
-fdl url <remote> [--ref HEAD] [--attach] [--alias lake]
-```
-
-ref が指すバージョンのメタデータ URL を表示します。`--attach` を付けると、データパス付きの読み取り専用の `ATTACH` 文を表示します。`CREATE SECRET` 文は生成せず、ローカルの FDL 設定や AWS 環境変数から認証情報を出力にコピーすることもありません。認証が必要なデータセットでは、`ATTACH` 文を実行する前に DuckDB セッションで認証を設定してください。保持期間を過ぎたか取り下げたバージョンは、メタデータがまだ配られていても断ります。
-
-## fdl mirror
-
-```bash
-fdl mirror <origin> <destination> [--per-minute 200] [--prune]
-```
-
-元の既定のブランチが指すバージョンを、自分の置き場にコピーします。データファイルとアセット、バージョンのファイル（`version.json` を最後に）、`fdl.json`、ref の順です。元とコピー先の置き場は、どちらも `https://`・`s3://`・フォルダのどれでもかまいません。あるファイルは飛ばすので、もう一度実行すると元の新しいバージョンに合わせられます。`--per-minute` は元へのファイルの要求の回数の上限で、既定は 200 です。`--prune` は、コピーしたバージョンが使わないファイルをコピー先から消します。詳しくは[ミラー](/ja/guides/mirrors)を見てください。
-
-## fdl tag
-
-```bash
-fdl tag <remote>                       # タグを並べる
-fdl tag <remote> <name> [<version>]    # バージョンにタグを付ける（既定は HEAD が指すバージョン）
-fdl tag <remote> <name> --delete
-```
-
-`<version>` にはバージョン ID か、`refs/heads/main` のような ref を渡します。タグは一度作ると動かしません。別のバージョンを指す同じ名前のタグがあるときは断られます。保持期間を過ぎたバージョンにはタグを付けられません。タグを作るか消すと `refs.json` を書き直します。`fdl push` もブランチを動かしたあとに書き直します。
-
-## fdl branch
-
-```bash
-fdl branch <remote>                       # ブランチを並べる
-fdl branch <remote> <name> [<version>]    # バージョンからブランチを作る（既定は HEAD が指すバージョン）
-fdl branch <remote> <name> --delete
-```
-
-`<version>` にはバージョン ID か、`refs/heads/main` のような ref を渡します。別のバージョンを指す同じ名前のブランチがあるときは断られます。同じバージョンなら何も変えません。保持期間を過ぎたバージョンからはブランチを作れません。`HEAD` が指すブランチは削除できません。ブランチは `fdl clone --branch <name>` でクローンします。ブランチを作るか削除すると `refs.json` を書き直します。
-
-## fdl revert
-
-```bash
-fdl revert <version> <working.sqlite> [--author <name>] [-m <message>]
-fdl push <working.sqlite>
-```
-
-作業メタデータを `<version>` が持っていたテーブルとビューと宣言に書き戻し、`fdl commit` と同じく新しいバージョンをコミットします。作業メタデータのコミットしていない変更は失われます。そのあと `fdl push` でブランチを前に進めます。間のバージョンは履歴に残り、読み続けられます。`<version>` から変わっていないテーブルはデータファイルをそのまま使い、変わったテーブルは `<version>` の時点の行から書き直します。`<version>` にはバージョン ID か ref を渡し、作業メタデータをクローンしたバージョンから最初の親をたどった履歴にあって（マージで取り込んだだけのバージョンは含みません）保持期間内のバージョンを指定します。そのバージョンがすでに `<version>` と同じものを持つときは、何も作りません。
-
-公開してはいけないデータを除くときは `fdl withdraw` を使います。revert は間のバージョンとそのデータファイルをそのまま残します。
-
-## fdl merge
-
-```bash
-fdl merge <theirs> <working.sqlite> [--author <name>] [-m <message>]
-fdl push <working.sqlite>
-```
-
-別のブランチを、作業メタデータをクローンしたブランチにマージします（[マージ](/ja/spec/writing#マージ)）。`<theirs>` には `refs/heads/feature` のような ref か、バージョン ID を渡します。基点は 2 つのバージョンの共通の祖先です。
-
-- `<theirs>` が作業メタデータのバージョンの履歴にすでにあるときは `Already up to date` と表示し、何も作りません
-- 作業メタデータのバージョンが `<theirs>` の履歴にあるときは、作業メタデータを `<theirs>` から作り直し、バージョンは作りません。そのあと `fdl push` でブランチをそこへ動かします（fast-forward）
-- それ以外は、マージの結果を作業メタデータに書き、マージのバージョンをコミットします。`parents` は作業メタデータのバージョンと `<theirs>` です。`fdl push` はコミットと同じくそれをアップロードします。メッセージの既定は `Merge <theirs>` です
-
-基点から `<theirs>` だけが変えた・追加した・削除したテーブルは、`<theirs>` の内容を新しいデータファイルに書いて取り込みます。両方が変えたテーブルは、基点と両方で同じ `primary_key` を持つとき、その主キーでセル単位にマージします（[主キーでのセルのマージ](/ja/spec/writing#主キーでのセルのマージ)）。片方だけが追加・削除した行と、片方だけが変えたセルは、その変更を取り込みます。片方だけが追加・改名・削除した列や型を変えた列も、その変更を取り込みます。列は、テーブルが DuckLake のテーブル ID を保っているあいだは ID で、作り直したテーブルでは名前で対応させます。片方が型を変えた列で、もう片方が変えたセルは、新しい型にキャストします。基点・ours・theirs のどれにも主キーが無いテーブルは、行の多重集合としてマージします（[主キーの無いテーブルの行のマージ](/ja/spec/writing#主キーの無いテーブルの行のマージ)）。行ごとに基点と両方での出現数を数え、片方だけが変えた数はその数を取ります。片方だけが変えた宣言と dependencies は、値として取り込みます。コマンドは、取り込んだテーブルと、追加・変更・削除した行数を表示します。
-
-衝突があるときは、テーブルごとに、行の衝突は主キーの値で一覧を表示し、終了コード 1 で終わり、何も変えません。衝突になるのは次のときです。
-
-- 両方が変えたテーブルの主キーが基点と両方で違うとき、または両方が違う形に変えたビュー
-- 片方が削除したテーブルを、もう片方が変えたとき
-- 両方が違う形に追加・改名・削除した列、または型を変えた列。片方が既定値の無い `NOT NULL` の列を追加し、もう片方が行を追加したとき
-- 両方が違う値に変えたセル、もう片方が変えた型にキャストできないセル、片方が削除しもう片方が変えた行、両方が違う値で追加した行、片方が削除した列でもう片方が変えたセル、主キーに `NULL` や重複があるとき
-- 主キーの無いテーブルで、両方が違う数に変えた行、または両方で列が違うとき
-- 両方が違う形に変えた宣言か dependencies
-- マージした宣言をマージしたテーブルが通さないとき（片方が削除した列を、もう片方が主キーにしたときなど）
-
-衝突しなくなるようにどちらかのブランチを直してから、もう一度マージします。
-
-作業メタデータにコミットしていない変更があるとき、コミットして push していないバージョンがあるとき、2 つのバージョンに、ほかの共通の祖先の祖先でない共通の祖先が複数あるとき、基点か `<theirs>` が保持期間を過ぎているときは断られます。
-
-## fdl withdraw
-
-```bash
-fdl withdraw <remote> [<version>...] [--objects <file>] [--json] [--yes] [--by <name>] [-m <message>]
-```
-
-間違って公開した個人データなど、公開してはいけないデータを持つバージョンを取り下げます（[取り下げ](/ja/spec/data-files#取り下げ)）。先にそのデータを除いたバージョンをコミットし、該当するバージョンを指すブランチが無い状態にします。そのうえでこのコマンドが、該当するバージョンを指すタグ、そのバージョンが参照し残すバージョンが参照しないデータファイルとアセット、メタデータを消し、`"reason": "withdrawn"` と消したオブジェクトの名前（`deleted`）を持つ `expired.json` を置きます。`version.json` は残します。保持期間を過ぎたバージョンを含めると、そのメタデータはもう無いので、有効なバージョンのどれも参照しないデータファイルとアセットを、猶予期間を待たずにすべて消します。
-
-バージョンが参照するアセットは、アセット列が持つ sha256 です。
-
-`--yes` を付けないと、消すものを表示するだけです。残すバージョンが参照しているファイルは残すものとして表示します。それがそのデータを持つなら、そのバージョンも取り下げます。ブランチかリクエストが該当するバージョンを指しているあいだは断られます。
-
-`--objects` は、別のデータセットで行った取り下げを、そのコピー（ミラーなど）に適用します。ファイルはそのデータセットの `expired.json` か、その `deleted` だけです。名前のあるオブジェクトを参照する有効なバージョンも、指定したバージョンと一緒に取り下げます。名前のあるオブジェクトは、どのバージョンも参照していなくても、残っていれば消します。
-
-`--json` は計画を 1 つの JSON（`versions`・`tags`・`deleted`・`still_read`・`blocked`）で表示します。該当するバージョンを指すタグ以外の ref は、断る代わりに `blocked` に並べます。ホストがそれらを動かしてから `--yes` で実行するためです。
+- `fdl docs init [SCHEMA.TABLE]` は作業中のテーブル（なければ現在のコミット）から、未作成の [説明ファイル](/ja/guides/metadata)を生成します。既存のコメントを利用し、手書きの定義を上書きしません。
+- `fdl docs validate` はテーブル名、列名、説明の重複や矛盾を確認します。データの集計は行いません。
 
 ## fdl profile
 
-```bash
-fdl profile <remote> [--ref <ref>]
+現在のデータから[統計とサンプル行](/ja/reference/profiles)を生成します。結果は次のコミットまで作業中のデータとして保存します。
+
+## fdl index
+
+設定済みの検索索引を作業中のデータから生成します。設定がなければ何も生成しません。索引の対象は削除を反映した行です。
+
+## fdl commit
+
+`fdl commit [-m MESSAGE] [--no-profile] [--no-index]`
+
+スクリプトを実行せずに、変更された入力ファイルを取り込み、データと説明を検証します。`fdl restore` の直後は復元したスナップショットを使います。Iceberg メタデータと参照先を含めて保存し、成功すると ID を表示して `dist/` を更新します。
+
+有効なテスト結果を再利用し、不足した検証を実行します。既定では統計と設定済みの索引を含め、再利用できない分を生成します。`--no-profile` は統計とサンプル行を、`--no-index` は索引を既存分も含めて今回のコミットから除外します。必須の検証は省略できません。
+
+## fdl status
+
+作業中のデータ、説明、統計、索引に未保存の変更があるかを表示します。
+
+## fdl diff
+
+`fdl diff [ID]` は作業中の状態を指定したコミットと比較します。省略時は現在のコミットと比較します。
+
+## fdl log
+
+コミット ID、メッセージ、タグを一覧表示します。
+
+## fdl restore
+
+`fdl restore ID` は指定したコミットのデータ、説明、統計、索引を作業領域に戻します。未保存の変更があれば停止します。元の CSV、SQL、設定ファイルや履歴は書き換えません。復元結果を残すには `fdl commit` を実行します。
+
+## fdl tag
+
+`fdl tag VERSION [--commit ID]`
+
+[バージョン名](/ja/reference/project)を一つのコミットに付けます。ID の省略時は現在のコミットを選びます。同じ名前を別のコミットには付け直せません。データや `dist/datapackage.json` は変更しません。
+
+## fdl duckdb
+
+`fdl duckdb [--ui]`
+
+カレントディレクトリの `datapackage.lock` に記録されたデータセットを読み取り専用で接続し、DuckDB の対話シェルを開きます。SQL では `coffee_shop.main.sales` のように指定します。`--as cafe` でインストールした場合は `cafe.main.sales` です。
+
+`--ui` を付けると、同じデータセットを [DuckDB UI](https://duckdb.org/docs/stable/core_extensions/ui) で開きます。SQL は手元の DuckDB が実行します。UI 拡張や画面の読み込みにはネットワーク接続が必要な場合があります。ターミナルで Ctrl+C を押すと終了します。
+
+## fdl preview
+
+`fdl preview [--commit ID]`
+
+`--commit` で保存済みの[コミット](/ja/concepts/versioning)を指定できます。指定した ID が見つからない場合は停止します。
+
+表示項目と SQL の制約は[データセットのカタログ](/ja/reference/catalog)を参照してください。
+
+ローカル Web サーバーを起動し、同じ端末から開ける URL を表示します。ブラウザーで読み取り専用の SQL を実行できます。Ctrl+C で停止します。
+
+- 現在のコミットまたは指定したコミットのテーブルは `main.sales` のように参照します。
+- インストール済みのテーブルは `coffee_shop.main.sales` のように参照します。`datapackage.lock` だけで開けるため、ビルドは不要です。
+
+インストール済みのテーブルを手元の DuckDB で分析するには [fdl duckdb](#fdl-duckdb) を使います。
+
+## fdl export --site
+
+`fdl export --site [--tag VERSION] [--base-url URL]`
+
+`fdl export --site --from URL`
+
+ローカル出力では [publish](#fdl-publish) と同じ規則でタグを選び、配布用の `version` を記録します。
+
+`fdl preview` と同じ画面を[静的サイト](/ja/guides/site)として `site/` に出力します。ビルド、サーバーの起動、アップロードは行いません。プレビューで参照できる手元の依存先は同梱しません。
+
+- `--base-url` には末尾が `/` の公開先 HTTPS URL を指定します。ローカルのリリースを同梱し、Iceberg の参照先を公開先の `dataset/` 配下に合わせ、影響を受けるハッシュを再計算します。ローカルパスが残る場合は失敗します。公開先を変える場合は再出力します。
+- 追加オプションがない場合は、選択したコミットを `site/dataset/` に同梱します。ビューアーは固定したスナップショットの参照先をサイト内の相対パスに対応付けます。元の `dist/` は変更しません。必要なファイルを同梱できなければ失敗します。
+- `--from` には配布済みの目録の HTTPS URL を指定します。目録の URL と SHA-256 を固定し、データファイルはコピーしません。認証情報や署名付き URL は受け付けません。`--tag`、`--base-url` とは併用できません。
+
+生成と検証に成功した場合だけ、既存の出力を置き換えます。空でないディレクトリには、FDL が生成したと確認できる場合だけ書き込みます。
+
+## レジストリの選択
+
+名前でデータセットを指定するときは[接続先の設定](/ja/reference/configuration)を使います。コマンドごとに `--registry URL` で指定できます。目録のパスや URL を直接指定した場合や、`--repository DIR` で手元のレジストリに追加する場合は、この設定を使いません。
+
+### fdl config
+
+```text
+fdl config set KEY URL
+fdl config get KEY
+fdl config unset KEY
 ```
 
-ブランチかタグ（既定は既定のブランチ）が指すバージョンのテーブルとビューのうち、[profile](/ja/spec/versions#profiles) が無いものを測り、profile をバージョンの横に置きます。`fdl push` はアップロードするバージョンの profile を作ります。このコマンドは profile 無しで push したバージョンに使います。fdl が profile を書く前に作ったバージョン、`--no-profile` で push したバージョン、そのときテーブルを読めなかったバージョンです。既にある profile は変えません。保持期間を過ぎたバージョンはメタデータが無いので断られます。
+キーには `registry` または `HANDLE:registry` を指定します。順にユーザー設定の保存、適用される接続先の表示、設定の削除を行います。
 
-## fdl expire
+## fdl branch
 
-```bash
-fdl expire <remote> [--keep 1] [--since 2026-10-01T00:00:00Z] [--grace 7d] [--by <name>] [-m <message>]
+`fdl branch NAME`
+
+現在のコミットからブランチを作成し、そのブランチに切り替えます。データセットとレジストリの両方で使えます。名前は英数字で始め、英数字と `_`、`-` だけを使います。
+
+## fdl switch
+
+`fdl switch NAME`
+
+既存のブランチに切り替えます。
+
+## fdl merge
+
+`fdl merge NAME`
+
+指定したブランチを現在のブランチに統合します。
+
+- データセットでは、現在の履歴の続きだけを取り込めます（fast-forward）。
+- レジストリでは共通の祖先からの変更を比較します。別々のデータセットへの変更は自動で統合します。両方で同じデータセットを変更した場合、結果が同じなら統合し、異なる場合は競合として停止します。統合した掲載情報からハッシュを再計算します。
+
+ブランチ保護とレビューは運営者が管理します。FDL に承認機能はありません。
+
+## fdl push
+
+`fdl push [REMOTE]`
+
+現在のブランチの履歴を非公開の[リポジトリ](/ja/spec/storage)に送ります。リモートの同名ブランチを更新できるのは fast-forward の場合だけです。未コミットの変更とローカルのタグは送りません。CSV や SQL は別途管理します。配信は別の操作です。
+
+`REMOTE` はリポジトリのパスまたは URL です。初回の `push` または `pull` に成功すると、既定の保存先が未設定の場合に限りその値を記録します。保存先が未設定で引数もない場合や、履歴が分岐している場合は停止します。
+
+## fdl pull
+
+`fdl pull [REMOTE]`
+
+同名のリモートブランチから現在のブランチを fast-forward します。未保存の変更や履歴の分岐がある場合は停止します。インストール済みの依存先には [fdl update](#fdl-update) を使います。
+
+`fdl pull [REMOTE] --branch NAME`
+
+別の端末で提案をレビューする場合に使います。手元に同名ブランチを作成するか、既存のブランチを fast-forward して切り替えます。他のブランチは変わりません。
+
+## データセット名とパスの区別
+
+`install`、`clone`、`update --from` で[レジストリの識別子](/ja/spec/registry)を指定するときは `handle/dataset` または `handle/dataset@version` を使います。`publish` の公開先は `handle/dataset` で指定し、公開するバージョンは `--tag` で選びます。
+
+ローカルの相対パスは `./` または `../` で始めます。絶対パスも使えます。同名のディレクトリがあっても `example/coffee_shop` はレジストリの公開先、`./example/coffee_shop` はローカルの配布先です。
+
+## fdl publish
+
+データセットのプロジェクトで実行します。タグで選んだコミットからリリースを配布します。再ビルドや開発履歴の送信は行いません。
+
+`--repository` を使う場合は `--tag` が必須です。それ以外では、現在のコミットにタグが一つだけある場合に限り省略できます。
+
+### レジストリに公開する
+
+`fdl publish HANDLE/NAME [--tag VERSION] [--registry URL]`
+
+既定の公開先は [queria.io](/ja/integrations/queria) です。[公開先を変更](/ja/reference/configuration)することもできます。`HANDLE` の公開権限が必要です。`NAME` はデータセット名と一致させます。
+
+サービスはリリースを検証し、掲載情報と固定したリリースへの参照をレジストリにコミットします。既存のバージョンは上書きできません。同じ内容で再試行できます。
+
+- 直接公開できる場合、検証時から `main` の先頭が変わっていないことを条件に更新します。
+- レビューが必要な場合、非公開の提案ブランチに保存し、`pending` とコミット ID を返します。`main` に取り込まれて配信されるまで[カタログ](/ja/guides/registry)には載りません。
+
+### 手元のレジストリに追加する
+
+`fdl publish HANDLE/NAME --tag VERSION --repository DIR`
+
+`DIR` はレジストリの作業コピーです。現在のブランチに掲載情報と固定したリリースへの参照を自動でコミットします。リモートへの送信や配信は行いません。`--registry` とは併用できません。
+
+### ストレージに直接配布する
+
+`fdl publish PREFIX [--tag VERSION] [--no-latest]`
+
+[配布先](/ja/guides/share)の `PREFIX` にはデータセット名まで含めます。レジストリのカタログには載りません。
+
+`PREFIX/versions/VERSION/datapackage.json` にバージョンを記録し、最後に `PREFIX/latest` を更新します。過去のバージョンを追加するときは `--no-latest` で更新を省きます。内容の異なる既存のリリースは上書きできません。アクセス権や登録情報は変更しません。
+
+## fdl export --registry
+
+`fdl export --registry --output DIR`
+
+運営者または配信用 CI がレジストリの最新の `main` で実行します。レビューが必要な場合は、実行前に運営者側で承認を確認します。専用の空ディレクトリに公開対象のリリースと[一覧ファイル](/ja/reference/registry-api)を生成します。非公開の履歴や提案は出力しません。
+
+配信は別途行います。追加・撤回・既定の変更時は、バージョン一覧からルートまでハッシュを更新します。[配信の切り替え](/ja/spec/registry)が完了するまで、準備中のファイルは公開しません。
+
+## fdl clone
+
+`fdl clone --repository REMOTE DIRECTORY`
+
+新しいディレクトリにデータセットまたはレジストリのリポジトリを複製し、`main` に切り替えます。`REMOTE` を `push` と `pull` の既定の保存先にします。
+
+`fdl clone DESCRIPTOR DIRECTORY [--registry URL]`
+
+新しいディレクトリを作り、プロジェクトを初期化します。ディレクトリ名はデータセット名の規則に従います。既存のディレクトリは使えません。指定したリリースを元のデータセット名でインストールし、ロックファイルに記録します。公開者の開発プロジェクトは複製しません。リモートデータのオフライン利用は保証しません。
+
+## fdl install
+
+`fdl install DESCRIPTOR [--as ALIAS] [--registry URL]`
+
+データを使うディレクトリで実行します。既存のファイルがあっても、`fdl init` は不要です。`datapackage.json` は作成しません。
+
+`install`、`clone`、`update --from` の `DESCRIPTOR` には次のいずれかを指定します。
+
+| 取得先 | 例 | 通常の `fdl update` |
+| --- | --- | --- |
+| レジストリの既定のバージョン | `example/coffee_shop` | 更新する |
+| 指定したバージョン | `example/coffee_shop@1.0.0` | 固定 |
+| HTTPS の目録 | `https://data.example.org/coffee_shop/1.0.0/datapackage.json` | 固定 |
+| 手元の目録 | `../releases/coffee_shop/versions/1.0.0/datapackage.json` | 固定 |
+
+レジストリではバージョン一覧からリリースを選び、登録済みのハッシュと目録を照合します。既定のバージョン（`fdl:default`）が一つに決まらない場合は `@VERSION` を指定してください。
+
+SQL ではデータセット名か、`--as` で指定した別名を使います。別の依存先と名前が衝突すると、ロックを変更せずにエラーを返します。[同名のデータセットや異なるバージョンを併用する](/ja/guides/install#データセット名が重複したとき)には、未使用の別名を指定します。
+
+依存関係を検証してから、バージョンと参照先を [datapackage.lock](/ja/spec/lock) に記録します。検証済みのローカルファイルはハッシュ単位で `.fdl/` に保持します。リモートのデータは読み取り時にも通信が必要な場合があります。
+
+## fdl update
+
+```text
+fdl update
+fdl update ALIAS
+fdl update ALIAS --from DESCRIPTOR [--registry URL]
 ```
 
-バージョンの保持期間を終わらせます。`expired.json` を置き、メタデータを消します。残すのは、各ブランチの最初の親のつながりで新しい `--keep` 個、ref が指すバージョン、その既定のブランチとの共通祖先、`--since` 以降または `--grace` のうちに作ったバージョンです。それ以外（マージが取り込んだ最初の親以外の親など）は保持期間を終わらせます（[保持期間を終わらせるバージョンの選び方](/ja/spec/data-files#保持期間を終わらせるバージョンの選び方)）。既定のブランチにバージョンが無いうちは何も終わらせません。データファイルは消しません。消すのは `fdl gc` です。`--by` は保持期間を終わらせた人を、`--message` はその理由を `expired.json` に記録します。`fdl withdraw` の同じオプションも同じです。
+引数を省略すると、バージョンを指定せずにレジストリから取得した依存先をまとめて更新します。`ALIAS` を指定すると、その別名だけを更新します。どちらも取得元のレジストリで公開者が指定した既定のバージョンを使います。
 
-## fdl gc
+`@VERSION`、HTTPS URL、ローカルパスで取得した依存先は固定されます。別名を指定しても固定中はスキップします。未登録の別名はエラーです。
 
-```bash
-fdl gc <remote> [--grace 7d] [--yes]
+固定した版を切り替えるには `--from` で取得先を指定します。`HANDLE/NAME@VERSION` なら指定した版に固定し、`HANDLE/NAME` ならその場で既定のバージョンに切り替え、以降は通常の更新対象に戻します。
+
+```sh
+fdl update coffee_shop --from example/coffee_shop@1.0.1
 ```
 
-どの生きているバージョンからも参照されず、`--grace`（`7d`、`24h`、`30m`）より前に書かれたデータファイルとアセットを削除します（[共有オブジェクトを消してよいとき](/ja/spec/data-files#共有オブジェクトを消してよいとき)）。保持期間を過ぎたバージョンだけが参照していたファイルと、作業メタデータが書いて push しなかったファイルがこれに当たります。`--yes` を付けないときは、一覧を表示するだけです。
+検証に失敗した場合は全件の変更を取り消します。[依存関係の更新例](/ja/guides/dependencies)も参照してください。
 
-生きているバージョンそれぞれの `tables.json` と、アセット列を持つバージョンのメタデータを読みます。HTTP のデータセット（削除はホストが行う）と、`tables.json` の無い生きているバージョンがあるときは断られます。
+## 終了ステータス
+
+成功時は 0、失敗時は 0 以外を返し、原因を標準エラーに出力します。設定不備、入力不足、未対応の機能、アクセス拒否、整合性エラー、配布先の競合を区別します。検索の失敗を 0 件として扱うことはありません。
+
+## Rust コアと CLI
+
+FDL のコアと公式の `fdl` コマンドは Rust で実装しています。CLI は引数の解釈、結果の表示、終了ステータスを担当します。コアはデータセット定義の検証、依存関係の解決、配布物の整合性確認を担当します。コアの処理は CLI を起動せずに呼び出せます。
+
+他の言語から読み取るときは、[データセットの配布形式](/ja/spec/) と [ロックファイル](/ja/spec/lock) の仕様に従います。Python や JavaScript からファイルを直接読む場合も、例えば `geo.main.places` は、新しいリリースが公開された後も CLI と同じ固定済みのリリースを参照します。

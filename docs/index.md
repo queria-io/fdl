@@ -1,67 +1,47 @@
 ---
-title: FDL
+title: ❄️ FDL — Frozen Data Lake
 sidebar:
-  label: Introduction
-description: Versions of a DuckLake metadata file on object storage, kept the way Git keeps commits.
+  label: Overview
 ---
 
-FDL keeps the history of [DuckLake](https://ducklake.select/) metadata in a bucket or a folder. Each version is a frozen copy of the metadata with a record of its parent, its author and a message. Refs such as `refs/heads/main` say which version readers get. The Parquet files are shared between versions and never rewritten.
+FDL is a package manager for [datasets](/concepts/datasets).
 
+Share the tables you prepared for an analysis as a read-only database. Others can use them in their own analyses and apps without repeating the same preparation work.
+
+- Join datasets from different sources locally with SQL.
+- Reuse a dataset’s full-text search index across apps.
+- Pin a version to reproduce your results after the data changes.
+
+![The creator prepares and shares a dataset that others can use directly for analysis or app development.](/overview.svg)
+
+## Use a dataset
+
+Try it with sales data from a coffee shop. After [installing FDL](/installation), run these commands in your project directory.
+
+```sh
+fdl install example/coffee_shop
+fdl duckdb --ui
 ```
-s3://my-bucket/towns/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    parents, author, message, sha256
-    metadata.db                     the frozen metadata
-  tables/main/towns/ducklake-….parquet
+
+The first command adds `coffee_shop` from [queria.io](/integrations/queria). The second opens [DuckDB UI](/integrations/duckdb) with four tables already attached. You can query customers, products, orders and sales. To see revenue by product, run this query.
+
+```sql
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-A reader needs nothing but DuckDB: it reads `refs/heads/main`, then attaches the metadata of that version read-only, over HTTP or S3. A writer needs a store that can read, write and write on condition. There is no server.
+In [Getting Started](/getting-started), you’ll add a second dataset with costs and join it with sales to calculate gross profit by product.
 
-## What FDL is for
+## Reproduce an analysis
 
-DuckLake already keeps every change as a snapshot. Snapshots are made on every write, so they are the right unit for a database and the wrong one for people. FDL adds the unit people use when they publish data: "this is the 2025 release, made by Alice, built on the 2024 one". It gives that unit a stable ID, a place in a history, and a name that a reader can follow.
+FDL records each dataset’s version and source in [datapackage.lock](/guides/dependencies). If the shop corrects the sales figures, your project keeps using the original data until you update it.
 
-FDL is meant for data that is published, read by many and written by few:
+To see how the correction affects gross profit, [install both versions under different names](/guides/install#compare-two-versions-of-a-dataset) and repeat the calculation for each.
 
-- open data and statistics that are released in versions
-- a dataset maintained by a team, where a change has to be reviewed before readers see it
-- copies of the same dataset on several hosts (mirrors)
+## Share your own data
 
-It is not a transactional database. Two people who push at once are settled by the store: the first push wins and the second is refused. The second builds again on the new version, or works on a branch of its own and merges it, rows matched by the table's primary key.
+If the source terms allow, you can share the gross profit figures as a new dataset. Save the results as a CSV, [create a table](/guides/csv) and [document the calculation and currency](/guides/metadata). Others can use the figures without joining sales and costs again.
 
-## FDL and Git
+- [Host a site yourself](/guides/site) so readers can query the data in a browser without installing FDL.
+- [Publish on queria.io](/guides/registry) so people can find the dataset in the catalog and install it by name.
 
-FDL keeps a metadata file's versions the way Git keeps a project's commits. If you know Git, most of FDL maps onto it:
-
-| Git | FDL |
-| --- | --- |
-| A bare repository on a server | A dataset: a prefix of a bucket, or a folder |
-| Commit | Version (`versions/<ID>/version.json`) |
-| Tree | The frozen metadata (`metadata.db`) |
-| Blob | Data file (Parquet), asset |
-| Branch, tag, `HEAD` | `refs/heads/`, `refs/tags/`, `HEAD` |
-| Working tree | Working metadata (SQLite on your disk) |
-| `git init --bare` | `fdl init` |
-| `git commit`, `git push` | `fdl commit`, `fdl push` |
-| `git log`, `git tag` | `fdl log`, `fdl tag` |
-| `git branch`, `git merge` | `fdl branch`, `fdl merge` |
-
-A version has one parent, or two when it merges another branch. [From write to read](/internals/from-write-to-read) follows the files through a commit, step by step.
-
-## How the documentation is organized
-
-- [Getting started](/getting-started) makes a dataset, writes a first version and reads it back
-- [Concepts](/concepts/datasets) explains datasets, versions, refs and working metadata files, and [how FDL compares](/concepts/compared-with-other-tools) with DuckLake on its own, Iceberg, lakeFS and others
-- [How it works](/internals/inside-a-dataset) follows the files in a dataset through a few commits
-- [Guides](/guides/stores) cover stores, serving over HTTP, mirrors and building a host
-- The [specification](/spec) is the normative description of the format. Tools are written against it
-- The [reference](/reference/cli) lists the commands and the Python API
-
-The `fdl` command and the `fdl` Python package are the reference implementation. They are published on PyPI as `fdl-cli` under the MIT license.
-
-```bash
-pip install 'fdl-cli[s3]'
-```
+In both cases, [SQL runs on the reader’s device](/concepts/standards), so you don’t need to maintain a query server.

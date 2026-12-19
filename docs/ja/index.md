@@ -1,67 +1,47 @@
 ---
-title: FDL
+title: ❄️ FDL — Frozen Data Lake
 sidebar:
-  label: はじめに
-description: DuckLake のメタデータのバージョンを、Git がコミットを残すのと同じ形でオブジェクトストレージに残します。
+  label: Overview
 ---
 
-FDL は、[DuckLake](https://ducklake.select/) のメタデータの履歴をバケットやフォルダに残します。バージョンはそれぞれ、メタデータを固めたファイルと、親・作者・メッセージの記録でできています。読み手がどのバージョンを読むかは、`refs/heads/main` のような ref が決めます。Parquet ファイルはバージョンの間で共有し、書き換えません。
+FDL は[データセット](/ja/concepts/datasets)のパッケージマネージャーです。
 
+分析のために整えたテーブルを、読み取り専用のデータベースとして共有できます。受け取った人は同じ前処理を繰り返さずに、自分の分析やアプリに使えます。
+
+- 別々に配布されたデータセットを、手元の SQL で結合できます。
+- データに付属する全文検索インデックスを、複数のアプリで再利用できます。
+- バージョンを固定すれば、データの更新後も当時の集計を再現できます。
+
+![作る人がデータを整えてデータセットとして共有し、使う人はそのまま分析やアプリ開発に使えます。](/overview-ja.svg)
+
+## データセットを使う
+
+コーヒーショップの売上を調べてみましょう。[FDL をインストール](/ja/installation)したら、プロジェクトのディレクトリで次のコマンドを実行します。
+
+```sh
+fdl install example/coffee_shop
+fdl duckdb --ui
 ```
-s3://my-bucket/towns/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    親・作者・メッセージ・sha256
-    metadata.db                     固めたメタデータ
-  tables/main/towns/ducklake-….parquet
+
+[queria.io](/ja/integrations/queria) から `coffee_shop` を取得し、顧客、商品、注文、売上の 4 つのテーブルに接続した状態で [DuckDB UI](/ja/integrations/duckdb) が開きます。商品ごとの売上は、次の SQL で確認できます。
+
+```sql
+SELECT product, revenue FROM coffee_shop.main.sales ORDER BY revenue DESC;
 ```
 
-読み手に要るのは DuckDB だけです。`refs/heads/main` を読み、そのバージョンのメタデータを HTTP か S3 で読み取り専用に ATTACH します。書き手に要るのは、読む・書く・条件付きで書くの 3 つができる置き場です。サーバーは要りません。
+[Getting Started](/ja/getting-started) では、別のデータセットから原価を取得し、売上と組み合わせて商品ごとの粗利益を計算します。
 
-## FDL を使う場面
+## 同じデータで分析を再現する
 
-DuckLake は、変更をすべてスナップショットとして残します。スナップショットは書き込みのたびにできるので、データベースの単位としては合っていますが、人が扱う単位としては細かすぎます。FDL は、データを公開するときに人が使う単位を足します。「これは 2025 年のリリースで、Alice が作り、2024 年のリリースの上に積んだもの」という単位です。この単位に、変わらない ID と、履歴の中の位置と、読み手がたどれる名前を付けます。
+FDL は、プロジェクトで使うデータのバージョンと取得先を [datapackage.lock](/ja/guides/dependencies) に記録します。売上の訂正版が出ても、更新するまでは元のデータを使い続けられます。
 
-FDL は、公開して多くの人が読み、少ない人が書くデータに向いています。
+訂正が粗利益にどう影響したかを調べるには、[新旧のバージョンを別名で追加](/ja/guides/install#同じデータセットのバージョンを比較する)して、同じ計算を試せます。
 
-- バージョンごとにリリースするオープンデータや統計
-- チームで整備し、読み手に見せる前に変更を確認するデータセット
-- 同じデータセットを複数のホストに置くコピー（ミラー）
+## 自分のデータを共有する
 
-FDL はトランザクションのためのデータベースではありません。2 人が同時に push したときは置き場が決めます。先に push したほうが通り、後のほうは断られます。後の書き手は新しいバージョンの上に作り直すか、自分のブランチで作業してマージします。マージではテーブルの主キーで行を照合します。
+計算した粗利益も、元データの利用条件が許せば、新しいデータセットとして共有できます。結果を CSV に保存して[テーブルを作り](/ja/guides/csv)、[列の説明](/ja/guides/metadata)に計算方法や通貨を書いておけば、受け取った人は売上と原価を結合し直さずに済みます。
 
-## FDL と Git
+- [自分のサイトで配布する](/ja/guides/site)と、閲覧者は FDL をインストールせずにブラウザーで集計できます。
+- [queria.io に公開する](/ja/guides/registry)と、利用者はカタログでデータセットを探し、名前を指定して取得できます。
 
-FDL は、Git がプロジェクトのコミットを残すのと同じ形で、メタデータのバージョンを残します。Git を知っていれば、FDL のほとんどは次のように対応します。
-
-| Git | FDL |
-| --- | --- |
-| サーバー上の bare リポジトリ | データセット（バケットのプレフィックス、またはフォルダ） |
-| コミット | バージョン（`versions/<ID>/version.json`） |
-| ツリー | 固めたメタデータ（`metadata.db`） |
-| ブロブ | データファイル（Parquet）、アセット |
-| ブランチ・タグ・`HEAD` | `refs/heads/`・`refs/tags/`・`HEAD` |
-| 作業ツリー | 作業メタデータ（手元の SQLite） |
-| `git init --bare` | `fdl init` |
-| `git commit`、`git push` | `fdl commit`、`fdl push` |
-| `git log`・`git tag` | `fdl log`・`fdl tag` |
-| `git branch`・`git merge` | `fdl branch`・`fdl merge` |
-
-バージョンの親は 1 つです。別のブランチをマージしたバージョンは親を 2 つ持ちます。[書いてから読まれるまで](/ja/internals/from-write-to-read)で、コミットのときにファイルがどう動くかを順に追えます。
-
-## ドキュメントの構成
-
-- [はじめかた](/ja/getting-started): データセットを作り、最初のバージョンを書いて読み返します
-- [概念](/ja/concepts/datasets): データセット、バージョン、ref、作業メタデータを説明します。DuckLake 単体、Iceberg、lakeFS などとの違いは[ほかのツールとの比較](/ja/concepts/compared-with-other-tools)にあります
-- [仕組み](/ja/internals/inside-a-dataset): コミットを何回かしたときに、データセットのファイルがどう増えるかを追います
-- [ガイド](/ja/guides/stores): 置き場、HTTP での配信、ミラー、ホストの作り方を扱います
-- [仕様](/ja/spec): 形式の規範となる説明です。ツールは仕様に合わせて作ります
-- [リファレンス](/ja/reference/cli): コマンドと Python API の一覧です
-
-`fdl` コマンドと `fdl` Python パッケージが参照実装です。PyPI に `fdl-cli` として MIT ライセンスで公開しています。
-
-```bash
-pip install 'fdl-cli[s3]'
-```
+どちらも [SQL は利用者の端末で実行される](/ja/concepts/standards)ため、集計用のサーバーを運用する必要はありません。

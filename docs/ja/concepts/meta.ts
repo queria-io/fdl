@@ -1,7 +1,7 @@
 import { defineMeta } from "blume";
 
 export default defineMeta({
-  title: "概念",
-  order: 2,
-  pages: ["datasets", "versions-and-refs", "working-metadata", "compared-with-other-tools"],
+  title: "基本概念",
+  order: 1,
+  pages: ["standards", "datasets", "storage", "versioning", "registries", "catalogs"],
 });

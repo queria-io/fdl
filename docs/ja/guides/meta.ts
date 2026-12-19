@@ -1,7 +1,7 @@
 import { defineMeta } from "blume";
 
 export default defineMeta({
-  title: "ガイド",
-  order: 4,
-  pages: ["stores", "serving-over-http", "mirrors", "reading-without-duckdb", "public-and-private", "building-a-host"],
+  title: "使い方",
+  order: 2,
+  pages: ["install", "dependencies", "join", "create", "csv", "scripts", "metadata", "publish", "site", "share", "registry"],
 });

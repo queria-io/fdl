@@ -1,0 +1,106 @@
+---
+title: Getting Started
+sidebar:
+  order: 0
+---
+
+コーヒーショップの売上と原価を別々のデータセットから取得し、DuckDB で商品ごとの粗利益を計算します。
+
+## FDL をインストールする
+
+<CodeGroup>
+
+```sh macOS・Linux
+curl -fsSL https://fdl.queria.io/install.sh | sh
+```
+
+```powershell Windows (PowerShell)
+irm https://fdl.queria.io/install.ps1 | iex
+```
+
+```sh Homebrew
+brew install queria-io/tap/fdl
+```
+
+</CodeGroup>
+
+手動インストール、バージョンの確認、更新方法は [Installation](/ja/installation) をご覧ください。
+
+## データセットを取得する
+
+分析に使うディレクトリで、売上データを含む `coffee_shop` を取得します。既存のプロジェクトでも実行できます。
+
+<CodeGroup>
+
+```sh queria.io
+fdl install example/coffee_shop
+```
+
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
+```
+
+</CodeGroup>
+
+## DuckDB でデータを分析する
+
+```sh
+fdl duckdb --ui
+```
+
+ブラウザーで [DuckDB UI](/ja/reference/cli#fdl-duckdb) が開きます。`coffee_shop` はすでに接続されています。次の SQL を実行すると、商品ごとの販売数（`units`）と売上（`revenue`、ドル単位）が売上順に並びます。
+
+```sql
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
+```
+
+```text
+product   units  revenue
+Latte         3       15
+Espresso      4       12
+```
+
+売上は Latte の方が 3 ドル多くなりました。原価を引くとどうでしょうか。
+
+## 別のデータセットを追加して JOIN する
+
+ターミナルで Ctrl+C を押して DuckDB UI を終了します。同じディレクトリで、1 杯あたりの原価（`unit_cost`、ドル単位）を含む `coffee_costs` を追加します。
+
+<CodeGroup>
+
+```sh queria.io
+fdl install example/coffee_costs
+```
+
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_costs/1.0.0/datapackage.json
+```
+
+</CodeGroup>
+
+DuckDB UI を開き直すと、両方のデータセットが接続されます。
+
+```sh
+fdl duckdb --ui
+```
+
+どちらのテーブルも 1 商品につき 1 行なので、商品名（`product`）で結合します。売上から「販売数 × 1 杯あたりの原価」を引くと、商品ごとの粗利益がわかります。
+
+```sql
+SELECT s.product, s.revenue - s.units * c.unit_cost AS profit
+FROM coffee_shop.main.sales AS s
+JOIN coffee_costs.main.costs AS c USING (product)
+ORDER BY profit DESC
+```
+
+```text
+product   profit
+Espresso       8
+Latte          6
+```
+
+ターミナルで Ctrl+C を押して DuckDB UI を終了します。
+
+## 次のステップ
+
+次は、分析に使った `coffee_shop` を[サンプルの CSV から作成します](/ja/guides/create)。

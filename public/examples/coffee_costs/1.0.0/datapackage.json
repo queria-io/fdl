@@ -1,0 +1,28 @@
+{
+  "$schema": "https://datapackage.org/profiles/2.0/datapackage.json",
+  "name": "coffee_costs",
+  "title": "Coffee Costs",
+  "version": "1.0.0",
+  "resources": [
+    {
+      "name": "main.costs",
+      "type": "table",
+      "format": "iceberg",
+      "path": "tables/main/costs/metadata/00001.metadata.json",
+      "hash": "sha256:5de74c1cd775af449d6dc221e9304e64a7ae8900ef70979399bdfa8cff549ae5",
+      "bytes": 1194,
+      "schema": {
+        "fields": [
+          {
+            "name": "product",
+            "type": "string"
+          },
+          {
+            "name": "unit_cost",
+            "type": "integer"
+          }
+        ]
+      }
+    }
+  ]
+}

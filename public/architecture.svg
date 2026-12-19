@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 500" width="640" height="500" role="img" aria-labelledby="title">
+  <title id="title">Publishing and updating population data</title>
+  <style>text{font:17px system-ui,sans-serif;fill:#dce6f3;text-anchor:middle}.label{font-weight:650;fill:white}.stage{font-weight:650;fill:#91e3ff}.cmd{font:17px monospace}</style>
+  <rect width="640" height="500" rx="16" fill="#101824"/>
+  <text class="stage" x="320" y="31">01  City repository</text>
+  <rect x="22" y="45" width="596" height="76" rx="9" fill="#233650"/>
+  <text class="cmd" x="171" y="75">fdl build</text>
+  <text class="cmd" x="469" y="75">fdl tag 1.1.0</text>
+  <text class="note" x="171" y="102">Save a commit</text>
+  <text class="note" x="469" y="102">Tag the commit</text>
+  <path d="M320 129v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <text class="cmd" x="320" y="177">fdl publish city/population --tag 1.1.0</text>
+  <text class="stage" x="320" y="211">02  Registry</text>
+  <rect x="22" y="224" width="596" height="72" rx="9" fill="#17454b"/>
+  <text class="label" x="320" y="252">city/population</text>
+  <text class="note" x="320" y="280">1.0.0     /     1.1.0 (default)</text>
+  <path d="M320 304v20m-6 -6 6 6 6 -6" fill="none" stroke="#92aec8" stroke-width="2"/>
+  <text class="stage" x="320" y="349">03  Run fdl update in each project</text>
+  <rect x="22" y="362" width="596" height="118" rx="9" fill="#38345e"/>
+  <path d="M320 59v48M320 376v90" stroke="#74718b"/>
+  <text class="label" x="171" y="392">Map app</text>
+  <text class="cmd" x="171" y="423">city/population</text>
+  <text class="note" x="171" y="455">Update to the default (1.1.0)</text>
+  <text class="label" x="469" y="392">Research report</text>
+  <text class="cmd" x="469" y="423">city/population@1.0.0</text>
+  <text class="note" x="469" y="455">Keep the pinned version (1.0.0)</text>
+</svg>

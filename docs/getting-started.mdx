@@ -1,0 +1,108 @@
+---
+title: Getting Started
+sidebar:
+  order: 0
+---
+
+Get sales and costs from two published datasets and calculate gross profit by product in DuckDB.
+
+## Install FDL
+
+<CodeGroup>
+
+```sh macOS and Linux
+curl -fsSL https://fdl.queria.io/install.sh | sh
+```
+
+```powershell Windows (PowerShell)
+irm https://fdl.queria.io/install.ps1 | iex
+```
+
+```sh Homebrew
+brew install queria-io/tap/fdl
+```
+
+</CodeGroup>
+
+See [Installation](/installation) for manual setup, version checks and updates.
+
+## Get a dataset
+
+Get the `coffee_shop` sales dataset in your analysis directory. You can use an existing project.
+
+<CodeGroup>
+
+```sh queria.io
+fdl install example/coffee_shop
+```
+
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_shop/1.0.0/datapackage.json
+```
+
+</CodeGroup>
+
+## Analyze data in DuckDB
+
+```sh
+fdl duckdb --ui
+```
+
+[DuckDB UI](/reference/cli#fdl-duckdb) opens in your browser with `coffee_shop` already attached. Run this query to see sales by product, highest revenue first.
+
+```sql
+SELECT * FROM coffee_shop.main.sales ORDER BY revenue DESC
+```
+
+`units` counts cups sold and `revenue` shows sales in dollars.
+
+```text
+product   units  revenue
+Latte         3       15
+Espresso      4       12
+```
+
+Latte leads with $15 in sales. Does it still lead after costs?
+
+## Join a second dataset
+
+Press Ctrl+C in the terminal to stop DuckDB UI. In the same directory, add `coffee_costs`, which lists the cost per cup (`unit_cost`) in dollars.
+
+<CodeGroup>
+
+```sh queria.io
+fdl install example/coffee_costs
+```
+
+```sh URL
+fdl install https://fdl.queria.io/examples/coffee_costs/1.0.0/datapackage.json
+```
+
+</CodeGroup>
+
+Reopen DuckDB UI to connect to both datasets.
+
+```sh
+fdl duckdb --ui
+```
+
+Product names are unique in this sample, so join the tables on `product`. Subtract the cost per cup times the number of cups sold from revenue to get gross profit.
+
+```sql
+SELECT s.product, s.revenue - s.units * c.unit_cost AS profit
+FROM coffee_shop.main.sales AS s
+JOIN coffee_costs.main.costs AS c USING (product)
+ORDER BY profit DESC
+```
+
+```text
+product   profit
+Espresso       8
+Latte          6
+```
+
+Press Ctrl+C in the terminal to stop DuckDB UI.
+
+## Next steps
+
+[Build the `coffee_shop` dataset from sample CSV files](/guides/create) to see how the sales data was packaged.
