@@ -58,9 +58,9 @@ assets/…                        shared attachments
 
 - The directory is named `catalog/`, not after a technology such as `iceberg/`
 - There is no `index.json`. datapackage.json lists the tables
-- datapackage.json is written to a host last, and readers enter through it. The order is data files, then `catalog/`, then datapackage.json, then the reference update
-- DuckLake delete files are converted to Puffin deletion vectors. The original Parquet files are not rewritten
-- DuckDB 2.x is required. With 1.5.3, row counts after applying deletes varied between parallel runs
+- datapackage.json is the last file written to a host, and readers enter through it. The order is data files, then `catalog/`, then datapackage.json. How names and versions point to a release is an open question
+- When an existing DuckLake dataset is migrated, its delete files are converted to Puffin deletion vectors. The original Parquet files are not rewritten
+- FDL uses DuckDB 2.x where it reads data, such as importing files and verifying output. Readers of a distribution only need a standard Iceberg reader. With DuckDB 1.5.3, row counts after applying deletes varied between parallel runs
 
 ### 11. Commands (2026-12-20)
 
@@ -82,7 +82,8 @@ An author runs `init`, `add`, `docs init`, `check` and `preview`, `release`, the
 - How versions are named
 - Name resolution and the commands for dataset users (install, update, lock file, registry)
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
-- Views
+- How views are read: whether to also write Iceberg view metadata, and which readers can run them. Their definitions are stored in `fdl:` properties (#5)
+- Where the migration from existing DuckLake datasets lives: in FDL or in a separate tool
 - Whether `fdl export --site` is needed
 - The name of the command that rewrites URLs in a copied folder
 - Separating file import and its DuckDB dependency
