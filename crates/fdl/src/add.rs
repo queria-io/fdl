@@ -47,7 +47,17 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
     let previous_ids = existing
         .map(|i| field_ids(&resources[i]))
         .unwrap_or_default();
-    let mut next_id = previous_ids.iter().map(|(_, id)| *id).max().unwrap_or(0) + 1;
+    // Never reuse the ID of a dropped column: remember the highest ID issued.
+    let last_issued = existing
+        .and_then(|i| resources[i].get("fdl:lastColumnId").and_then(Value::as_i64))
+        .unwrap_or(0);
+    let mut next_id = previous_ids
+        .iter()
+        .map(|(_, id)| *id)
+        .max()
+        .unwrap_or(0)
+        .max(last_issued)
+        + 1;
     let mut fields = Vec::new();
     let mut ids = Vec::new();
     for c in &columns {
@@ -100,6 +110,7 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
     resource.insert("format".into(), json!("parquet"));
     resource.insert("mediatype".into(), json!("application/vnd.apache.parquet"));
     resource.insert("schema".into(), json!({ "fields": fields }));
+    resource.insert("fdl:lastColumnId".into(), json!(next_id - 1));
     match existing {
         Some(i) => resources[i] = Value::Object(resource),
         None => resources.push(Value::Object(resource)),

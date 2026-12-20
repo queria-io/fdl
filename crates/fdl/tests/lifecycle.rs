@@ -102,6 +102,17 @@ fn lifecycle() {
     );
 
     fdl(&root, &["push"]);
+    let metadata = site
+        .join("commits")
+        .join(&first)
+        .join("catalog/sales/metadata/v1.metadata.json");
+    let before = fs::read(&metadata).unwrap();
+    fdl(&root, &["push"]);
+    assert_eq!(
+        fs::read(&metadata).unwrap(),
+        before,
+        "pushing again must not rewrite a commit"
+    );
     assert!(fdl(&root, &["publish"]).contains("1.0.0"));
     assert_eq!(rows(&site, &first, "sales"), 3);
 
@@ -160,4 +171,29 @@ fn publish_needs_push() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("fdl push"));
+}
+
+#[test]
+fn dropped_column_ids_are_not_reused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let csv = tmp.path().join("t.csv");
+    fdl(&root, &["init"]);
+    for header in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,2\n"] {
+        fs::write(&csv, header).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap(), "--name", "t"]);
+    }
+    let doc = read_json(&root.join("datapackage.json"));
+    let ids: Vec<_> = doc["resources"][0]["schema"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["name"].as_str().unwrap().to_string(),
+                f["fdl:id"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(ids, [("a".to_string(), 1), ("c".to_string(), 3)]);
 }

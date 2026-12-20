@@ -72,6 +72,17 @@ pub fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let manifest =
         package::read_object(&manifest_path).with_context(|| format!("commit {id} not found"))?;
     let resources = package::resources(&manifest)?;
+    let target = host.dir.join("commits").join(id).join(SOURCE);
+    // A pushed commit is immutable: never regenerate what readers may be reading.
+    if target.exists() {
+        if package::sha256_file(&target)? != package::sha256_file(&manifest_path)? {
+            bail!(
+                "commit {id} on host {} differs from the local commit",
+                host.name
+            );
+        }
+        return Ok(());
+    }
 
     // 1. Data files. Files already on the host are kept; they must match.
     for resource in &resources {
@@ -108,7 +119,6 @@ pub fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     }
 
     // 3. The manifest, last: readers enter through it.
-    let target = host.dir.join("commits").join(id).join(SOURCE);
     fs::create_dir_all(target.parent().unwrap())?;
     let tmp = target.with_extension("json.tmp");
     fs::copy(&manifest_path, &tmp)?;
@@ -144,6 +154,17 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
     let spec = PartitionSpec::unpartition_spec();
     let io = FileIO::new_with_fs();
     let snapshot_id = 1;
+    // Derive everything that would otherwise vary between runs from the
+    // commit ID, so pushing the same commit always writes the same bytes.
+    let commit = uuid::Uuid::parse_str(id)?;
+    let timestamp_ms = commit
+        .get_timestamp()
+        .map(|t| {
+            let (s, n) = t.to_unix();
+            (s * 1000 + u64::from(n) / 1_000_000) as i64
+        })
+        .context("commit IDs must be UUIDv7")?;
+    let table_uuid = uuid::Uuid::new_v5(&commit, name.as_bytes());
 
     let mut manifest = ManifestWriterBuilder::new(
         io.new_output(local("metadata/data.avro"))?,
@@ -212,7 +233,7 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
         .with_snapshot_id(snapshot_id)
         .with_sequence_number(1)
         .with_schema_id(0)
-        .with_timestamp_ms(now_ms())
+        .with_timestamp_ms(timestamp_ms)
         .with_manifest_list(public("metadata/snap-1.avro"))
         .with_row_range(0, total_rows)
         .with_summary(Summary {
@@ -228,11 +249,14 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
         FormatVersion::V3,
         HashMap::new(),
     )?
+    .assign_uuid(table_uuid)
     .set_branch_snapshot(snapshot, "main")?
     .build()?
     .metadata;
     let path = Path::new(&local("metadata/v1.metadata.json")).to_path_buf();
-    fs::write(&path, serde_json::to_vec(&metadata)?)?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_vec(&metadata)?)?;
+    fs::rename(&tmp, &path)?;
     Ok(())
 }
 
@@ -292,11 +316,4 @@ fn primitive(kind: &str) -> Result<PrimitiveType> {
         }
         _ => bail!("unknown column type {kind:?}"),
     })
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }

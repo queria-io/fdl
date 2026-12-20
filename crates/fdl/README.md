@@ -1,6 +1,6 @@
 # fdl (v2)
 
-A Rust implementation of FDL v2, built from [the design](../../design/overview.md). It distributes a dataset from any place that serves static files, and standard Apache Iceberg readers can query it over HTTP.
+A Rust implementation of FDL v2. It distributes a dataset from any place that serves static files, and standard Apache Iceberg readers can query it over HTTP.
 
 This crate is not released yet. The Python CLI at the repository root is the current FDL.
 
