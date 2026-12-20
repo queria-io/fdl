@@ -77,3 +77,43 @@ def test_failed_commit_does_not_publish_partial_batch(tmp_path, monkeypatch):
         )
     assert repo.head(store).id == old.id
     assert set(tmp_path.rglob("*.parquet")) == files
+
+
+def test_replace_related_tables_and_restore(tmp_path):
+    store = LocalStore(tmp_path)
+
+    def save(items, links):
+        return build.write_tables(
+            tmp_path, {"items": items, "links": links}, author=AUTHOR, message="Update"
+        )
+
+    items = [{"id": "001", "title": "Tea"}, {"id": "002", "title": "Coffee"}]
+    links = [{"item": row["id"], "tag": "drink"} for row in items]
+    first = save(items, links)
+    edited = save([items[0], {"id": "002", "title": "Decaf"}], links)
+    with pytest.raises(ValueError, match="links"):
+        save(items[:1], [])
+    assert repo.head(store).id == edited.id
+    reduced = save(items[:1], links[:1])
+    restored = save(items, links)
+    assert repo.head(store).id == restored.id
+
+    # Read all versions after the last update, including the withdrawn row.
+    previous = None
+    for version, titles in [
+        (first, ["Tea", "Coffee"]),
+        (edited, ["Tea", "Decaf"]),
+        (reduced, ["Tea"]),
+        (restored, ["Tea", "Coffee"]),
+    ]:
+        if previous is not None:
+            assert version.parents == (previous.id,)
+        previous = version
+        tables = json.loads(store.get(f"versions/{version.id}/tables.json"))["tables"]
+        with duckdb.connect() as db:
+            for name, expected in [
+                ("items", [(row["id"], title) for row, title in zip(items, titles)]),
+                ("links", [(row["id"], "drink") for row in items[:len(titles)]]),
+            ]:
+                paths = [str(tmp_path / layout.DATA_DIR / f["path"]) for f in tables["main." + name]["files"]]
+                assert sorted(db.read_parquet(paths).fetchall()) == expected

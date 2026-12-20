@@ -14,6 +14,7 @@ for version in repo.log(store):
 
 | モジュール | 中身 |
 | --- | --- |
+| `fdl.build` | 小規模な文字列テーブルのローカルへの書き込み |
 | `fdl.repo` | 操作: `init`、`clone`、`commit`、`push`、`log`、`expire`、`prune` |
 | `fdl.declared` | バージョンの[宣言](/ja/spec/versions#宣言)（主キー・アセット列・profile・dependencies）、その確認とマージ |
 | `fdl.diff` | 2 つのバージョンの違い（`diff.versions`）と作業メタデータの変更（`diff.working`） |
@@ -25,14 +26,18 @@ for version in repo.log(store):
 
 ## write_tables
 
-[ローカルの文字列表を書き込み](/ja/reference/cli#fdl-write-tables)、結果の Version を受け取ります。
+専用のローカルフォルダとテーブルの辞書を `fdl.build.write_tables` に渡します。各テーブルには同じ列を持つ行が1件以上必要で、値はすべて文字列です。[CLI の入力規則](/ja/reference/cli#fdl-write-tables) が Python にも適用されます。同じフォルダには同時に複数の処理から書き込まないでください。
+
+1回の呼び出しで、指定した `main` のテーブルをまとめて置き換えます。指定しなかったテーブルは残ります。戻り値の `Version.id` を保存すると、後から同じバージョンを読めます。行の順序だけを変えた場合は元の ID を返します。空のリストを渡すと `ValueError` が発生し、現在のバージョンは変わりません。列を定義して空のテーブルを作る場合は[通常の手順](/ja/reference/cli#fdl-clone)を使います。
+
+JSON から読み込む場合は、`fdl.build.read_json(stream)` で同じ名前が重複していないかを辞書に変換する前に確認できます。結果を `write_tables` に渡すと、行を検査してから書き込みます。
 
 ```python
 from fdl.build import write_tables
 
 version = write_tables(
     "./data",
-    {"items": [{"code": "001", "name": "Tea"}]},
+    {"items": [{"code": "001", "name": "Tea"}], "tags": [{"name": "Drink"}]},
     author={"name": "editor"},
     message="Update catalog",
 )

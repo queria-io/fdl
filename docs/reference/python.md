@@ -14,6 +14,7 @@ for version in repo.log(store):
 
 | Module | Holds |
 | --- | --- |
+| `fdl.build` | small local tables of text |
 | `fdl.repo` | the operations: `init`, `clone`, `commit`, `push`, `log`, `expire`, `prune` |
 | `fdl.declared` | the [declarations](/spec/versions#declarations) of a version: primary keys, asset columns, profiles and dependencies, their checks and their merge |
 | `fdl.diff` | what changed between two versions (`diff.versions`) or in a working metadata file (`diff.working`) |
@@ -25,14 +26,18 @@ for version in repo.log(store):
 
 ## write_tables
 
-[Write local text tables](/reference/cli#fdl-write-tables) and get the resulting Version.
+Pass a dedicated local folder and a dictionary of tables to `fdl.build.write_tables`. Each table is a nonempty list of rows with the same columns and string values. The [CLI input rules](/reference/cli#fdl-write-tables) also apply to Python. Use one writer per folder.
+
+A call replaces all the named tables in `main` together and leaves other tables alone. Keep the returned `Version.id` to read that snapshot later. Reordering rows alone reuses the previous ID. An empty list raises `ValueError` and leaves the current version in place. To create an empty table with an explicit schema, use the [regular workflow](/reference/cli#fdl-clone).
+
+For JSON input, `fdl.build.read_json(stream)` checks for duplicate names before Python can discard them. Pass the result to `write_tables` to validate the rows and write them.
 
 ```python
 from fdl.build import write_tables
 
 version = write_tables(
     "./data",
-    {"items": [{"code": "001", "name": "Tea"}]},
+    {"items": [{"code": "001", "name": "Tea"}], "tags": [{"name": "Drink"}]},
     author={"name": "editor"},
     message="Update catalog",
 )
