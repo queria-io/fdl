@@ -108,8 +108,11 @@ fn lifecycle() {
         .join("sales/metadata/v1.metadata.json");
     // The manifest sits at the root, so its relative data paths resolve as Data Package requires.
     let pushed = read_json(&site.join(format!("{first}.datapackage.json")));
-    let data = pushed["resources"][0]["path"][0].as_str().unwrap();
+    let data = pushed["resources"][0]["fdl:files"][0]["path"]
+        .as_str()
+        .unwrap();
     assert!(site.join(data).is_file());
+    assert!(pushed["resources"][0].get("path").is_none());
     let before = fs::read(&metadata).unwrap();
     fdl(&root, &["push"]);
     assert_eq!(

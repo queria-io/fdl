@@ -51,7 +51,7 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 "fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
 ```
 
-`fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
+`fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. Commit manifests list data files only in `fdl:files`; resources have no `path`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
 
 Inlined data, nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
 

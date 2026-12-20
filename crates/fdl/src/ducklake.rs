@@ -190,7 +190,6 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
              ORDER BY file_order NULLS LAST, data_file_id",
             live("d")
         ))?;
-        let mut paths = Vec::new();
         let mut files = Vec::new();
         for row in data.query_map([table_id], |r| {
             Ok((
@@ -207,7 +206,6 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             if let Some(d) = delete_files.remove(&file_id) {
                 entry["deletes"] = d;
             }
-            paths.push(json!(path));
             files.push(entry);
         }
         if !delete_files.is_empty() {
@@ -222,7 +220,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         resource.insert("name".into(), json!(name));
         resource.insert("type".into(), json!("table"));
         resource.insert("format".into(), json!("parquet"));
-        resource.insert("path".into(), Value::Array(paths));
+        resource.remove("path");
         resource.insert("schema".into(), json!({ "fields": fields }));
         resource.insert("fdl:lastColumnId".into(), json!(last_id));
         resource.insert("fdl:files".into(), Value::Array(files));

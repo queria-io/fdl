@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub const SOURCE: &str = "datapackage.json";
 pub const STATE_DIR: &str = ".fdl";
 const PROFILE: &str = "https://datapackage.org/profiles/2.0/datapackage.json";
+/// Commit manifests follow Data Package 2.0 but list data files only in
+/// `fdl:files`, so they name FDL's own profile.
+pub const MANIFEST_PROFILE: &str = "https://fdl.queria.io/profiles/2/datapackage.json";
 
 /// A dataset directory on the author's machine.
 pub struct Project {
@@ -139,6 +142,11 @@ pub fn commit(
         }
         resource.insert("fdl:files".into(), Value::Array(entries));
     }
+    // Data files are listed once, in `fdl:files`: a resource has no `path`.
+    for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
+        resource.remove("path");
+    }
+    manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
     let parent = project.head()?;
     if let Some(parent) = &parent {
         let previous = project.commit_manifest(parent)?;
