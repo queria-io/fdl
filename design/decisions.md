@@ -125,6 +125,8 @@ A pushed commit has no version number yet, so directories are named by commit ID
 
 A registry lists datasets by the URL of their version list and does not copy data. Every dataset in a registry must be readable as a static database. Readers detect updates by reading the version list (with ETag) and comparing `hash`. FDL has no notification feature. A registry may offer its own way to request a recheck, outside FDL. Harvesting is limited to FDL-compatible registries. Identifiers of the form `handle/dataset@version` go through a registry, and those starting with `./`, `../`, `/` or a URL scheme are read as paths.
 
+The registry protocol defines an optional ping. A registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs, reads the version list again itself and does not trust the request body, so no authentication is needed; requests are rate-limited per URL. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping to each of them. A failed ping prints a warning and does not fail the publish.
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry)
