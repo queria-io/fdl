@@ -36,7 +36,7 @@ fn rows(site: &Path, commit: &str, table: &str) -> usize {
         .unwrap();
     runtime.block_on(async {
         let location = format!(
-            "file://{}/commits/{commit}/catalog/{table}/metadata/v1.metadata.json",
+            "file://{}/catalog/{commit}/{table}/metadata/v1.metadata.json",
             site.display()
         );
         let ident = TableIdent::new(NamespaceIdent::new("main".into()), table.into());
@@ -103,9 +103,13 @@ fn lifecycle() {
 
     fdl(&root, &["push"]);
     let metadata = site
-        .join("commits")
+        .join("catalog")
         .join(&first)
-        .join("catalog/sales/metadata/v1.metadata.json");
+        .join("sales/metadata/v1.metadata.json");
+    // The manifest sits at the root, so its relative data paths resolve as Data Package requires.
+    let pushed = read_json(&site.join(format!("{first}.datapackage.json")));
+    let data = pushed["resources"][0]["path"][0].as_str().unwrap();
+    assert!(site.join(data).is_file());
     let before = fs::read(&metadata).unwrap();
     fdl(&root, &["push"]);
     assert_eq!(
@@ -147,6 +151,10 @@ fn lifecycle() {
     assert_eq!(
         versions,
         [("1.0.0".to_string(), false), ("1.1.0".to_string(), true)]
+    );
+    assert_eq!(
+        list["resources"][1]["fdl:catalog"],
+        json!(format!("catalog/{second}/"))
     );
 }
 

@@ -1,7 +1,7 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::package::{self, SOURCE};
-use crate::push::Host;
+use crate::push::{Host, catalog_dir, manifest_name};
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde_json::{Map, Value, json};
@@ -17,7 +17,7 @@ pub enum Level {
 /// Publish commit `id` on `host`. `at_least` raises the level chosen from the
 /// schema difference; it cannot lower it.
 pub fn publish(host: &Host, id: &str, at_least: Option<Level>) -> Result<Version> {
-    let manifest_file = host.dir.join("commits").join(id).join(SOURCE);
+    let manifest_file = host.dir.join(manifest_name(id));
     let manifest = package::read_object(&manifest_file).with_context(|| {
         format!(
             "commit {id} is not on host {}; run `fdl push` first",
@@ -37,7 +37,7 @@ pub fn publish(host: &Host, id: &str, at_least: Option<Level>) -> Result<Version
         m.insert("resources".into(), json!([]));
         m
     };
-    let path = format!("commits/{id}/{SOURCE}");
+    let path = manifest_name(id);
     let entries = list
         .get_mut("resources")
         .and_then(Value::as_array_mut)
@@ -91,6 +91,7 @@ pub fn publish(host: &Host, id: &str, at_least: Option<Level>) -> Result<Version
         "hash": format!("sha256:{}", package::sha256_file(&manifest_file)?),
         "fdl:version": version.to_string(),
         "fdl:commit": id,
+        "fdl:catalog": catalog_dir(id),
         "fdl:default": true,
     }));
     package::write_json(&list_file, &Value::Object(list))?;

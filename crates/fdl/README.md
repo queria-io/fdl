@@ -40,7 +40,7 @@ The version list is at `http://localhost:8000/datapackage.json`. Each table can 
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
-SELECT * FROM iceberg_scan('http://localhost:8000/commits/<commit>/catalog/sales/metadata/v1.metadata.json');
+SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/sales/metadata/v1.metadata.json');
 ```
 
 ## Not implemented yet

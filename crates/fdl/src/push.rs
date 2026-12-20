@@ -72,7 +72,7 @@ pub fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let manifest =
         package::read_object(&manifest_path).with_context(|| format!("commit {id} not found"))?;
     let resources = package::resources(&manifest)?;
-    let target = host.dir.join("commits").join(id).join(SOURCE);
+    let target = host.dir.join(manifest_name(id));
     // A pushed commit is immutable: never regenerate what readers may be reading.
     if target.exists() {
         if package::sha256_file(&target)? != package::sha256_file(&manifest_path)? {
@@ -140,12 +140,23 @@ fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
         .collect()
 }
 
+/// The commit manifest sits at the host root so that its relative paths
+/// (`tables/…`) resolve as Data Package requires.
+pub fn manifest_name(id: &str) -> String {
+    format!("{id}.{SOURCE}")
+}
+
+/// Where a commit's Iceberg metadata is written on a host.
+pub fn catalog_dir(id: &str) -> String {
+    format!("catalog/{id}/")
+}
+
 async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Result<()> {
     let name = resource
         .get("name")
         .and_then(Value::as_str)
         .context("resource without name")?;
-    let table = format!("commits/{id}/catalog/{name}");
+    let table = format!("{}{name}", catalog_dir(id));
     let local = |rel: &str| host.dir.join(&table).join(rel).display().to_string();
     let public = |rel: &str| format!("{}{table}/{rel}", host.url);
     fs::create_dir_all(host.dir.join(&table).join("metadata"))?;
