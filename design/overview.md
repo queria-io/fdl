@@ -59,10 +59,10 @@ Hosts are named in the source datapackage.json under `fdl:publish`, and credenti
 
 ## Commit manifest
 
-A commit is described by one Data Package 2.0 datapackage.json (#5):
+A commit is described by one datapackage.json in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
-- `path` lists the relative paths of its Parquet files and `schema` describes its columns
+- `fdl:files` lists the relative paths of its Parquet files and `schema` describes its columns. Resources have no `path`
 - Column IDs, delete files, views and the parent commit go in extension properties prefixed with `fdl:`
 - It contains no URL
 

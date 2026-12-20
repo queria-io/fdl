@@ -59,10 +59,10 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 
 ## commit の目録
 
-commit の目録は、Data Package 2.0 の datapackage.json 1つです（決定5）。
+commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで、`$schema` には FDL のプロファイルを書きます（決定5、25）。
 
 - 表ごとに resource を1つ立てる
-- `path` に Parquet の相対パスを並べ、`schema` に列を書く
+- `fdl:files` に Parquet の相対パスを並べ、`schema` に列を書く。resource は `path` を持たない
 - 列 ID、削除ファイル、VIEW、親 commit は `fdl:` で始まる拡張の項目に入れる
 - URL を書かない
 

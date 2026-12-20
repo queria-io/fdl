@@ -169,6 +169,14 @@ DuckLake の表で削除された行はデータファイルに残し、`fdl pus
 
 DuckLake が書いたファイルは、書かれた場所のまま参照します。`fdl:files` のそれらの項目は `bytes` と `rows` を持ち、`hash` は持ちません。`fdl push` はサイズで照合します。パーティション分けした DuckLake の表は、パーティションの無い Iceberg の表として書きます。
 
+### 25. データファイルは `fdl:files` にだけ書く（2026-12-20）
+
+commit の目録の resource は `path` を持ちません。データファイルは `fdl:files` に1回だけ書き、目録の `$schema` には Data Package 2.0 ではなく FDL のプロファイル（`https://fdl.queria.io/profiles/2/datapackage.json`）を書きます。名前・説明・`schema.fields` は Data Package と同じ書き方のままです。目録は Data Package の検証を通りません。表の中身は Iceberg で読みます。
+
+1つの表に数百のファイルを持つデータセットがあり、`path` と `fdl:files` の両方に書くと目録が2倍になっていました。`path` に書いたファイルは、直接読む道具に削除された行も見せていました（決定24）。
+
+- 採らなかった案: `path` に特殊な文字列を入れる。標準の道具はそれをファイルとして取りに行くため
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定
@@ -176,6 +184,7 @@ DuckLake が書いたファイルは、書かれた場所のまま参照しま�
 - 添付ファイルを resource として書く形と、`_meta` に入れる profile の中身
 - DuckLake の表のカタログ内データ（inlined data）とパーティションの扱い
 - DuckDB に依存しないコアのライブラリを CLI から切り出すか
+- `$schema` に書く FDL のプロファイルの公開
 - GC と保持期間。datapackage.json の一覧だけでは付属ファイルを拾えないことが分かっています。参照している列を読む必要があります
 - VIEW の読み方。Iceberg の view メタデータも書くか、どの読み手で実行できるか。定義は `fdl:` 拡張に置きます（決定5）
 - `fdl export --site` の要否
