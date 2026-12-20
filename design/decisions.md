@@ -163,12 +163,18 @@ FDL v2 is written in Rust. Iceberg metadata, manifests and Puffin files are writ
 | `fdl:id` | field | Iceberg field ID |
 | `fdl:type` | field | Iceberg type |
 
+### 24. Deleted rows (2026-12-20)
+
+Rows deleted in a DuckLake table stay in its data files and become Iceberg deletion vectors, written by `fdl push` in one Puffin file per table. The table's content is what Iceberg readers return. A tool that reads the files listed in a resource's `path` directly also sees deleted rows. Authors who want files without deleted rows rewrite them in DuckLake before committing.
+
+Files that DuckLake wrote are referenced where they are. Their entries in `fdl:files` have `bytes` and `rows` but no `hash`, and `fdl push` checks their size. A partitioned DuckLake table is written as an unpartitioned Iceberg table.
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
 - Host settings for object storage and conditional writes of the version list
 - How attachments are described as resources, and the content of profiles in `_meta`
-- How a DuckLake catalog is read: which snapshot, and how delete files map to commits
+- Inlined data and partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
 - How views are read: whether to also write Iceberg view metadata, and which readers can run them. Their definitions are stored in `fdl:` properties (#5)
