@@ -1,0 +1,108 @@
+# FDL v2 design
+
+[日本語](overview.ja.md) · [Design decisions](decisions.md)
+
+FDL v2 is a CLI for distributing datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
+
+## Overview
+
+![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
+
+1. Update: data is produced with `fdl add` or an external tool such as dbt with DuckLake. FDL does not produce data (#3). Large data can be written to the host directly (#16)
+2. `fdl commit`: freezes the content locally. It merges the description sources, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18)
+3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
+4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
+
+A commit is checked before publishing by reading it by ID. Approval is a feature of the host or the registry, not of FDL (#18). For daily automatic updates, CI runs commit, push and publish in sequence.
+
+## History
+
+History is a single line of commits that follow their parents. To fix an older version, a commit can take an older commit as its parent. FDL has no named branches, merge, clone or pull (#13). A commit represents the whole content at that point, so an older commit can be published while newer ones stay unpublished.
+
+## Sources
+
+Authors can write descriptions of tables and columns in any of these places (#7):
+
+- datapackage.json
+- `*.fdl.yml` per table
+- `*.fdl.md` per table (front matter and Markdown)
+
+If the same property appears in more than one place, merging stops with an error that names every place (#8). `fdl check` and `fdl preview` run the same merge without committing (#9, #14).
+
+Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest contains no URL (#17).
+
+## Commit manifest
+
+A commit is described by one Data Package 2.0 datapackage.json (#5):
+
+- Each table is one resource
+- `path` lists the relative paths of its Parquet files and `schema` describes its columns
+- Column IDs, delete files, views and the parent commit go in extension properties prefixed with `fdl:`
+- It contains no URL
+
+The manifest is exposed to SQL as tables in the `_meta` schema, which also holds profiles: column statistics and sample rows (#6, #12).
+
+Files that already exist on the host are referenced, not uploaded. `fdl commit` reads only their size, Parquet footer and ETag with Range requests. Files on a different host cannot be referenced (#16). For datasets built with DuckLake, FDL reads the current file lists from the DuckLake catalog (#18).
+
+## Layout on a host
+
+```text
+datapackage.json                 version list
+commits/<ID>/datapackage.json    commit manifest (no URL, immutable)
+commits/<ID>/catalog/…           Iceberg metadata and _meta written with this host's URL
+tables/…                         data files and delete files shared across commits
+assets/…                         shared attachments
+```
+
+Push writes data files, then `catalog/`, then the commit's datapackage.json. Readers enter through datapackage.json, so an interrupted push does not break what can already be read (#10, #19). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. When a copied folder is served from another place, FDL rewrites the URLs (#2).
+
+## Versions
+
+The datapackage.json at the root is the version list. It uses the Data Package data catalog format (`profile: data-package-catalog`), and each resource is one published version (#19).
+
+| Property | Content |
+| --- | --- |
+| `path` | Relative path to the commit manifest |
+| `hash` | SHA-256 of the commit manifest's bytes |
+| `fdl:version` | Semver number |
+| `fdl:default` | Marks the latest version (optional) |
+| `fdl:withdrawn` | Marks a withdrawn version (optional) |
+
+`fdl publish` chooses the number from the difference to the previously published version (#15):
+
+- patch when only rows change
+- minor when tables or columns are added
+- major when tables or columns are removed or their types change
+
+Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
+
+## Federation
+
+A registry lists datasets by the URL of their version list and does not copy data. The registry and the catalog are the same thing, and every listed dataset must be readable as a static database (#20).
+
+- Update detection: readers fetch the version list with ETag and compare `hash`. FDL has no notification feature
+- Ping (optional): a registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs and reads them again itself. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping. A failed ping does not fail the publish
+- Harvesting: only between FDL-compatible registries
+- Identifiers: `handle/dataset@version` goes through a registry. Identifiers starting with `./`, `../`, `/` or a URL scheme are read as paths
+
+## Commands
+
+| Command | Role |
+| --- | --- |
+| `fdl init` | Create datapackage.json, README.md and .gitignore |
+| `fdl add` | Import a single file as a table |
+| `fdl docs init` / `fdl docs validate` | Generate and check per-table description files |
+| `fdl check` | Merge and check the sources |
+| `fdl preview` | Show tables and descriptions before committing |
+| `fdl commit` | Freeze the content and write the commit manifest |
+| `fdl diff` | Show the difference between two commits |
+| `fdl push` | Upload a commit to a host |
+| `fdl publish` | Number and publish a pushed commit |
+
+The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).
+
+## Open questions
+
+See the [open questions in the design decisions](decisions.md#open-questions).
