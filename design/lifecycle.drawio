@@ -25,7 +25,7 @@
         <mxCell id="tables" value="tables/  assets/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontFamily=Menlo;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="510" y="190" width="170" height="50" as="geometry" />
         </mxCell>
-        <mxCell id="commits" value="commits/&amp;lt;ID&amp;gt;/&lt;br&gt;datapackage.json&lt;br&gt;catalog/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontFamily=Menlo;fontSize=12;" vertex="1" parent="1">
+        <mxCell id="commits" value="value="&amp;lt;ID&amp;gt;.datapackage.json&lt;br&gt;catalog/&amp;lt;ID&amp;gt;/"amp;lt;IDvalue="&amp;lt;ID&amp;gt;.datapackage.json&lt;br&gt;catalog/&amp;lt;ID&amp;gt;/"amp;gt;.datapackage.jsonvalue="&amp;lt;ID&amp;gt;.datapackage.json&lt;br&gt;catalog/&amp;lt;ID&amp;gt;/"lt;brvalue="&amp;lt;ID&amp;gt;.datapackage.json&lt;br&gt;catalog/&amp;lt;ID&amp;gt;/"gt;catalog/value="&amp;lt;ID&amp;gt;.datapackage.json&lt;br&gt;catalog/&amp;lt;ID&amp;gt;/"amp;lt;IDvalue="&amp;lt;ID&amp;gt;.datapackage.json&lt;br&gt;catalog/&amp;lt;ID&amp;gt;/"amp;gt;/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontFamily=Menlo;fontSize=12;" vertex="1" parent="1">
           <mxGeometry x="510" y="90" width="170" height="70" as="geometry" />
         </mxCell>
         <mxCell id="list" value="datapackage.json&lt;br&gt;(version list)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontFamily=Menlo;fontSize=12;" vertex="1" parent="1">

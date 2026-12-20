@@ -48,15 +48,15 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 
 ```text
 datapackage.json                 version list
-commits/<ID>/datapackage.json    commit manifest (no URL, immutable)
-commits/<ID>/catalog/…           Iceberg metadata and _meta written with this host's URL
+<ID>.datapackage.json            commit manifest (no URL, the same bytes on every host)
+catalog/<ID>/…                   Iceberg metadata and _meta written with this host's URL
 tables/…                         data files and delete files shared across commits
-assets/…                         shared attachments
+assets/…                         shared attachments, one resource per file
 ```
 
-Push writes data files, then `catalog/`, then the commit's datapackage.json. Readers enter through datapackage.json, so an interrupted push does not break what can already be read (#10, #19). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+The manifest sits at the root so that its relative paths resolve as Data Package requires. Push writes data files, then `catalog/<ID>/`, then `<ID>.datapackage.json`, so an interrupted push does not break what can already be read (#10, #21). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. When a copied folder is served from another place, FDL rewrites the URLs (#2).
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records where each version's Iceberg metadata is (`fdl:catalog`), so a host moves to a new URL by writing new metadata elsewhere and then rewriting the version list. When a copied folder is served from another place, FDL rewrites the URLs (#2, #21).
 
 ## Versions
 
@@ -65,6 +65,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | Property | Content |
 | --- | --- |
 | `path` | Relative path to the commit manifest |
+| `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
 | `fdl:version` | Semver number |
 | `fdl:default` | Marks the latest version (optional) |

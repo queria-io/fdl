@@ -48,15 +48,15 @@ commit の目録は、Data Package 2.0 の datapackage.json 1つです（決定5
 
 ```text
 datapackage.json                 バージョン一覧
-commits/<ID>/datapackage.json    commit の目録（URL を含まない、不変）
-commits/<ID>/catalog/…           その置き場所の URL で書いた Iceberg メタデータと _meta
+<ID>.datapackage.json            commit の目録（URL を含まない。どの置き場所でも同じバイト列）
+catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータと _meta
 tables/…                         commit 間で共有するデータファイルと削除ファイル
-assets/…                         共有する付属ファイル
+assets/…                         共有する添付ファイル（1ファイルを1つの resource として載せる）
 ```
 
-push は、データファイル、`catalog/`、commit の datapackage.json の順に書きます。読み手は datapackage.json から入るので、途中で止まっても読める状態は壊れません（決定10、19）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
+目録は、相対パスが Data Package の規則どおりに解決できるようにルートに置きます。push は、データファイル、`catalog/<ID>/`、`<ID>.datapackage.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、21）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。コピーしたフォルダを別の場所で配る場合も、FDL が URL を書き換えます（決定2）。
+Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧に各版の Iceberg メタデータの場所（`fdl:catalog`）を書くので、新しい URL に移るときは、別の場所にメタデータを書いてからバージョン一覧を書き換えます。コピーしたフォルダを別の場所で配る場合も、FDL が URL を書き換えます（決定2、21）。
 
 ## バージョン
 
@@ -65,6 +65,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | 項目 | 内容 |
 | --- | --- |
 | `path` | commit の目録への相対パス |
+| `fdl:catalog` | その版の Iceberg メタデータのディレクトリ |
 | `hash` | commit の目録のバイト列の SHA-256 |
 | `fdl:version` | semver の番号 |
 | `fdl:default` | 最新の印（任意） |

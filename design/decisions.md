@@ -127,6 +127,21 @@ A registry lists datasets by the URL of their version list and does not copy dat
 
 The registry protocol defines an optional ping. A registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs, reads the version list again itself and does not trust the request body, so no authentication is needed; requests are rate-limited per URL. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping to each of them. A failed ping prints a warning and does not fail the publish.
 
+### 21. Manifests at the host root (2026-12-20, replaces the layout in #19)
+
+```text
+datapackage.json               version list
+<ID>.datapackage.json          commit manifest (no URL, the same bytes on every host)
+tables/…  assets/…             shared data files and attachments
+catalog/<ID>/<table>/metadata/…   Iceberg metadata with this host's URL
+```
+
+Data Package resolves relative paths from the directory of the descriptor and forbids `../`. A manifest at the root keeps `tables/…` valid for standard Data Package tools, so there is one manifest and its `hash` is the same on every host. Each entry in the version list also has `fdl:catalog`, the directory of that version's Iceberg metadata. Readers follow it instead of a fixed path, so a host can move to a new URL by writing Iceberg metadata to a new directory and then rewriting the version list, without overwriting files that readers may be reading. Attachments are listed as one resource per file, so references can be collected from the manifests alone.
+
+Accepted limitations: the version list is the only file that changes, so a host without conditional writes needs a single writer; CDN caching can delay a new version; Iceberg files are not covered by `hash`; a copied folder needs FDL to rewrite URLs; one manifest is added to the root for every pushed commit.
+
+- Rejected: an FDL-specific original plus a standard manifest with absolute URLs generated for each host, because the manifest `hash` would differ between hosts
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry)
