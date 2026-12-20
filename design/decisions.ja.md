@@ -177,6 +177,10 @@ commit の目録の resource は `path` を持ちません。データファイ�
 
 - 採らなかった案: `path` に特殊な文字列を入れる。標準の道具はそれをファイルとして取りに行くため
 
+### 26. Iceberg に対応する型が無い列（2026-12-20）
+
+JSON の列は、Iceberg の文字列として配り、Data Package の型は `any` にします。geometry の列は、FDL が使う Iceberg のライブラリにまだ geometry 型が無いので、WKB を入れた Iceberg の binary として配ります。ライブラリが対応したら Iceberg v3 の geometry 型に切り替え、該当するデータセットのメジャーバージョンとして出します。
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定

@@ -177,6 +177,10 @@ A dataset has up to hundreds of files per table, and listing them in both `path`
 
 - Rejected: a placeholder string in `path`. Standard tools would try to fetch it as a file
 
+### 26. Column types without an Iceberg counterpart (2026-12-20)
+
+JSON columns are distributed as Iceberg strings with the Data Package type `any`. Geometry columns are distributed as Iceberg binary holding WKB, because the Iceberg library FDL uses has no geometry type yet. FDL switches them to the Iceberg v3 geometry type once the library supports it, as a major version of each affected dataset.
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
