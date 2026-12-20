@@ -3,6 +3,9 @@
 use crate::package::{self, Project, SOURCE};
 use anyhow::{Context, Result, bail};
 use iceberg::io::FileIO;
+use iceberg::puffin::{
+    Blob, CREATED_BY_PROPERTY, CompressionCodec, DELETION_VECTOR_V1, PuffinWriter,
+};
 use iceberg::spec::{
     DataContentType, DataFileBuilder, DataFileFormat, FormatVersion, ManifestListWriter,
     ManifestWriterBuilder, NestedField, Operation, PartitionSpec, PrimitiveType, Schema, Snapshot,
@@ -87,26 +90,7 @@ pub fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     // 1. Data files. Files already on the host are kept; they must match.
     for resource in &resources {
         for file in files(resource)? {
-            let path = file
-                .get("path")
-                .and_then(Value::as_str)
-                .context("file entry without path")?;
-            let hash = file.get("hash").and_then(Value::as_str).unwrap_or_default();
-            let target = host.dir.join(path);
-            if target.exists() {
-                if format!("sha256:{}", package::sha256_file(&target)?) != hash {
-                    bail!(
-                        "{path} already exists on host {} with different content",
-                        host.name
-                    );
-                }
-                continue;
-            }
-            fs::create_dir_all(target.parent().unwrap())?;
-            let tmp = target.with_extension("tmp");
-            fs::copy(project.root.join(path), &tmp)
-                .with_context(|| format!("cannot copy {path}"))?;
-            fs::rename(&tmp, &target)?;
+            place(project, host, &file)?;
         }
     }
 
@@ -115,13 +99,52 @@ pub fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .enable_all()
         .build()?;
     for resource in &resources {
-        runtime.block_on(write_table(host, id, resource))?;
+        runtime.block_on(write_table(project, host, id, resource))?;
     }
 
     // 3. The manifest, last: readers enter through it.
     fs::create_dir_all(target.parent().unwrap())?;
     let tmp = target.with_extension("json.tmp");
     fs::copy(&manifest_path, &tmp)?;
+    fs::rename(&tmp, &target)?;
+    Ok(())
+}
+
+/// Make sure a data file is on the host, copying it from the dataset when it is not.
+/// Files that DuckLake wrote have no hash; their size is checked instead.
+fn place(project: &Project, host: &Host, file: &Map<String, Value>) -> Result<()> {
+    let path = file
+        .get("path")
+        .and_then(Value::as_str)
+        .context("file entry without path")?;
+    let bytes = file.get("bytes").and_then(Value::as_u64);
+    let hash = file.get("hash").and_then(Value::as_str);
+    let matches = |p: &Path| -> Result<bool> {
+        Ok(match hash {
+            Some(h) => format!("sha256:{}", package::sha256_file(p)?) == h,
+            None => Some(fs::metadata(p)?.len()) == bytes,
+        })
+    };
+    let target = host.dir.join(path);
+    if target.exists() {
+        if !matches(&target)? {
+            bail!(
+                "{path} already exists on host {} with different content",
+                host.name
+            );
+        }
+        return Ok(());
+    }
+    let local = project.root.join(path);
+    if !local.exists() {
+        bail!("{path} is neither on host {} nor in the dataset", host.name);
+    }
+    if !matches(&local)? {
+        bail!("{path} in the dataset differs from the commit");
+    }
+    fs::create_dir_all(target.parent().unwrap())?;
+    let tmp = target.with_extension("tmp");
+    fs::copy(&local, &tmp).with_context(|| format!("cannot copy {path}"))?;
     fs::rename(&tmp, &target)?;
     Ok(())
 }
@@ -151,7 +174,12 @@ pub fn catalog_dir(id: &str) -> String {
     format!("catalog/{id}/")
 }
 
-async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Result<()> {
+async fn write_table(
+    project: &Project,
+    host: &Host,
+    id: &str,
+    resource: &Map<String, Value>,
+) -> Result<()> {
     let name = resource
         .get("name")
         .and_then(Value::as_str)
@@ -213,6 +241,106 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
     }
     let mut entry = manifest.write_manifest_file().await?;
     entry.manifest_path = public("metadata/data.avro");
+    let mut manifests = vec![entry];
+
+    // Deleted rows become deletion vectors in one Puffin file per table.
+    // The vectors name data files by URL, so they are generated for each host.
+    let deletes: Vec<(String, Map<String, Value>)> = files(resource)?
+        .iter()
+        .filter_map(|f| {
+            Some((
+                f.get("path")?.as_str()?.to_string(),
+                f.get("deletes")?.as_object()?.clone(),
+            ))
+        })
+        .collect();
+    let mut deleted_rows = 0u64;
+    if !deletes.is_empty() {
+        let puffin = "data/deletes.puffin";
+        fs::create_dir_all(host.dir.join(&table).join("data"))?;
+        let output = io.new_output(local(puffin))?;
+        let mut writer = PuffinWriter::new(
+            &output,
+            HashMap::from([(
+                CREATED_BY_PROPERTY.to_string(),
+                format!("fdl {}", env!("CARGO_PKG_VERSION")),
+            )]),
+            false,
+        )
+        .await?;
+        // Blobs follow the 4-byte Puffin magic, uncompressed and in order.
+        let mut offset = 4u64;
+        let mut vectors = Vec::new();
+        for (data_path, delete) in &deletes {
+            let path = delete
+                .get("path")
+                .and_then(Value::as_str)
+                .context("delete entry without path")?;
+            let rows = delete
+                .get("rows")
+                .and_then(Value::as_u64)
+                .context("delete entry without rows")?;
+            let file = [host.dir.join(path), project.root.join(path)]
+                .into_iter()
+                .find(|p| p.exists())
+                .with_context(|| format!("{path} is neither on the host nor in the dataset"))?;
+            let positions = crate::ducklake::positions(&file)?;
+            if positions.len() as u64 != rows {
+                bail!(
+                    "{path} holds {} positions, the commit says {rows}",
+                    positions.len()
+                );
+            }
+            let data = deletion_vector(&positions)?;
+            let length = data.len() as u64;
+            let referenced = format!("{}{data_path}", host.url);
+            writer
+                .add(
+                    Blob::builder()
+                        .r#type(DELETION_VECTOR_V1.to_string())
+                        .fields(vec![ROW_POSITION_FIELD_ID])
+                        .snapshot_id(-1)
+                        .sequence_number(-1)
+                        .data(data)
+                        .properties(HashMap::from([
+                            ("referenced-data-file".to_string(), referenced.clone()),
+                            ("cardinality".to_string(), rows.to_string()),
+                        ]))
+                        .build(),
+                    CompressionCodec::None,
+                )
+                .await?;
+            vectors.push((referenced, offset, length, rows));
+            offset += length;
+            deleted_rows += rows;
+        }
+        writer.close().await?;
+        let size = fs::metadata(local(puffin))?.len();
+        let mut manifest = ManifestWriterBuilder::new(
+            io.new_output(local("metadata/deletes.avro"))?,
+            Some(snapshot_id),
+            Arc::new(schema.clone()),
+            spec.clone(),
+        )
+        .build_v3_deletes();
+        for (referenced, offset, length, rows) in vectors {
+            let vector = DataFileBuilder::default()
+                .file_path(public(puffin))
+                .file_format(DataFileFormat::Puffin)
+                .content(DataContentType::PositionDeletes)
+                .record_count(rows)
+                .file_size_in_bytes(size)
+                .partition_spec_id(0)
+                .referenced_data_file(Some(referenced))
+                .content_offset(Some(offset as i64))
+                .content_size_in_bytes(Some(length as i64))
+                .build()?;
+            manifest.add_file(vector, 1)?;
+        }
+        let mut entry = manifest.write_manifest_file().await?;
+        entry.manifest_path = public("metadata/deletes.avro");
+        manifests.push(entry);
+    }
 
     let mut list = ManifestListWriter::v3(
         io.new_output(local("metadata/snap-1.avro"))?
@@ -223,10 +351,10 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
         1,
         Some(0),
     );
-    list.add_manifests([entry].into_iter())?;
+    list.add_manifests(manifests.into_iter())?;
     list.close().await?;
 
-    let summary = HashMap::from([
+    let mut summary = HashMap::from([
         (
             "added-data-files".to_string(),
             files(resource)?.len().to_string(),
@@ -240,6 +368,14 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
         ("total-records".to_string(), total_rows.to_string()),
         ("total-files-size".to_string(), total_bytes.to_string()),
     ]);
+    if deleted_rows > 0 {
+        for key in ["added-delete-files", "total-delete-files"] {
+            summary.insert(key.to_string(), deletes.len().to_string());
+        }
+        for key in ["added-position-deletes", "total-position-deletes"] {
+            summary.insert(key.to_string(), deleted_rows.to_string());
+        }
+    }
     let snapshot = Snapshot::builder()
         .with_snapshot_id(snapshot_id)
         .with_sequence_number(1)
@@ -269,6 +405,23 @@ async fn write_table(host: &Host, id: &str, resource: &Map<String, Value>) -> Re
     fs::write(&tmp, serde_json::to_vec(&metadata)?)?;
     fs::rename(&tmp, &path)?;
     Ok(())
+}
+
+/// Iceberg's reserved field ID for the row position (`_pos`).
+const ROW_POSITION_FIELD_ID: i32 = 2_147_483_545;
+
+/// A `deletion-vector-v1` blob: big-endian length, magic, the positions as a
+/// portable 64-bit Roaring bitmap, and a big-endian CRC-32 of magic and bitmap.
+fn deletion_vector(positions: &[u64]) -> Result<Vec<u8>> {
+    let mut bitmap = roaring::RoaringTreemap::new();
+    bitmap.extend(positions.iter().copied());
+    let mut body = vec![0xD1, 0xD3, 0x39, 0x64];
+    bitmap.serialize_into(&mut body)?;
+    let mut blob = Vec::with_capacity(body.len() + 8);
+    blob.extend_from_slice(&u32::try_from(body.len())?.to_be_bytes());
+    blob.extend_from_slice(&body);
+    blob.extend_from_slice(&crc32fast::hash(&body).to_be_bytes());
+    Ok(blob)
 }
 
 fn schema(resource: &Map<String, Value>) -> Result<Schema> {
@@ -327,4 +480,47 @@ fn primitive(kind: &str) -> Result<PrimitiveType> {
         }
         _ => bail!("unknown column type {kind:?}"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iceberg::puffin::PuffinReader;
+
+    #[tokio::test]
+    async fn deletion_vectors_round_trip() {
+        let positions = [0u64, 3, 4, 70_000, 5_000_000_000];
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("d.puffin").display().to_string();
+        let io = FileIO::new_with_fs();
+        let output = io.new_output(&path).unwrap();
+        let mut writer = PuffinWriter::new(&output, HashMap::new(), false)
+            .await
+            .unwrap();
+        let blob = Blob::builder()
+            .r#type(DELETION_VECTOR_V1.to_string())
+            .fields(vec![ROW_POSITION_FIELD_ID])
+            .snapshot_id(-1)
+            .sequence_number(-1)
+            .data(deletion_vector(&positions).unwrap())
+            .properties(HashMap::new())
+            .build();
+        writer.add(blob, CompressionCodec::None).await.unwrap();
+        writer.close().await.unwrap();
+
+        let reader = PuffinReader::new(io.new_input(&path).unwrap())
+            .await
+            .unwrap();
+        let metadata = reader.file_metadata().await.unwrap().clone();
+        assert_eq!(metadata.blobs()[0].offset(), 4);
+        let blob = reader.blob(&metadata.blobs()[0]).await.unwrap();
+        let data = blob.data();
+        let length = u32::from_be_bytes(data[..4].try_into().unwrap()) as usize;
+        let body = &data[4..4 + length];
+        assert_eq!(&body[..4], &[0xD1, 0xD3, 0x39, 0x64]);
+        let crc = u32::from_be_bytes(data[4 + length..].try_into().unwrap());
+        assert_eq!(crc, crc32fast::hash(body));
+        let bitmap = roaring::RoaringTreemap::deserialize_from(&body[4..]).unwrap();
+        assert_eq!(bitmap.iter().collect::<Vec<_>>(), positions);
+    }
 }

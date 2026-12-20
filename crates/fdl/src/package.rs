@@ -109,6 +109,10 @@ pub fn commit(
     let mut manifest = project.source()?;
     // Hosts are configuration, not content: a commit carries no URL.
     manifest.remove("fdl:publish");
+    // A DuckLake catalog is local input: its tables become the resources.
+    if let Some(ducklake) = manifest.remove("fdl:ducklake") {
+        crate::ducklake::merge(&project.root, &ducklake, &mut manifest)?;
+    }
     let resources = manifest
         .get_mut("resources")
         .and_then(Value::as_array_mut)
@@ -120,6 +124,9 @@ pub fn commit(
         let resource = resource
             .as_object_mut()
             .context("resource must be an object")?;
+        if resource.contains_key("fdl:files") {
+            continue;
+        }
         let mut entries = Vec::new();
         for path in paths(resource)? {
             let info = files(&project.root.join(&path))?;

@@ -1236,10 +1236,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "crc32fast",
  "duckdb",
  "futures",
  "hex",
  "iceberg",
+ "roaring",
  "semver",
  "serde",
  "serde_json",

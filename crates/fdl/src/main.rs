@@ -1,4 +1,5 @@
 mod add;
+mod ducklake;
 mod package;
 mod publish;
 mod push;

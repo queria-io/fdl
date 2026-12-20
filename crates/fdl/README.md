@@ -43,6 +43,18 @@ INSTALL iceberg; LOAD iceberg;
 SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/sales/metadata/v1.metadata.json');
 ```
 
+## DuckLake catalogs
+
+A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at the catalog database and say where DuckLake's data path is on the host:
+
+```json
+"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
+```
+
+`fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
+
+Inlined data, nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+
 ## Not implemented yet
 
-Profiles and `_meta`, per-table description files, `check`, `preview`, `diff`, reading from DuckLake catalogs, delete files, object storage hosts and the registry ping.
+Profiles and `_meta`, per-table description files, `check`, `preview`, `diff`, object storage hosts and the registry ping.
