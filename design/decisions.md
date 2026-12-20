@@ -80,13 +80,40 @@ An author runs `init`, `add`, `docs init`, `check` and `preview`, `release`, the
 
 FDL computes profiles (column statistics and sample rows) when releasing and writes them to `_meta`. Search indexes are not part of the first implementation and will be considered later.
 
+### 13. Commits without branches (2026-12-20, replaces part of #4)
+
+FDL has commits. History is a single line that follows parent references, and a commit may take an older commit as its parent to fix an earlier version. FDL has no named branches, merge, clone or pull.
+
+### 14. Lifecycle (2026-12-20, replaces the flow in #9 and #11)
+
+1. Update: data is produced with `fdl add` or an external tool and placed in storage
+2. `fdl commit`: reads the per-table file lists (from a DuckLake catalog, see #18), merges the description sources, computes profiles and writes datapackage.json with a parent reference
+3. `fdl push`: uploads the commit to a host and generates `catalog/` with that host's URL. A pushed commit can be read only by its ID
+4. `fdl publish <commit>`: gives a pushed commit a version number, lists it and makes it the latest. Data is not uploaded again
+
+Publishing a commit publishes its whole content, so an older commit can be published while newer ones stay unpublished. `fdl check` and `fdl preview` run the merge without committing.
+
+### 15. Version numbers (2026-12-20)
+
+Versions follow semver. `fdl publish` chooses the number from the difference to the previously published version: patch when only rows change, minor when tables or columns are added, major when they are removed or their types change. An author can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
+
+### 16. Files already on the host (2026-12-20)
+
+Data files that already exist on the host are referenced, not uploaded. `path` stays relative to the host root. `fdl commit` reads only their size, the Parquet footer (by Range) and the ETag. A file on a different host cannot be referenced.
+
+### 17. Host configuration (2026-12-20)
+
+Hosts are named in the source datapackage.json under `fdl:publish`. `fdl commit` removes this property, so the committed manifest has no URL. Credentials come from environment variables.
+
+### 18. DuckLake input and approval (2026-12-20)
+
+FDL reads a DuckLake catalog as an input to `fdl commit`. It reads only the current state, not the history. Requests for approval before publishing belong to the host, not to FDL. FDL provides `fdl publish` and `fdl diff`.
+
 ## Open questions
 
-- How versions are named
 - Name resolution and the commands for dataset users (install, update, lock file, registry)
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
 - How views are read: whether to also write Iceberg view metadata, and which readers can run them. Their definitions are stored in `fdl:` properties (#5)
-- Where the migration from existing DuckLake datasets lives: in FDL or in a separate tool
 - Whether `fdl export --site` is needed
 - The name of the command that rewrites URLs in a copied folder
 - Separating file import and its DuckDB dependency
