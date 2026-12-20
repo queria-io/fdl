@@ -76,9 +76,12 @@ An author runs `init`, `add`, `docs init`, `check` and `preview`, `release`, the
 | `fdl release VERSION` | Freeze an immutable release |
 | `fdl publish URL` | Upload to a host and write `catalog/` with its URL |
 
+### 12. Profiles and search indexes (2026-12-20)
+
+FDL computes profiles (column statistics and sample rows) when releasing and writes them to `_meta`. Search indexes are not part of the first implementation and will be considered later.
+
 ## Open questions
 
-- Whether FDL computes profiles (statistics and sample rows) and search indexes
 - How versions are named
 - Name resolution and the commands for dataset users (install, update, lock file, registry)
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
