@@ -137,29 +137,38 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
              FROM m.ducklake_column k WHERE table_id = ? AND {} ORDER BY column_order",
             live("k")
         ))?;
+        let rows: Vec<(i64, String, String, Option<i64>)> = columns
+            .query_map([table_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        let last_id = rows.iter().map(|r| r.0).max().unwrap_or(0);
         let mut fields = Vec::new();
-        let mut last_id = 0i64;
-        for row in columns.query_map([table_id], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, Option<i64>>(3)?,
-            ))
-        })? {
-            let (id, column, kind, parent) = row?;
+        for (id, column, kind, parent) in &rows {
             if parent.is_some() {
-                bail!("table {name} has nested columns, which are not supported yet");
+                continue;
             }
-            let (package_type, iceberg_type) =
-                types(&kind).with_context(|| format!("column {column:?} of table {name}"))?;
-            last_id = last_id.max(id);
-            fields.push(json!({
-                "name": column,
-                "type": package_type,
-                "fdl:id": id,
-                "fdl:type": iceberg_type,
-            }));
+            let context = || format!("column {column:?} of table {name}");
+            let mut field = if kind == "list" {
+                // A list has one child column, its element.
+                let children: Vec<_> = rows.iter().filter(|r| r.3 == Some(*id)).collect();
+                let [(element_id, _, element_kind, _)] = children[..] else {
+                    bail!("{} has no single element column", context());
+                };
+                let (_, element_type) = types(element_kind).with_context(context)?;
+                json!({
+                    "type": "array",
+                    "fdl:type": "list",
+                    "fdl:element": { "fdl:id": element_id, "fdl:type": element_type },
+                })
+            } else {
+                let (package_type, iceberg_type) = types(kind).with_context(context)?;
+                json!({ "type": package_type, "fdl:type": iceberg_type })
+            };
+            let field = field.as_object_mut().unwrap();
+            field.insert("name".into(), json!(column));
+            field.insert("fdl:id".into(), json!(id));
+            fields.push(Value::Object(field.clone()));
         }
 
         let mut deletes = db.prepare(&format!(
@@ -251,6 +260,11 @@ fn types(kind: &str) -> Result<(&'static str, String)> {
         "timestamp" | "timestamp_us" => ("datetime", "timestamp".into()),
         "timestamptz" => ("datetime", "timestamptz".into()),
         "uuid" => ("string", "uuid".into()),
+        // Iceberg has no JSON type: the text is kept as a string.
+        "json" => ("any", "string".into()),
+        // The Iceberg library has no geometry type yet: WKB is kept as binary.
+        "geometry" => ("any", "binary".into()),
+        "blob" => ("any", "binary".into()),
         _ if kind.starts_with("decimal(") => ("number", kind.to_string()),
         _ => bail!("DuckLake type {kind:?} is not supported yet"),
     })

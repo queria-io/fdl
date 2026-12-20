@@ -7,7 +7,7 @@ use iceberg::puffin::{
     Blob, CREATED_BY_PROPERTY, CompressionCodec, DELETION_VECTOR_V1, PuffinWriter,
 };
 use iceberg::spec::{
-    DataContentType, DataFileBuilder, DataFileFormat, FormatVersion, ManifestListWriter,
+    DataContentType, DataFileBuilder, DataFileFormat, FormatVersion, ListType, ManifestListWriter,
     ManifestWriterBuilder, NestedField, Operation, PartitionSpec, PrimitiveType, Schema, Snapshot,
     SortOrder, Summary, TableMetadataBuilder, Type,
 };
@@ -444,11 +444,27 @@ fn schema(resource: &Map<String, Value>) -> Result<Schema> {
             .get("fdl:type")
             .and_then(Value::as_str)
             .with_context(|| format!("field {name:?} has no fdl:type"))?;
-        nested.push(Arc::new(NestedField::optional(
-            id as i32,
-            name,
-            Type::Primitive(primitive(kind)?),
-        )));
+        let field_type = if kind == "list" {
+            let element = f
+                .get("fdl:element")
+                .with_context(|| format!("list {name:?} has no fdl:element"))?;
+            let element_id = element
+                .get("fdl:id")
+                .and_then(Value::as_i64)
+                .context("list element without fdl:id")?;
+            let element_type = element
+                .get("fdl:type")
+                .and_then(Value::as_str)
+                .context("list element without fdl:type")?;
+            Type::List(ListType::new(Arc::new(NestedField::list_element(
+                element_id as i32,
+                Type::Primitive(primitive(element_type)?),
+                false,
+            ))))
+        } else {
+            Type::Primitive(primitive(kind)?)
+        };
+        nested.push(Arc::new(NestedField::optional(id as i32, name, field_type)));
     }
     Ok(Schema::builder().with_fields(nested).build()?)
 }
