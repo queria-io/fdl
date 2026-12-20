@@ -4,6 +4,32 @@
 
 FDL v2 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
+## 目的と目標
+
+1. データセットを Apache Iceberg の表として配り、Iceberg を読める多くのツールから読めるようにする
+2. FDL 独自の形式（tables.json、version.json、metadata.db）をやめ、標準に置き換える。表は Iceberg v3、目録は Data Package 2.0 で、npm の package.json のように使う
+3. FDL をシンプルに保つ。データを作る処理、ブランチと merge、通知を持たない
+4. npm のようなパッケージのライフサイクルにする。commit・push・publish、semver の番号、使う側が固定・互換の範囲・最新から選べること。使う側は、使っている版をロックファイルに残せる
+5. 静的ファイルを置ける場所ならどこからでも、誰でも配れるようにする。最初の利用者は Queria のデータセット
+6. 標準の変更に備える。読み手は `fdl:catalog` をたどるので、たとえば Iceberg v4 の相対パスに合わせて、目録とデータを変えずに Iceberg のメタデータだけを作り直せる
+
+## 採用する標準とツール
+
+| 採用するもの | 使い道 |
+| --- | --- |
+| Apache Iceberg v3（Puffin の削除ベクトルを含む） | 読み手が SQL を実行する表 |
+| Data Package 2.0 | commit の目録（`datapackage.json`） |
+| Data Package の Data Catalog（`profile: data-package-catalog`） | バージョン一覧とレジストリの一覧 |
+| Parquet | データファイル |
+| Semantic Versioning | 版の番号と範囲の指定 |
+| SHA-256（`sha256:` を前に付ける） | ファイルと目録の `hash` |
+| UUIDv7 | commit ID |
+| HTTP の GET、Range、ETag | 置き場所からの読み取りと更新の検出 |
+| Rust、iceberg クレート、DuckDB 2.x | 実装（決定22） |
+| DuckDB と Icebird | 検証に使う読み手 |
+
+採らないもの: DCAT 3 と CKAN との互換、ResourceSync、配布形式としての DuckLake（入力として読むだけ。決定18）、当面の Iceberg REST Catalog。
+
 ## 全体の流れ
 
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)

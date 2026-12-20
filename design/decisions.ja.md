@@ -142,9 +142,34 @@ Data Package は、相対パスを目録のあるディレクトリから解決�
 
 - 採らなかった案: FDL 独自の原本と、置き場所ごとに絶対 URL を入れて生成する標準の目録の2本立て。目録の `hash` が置き場所ごとに変わるため
 
+### 22. 実装の言語（2026-12-20。2026-12-17 に決定済み）
+
+FDL v2 は Rust で書きます。Iceberg のメタデータ、マニフェスト、Puffin は、REST Catalog を使わずに iceberg クレートで書きます。ファイルの取り込みには、duckdb クレートで DuckDB を使います。v2 が置き換えるまでは Python の CLI が今の FDL で、v2 は `v2` ブランチで開発します。
+
+### 23. 目録の拡張項目と名前（2026-12-20）
+
+- commit ID は UUIDv7
+- 最初に公開する版は 1.0.0
+- `fdl:publish` の置き場所は `url`（配信される場所）と `dir`（FDL が書き込む場所）を持つ。オブジェクトストレージの設定は未定
+- Iceberg メタデータは `catalog/<ID>/<表>/metadata/` に `v1.metadata.json` の名前で置く
+- commit の目録で使う FDL の拡張項目:
+
+| 項目 | 置く場所 | 内容 |
+| --- | --- | --- |
+| `fdl:commit` | package | commit ID |
+| `fdl:parent` | package | 親 commit の ID |
+| `fdl:files` | resource | データファイルごとの `path`、`bytes`、`hash`、`rows` |
+| `fdl:lastColumnId` | resource | これまでに振った列 ID の最大値。ID を使い回さないため |
+| `fdl:id` | field | Iceberg のフィールド ID |
+| `fdl:type` | field | Iceberg の型 |
+
 ## 未決事項
 
-- 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）
+- 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定
+- オブジェクトストレージの置き場所の設定と、バージョン一覧の条件付きの書き込み
+- 添付ファイルを resource として書く形と、`_meta` に入れる profile の中身
+- DuckLake のカタログの読み方（どのスナップショットを読むか、削除ファイルと commit の対応）
+- DuckDB に依存しないコアのライブラリを CLI から切り出すか
 - GC と保持期間。datapackage.json の一覧だけでは付属ファイルを拾えないことが分かっています。参照している列を読む必要があります
 - VIEW の読み方。Iceberg の view メタデータも書くか、どの読み手で実行できるか。定義は `fdl:` 拡張に置きます（決定5）
 - `fdl export --site` の要否

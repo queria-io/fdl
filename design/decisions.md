@@ -142,9 +142,34 @@ Accepted limitations: the version list is the only file that changes, so a host 
 
 - Rejected: an FDL-specific original plus a standard manifest with absolute URLs generated for each host, because the manifest `hash` would differ between hosts
 
+### 22. Implementation language (2026-12-20, decided 2026-12-17)
+
+FDL v2 is written in Rust. Iceberg metadata, manifests and Puffin files are written with the iceberg crate without a REST catalog, and file import uses DuckDB through the duckdb crate. The Python CLI stays the current FDL until v2 replaces it, and v2 is developed on the `v2` branch.
+
+### 23. Manifest properties and naming (2026-12-20)
+
+- Commit IDs are UUIDv7
+- The first published version is 1.0.0
+- A host in `fdl:publish` has `url` (where it is served) and `dir` (where FDL writes). Settings for object storage are not decided yet
+- Iceberg metadata is named `v1.metadata.json` under `catalog/<ID>/<table>/metadata/`
+- FDL properties in a commit manifest:
+
+| Property | Where | Content |
+| --- | --- | --- |
+| `fdl:commit` | package | Commit ID |
+| `fdl:parent` | package | Parent commit ID |
+| `fdl:files` | resource | Each data file with `path`, `bytes`, `hash` and `rows` |
+| `fdl:lastColumnId` | resource | Highest column ID issued, so IDs are never reused |
+| `fdl:id` | field | Iceberg field ID |
+| `fdl:type` | field | Iceberg type |
+
 ## Open questions
 
-- Name resolution and the commands for dataset users (install, update, lock file, registry)
+- Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
+- Host settings for object storage and conditional writes of the version list
+- How attachments are described as resources, and the content of profiles in `_meta`
+- How a DuckLake catalog is read: which snapshot, and how delete files map to commits
+- Whether to split a DuckDB-free core library out of the CLI
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
 - How views are read: whether to also write Iceberg view metadata, and which readers can run them. Their definitions are stored in `fdl:` properties (#5)
 - Whether `fdl export --site` is needed

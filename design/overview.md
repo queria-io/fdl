@@ -4,6 +4,32 @@
 
 FDL v2 is a CLI for distributing datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
+## Goals
+
+1. Distribute datasets as Apache Iceberg tables so that the many tools that read Iceberg can read them
+2. Replace FDL-specific formats (tables.json, version.json, metadata.db) with standards: Iceberg v3 for tables and Data Package 2.0 for manifests, used the way npm uses package.json
+3. Keep FDL simple: no data production, no branches or merge, no notifications
+4. Follow a packaging lifecycle like npm: commit, push and publish, semver versions, and users choosing a fixed version, a compatible range or the latest. Users can record the versions they use in a lock file
+5. Let anyone distribute from any place that serves static files, starting with Queria's datasets
+6. Stay ready for changes in the standards: readers follow `fdl:catalog`, so Iceberg metadata can be regenerated, for example for relative paths in Iceberg v4, without changing manifests or data
+
+## Standards and tools
+
+| Adopted | Used for |
+| --- | --- |
+| Apache Iceberg v3 (with Puffin deletion vectors) | Tables that readers query |
+| Data Package 2.0 | Commit manifests (`datapackage.json`) |
+| Data Package data catalog (`profile: data-package-catalog`) | Version lists and registry listings |
+| Parquet | Data files |
+| Semantic Versioning | Version numbers and ranges |
+| SHA-256 (`sha256:` prefix) | `hash` of files and manifests |
+| UUIDv7 | Commit IDs |
+| HTTP GET, Range and ETag | Reading from hosts and detecting updates |
+| Rust, the iceberg crate, DuckDB 2.x | Implementation (#22) |
+| DuckDB and Icebird | Reference readers used for verification |
+
+Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribution format (it is read only as input, #18), and Iceberg REST Catalog for now.
+
 ## Overview
 
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
