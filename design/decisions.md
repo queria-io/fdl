@@ -109,6 +109,22 @@ Hosts are named in the source datapackage.json under `fdl:publish`. `fdl commit`
 
 FDL reads a DuckLake catalog as an input to `fdl commit`. It reads only the current state, not the history. Requests for approval before publishing belong to the host, not to FDL. FDL provides `fdl publish` and `fdl diff`.
 
+### 19. Layout by commit (2026-12-20, replaces the layout in #10)
+
+```text
+datapackage.json                 version list (Data Package data catalog)
+commits/<ID>/datapackage.json    commit manifest (no URL, immutable)
+commits/<ID>/catalog/…           Iceberg metadata and _meta written with this host's URL
+tables/…                         data files and delete files shared across commits
+assets/…                         shared attachments
+```
+
+A pushed commit has no version number yet, so directories are named by commit ID. The version list at the root uses `profile: data-package-catalog`. Each resource is one published version with `path` to the commit manifest, `hash` (SHA-256 of its bytes), `fdl:version`, and the optional flags `fdl:default` (latest) and `fdl:withdrawn`. `fdl publish` rewrites only this file. The write order and the other rules in #10 stay.
+
+### 20. Federation (2026-12-20)
+
+A registry lists datasets by the URL of their version list and does not copy data. Every dataset in a registry must be readable as a static database. Readers detect updates by reading the version list (with ETag) and comparing `hash`. FDL has no notification feature. A registry may offer its own way to request a recheck, outside FDL. Harvesting is limited to FDL-compatible registries. Identifiers of the form `handle/dataset@version` go through a registry, and those starting with `./`, `../`, `/` or a URL scheme are read as paths.
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry)

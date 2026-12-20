@@ -109,6 +109,22 @@ commit を公開するとその中身全体が公開されるので、新しい 
 
 FDL は、DuckLake のカタログを `fdl commit` の入力として読みます。読むのは今の状態だけで、履歴は使いません。公開前の承認の手続きは置き場所の側の機能にし、FDL には持たせません。FDL は `fdl publish` と `fdl diff` を持ちます。
 
+### 19. commit ごとの配置（2026-12-20、決定10の配置を置き換える）
+
+```text
+datapackage.json                 バージョン一覧（Data Package の Data Catalog）
+commits/<ID>/datapackage.json    commit の目録（URL を含まない、不変）
+commits/<ID>/catalog/…           その置き場所の URL で書いた Iceberg メタデータと _meta
+tables/…                         commit 間で共有するデータファイルと削除ファイル
+assets/…                         共有する付属ファイル
+```
+
+push した時点の commit にはまだ番号が無いので、ディレクトリは commit ID で切ります。ルートのバージョン一覧は `profile: data-package-catalog` を使います。1つの resource が公開した1つの版で、commit の目録への `path`、`hash`（バイト列の SHA-256）、`fdl:version`、任意の印 `fdl:default`（最新）と `fdl:withdrawn` を書きます。`fdl publish` はこのファイルだけを書き換えます。書く順番など、決定10の他の項目はそのままです。
+
+### 20. フェデレーション（2026-12-20）
+
+レジストリは、データセットをバージョン一覧の URL で載せ、データを複製しません。レジストリに載るデータセットは、すべて静的なデータベースとして読めるものに限ります。更新は、読む側がバージョン一覧を（ETag 付きで）読み、`hash` を比べて検出します。FDL は通知の機能を持ちません。確認し直しを依頼する手段は、レジストリが FDL の外で用意してかまいません。Harvesting は FDL 互換のレジストリ同士に限ります。`handle/dataset@version` の形はレジストリを経由し、`./`、`../`、`/`、URL のスキームで始まるものはパスとして読みます。
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）
