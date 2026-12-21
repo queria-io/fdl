@@ -213,7 +213,14 @@ The description format for tables and columns (the tabledoc v1 vocabulary) becom
 The description of the whole dataset (title, description, licenses, sources, contributors, coverage and so on: what `tabledoc.yml` holds today) is written in the source datapackage.json, next to FDL's settings (`fdl:publish`, `fdl:ducklake`). Schemas and tables are described in `*.fdl.yml` or `*.fdl.md`.
 
 - Reason: what an author writes about the dataset and what they write per table are told apart by the kind of file
-- Open: how values in several languages are written in datapackage.json, and the name of the file that describes a schema
+- Open: the name of the file that describes a schema
+
+### 31. Values in several languages in datapackage.json (2026-12-21)
+
+Human-readable strings in the source datapackage.json, such as `title` and `description`, are written as in `*.fdl.yml`: a string, or a map from BCP 47 tags to strings (`{"ja": "…", "en": "…"}`). A plain string is read in the dataset's `language`.
+
+- Reason: the same form as table descriptions, read by one piece of code. The manifest is validated against the FDL profile (#25)
+- Rejected: a primary-language string plus an `fdl:` extension for other languages. The same values would be handled in two forms
 
 ## Open questions
 
