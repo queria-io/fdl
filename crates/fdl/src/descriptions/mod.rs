@@ -97,6 +97,7 @@ impl Checked {
             }
         }
         let generated = meta::write(root, &dataset, &self.schemas, &tables)?;
+        dataset.as_object_mut().unwrap().remove("fdl:undescribed");
         let resources = dataset["resources"]
             .as_array_mut()
             .context("missing resources")?;

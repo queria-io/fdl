@@ -45,6 +45,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
     doc["language"] = json!("en");
+    doc["fdl:undescribed"] = json!("hidden");
     doc["title"] = json!({"en":"Shop","ja":"店舗"});
     doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"dir":site}});
     doc["fdl:dbt"] = json!({"manifest":"target/manifest.json"});
@@ -85,6 +86,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     let manifest = read_json(&site.join(format!("{commit}.datapackage.json")));
     assert_eq!(manifest["title"], doc["title"]);
     assert!(manifest.get("fdl:dbt").is_none());
+    assert!(manifest.get("fdl:undescribed").is_none());
     let resources = manifest["resources"].as_array().unwrap();
     let sales = resources.iter().find(|r| r["name"] == "sales").unwrap();
     assert_eq!(sales["title"], json!({"en":"Sales"}));

@@ -306,25 +306,24 @@ fn collect(dataset: &Value, schemas: &Subjects, tables: &Subjects) -> Result<Row
             rows.entry(key).or_default().push(row);
         }
     }
+    let hide_undescribed = dataset["fdl:undescribed"] == "hidden";
     let mut names: BTreeSet<_> = schemas.keys().map(String::as_str).collect();
     for (name, v) in tables {
         let (s, t) = name.split_once('.').context("expected schema.table")?;
-        let hidden = schemas
-            .get(s)
-            .is_some_and(|schema| schema["hidden"] == true);
+        let schema_hidden = schemas.get(s).and_then(|schema| schema["hidden"].as_bool());
         names.insert(s);
         // Physical relations without an author description stay queryable.
         let described = v.as_object().is_some_and(|o| {
             o.keys()
                 .any(|k| !matches!(k.as_str(), "table" | "materialized" | "source_path"))
         });
-        table(
-            &mut rows,
-            v,
-            s,
-            t,
-            hidden || v["hidden"].as_bool().unwrap_or(!described),
-        )?;
+        // A hidden schema hides every table, even an explicitly visible one.
+        let hidden = schema_hidden == Some(true)
+            || v["hidden"]
+                .as_bool()
+                .or(schema_hidden)
+                .unwrap_or(hide_undescribed && !described);
+        table(&mut rows, v, s, t, hidden)?;
     }
     for name in names {
         let v = schemas.get(name).unwrap_or(&Value::Null);
@@ -433,6 +432,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn undescribed_tables_are_visible_by_default() -> Result<()> {
+        let tables = Subjects::from([(
+            "s.t".into(),
+            json!({"table":"s.t","materialized":"table","source_path":"t.sql"}),
+        )]);
+        let schemas = Subjects::new();
+        let rows = collect(&json!({}), &schemas, &tables)?;
+        assert_eq!(rows["tables"][0][2], false);
+        let rows = collect(&json!({"fdl:undescribed":"hidden"}), &schemas, &tables)?;
+        assert_eq!(rows["tables"][0][2], true);
+        Ok(())
+    }
+
+    #[test]
+    fn explicit_visibility_takes_precedence() -> Result<()> {
+        let schemas = Subjects::from([
+            ("public".into(), json!({"hidden":false})),
+            ("private".into(), json!({"hidden":true})),
+        ]);
+        for (name, record, expected) in [
+            ("s.t", json!({"hidden":false}), false),
+            ("s.t", json!({"title":{"en":"Title"}}), false),
+            ("private.t", json!({"hidden":false}), true),
+            ("public.t", json!({}), false),
+            ("public.t", json!({"hidden":true}), true),
+        ] {
+            let tables = Subjects::from([(name.into(), record)]);
+            let rows = collect(&json!({"fdl:undescribed":"hidden"}), &schemas, &tables)?;
+            assert_eq!(rows["tables"][0][2], expected, "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn projects_all_levels_with_hidden_inheritance_and_key_only_columns() -> Result<()> {
         let dataset = json!({"name":"example","temporal_coverage":{"start":2020},
             "title":{"en":"Example","ja":"例"},"description":{"ja":"説明"},
@@ -476,7 +509,7 @@ mod tests {
             ]
         );
         assert_eq!(rows["tables"].len(), 4);
-        assert!(rows["tables"].contains(&json!(["other", "skip", true, null, null, null, null])));
+        assert!(rows["tables"].contains(&json!(["other", "skip", false, null, null, null, null])));
         assert!(rows["tables"].contains(&json!(["s", "t", true, null, null, null, "t.sql"])));
         assert_eq!(
             rows["columns"],

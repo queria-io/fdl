@@ -267,6 +267,17 @@ mod tests {
     }
 
     #[test]
+    fn undescribed_accepts_only_hidden() {
+        for bad in [json!("visible"), json!(true), Value::Null, json!([])] {
+            cases(
+                "dataset",
+                json!({"name":"sample"}),
+                &[("fdl:undescribed", json!("hidden"), bad)],
+            );
+        }
+    }
+
+    #[test]
     fn dataset_vocabulary() {
         cases(
             "dataset",
