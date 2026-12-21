@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fdl.queria.io/schemas/dataset/v1.json",
+  "title": "FDL dataset description",
+  "type": "object",
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "enum": [
+        "https://fdl.queria.io/schemas/dataset/v1.json",
+        "https://datapackage.org/profiles/2.0/datapackage.json"
+      ]
+    },
+    "name": {
+      "$ref": "#/$defs/name"
+    },
+    "title": {
+      "$ref": "#/$defs/text",
+      "minLength": 1
+    },
+    "description": {
+      "$ref": "#/$defs/text"
+    },
+    "topics": {
+      "$ref": "#/$defs/texts",
+      "description": "Topics, as a repository's topics on GitHub."
+    },
+    "synonyms": {
+      "$ref": "#/$defs/texts",
+      "description": "Other names people search for it by."
+    },
+    "homepage": {
+      "type": "string",
+      "minLength": 1
+    },
+    "repository": {
+      "type": "string",
+      "format": "uri"
+    },
+    "language": {
+      "$ref": "#/$defs/language"
+    },
+    "update_frequency": {
+      "$ref": "#/$defs/updateFrequency"
+    },
+    "licenses": {
+      "$ref": "#/$defs/licenses"
+    },
+    "sources": {
+      "$ref": "#/$defs/sources"
+    },
+    "contributors": {
+      "$ref": "#/$defs/contributors"
+    },
+    "temporal_coverage": {
+      "$ref": "#/$defs/temporalCoverage"
+    },
+    "spatial_coverage": {
+      "$ref": "#/$defs/spatialCoverage"
+    },
+    "image": {
+      "$ref": "#/$defs/path",
+      "description": "Path of an image that stands for the dataset, relative to the root."
+    },
+    "documents": {
+      "$ref": "#/$defs/paths",
+      "description": "Paths of the dataset's documents, relative to the root. The root README.md is included automatically."
+    },
+    "annotations": {
+      "$ref": "#/$defs/annotations"
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "fdl:publish": {
+      "type": "object"
+    },
+    "fdl:ducklake": {
+      "type": "object"
+    },
+    "fdl:dbt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest"
+      ],
+      "properties": {
+        "manifest": {
+          "$ref": "#/$defs/path"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-](?:[a-z0-9._-]*[a-z0-9_-])?$"
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tag": {
+      "type": "string",
+      "description": "A BCP 47 language tag.",
+      "format": "bcp47"
+    },
+    "text": {
+      "description": "Text in the dataset's language, or a map from a BCP 47 tag to the text in that language.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/tag"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "texts": {
+      "description": "A list of text in the dataset's language, or a map from a BCP 47 tag to the list in that language.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/strings"
+        },
+        {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/tag"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/strings",
+            "minItems": 1
+          }
+        }
+      ]
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "paths": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/path"
+      }
+    },
+    "language": {
+      "type": "string",
+      "description": "BCP 47 tag of the language of the text written without one.",
+      "format": "bcp47"
+    },
+    "updateFrequency": {
+      "enum": [
+        "continuous",
+        "daily",
+        "weekly",
+        "monthly",
+        "quarterly",
+        "yearly",
+        "irregular"
+      ]
+    },
+    "licenses": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "description": "A license's id: one another entry defines, or an SPDX identifier such as CC-BY-4.0."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Short and fixed: the other entries and the tables refer to the license by it. An SPDX identifier when the license has one."
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "commercial_use": {
+                "type": "boolean"
+              },
+              "share_alike": {
+                "type": "boolean"
+              },
+              "attribution_required": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "description": "The id of a source another entry defines."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Short and fixed: the other entries and the tables refer to the source by it."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
+      }
+    },
+    "contributors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/role"
+            },
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "period": {
+      "description": "A year (2020), a month (2020-04) or a day (2020-04-01), as in ISO 8601; null for none.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?)?$",
+          "if": {
+            "minLength": 10
+          },
+          "then": {
+            "format": "date"
+          }
+        },
+        {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 9999
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "role": {
+      "enum": [
+        "resourceProvider",
+        "custodian",
+        "owner",
+        "user",
+        "distributor",
+        "originator",
+        "pointOfContact",
+        "principalInvestigator",
+        "processor",
+        "publisher",
+        "author",
+        "sponsor",
+        "coAuthor",
+        "collaborator",
+        "editor",
+        "mediator",
+        "rightsHolder",
+        "contributor",
+        "funder",
+        "stakeholder"
+      ],
+      "description": "A role of ISO 19115-1 (CI_RoleCode)."
+    },
+    "temporalCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/period"
+        },
+        "end": {
+          "$ref": "#/$defs/period",
+          "description": "Empty while the data is still updated."
+        }
+      }
+    },
+    "spatialCoverage": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:[A-Z]{2}(?:-[A-Z0-9]{1,3})?|[0-9]{6})$"
+      },
+      "description": "ISO 3166-1 alpha-2 country codes (JP), ISO 3166-2 subdivision codes (JP-13), or 6-digit Japanese local government codes (131016)."
+    },
+    "annotations": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      },
+      "description": "Keys for other readers, by reader name."
+    }
+  }
+}

@@ -1,0 +1,205 @@
+{
+  "CC0-1.0": {
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "title": "CC0 1.0 Universal",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": false
+  },
+  "CC-BY-4.0": {
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "title": "Creative Commons Attribution 4.0 International",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "CC-BY-2.1-JP": {
+    "url": "https://creativecommons.org/licenses/by/2.1/jp/",
+    "title": "Creative Commons Attribution 2.1 Japan",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "CC-BY-SA-4.0": {
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "title": "Creative Commons Attribution-ShareAlike 4.0 International",
+    "commercial_use": true,
+    "share_alike": true,
+    "attribution_required": true
+  },
+  "CC-BY-3.0-IGO": {
+    "url": "https://creativecommons.org/licenses/by/3.0/igo/",
+    "title": "Creative Commons Attribution 3.0 IGO",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "Unicode-3.0": {
+    "url": "https://spdx.org/licenses/Unicode-3.0.html",
+    "title": "Unicode License v3",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "ODbL-1.0": {
+    "url": "https://opendatacommons.org/licenses/odbl/1-0/",
+    "title": "Open Data Commons Open Database License v1.0",
+    "commercial_use": true,
+    "share_alike": true,
+    "attribution_required": true
+  },
+  "CC-BY-3.0": {
+    "url": "https://creativecommons.org/licenses/by/3.0/",
+    "title": "Creative Commons Attribution 3.0 Unported",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "CC-BY-2.0": {
+    "url": "https://creativecommons.org/licenses/by/2.0/",
+    "title": "Creative Commons Attribution 2.0 Generic",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "CDLA-Permissive-2.0": {
+    "url": "https://cdla.dev/permissive-2-0/",
+    "title": "Community Data License Agreement – Permissive, Version 2.0",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": false
+  },
+  "Apache-2.0": {
+    "url": "https://www.apache.org/licenses/LICENSE-2.0",
+    "title": "Apache License 2.0",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "CC-BY-3.0-AU": {
+    "url": "https://creativecommons.org/licenses/by/3.0/au/",
+    "title": "Creative Commons Attribution 3.0 Australia",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "OGL-UK-3.0": {
+    "url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    "title": "Open Government Licence v3.0",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "OGL-Canada-2.0": {
+    "url": "https://open.canada.ca/en/open-government-licence-canada",
+    "title": "Open Government Licence – Canada",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "etalab-2.0": {
+    "url": "https://www.data.gouv.fr/pages/legal/licences/etalab-2-0",
+    "title": "Licence Ouverte 2.0",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "DL-DE-BY-2.0": {
+    "url": "https://www.govdata.de/dl-de/by-2-0",
+    "title": "Datenlizenz Deutschland – Namensnennung – Version 2.0",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "DL-DE-ZERO-2.0": {
+    "url": "https://www.govdata.de/dl-de/zero-2-0",
+    "title": "Datenlizenz Deutschland – Zero – Version 2.0",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": false
+  },
+  "OGDL-Taiwan-1.0": {
+    "url": "https://data.gov.tw/license",
+    "title": "政府資料開放授權條款－第1版",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "public-domain": {
+    "url": "https://en.wikipedia.org/wiki/Public_domain",
+    "title": "Public Domain",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": false
+  },
+  "JP-GOV-STD-2.0": {
+    "url": "https://www.digital.go.jp/resources/open_data/government_standard_terms_of_use_ver2.0",
+    "title": "政府標準利用規約（第2.0版）",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-PDL-1.0": {
+    "url": "https://www.digital.go.jp/resources/open_data/public_data_license_v1.0",
+    "title": "公共データ利用規約（第1.0版）",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-DIGITAL-ADDRESS-BR": {
+    "url": "https://www.digital.go.jp/policies/base_registry_address_tos",
+    "title": "アドレス・ベース・レジストリ利用規約（デジタル庁）",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-MLIT-NLFTP": {
+    "url": "https://nlftp.mlit.go.jp/ksj/other/agreement.html",
+    "title": "国土数値情報 利用約款",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-GSI-PDL-1.0": {
+    "url": "https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html",
+    "title": "国土地理院コンテンツ利用規約（公共データ利用規約 PDL 1.0 準拠）",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-FSA-EDINET": {
+    "url": "https://disclosure2.edinet-fsa.go.jp/",
+    "title": "金融庁 EDINET 利用規約",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-JAPANPOST-ZIPCODE": {
+    "url": "https://www.post.japanpost.jp/zipcode/dl/utf-readme.html",
+    "title": "郵便番号データ 利用条件（日本郵便）",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": false
+  },
+  "JP-MEDIAARTS-DB": {
+    "url": "https://github.com/mediaarts-db/dataset",
+    "title": "メディア芸術データベース データセット利用条件",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "JP-MOJ-CHIZU": {
+    "url": "https://www.moj.go.jp/MINJI/minji05_00494.html",
+    "title": "登記所備付地図データ利用規約（法務省）",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  },
+  "AU-OPEN-GNAF": {
+    "url": "https://data.gov.au/data/dataset/19432f89-dc3a-4ef3-b943-5326ef1dbecc/resource/09f74802-08b1-4214-a6ea-3591b2753d30/download/20160226-eula-open-g-naf.pdf",
+    "title": "Open G-NAF End User Licence Agreement",
+    "commercial_use": true,
+    "share_alike": false,
+    "attribution_required": true
+  }
+}

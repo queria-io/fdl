@@ -1,0 +1,518 @@
+//! Source description vocabulary and package-wide identifier resolution.
+use jsonschema::{Resource, Validator, error::ValidationErrorKind};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+const DATASET: &str = include_str!("../../schemas/dataset/v1.json");
+
+fn compile(schema: &str) -> Validator {
+    let dataset: Value = serde_json::from_str(DATASET).unwrap();
+    let source: Value = serde_json::from_str(schema).unwrap();
+    let mut options = jsonschema::options()
+        .should_validate_formats(true)
+        .with_format("bcp47", |tag: &str| {
+            language_tags::LanguageTag::parse(tag).is_ok_and(|parsed| parsed.validate().is_ok())
+        });
+    if source["$id"] != dataset["$id"] {
+        let id = dataset["$id"].as_str().unwrap().to_owned();
+        options = options.with_resource(id, Resource::from_contents(dataset).unwrap());
+    }
+    options.build(&source).expect("valid bundled schema")
+}
+
+static MANIFEST: LazyLock<Validator> =
+    LazyLock::new(|| compile(include_str!("../../schemas/manifest.json")));
+static RESOURCE: LazyLock<Validator> = LazyLock::new(|| {
+    let schema: Value = serde_json::from_str(include_str!("../../schemas/manifest.json")).unwrap();
+    let mut item = schema["properties"]["resources"]["items"].clone();
+    item["required"] = json!(["name", "schema"]);
+    item["properties"].as_object_mut().unwrap().remove("path");
+    compile(&item.to_string())
+});
+static ROOT: LazyLock<Validator> = LazyLock::new(|| compile(DATASET));
+static SCHEMA: LazyLock<Validator> =
+    LazyLock::new(|| compile(include_str!("../../schemas/schema/v1.json")));
+static TABLE: LazyLock<Validator> =
+    LazyLock::new(|| compile(include_str!("../../schemas/table/v1.json")));
+static LICENSES: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/licenses.json")).unwrap());
+static ENTITIES: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/entities.json")).unwrap());
+
+fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
+pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &mut Vec<String>) {
+    let schema = match kind {
+        "dataset" => &*ROOT,
+        "manifest" => &*MANIFEST,
+        "resource" => &*RESOURCE,
+        "schema" => &*SCHEMA,
+        "table" => &*TABLE,
+        _ => unreachable!("unknown description kind"),
+    };
+    for err in schema.iter_errors(value) {
+        let path = &err.instance_path;
+        match &err.kind {
+            ValidationErrorKind::AdditionalProperties { unexpected } => {
+                for key in unexpected {
+                    errors.push(format!("{path}/{key}: unknown property"));
+                }
+            }
+            ValidationErrorKind::Required { property } => {
+                errors.push(format!(
+                    "{path}/{}: required property missing",
+                    property.as_str().unwrap_or_default()
+                ));
+            }
+            _ => errors.push(format!("{path}: {err}")),
+        }
+    }
+    if matches!(kind, "manifest" | "resource") {
+        return;
+    }
+    let mut contributors = BTreeMap::new();
+    for (i, person) in items(value, "contributors").iter().enumerate() {
+        if let Some(id) = person["id"].as_str()
+            && let Some(previous) = contributors.insert(id, i)
+        {
+            errors.push(format!("/contributors/{i}/id: duplicate contributor {id} (also /contributors/{previous}/id)"));
+        }
+    }
+    for (i, metric) in items(value, "metrics").iter().enumerate() {
+        if metric.get("agg").is_none() {
+            warnings.push(format!(
+                "/metrics/{i}: metric {} has no agg",
+                metric["name"]
+            ));
+        }
+    }
+}
+
+pub fn notes(value: &Value) -> Vec<String> {
+    items(value, "columns")
+        .iter()
+        .enumerate()
+        .filter_map(|(i, col)| {
+            let name = col["entity"].as_str()?;
+            ENTITIES
+                .get(name)
+                .is_none()
+                .then(|| format!("/columns/{i}/entity: unknown entity {name}"))
+        })
+        .collect()
+}
+
+fn present(value: &Value) -> bool {
+    !value.is_null() && value.as_str() != Some("") && !value.as_array().is_some_and(Vec::is_empty)
+}
+
+fn normalize_fields(value: &mut Value, language: &str) {
+    let Some(record) = value.as_object_mut() else {
+        return;
+    };
+    for key in ["title", "description", "topics", "synonyms"] {
+        if let Some(field) = record.get_mut(key) {
+            if let Some(map) = field.as_object_mut() {
+                map.retain(|_, v| present(v));
+                if map.is_empty() {
+                    record.remove(key);
+                }
+            } else if present(field) {
+                *field = json!({(language):field.take()});
+            } else {
+                record.remove(key);
+            }
+        }
+    }
+}
+
+pub fn normalize(kind: &str, value: &mut Value, language: &str) {
+    normalize_fields(value, language);
+    if kind == "table"
+        && let Some(columns) = value.get_mut("columns").and_then(Value::as_array_mut)
+    {
+        for column in columns {
+            normalize_fields(column, language);
+        }
+    }
+}
+
+/// An id-only record or a partial definition may refer to a more complete one.
+fn subset(entry: &Value, other: &Value) -> bool {
+    entry
+        .as_object()
+        .is_some_and(|fields| fields.iter().all(|(k, v)| other.get(k) == Some(v)))
+}
+
+pub fn resolve_key(
+    key: &str,
+    records: &mut [(&str, &mut Value)],
+    errors: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+) {
+    {
+        let mut definitions: BTreeMap<String, (Value, String)> = BTreeMap::new();
+        for (origin, record) in records.iter() {
+            for (i, entry) in items(record, key).iter().enumerate() {
+                let Some(id) = entry["id"].as_str() else {
+                    continue;
+                };
+                let here = format!("{origin}/{key}/{i}");
+                if let Some((other, there)) = definitions.get(id)
+                    && !subset(other, entry)
+                {
+                    if !subset(entry, other) {
+                        errors.push(format!(
+                            "{here}: conflicting definitions of {id} (also {there})"
+                        ));
+                    }
+                    continue;
+                }
+                definitions.insert(id.to_owned(), (entry.clone(), here));
+            }
+        }
+        for (origin, record) in records.iter_mut() {
+            let Some(list) = record.get_mut(key).and_then(Value::as_array_mut) else {
+                continue;
+            };
+            for (i, entry) in list.iter_mut().enumerate() {
+                let Some(id) = entry.as_str().or_else(|| entry["id"].as_str()) else {
+                    continue;
+                };
+                let mut resolved = if let Some((v, _)) = definitions.get(id) {
+                    v.clone()
+                } else {
+                    if key == "sources" {
+                        errors.push(format!("{origin}/{key}/{i}: undefined source {id}"));
+                    }
+                    json!({"id":id})
+                };
+                if key == "licenses"
+                    && let Some(known) = LICENSES.get(id)
+                {
+                    let mut canonical = known.clone();
+                    canonical["id"] = json!(id);
+                    if !subset(&resolved, &canonical) {
+                        warnings.push(format!(
+                            "{origin}/{key}/{i}: using standard terms for known license {id}"
+                        ));
+                    }
+                    resolved = canonical;
+                }
+                *entry = resolved;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn resolve(
+        records: &mut [(&str, &mut Value)],
+        errors: &mut Vec<String>,
+        warnings: &mut Vec<String>,
+    ) {
+        for key in ["licenses", "sources"] {
+            resolve_key(key, records, errors, warnings);
+        }
+    }
+    fn check(kind: &str, record: &Value) -> Vec<String> {
+        let mut errors = Vec::new();
+        validate(kind, record, &mut errors, &mut Vec::new());
+        errors
+    }
+
+    fn cases(kind: &str, mut record: Value, cases: &[(&str, Value, Value)]) {
+        for (key, good, bad) in cases {
+            record[key] = good.clone();
+            assert_eq!(check(kind, &record), Vec::<String>::new(), "{record}");
+            record[key] = bad.clone();
+            assert!(!check(kind, &record).is_empty(), "{record}");
+            record.as_object_mut().unwrap().remove(*key);
+        }
+    }
+
+    #[test]
+    fn language_tags_and_calendar_dates() {
+        cases(
+            "dataset",
+            json!({"name":"_custom"}),
+            &[
+                ("language", json!("zh-Hant-TW"), json!("en-a-foo-a-bar")),
+                (
+                    "description",
+                    json!({"en-GB":"a"}),
+                    json!({"de-1901-1901":"b"}),
+                ),
+                (
+                    "temporal_coverage",
+                    json!({"start":"2024-02-29"}),
+                    json!({"start":"2023-02-29"}),
+                ),
+                (
+                    "repository",
+                    json!("https://example.com/repo"),
+                    json!("bad url"),
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn dataset_vocabulary() {
+        cases(
+            "dataset",
+            json!({"name":"sample"}),
+            &[
+                (
+                    "$schema",
+                    json!("https://fdl.queria.io/schemas/dataset/v1.json"),
+                    json!("wrong"),
+                ),
+                ("title", json!({"zh-Hant":"資料"}), json!({"en_US":"bad"})),
+                ("description", json!("text"), json!({})),
+                ("language", json!("ja-JP"), json!("en_US")),
+                ("topics", json!({"en":["word"]}), json!({"en":[]})),
+                ("synonyms", json!(["one"]), json!("one")),
+                (
+                    "homepage",
+                    json!("https://example.org/"),
+                    json!({"en":"url"}),
+                ),
+                ("update_frequency", json!("quarterly"), json!("twice")),
+                (
+                    "licenses",
+                    json!(["MIT",{"id":"x"}]),
+                    json!([{"title":"blank"}]),
+                ),
+                (
+                    "sources",
+                    json!([{"id":"a","title":"A"}]),
+                    json!([{"id":""}]),
+                ),
+                ("contributors", json!([{"id":"a"}]), json!([{}])),
+                (
+                    "contributors",
+                    json!([{"id":"a"},{"id":"b"}]),
+                    json!([{"id":"a"},{"id":"a"}]),
+                ),
+                (
+                    "contributors",
+                    json!([{"id":"x","roles":["rightsHolder","owner"]}]),
+                    json!([{"id":"x","roles":["writer"]}]),
+                ),
+                (
+                    "contributors",
+                    json!([{"id":"x","roles":["author"]}]),
+                    json!([{"id":"x","roles":["author","author"]}]),
+                ),
+                (
+                    "spatial_coverage",
+                    json!(["JP", "JP-13", "131016"]),
+                    json!(["JP-1234"]),
+                ),
+                (
+                    "temporal_coverage",
+                    json!({"start":2020,"end":"2023-01-31"}),
+                    json!({"end":"2023-01-32"}),
+                ),
+                (
+                    "temporal_coverage",
+                    json!({"start":"2020-11","end":null}),
+                    json!({"start":"2020-13"}),
+                ),
+                ("documents", json!(["a.md"]), json!([""])),
+                ("image", json!("a.png"), json!("")),
+                (
+                    "fdl:dbt",
+                    json!({"manifest":"target/manifest.json"}),
+                    json!({}),
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn manifest_file_layout() {
+        let mut v = json!({"$schema":crate::package::MANIFEST_PROFILE,"name":"d",
+        "fdl:commit":uuid::Uuid::now_v7().to_string(),"created":"2026-01-01T00:00:00Z",
+        "resources":[{"name":"t","schema":{"fields":[{"name":"id","type":"integer"}]},"fdl:files":[{"path":"t.parquet","rows":1,"bytes":123}]}]});
+        assert!(check("manifest", &v).is_empty());
+        v["resources"][0]["path"] = json!("t.parquet");
+        assert!(!check("manifest", &v).is_empty());
+        v["resources"][0].as_object_mut().unwrap().remove("path");
+        v["resources"][0]["fdl:files"][0]["rows"] = json!(-1);
+        assert!(!check("manifest", &v).is_empty());
+    }
+
+    #[test]
+    fn schema_and_table_vocabulary() {
+        cases(
+            "schema",
+            json!({"schema":"s"}),
+            &[
+                (
+                    "$schema",
+                    json!("https://fdl.queria.io/schemas/schema/v1.json"),
+                    json!("wrong"),
+                ),
+                ("hidden", json!(true), json!(0)),
+                ("description", json!({"fr":"A"}), json!({"fr":false})),
+            ],
+        );
+        cases(
+            "table",
+            json!({"table":"s.t"}),
+            &[
+                (
+                    "$schema",
+                    json!("https://fdl.queria.io/schemas/table/v1.json"),
+                    json!("wrong"),
+                ),
+                ("primary_key", json!(["id", "type"]), json!(["id", "id"])),
+                (
+                    "columns",
+                    json!([{"name":"a","entity":"city"}]),
+                    json!([{"name":"a","entity":""}]),
+                ),
+                (
+                    "columns",
+                    json!([{"name":"date","dimension":"time"}]),
+                    json!([{"name":"date","dimension":"boolean"}]),
+                ),
+                (
+                    "columns",
+                    json!([{"name":"date","granularity":"year"}]),
+                    json!([{"name":"date","granularity":"annual"}]),
+                ),
+                (
+                    "columns",
+                    json!([{"name":"a","description":"x"}]),
+                    json!([{"name":"a","title_reading":"x"}]),
+                ),
+                (
+                    "metrics",
+                    json!([{"name":"n","agg":"count"}]),
+                    json!([{"name":"n","agg":"avg"}]),
+                ),
+                (
+                    "metrics",
+                    json!([{"name":"n","description":"size"}]),
+                    json!([{"name":"n","description":{"en":"size"}}]),
+                ),
+            ],
+        );
+        for bad in [
+            json!({"table":"t"}),
+            json!({"table":"s.t","schema":"s"}),
+            json!({"name":"s.t"}),
+        ] {
+            assert!(!check("table", &bad).is_empty());
+        }
+        for key in [
+            "title_reading",
+            "issued",
+            "distributions",
+            "sql",
+            "depends_on",
+        ] {
+            for (kind, mut record) in [
+                ("dataset", json!({"name":"sample"})),
+                ("schema", json!({"schema":"s"})),
+                ("table", json!({"table":"s.t"})),
+            ] {
+                record[key] = json!("unused");
+                assert!(!check(kind, &record).is_empty(), "{record}");
+            }
+        }
+    }
+
+    #[test]
+    fn preserves_language_maps_and_metric_text() {
+        let mut record = json!({"title":"a","topics":["b"],"synonyms":[],"columns":[{"name":"n","title":{"en":"x"},"description":"d"}],"metrics":[{"name":"m","description":"d"}]});
+        normalize("table", &mut record, "ja");
+        assert_eq!(
+            record,
+            json!({"title":{"ja":"a"},"topics":{"ja":["b"]},"columns":[{"name":"n","title":{"en":"x"},"description":{"ja":"d"}}],"metrics":[{"name":"m","description":"d"}]})
+        );
+    }
+
+    #[test]
+    fn reports_paths_without_printing_the_dataset() {
+        let errors = check(
+            "dataset",
+            &json!({"issued":"2020","resources":[{"name":"sample"}]}),
+        );
+        assert_eq!(errors.len(), 2);
+        assert!(errors.iter().any(|e| e.starts_with("/issued:")));
+        assert!(errors.iter().any(|e| e.starts_with("/name:")));
+        assert!(!errors.join(" ").contains("sample"));
+    }
+
+    #[test]
+    fn diagnostics_keep_warnings_nonfatal() {
+        let record = json!({"table":"s.t","metrics":[{"name":"metric"}],"columns":[{"name":"a","entity":"custom"},{"name":"b","entity":"prefecture"}],"primary_key":["id"]});
+        let (mut errors, mut warnings) = (vec![], vec![]);
+        validate("table", &record, &mut errors, &mut warnings);
+        assert!(errors.is_empty());
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(notes(&record).len(), 1);
+        assert_eq!(
+            check(
+                "dataset",
+                &json!({"name":"s","language":"!","image":"","topics":true})
+            )
+            .len(),
+            3
+        );
+    }
+
+    #[test]
+    fn expands_ids_and_warns_on_known_license_override() {
+        let mut root =
+            json!({"sources":["x"],"licenses":["custom",{"id":"CC0-1.0","title":"mine"}]});
+        let mut table = json!({"sources":[{"id":"x","title":"title"}],"licenses":[{"id":"custom","url":"url"},"other"]});
+        let (mut errors, mut warnings) = (vec![], vec![]);
+        resolve(
+            &mut [("root", &mut root), ("table", &mut table)],
+            &mut errors,
+            &mut warnings,
+        );
+        assert!(errors.is_empty());
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(root["sources"], table["sources"]);
+        assert_eq!(root["licenses"][0], table["licenses"][0]);
+        assert_eq!(table["licenses"][1], json!({"id":"other"}));
+        assert_eq!(root["licenses"][1]["title"], "CC0 1.0 Universal");
+    }
+
+    #[test]
+    fn conflicts_and_unresolved_ids() {
+        let mut root = json!({"sources":["missing",{"id":"x","title":"a"}],"licenses":[{"id":"custom","title":"a"}]});
+        let mut table =
+            json!({"sources":[{"id":"x","title":"b"}],"licenses":[{"id":"custom","title":"b"}]});
+        let mut errors = vec![];
+        resolve(
+            &mut [("root", &mut root), ("table", &mut table)],
+            &mut errors,
+            &mut vec![],
+        );
+        assert_eq!(errors.len(), 3);
+        assert!(errors.iter().any(|e| e.contains("missing")));
+        assert_eq!(
+            errors
+                .iter()
+                .filter(|e| e.contains("root") && e.contains("table"))
+                .count(),
+            2
+        );
+    }
+}
