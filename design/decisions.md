@@ -208,6 +208,13 @@ The description format for tables and columns (the tabledoc v1 vocabulary) becom
 - `fdl check` and `fdl preview` stay, as commands that read and check without committing
 - Rejected: taking only tabledoc's JSON (#27). Descriptions would need a second tool, and could not be matched against the table's columns
 
+### 30. Dataset descriptions in datapackage.json, schemas and tables in `*.fdl.yml` (2026-12-21)
+
+The description of the whole dataset (title, description, licenses, sources, contributors, coverage and so on: what `tabledoc.yml` holds today) is written in the source datapackage.json, next to FDL's settings (`fdl:publish`, `fdl:ducklake`). Schemas and tables are described in `*.fdl.yml` or `*.fdl.md`.
+
+- Reason: what an author writes about the dataset and what they write per table are told apart by the kind of file
+- Open: how values in several languages are written in datapackage.json, and the name of the file that describes a schema
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
