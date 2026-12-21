@@ -181,6 +181,14 @@ commit の目録の resource は `path` を持ちません。データファイ�
 
 JSON の列は、Iceberg の文字列として配り、Data Package の型は `any` にします。geometry の列は、FDL が使う Iceberg のライブラリにまだ geometry 型が無いので、WKB を入れた Iceberg の binary として配ります。ライブラリが対応したら Iceberg v3 の geometry 型に切り替え、該当するデータセットのメジャーバージョンとして出します。
 
+### 27. 説明は tabledoc の JSON で受け取る（2026-12-21、決定7・8・9を置き換える）
+
+表と列の説明は、[tabledoc](https://tabledoc.queria.io/) で書きます。FDL は説明のファイルを読まず、`tabledoc export --json` が書く JSON（`https://tabledoc.queria.io/schemas/description/v1.json` に従うもの）を1つ受け取ります。ファイルを集める処理、重複の検査、言語の扱い、dbt からの読み取りは tabledoc が持ちます。そのため FDL には `*.fdl.yml`・`*.fdl.md`、説明をまとめる処理、`fdl docs`・`fdl check`・`fdl preview` を置きません。
+
+- 採らなかった案: 説明を Data Package のキーで書く。多言語の値、列の意味（`entity`・`dimension`・`granularity`）、集計の定義（`metrics`）、別名、収録範囲を書けず、ほとんどが `fdl:` の拡張になるため
+- 採らなかった案: FDL が tabledoc の YAML を読んで変換する。tabledoc と同じ処理を Rust でもう1つ持つことになるため
+- 未決: 説明の JSON を commit の目録にどう載せるか、`_meta` の表の形、DuckLake のカタログに tabledoc が書く `_tabledoc` の表の扱い
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定

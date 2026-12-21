@@ -181,6 +181,14 @@ A dataset has up to hundreds of files per table, and listing them in both `path`
 
 JSON columns are distributed as Iceberg strings with the Data Package type `any`. Geometry columns are distributed as Iceberg binary holding WKB, because the Iceberg library FDL uses has no geometry type yet. FDL switches them to the Iceberg v3 geometry type once the library supports it, as a major version of each affected dataset.
 
+### 27. Descriptions come in as tabledoc JSON (2026-12-21, replaces #7, #8 and #9)
+
+Tables and columns are described with [tabledoc](https://tabledoc.queria.io/). FDL does not read the description files. It takes one JSON file written by `tabledoc export --json`, which follows `https://tabledoc.queria.io/schemas/description/v1.json`. tabledoc collects the files, checks for duplicates, handles languages and reads from dbt. FDL therefore has no `*.fdl.yml` or `*.fdl.md`, no merging of descriptions, and no `fdl docs`, `fdl check` or `fdl preview`.
+
+- Rejected: writing descriptions with Data Package properties. Values in several languages, column semantics (`entity`, `dimension`, `granularity`), metric definitions (`metrics`), synonyms and coverage cannot be written, so most of it would become `fdl:` extensions
+- Rejected: FDL reading tabledoc's YAML and converting it. That would keep a second implementation of tabledoc's work in Rust
+- Open: how the description JSON is carried in the commit manifest, the layout of the `_meta` tables, and what happens to the `_tabledoc` tables tabledoc writes into a DuckLake catalog
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
