@@ -78,7 +78,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         "SELECT t.table_id, s.schema_name, t.table_name, s.path, s.path_is_relative,
                 t.path, t.path_is_relative
          FROM m.ducklake_table t JOIN m.ducklake_schema s USING (schema_id)
-         WHERE {} AND {} ORDER BY s.schema_name, t.table_name",
+         WHERE {} AND {} AND s.schema_name <> '_tabledoc' ORDER BY s.schema_name, t.table_name",
         live("t"),
         live("s")
     ))?;
