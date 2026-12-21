@@ -237,6 +237,20 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 - 採らなかった案: `dbt_project.yml` があれば設定なしで読む。manifest が無いときに黙って読まないことになるため
 - ほかの道具からの取り込みは必要になってから足す。次の候補は DuckLake の `COMMENT ON` のコメント
 
+### 34. バージョン一覧の書き込み（2026-12-22）
+
+`fdl publish` は一覧を読んだときの ETag を覚え、条件付きで書きます（オブジェクトストレージでは `If-Match`、一覧が無いときは `If-None-Match: *`。ローカルのフォルダではロックファイル）。食い違ったら読み直し、自分の版を足し直して再試行します。書く前に旧版を `history/<時刻>.datapackage.json` に退避します。
+
+- 理由: 同時に走った publish の版が両方残り、誤った publish を旧版から戻せるため
+- 採らなかった案: 食い違ったらエラーで止める。CI で並んだ publish の片方が毎回失敗するため
+
+### 35. 説明の目録への載せ方と `_meta` の作り方（2026-12-22）
+
+- 目録: データセットの説明はトップレベルに、表の説明は resource に、列の説明は `schema.fields` に、言語ごとの対応に正規化して書く。目録は FDL のプロファイルで検証する（決定25）
+- `_meta`: `fdl commit` が DuckDB で Parquet を書き、`_meta.<表>` という普通の resource として目録に載せる。push と Iceberg の生成はほかの表と同じ
+- 語彙: tabledoc v1 から、使われていない `title_reading`・`issued`・`distributions`・`sql`・`depends_on` を外す（dataset-* の 1,283 ファイルで0件）
+- 文書（ガイドと `documents`）は読み込んで検査するが、配る形は未決事項「添付ファイルを resource として書く形」で決める
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定

@@ -237,6 +237,20 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Rejected: reading the manifest without configuration when `dbt_project.yml` exists. A missing manifest would then be skipped silently
 - Other tools are added when needed. The next candidate is DuckLake comments set with `COMMENT ON`
 
+### 34. Writing the version list (2026-12-22)
+
+`fdl publish` remembers the ETag of the version list it read and writes it conditionally (`If-Match` on object storage, `If-None-Match: *` when there is no list yet, a lock file in a local folder). On a mismatch it reads the list again, adds its version again and retries. Before writing, it copies the old list to `history/<time>.datapackage.json`.
+
+- Reason: versions from concurrent publishes are all kept, and a mistaken publish can be undone from the copy
+- Rejected: failing on a mismatch. One of two queued CI publishes would always fail
+
+### 35. Descriptions in the manifest and how `_meta` is built (2026-12-22)
+
+- Manifest: dataset descriptions at the top level, table descriptions on each resource, column descriptions in `schema.fields`, normalized to language maps. The manifest is validated against the FDL profile (#25)
+- `_meta`: `fdl commit` writes Parquet with DuckDB and lists each table as an ordinary resource named `_meta.<table>`. Push and Iceberg generation treat them like any other table
+- Vocabulary: tabledoc v1 minus `title_reading`, `issued`, `distributions`, `sql` and `depends_on`, which no dataset uses (0 of 1,283 files)
+- Documents (guides and `documents`) are read and checked; how they are distributed is left to the open question about attachments as resources
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
