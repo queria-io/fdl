@@ -181,7 +181,7 @@ A dataset has up to hundreds of files per table, and listing them in both `path`
 
 JSON columns are distributed as Iceberg strings with the Data Package type `any`. Geometry columns are distributed as Iceberg binary holding WKB, because the Iceberg library FDL uses has no geometry type yet. FDL switches them to the Iceberg v3 geometry type once the library supports it, as a major version of each affected dataset.
 
-### 27. Descriptions come in as tabledoc JSON (2026-12-21, replaces #7, #8 and #9)
+### 27. Descriptions come in as tabledoc JSON (2026-12-21, replaces #7, #8 and #9; replaced by #29)
 
 Tables and columns are described with [tabledoc](https://tabledoc.queria.io/). FDL does not read the description files. It takes one JSON file written by `tabledoc export --json`, which follows `https://tabledoc.queria.io/schemas/description/v1.json`. tabledoc collects the files, checks for duplicates, handles languages and reads from dbt. FDL therefore has no `*.fdl.yml` or `*.fdl.md`, no merging of descriptions, and no `fdl docs`, `fdl check` or `fdl preview`.
 
@@ -195,6 +195,18 @@ Tables and columns are described with [tabledoc](https://tabledoc.queria.io/). F
 
 - Reason: descriptions have one source, and datasets that do not use DuckLake get the same tables. The shape does not change, so current readers keep working
 - Rejected: FDL distributing the tables tabledoc wrote into DuckLake like any other table. The descriptions would exist only inside DuckLake, out of sight of the manifest and checks
+
+### 29. tabledoc becomes part of FDL (2026-12-21, replaces #27)
+
+The description format for tables and columns (the tabledoc v1 vocabulary) becomes part of the FDL specification, and FDL reads the description files itself. tabledoc is archived after v2 is released.
+
+- File names: one of `<table>.fdl.yml` or `<table>.fdl.md` per table; both is an error. A `.fdl.md` has the keys of a `.fdl.yml` in its front matter, and its body is the table's guide. Existing `*.tabledoc.yml` and `<table>.md` files are converted and rewritten
+- `$schema` moves to an FDL URL
+- Moved into FDL: collecting description files, checking them with the JSON Schemas and the error rules, languages, the license and identifier lists, matching dbt models, and placing documents
+- Not moved: writing into DuckLake (not needed after #28), and Markdown and static site output (left in the open question about `fdl export --site`)
+- Checks include what tabledoc could not do: matching against the table's actual columns (that the columns in `columns` and `primary_key` exist)
+- `fdl check` and `fdl preview` stay, as commands that read and check without committing
+- Rejected: taking only tabledoc's JSON (#27). Descriptions would need a second tool, and could not be matched against the table's columns
 
 ## Open questions
 

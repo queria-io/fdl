@@ -181,7 +181,7 @@ commit の目録の resource は `path` を持ちません。データファイ�
 
 JSON の列は、Iceberg の文字列として配り、Data Package の型は `any` にします。geometry の列は、FDL が使う Iceberg のライブラリにまだ geometry 型が無いので、WKB を入れた Iceberg の binary として配ります。ライブラリが対応したら Iceberg v3 の geometry 型に切り替え、該当するデータセットのメジャーバージョンとして出します。
 
-### 27. 説明は tabledoc の JSON で受け取る（2026-12-21、決定7・8・9を置き換える）
+### 27. 説明は tabledoc の JSON で受け取る（2026-12-21、決定7・8・9を置き換える。決定29で置き換え）
 
 表と列の説明は、[tabledoc](https://tabledoc.queria.io/) で書きます。FDL は説明のファイルを読まず、`tabledoc export --json` が書く JSON（`https://tabledoc.queria.io/schemas/description/v1.json` に従うもの）を1つ受け取ります。ファイルを集める処理、重複の検査、言語の扱い、dbt からの読み取りは tabledoc が持ちます。そのため FDL には `*.fdl.yml`・`*.fdl.md`、説明をまとめる処理、`fdl docs`・`fdl check`・`fdl preview` を置きません。
 
@@ -195,6 +195,18 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 
 - 理由: 説明の出どころが1つになり、DuckLake を使わないデータセットでも同じ表が出るため。表の形を変えないので、今の読み手はそのまま読める
 - 採らなかった案: tabledoc が DuckLake に書いた表を、FDL がほかの表と同じように配る。説明が DuckLake の中にしか無く、目録と検査から見えないため
+
+### 29. tabledoc を FDL に取り込む（2026-12-21、決定27を置き換える）
+
+表と列の説明の形式（tabledoc v1 の語彙）を FDL の仕様に取り込み、FDL が説明のファイルを直接読みます。tabledoc は v2 の公開後にアーカイブします。
+
+- ファイル名: 表ごとに `<表>.fdl.yml` か `<表>.fdl.md` のどちらか1つ。両方あればエラー。`.fdl.md` は frontmatter に `.fdl.yml` と同じキーを書き、本文をその表のガイドにする。今の `*.tabledoc.yml` と `<表>.md` は変換して書き換える
+- `$schema` は FDL の URL に移す
+- FDL に移すもの: 説明ファイルを集める処理、JSON Schema とエラーの規則による検査、言語の扱い、ライセンスと識別子の一覧、dbt のモデルとの対応、文書の配置
+- 移さないもの: DuckLake への書き出し（決定28で不要）、Markdown と静的サイトの書き出し（`fdl export --site` の未決事項に残す）
+- 検査は、tabledoc ではできなかった表の実際の列との照合（`columns` と `primary_key` に書いた列が実在するか）を含める
+- `fdl check` と `fdl preview` は、commit せずに読み込みと検査を実行するコマンドとして残す
+- 採らなかった案: tabledoc の JSON を受け取るだけにする（決定27）。説明の道具が2つに分かれ、表の列と照合できないため
 
 ## 未決事項
 

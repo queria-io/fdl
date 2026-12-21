@@ -35,7 +35,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
 1. 更新: データを `fdl add` か外部の道具（dbt と DuckLake など）で作ります。FDL はデータを作る処理を持ちません（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
-2. `fdl commit`: 手元で内容を確定させます。tabledoc の JSON を受け取り、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18）
+2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18）
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
 
@@ -47,7 +47,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 
 ## ソース
 
-表と列の説明は tabledoc で書きます。`fdl commit` は `tabledoc export --json` が書く JSON を1つ受け取ります。説明のファイルを集めて検査するのは tabledoc の役目です（決定27）。
+表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の意味（`entity`・`dimension`・`granularity`）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
 
 置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に URL は残りません（決定17）。
 
@@ -114,6 +114,8 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | --- | --- |
 | `fdl init` | datapackage.json、README.md、.gitignore を作る |
 | `fdl add` | 単一のファイルを表として取り込む |
+| `fdl check` | commit せずに説明を読んで検査する |
+| `fdl preview` | commit 前の表と説明を表示する |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl push` | commit を置き場所に送る |

@@ -35,7 +35,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
 1. Update: data is produced with `fdl add` or an external tool such as dbt with DuckLake. FDL does not produce data (#3). Large data can be written to the host directly (#16)
-2. `fdl commit`: freezes the content locally. It takes the tabledoc JSON, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18)
+2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18)
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
 
@@ -47,7 +47,7 @@ History is a single line of commits that follow their parents. To fix an older v
 
 ## Sources
 
-Tables and columns are described with tabledoc. `fdl commit` takes the one JSON file `tabledoc export --json` writes; collecting and checking the description files is tabledoc's job (#27).
+Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, column semantics (`entity`, `dimension`, `granularity`), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
 
 Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest contains no URL (#17).
 
@@ -114,6 +114,8 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
 | `fdl add` | Import a single file as a table |
+| `fdl check` | Read and check descriptions without committing |
+| `fdl preview` | Show tables and descriptions before committing |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl push` | Upload a commit to a host |
