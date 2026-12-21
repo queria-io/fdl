@@ -230,6 +230,13 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 - 理由: dbt のプロジェクトではモデルのフォルダとスキーマが一致せず、置き場所から判定するには dbt の設定を解析する必要があるため。ファイルを動かしても対象が変わらない
 - 採らなかった案: ディレクトリ名と `index.fdl.yml` などの名前から判定する。上の dbt の問題があるため
 
+### 33. dbt の説明の取り込み（2026-12-22）
+
+ソースの datapackage.json に `fdl:dbt: {"manifest": "target/manifest.json"}` と書くと、`fdl commit` が dbt の manifest.json からモデルと列の `description`、主キーの制約、セマンティックレイヤーの entity・dimension・metrics を読みます。対象の表はモデルのスキーマと alias で決めます。`*.fdl.yml` と同じ項目が両方にあるとエラーです。設定したのに manifest が無いときもエラーにします。
+
+- 採らなかった案: `dbt_project.yml` があれば設定なしで読む。manifest が無いときに黙って読まないことになるため
+- ほかの道具からの取り込みは必要になってから足す。次の候補は DuckLake の `COMMENT ON` のコメント
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定

@@ -230,6 +230,13 @@ Human-readable strings in the source datapackage.json, such as `title` and `desc
 - Reason: in dbt projects model folders do not match schemas, so finding the subject by location would mean parsing dbt's configuration. Moving a file does not change its subject
 - Rejected: finding the subject from directory names and names such as `index.fdl.yml`, for the dbt problem above
 
+### 33. Importing descriptions from dbt (2026-12-22)
+
+With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.json, `fdl commit` reads model and column `description`, primary key constraints, and semantic layer entities, dimensions and metrics from dbt's manifest.json. Tables are matched by the model's schema and alias. The same property in both the manifest and a `*.fdl.yml` is an error, and so is a configured manifest that is missing.
+
+- Rejected: reading the manifest without configuration when `dbt_project.yml` exists. A missing manifest would then be skipped silently
+- Other tools are added when needed. The next candidate is DuckLake comments set with `COMMENT ON`
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
