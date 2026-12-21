@@ -187,7 +187,14 @@ Tables and columns are described with [tabledoc](https://tabledoc.queria.io/). F
 
 - Rejected: writing descriptions with Data Package properties. Values in several languages, column semantics (`entity`, `dimension`, `granularity`), metric definitions (`metrics`), synonyms and coverage cannot be written, so most of it would become `fdl:` extensions
 - Rejected: FDL reading tabledoc's YAML and converting it. That would keep a second implementation of tabledoc's work in Rust
-- Open: how the description JSON is carried in the commit manifest, the layout of the `_meta` tables, and what happens to the `_tabledoc` tables tabledoc writes into a DuckLake catalog
+- Open: how the description JSON is carried in the commit manifest
+
+### 28. FDL builds `_meta` from the descriptions (2026-12-21)
+
+`fdl commit` builds the `_meta` tables from the descriptions and they are distributed with the data tables. The tables have the same shape as the `_tabledoc` tables tabledoc wrote into DuckLake. Datasets stop writing `_tabledoc` tables into DuckLake, and FDL skips the `_tabledoc` schema when it reads a DuckLake catalog.
+
+- Reason: descriptions have one source, and datasets that do not use DuckLake get the same tables. The shape does not change, so current readers keep working
+- Rejected: FDL distributing the tables tabledoc wrote into DuckLake like any other table. The descriptions would exist only inside DuckLake, out of sight of the manifest and checks
 
 ## Open questions
 

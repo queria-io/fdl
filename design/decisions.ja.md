@@ -187,7 +187,14 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 
 - 採らなかった案: 説明を Data Package のキーで書く。多言語の値、列の意味（`entity`・`dimension`・`granularity`）、集計の定義（`metrics`）、別名、収録範囲を書けず、ほとんどが `fdl:` の拡張になるため
 - 採らなかった案: FDL が tabledoc の YAML を読んで変換する。tabledoc と同じ処理を Rust でもう1つ持つことになるため
-- 未決: 説明の JSON を commit の目録にどう載せるか、`_meta` の表の形、DuckLake のカタログに tabledoc が書く `_tabledoc` の表の扱い
+- 未決: 説明の JSON を commit の目録にどう載せるか
+
+### 28. `_meta` は FDL が説明から作る（2026-12-21）
+
+`fdl commit` が説明から `_meta` の表を作り、データの表と一緒に配ります。表の形は、tabledoc が DuckLake に書いていた `_tabledoc` の表と同じにします。データセットは DuckLake に `_tabledoc` の表を書くのをやめ、FDL は DuckLake のカタログを読むとき `_tabledoc` スキーマを読み飛ばします。
+
+- 理由: 説明の出どころが1つになり、DuckLake を使わないデータセットでも同じ表が出るため。表の形を変えないので、今の読み手はそのまま読める
+- 採らなかった案: tabledoc が DuckLake に書いた表を、FDL がほかの表と同じように配る。説明が DuckLake の中にしか無く、目録と検査から見えないため
 
 ## 未決事項
 
