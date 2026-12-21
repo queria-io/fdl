@@ -213,7 +213,6 @@ The description format for tables and columns (the tabledoc v1 vocabulary) becom
 The description of the whole dataset (title, description, licenses, sources, contributors, coverage and so on: what `tabledoc.yml` holds today) is written in the source datapackage.json, next to FDL's settings (`fdl:publish`, `fdl:ducklake`). Schemas and tables are described in `*.fdl.yml` or `*.fdl.md`.
 
 - Reason: what an author writes about the dataset and what they write per table are told apart by the kind of file
-- Open: the name of the file that describes a schema
 
 ### 31. Values in several languages in datapackage.json (2026-12-21)
 
@@ -221,6 +220,15 @@ Human-readable strings in the source datapackage.json, such as `title` and `desc
 
 - Reason: the same form as table descriptions, read by one piece of code. The manifest is validated against the FDL profile (#25)
 - Rejected: a primary-language string plus an `fdl:` extension for other languages. The same values would be handled in two forms
+
+### 32. A description file names what it describes (2026-12-21)
+
+`*.fdl.yml` and `*.fdl.md` name their subject inside the file: `table: <schema>.<table>` for a table, `schema: <schema>` for a schema. File names and locations are free and are not used to find the subject.
+
+- `fdl commit` matches them against the actual tables and fails on a description of a table or schema that does not exist
+- The same property of the same subject in two files is an error
+- Reason: in dbt projects model folders do not match schemas, so finding the subject by location would mean parsing dbt's configuration. Moving a file does not change its subject
+- Rejected: finding the subject from directory names and names such as `index.fdl.yml`, for the dbt problem above
 
 ## Open questions
 
