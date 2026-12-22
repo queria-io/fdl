@@ -42,7 +42,14 @@ pub async fn publish(
         );
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
-    retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await
+    let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
+    retry_conflicts(|| async {
+        Ok(crate::rest::sync_default(&host.store)
+            .await?
+            .then_some(version.clone()))
+    })
+    .await
+    .context("version listed but catalog update failed; retry publish")
 }
 
 // Only a failed write precondition warrants rebuilding the version list.

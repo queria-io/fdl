@@ -103,6 +103,38 @@ pub fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Millisecond time encoded in a commit. This is also the Iceberg snapshot
+/// ID and sequence number, independent of the order or destination of pushes.
+pub fn commit_ms(id: &str) -> Result<i64> {
+    let uuid = uuid::Uuid::parse_str(id)?;
+    anyhow::ensure!(uuid.get_version_num() == 7, "expected a UUIDv7 commit ID");
+    Ok((uuid.as_u128() >> 80) as i64)
+}
+
+// Separate CLI invocations have no shared UUID generator. Advance the logical
+// clock on a tie or clock rollback, retaining the random bits of a fresh v7.
+fn next_commit(parent: Option<&str>, now: uuid::Uuid) -> Result<String> {
+    if let Some(parent) = parent {
+        let next = commit_ms(parent)? as u64 + 1;
+        anyhow::ensure!(next < 1 << 48, "UUIDv7 timestamp exhausted");
+        if next > (now.as_u128() >> 80) as u64 {
+            let ts = uuid::Timestamp::from_unix(
+                uuid::NoContext,
+                next / 1000,
+                (next % 1000) as u32 * 1_000_000,
+            );
+            return Ok(uuid::Uuid::new_v7(ts).to_string());
+        }
+    }
+    Ok(now.to_string())
+}
+
+pub fn identifier(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
+        && bytes.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
 /// `fdl commit`: freeze the source into an immutable manifest.
 /// Returns the new commit ID, or None when nothing changed since the parent.
 pub fn commit(
@@ -149,7 +181,7 @@ pub fn commit(
         }
         manifest.insert("fdl:parent".into(), json!(parent));
     }
-    let id = uuid::Uuid::now_v7().to_string();
+    let id = next_commit(parent.as_deref(), uuid::Uuid::now_v7())?;
     manifest.insert("fdl:commit".into(), json!(id));
     manifest.insert("created".into(), json!(now_rfc3339()));
     let manifest = Value::Object(manifest);
@@ -270,6 +302,16 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commit_clock_advances_on_ties_and_rollback() {
+        let now = uuid::Uuid::now_v7();
+        let first = next_commit(None, now).unwrap();
+        let second = next_commit(Some(&first), now).unwrap();
+        let third = next_commit(Some(&second), now).unwrap();
+        assert!(commit_ms(&first).unwrap() < commit_ms(&second).unwrap());
+        assert!(commit_ms(&second).unwrap() < commit_ms(&third).unwrap());
+    }
 
     #[test]
     fn civil_dates() {
