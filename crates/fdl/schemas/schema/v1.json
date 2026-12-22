@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "required": [
+    "schema"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "title": {
+      "$ref": "../dataset/v1.json#/$defs/text"
+    },
+    "description": {
+      "$ref": "../dataset/v1.json#/$defs/text"
+    },
+    "topics": {
+      "$ref": "../dataset/v1.json#/$defs/texts"
+    },
+    "synonyms": {
+      "$ref": "../dataset/v1.json#/$defs/texts"
+    },
+    "hidden": {
+      "type": "boolean",
+      "description": "True keeps all tables and views in this schema out of lists and search. Default false."
+    },
+    "documents": {
+      "$ref": "../dataset/v1.json#/$defs/paths",
+      "description": "Paths of the schema's documents, relative to the root. README.md is the schema guide."
+    },
+    "schema": {
+      "type": "string",
+      "minLength": 1
+    },
+    "$schema": {
+      "const": "https://fdl.queria.io/schemas/schema/v1.json"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FDL schema description",
+  "$id": "https://fdl.queria.io/schemas/schema/v1.json"
+}

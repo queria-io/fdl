@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fdl.queria.io/schemas/table/v1.json",
+  "title": "FDL table description",
+  "type": "object",
+  "required": [
+    "table"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "const": "https://fdl.queria.io/schemas/table/v1.json"
+    },
+    "title": {
+      "$ref": "../dataset/v1.json#/$defs/text"
+    },
+    "description": {
+      "$ref": "../dataset/v1.json#/$defs/text"
+    },
+    "topics": {
+      "$ref": "../dataset/v1.json#/$defs/texts"
+    },
+    "synonyms": {
+      "$ref": "../dataset/v1.json#/$defs/texts"
+    },
+    "hidden": {
+      "type": "boolean",
+      "description": "true keeps the table out of lists and search, such as a table only other tables read; default false."
+    },
+    "primary_key": {
+      "$ref": "#/$defs/columnNames"
+    },
+    "licenses": {
+      "$ref": "../dataset/v1.json#/$defs/licenses"
+    },
+    "sources": {
+      "$ref": "../dataset/v1.json#/$defs/sources"
+    },
+    "temporal_coverage": {
+      "$ref": "../dataset/v1.json#/$defs/temporalCoverage"
+    },
+    "spatial_coverage": {
+      "$ref": "../dataset/v1.json#/$defs/spatialCoverage"
+    },
+    "documents": {
+      "$ref": "../dataset/v1.json#/$defs/paths",
+      "description": "Document paths relative to the dataset root."
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/column"
+      }
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/metric"
+      }
+    },
+    "annotations": {
+      "$ref": "../dataset/v1.json#/$defs/annotations"
+    },
+    "table": {
+      "type": "string",
+      "pattern": "^[^.]+\\.[^.]+$"
+    }
+  },
+  "$defs": {
+    "columnNames": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "entity": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The column is an identifier: its values come from this code system, such as legal_entity or city, so it joins with other columns of the same name."
+    },
+    "dimension": {
+      "enum": [
+        "categorical",
+        "time"
+      ],
+      "description": "A column to filter and group by. categorical: a column whose values name a group to filter or group rows by (an indicator, an industry, an age group, a sex, a company name, a place name); a code that joins other tables gets entity instead; not a column of true/false; a column of years is time. time: a column of dates or periods."
+    },
+    "granularity": {
+      "enum": [
+        "nanosecond",
+        "microsecond",
+        "millisecond",
+        "second",
+        "minute",
+        "hour",
+        "day",
+        "week",
+        "month",
+        "quarter",
+        "year"
+      ],
+      "description": "How fine a time dimension is. The values are dbt's time granularities."
+    },
+    "agg": {
+      "enum": [
+        "sum",
+        "max",
+        "min",
+        "count",
+        "count_distinct",
+        "sum_boolean",
+        "average",
+        "median",
+        "percentile"
+      ],
+      "description": "How a metric aggregates. The values are dbt's aggregation types."
+    },
+    "column": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "$ref": "../dataset/v1.json#/$defs/text"
+        },
+        "description": {
+          "$ref": "../dataset/v1.json#/$defs/text"
+        },
+        "topics": {
+          "$ref": "../dataset/v1.json#/$defs/texts"
+        },
+        "synonyms": {
+          "$ref": "../dataset/v1.json#/$defs/texts"
+        },
+        "asset": {
+          "type": "boolean",
+          "description": "The value is the path of a file that belongs to the row."
+        },
+        "entity": {
+          "$ref": "#/$defs/entity"
+        },
+        "dimension": {
+          "$ref": "#/$defs/dimension"
+        },
+        "granularity": {
+          "$ref": "#/$defs/granularity"
+        },
+        "annotations": {
+          "$ref": "../dataset/v1.json#/$defs/annotations"
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "agg": {
+          "$ref": "#/$defs/agg"
+        },
+        "expr": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+[package]
+name = "fdl"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Distribute datasets from static file hosts as Apache Iceberg tables"
+
+[[bin]]
+name = "fdl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+duckdb = { version = "=1.20001.0", features = ["bundled"] }
+iceberg = "=0.11.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+hex = "0.4"
+roaring = "0.11"
+crc32fast = "1"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+uuid = { version = "1", features = ["v5", "v7"] }
+semver = "1"
+chrono = "0.4"
+tempfile = "3"
+opendal = { version = "0.58", default-features = false, features = ["services-s3", "reqwest-rustls-tls"] }
+
+serde_yaml = "0.9"
+regex = "1"
+language-tags = "0.3"
+jsonschema = { version = "0.33", default-features = false }
+
+[dev-dependencies]
+futures = "0.3"

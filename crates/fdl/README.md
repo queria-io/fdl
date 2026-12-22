@@ -1,0 +1,187 @@
+# fdl (v2)
+
+A Rust implementation of FDL v2. It distributes a dataset from any place that serves static files, and standard Apache Iceberg readers can query it over HTTP.
+
+This crate is not released yet. The Python CLI at the repository root is the current FDL.
+
+## Commands
+
+| Command | Role |
+| --- | --- |
+| `fdl init` | Create datapackage.json, README.md and .gitignore |
+| `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
+| `fdl check` | Validate descriptions and table references |
+| `fdl preview` | Show titles, column counts, described columns and guides |
+| `fdl commit` | Freeze the dataset into an immutable commit |
+| `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
+| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
+
+## Try it
+
+```sh
+cargo build
+fdl=target/debug/fdl
+$fdl -C shop init
+$fdl -C shop add sales.csv
+```
+
+Add a host to `shop/datapackage.json`. `url` is where the files will be served and `store` is where FDL writes them:
+
+```json
+"fdl:publish": { "local": { "url": "http://localhost:8000/", "store": "../site" } }
+```
+
+```sh
+$fdl -C shop commit
+$fdl -C shop push
+$fdl -C shop publish
+npx http-server site -p 8000 --cors
+```
+
+The version list is at `http://localhost:8000/datapackage.json`. Each table can be read with DuckDB:
+
+```sql
+INSTALL iceberg; LOAD iceberg;
+SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/sales/metadata/v1.metadata.json');
+```
+
+## Publication hosts
+
+Set `fdl:publish` in the source `datapackage.json`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
+
+```json
+"fdl:publish": {
+  "local": { "url": "http://localhost:8000/", "store": "../site" },
+  "remote": {
+    "url": "https://data.example.org/samples/shop/",
+    "store": "s3://example-bucket/samples/shop/"
+  }
+}
+```
+
+The reader URL must serve the same files and support HTTP GET and Range requests. It is embedded in the Iceberg metadata. Give each dataset its own prefix. Use `--to` to select a host. With no selection, FDL uses the only host or the one named `default`.
+
+### S3-compatible storage
+
+Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
+
+```sh
+fdl -C shop push --to remote
+fdl -C shop publish --to remote
+```
+
+Both commands accept a commit ID after the host selection. The store needs read, list and write access, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+
+### Integrity and concurrent publishing
+
+Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata and finally the commit manifest. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
+
+Before replacing the root `datapackage.json`, FDL saves its exact bytes as `history/<UTC timestamp>.datapackage.json`. Numbers present in the current list or any saved list are reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+
+A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
+
+## Describe a dataset
+
+Add these properties to the root `datapackage.json`, keeping the resources created by `fdl add`:
+
+```json
+{
+  "$schema": "https://fdl.queria.io/schemas/dataset/v1.json",
+  "language": "en",
+  "title": { "en": "Shop", "ja": "店舗" },
+  "description": "Orders and sales"
+}
+```
+
+A plain title or description uses the dataset language (`und` if omitted). Use BCP 47 language tags for translations. The [dataset schema](schemas/dataset/v1.json) also covers sources, contributors, licenses and coverage.
+
+Each description file identifies one schema or table. For example, put this in `docs/overview.fdl.yml`:
+
+```yaml
+$schema: https://fdl.queria.io/schemas/schema/v1.json
+schema: main
+title: Store records
+```
+
+For a table imported as `sales` with an `amount` column, create `docs/sales.fdl.md`:
+
+```markdown
+---
+$schema: https://fdl.queria.io/schemas/table/v1.json
+table: main.sales
+title: Sales
+columns:
+  - name: amount
+    description: Total price including tax
+---
+Each row represents one sale.
+```
+
+The Markdown body is the guide. For a description without a guide, use just the YAML in a `*.fdl.yml` file. FDL searches recursively, skipping hidden directories, `target`, `dbt_packages`, `node_modules` and `tables`. Moving a file does not change its subject.
+
+Tables without descriptions are visible by default. To hide them from listings, add `"fdl:undescribed": "hidden"` to the root `datapackage.json`. Omit the setting to keep them visible. Any other value is an error. This setting affects `_meta.tables.hidden` and stays out of the commit manifest. Hidden tables remain queryable.
+
+An explicit table or schema `hidden` value overrides this default. A hidden schema hides every table in it, even one with `hidden: false`. In a schema with `hidden: false`, only tables marked `hidden: true` are hidden.
+
+To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to the source package. Generate the manifest before checking. FDL matches models by schema and alias and imports model and column descriptions, primary keys, semantic properties, simple metrics and supported `config.meta` properties. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
+
+```sh
+fdl -C shop check
+fdl -C shop preview
+fdl -C shop commit
+```
+
+Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
+
+The commit includes translations in the manifest and queryable `_meta` tables. Push writes their Iceberg metadata alongside the data tables. For example:
+
+```sql
+SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/_meta.descriptions/metadata/v1.metadata.json');
+```
+
+FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet, so `_meta.files` is empty.
+
+## DuckLake catalogs
+
+A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at the catalog database and say where DuckLake's data path is on the host:
+
+```json
+"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
+```
+
+`fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. Commit manifests list data files only in `fdl:files`; resources have no `path`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
+
+JSON columns are distributed as strings and geometry columns as WKB binary, because the Iceberg library has no geometry type yet. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+
+## Run the MinIO integration test
+
+Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckDB needs the `httpfs` and `iceberg` extensions installed or available for download. Supply a local MinIO image whose entrypoint runs `minio`:
+
+```sh
+FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
+```
+
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, an Iceberg query, concurrent publishing and rejection of a stale ETag.
+
+Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
+
+To build the image locally with Go 1.24.8 or later and Docker:
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  cd "$work"
+  export GOOS=linux GOARCH=$(docker version --format '{{.Server.Arch}}') CGO_ENABLED=0
+  go mod download github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
+  mkdir -p image/usr/bin image/root image/tmp image/data
+  (cd "$(go env GOMODCACHE)/github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c" &&
+    go build -ldflags="-s -w" -o "$work/image/usr/bin/minio" .)
+  tar -C image -cf - . | docker import --change 'ENTRYPOINT ["/usr/bin/minio"]' --change 'ENV HOME=/root' - fdl-minio:local
+  rm -rf "$work"
+)
+```
+
+## Not implemented yet
+
+Data profiles, `diff` and the registry ping.

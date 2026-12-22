@@ -1,0 +1,88 @@
+{
+  "prefecture": {
+    "title": "Prefecture of Japan",
+    "url": "https://www.soumu.go.jp/denshijiti/code.html",
+    "forms": [
+      { "digits": 2, "title": "Prefecture code (JIS X 0401), 01 to 47" },
+      { "digits": 5, "starts_with": 2, "title": "Standard area code of the prefecture: the prefecture code and 000" },
+      { "digits": 6, "starts_with": 2, "title": "Local government code of the prefecture: the prefecture code, 000 and a check digit" }
+    ]
+  },
+  "city": {
+    "title": "Municipality of Japan (city, town, village or ward)",
+    "url": "https://www.soumu.go.jp/denshijiti/code.html",
+    "forms": [
+      { "digits": 5, "title": "Standard area code: the prefecture code and three digits" },
+      { "digits": 6, "starts_with": 5, "title": "Local government code: the standard area code and a check digit" }
+    ]
+  },
+  "town": {
+    "title": "Town or district (machiaza) of Japan's address base registry",
+    "url": "https://www.digital.go.jp/policies/base_registry_address",
+    "forms": [{ "digits": 7, "title": "Machiaza ID, unique within a municipality: it identifies a town together with the 6-digit local government code" }]
+  },
+  "small_area": {
+    "title": "Small area of Japan's population census",
+    "url": "https://www.e-stat.go.jp/gis",
+    "forms": [
+      { "digits": 9, "starts_with": 5, "title": "Town or district: the 5-digit standard area code of the municipality and four digits" },
+      { "digits": 11, "starts_with": 9, "title": "Part of a town or district: the 9-digit code and two digits" }
+    ]
+  },
+  "mesh": {
+    "title": "Standard grid square of Japan (JIS X 0410)",
+    "url": "https://www.stat.go.jp/data/mesh/",
+    "forms": [
+      { "digits": 4, "title": "First-level grid square, about 80 km" },
+      { "digits": 6, "starts_with": 4, "title": "Second-level grid square, about 10 km" },
+      { "digits": 8, "starts_with": 6, "title": "Third-level grid square, about 1 km" },
+      { "digits": 9, "starts_with": 8, "title": "Half grid square, about 500 m" },
+      { "digits": 10, "starts_with": 9, "title": "Quarter grid square, about 250 m" }
+    ]
+  },
+  "postal_code": {
+    "title": "Postal code of Japan",
+    "url": "https://www.post.japanpost.jp/zipcode/",
+    "forms": [{ "digits": 7, "title": "Postal code without the hyphen" }]
+  },
+  "legal_entity": {
+    "title": "Legal entity of Japan, by its corporate number",
+    "url": "https://www.houjin-bangou.nta.go.jp/",
+    "forms": [{ "digits": 13, "title": "Corporate number" }]
+  },
+  "au.state": {
+    "title": "State or territory of Australia (ABS Australian Statistical Geography Standard)",
+    "url": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+    "forms": [{ "digits": 1, "title": "State or territory code: 1 New South Wales to 8 Australian Capital Territory, 9 Other Territories" }]
+  },
+  "au.sa4": {
+    "title": "Statistical Area Level 4 of Australia (ASGS)",
+    "url": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+    "forms": [{ "digits": 3, "title": "SA4 code: the state code and two digits" }]
+  },
+  "au.sa3": {
+    "title": "Statistical Area Level 3 of Australia (ASGS)",
+    "url": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+    "forms": [{ "digits": 5, "title": "SA3 code: the SA4 code and two digits" }]
+  },
+  "au.sa2": {
+    "title": "Statistical Area Level 2 of Australia (ASGS)",
+    "url": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+    "forms": [{ "digits": 9, "title": "SA2 code: the SA3 code and four digits" }]
+  },
+  "au.sa1": {
+    "title": "Statistical Area Level 1 of Australia (ASGS), the smallest area of most census tables",
+    "url": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+    "forms": [{ "digits": 11, "title": "SA1 code: the SA2 code and two digits" }]
+  },
+  "au.mb": {
+    "title": "Mesh Block of Australia (ASGS), the smallest area of the ABS",
+    "url": "https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026",
+    "forms": [{ "digits": 11, "title": "Mesh Block code: the state code and ten digits" }]
+  },
+  "au.postal_code": {
+    "title": "Postcode of Australia",
+    "url": "https://auspost.com.au/",
+    "forms": [{ "digits": 4, "title": "Postcode" }]
+  }
+}
