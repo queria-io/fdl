@@ -25,10 +25,10 @@ $fdl -C shop init
 $fdl -C shop add sales.csv
 ```
 
-Add a host to `shop/datapackage.json`. `url` is where the files will be served and `dir` is where FDL writes them:
+Add a host to `shop/datapackage.json`. `url` is where the files will be served and `store` is where FDL writes them:
 
 ```json
-"fdl:publish": { "local": { "url": "http://localhost:8000/", "dir": "../site" } }
+"fdl:publish": { "local": { "url": "http://localhost:8000/", "store": "../site" } }
 ```
 
 ```sh
@@ -44,6 +44,41 @@ The version list is at `http://localhost:8000/datapackage.json`. Each table can 
 INSTALL iceberg; LOAD iceberg;
 SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/sales/metadata/v1.metadata.json');
 ```
+
+## Publication hosts
+
+Set `fdl:publish` in the source `datapackage.json`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
+
+```json
+"fdl:publish": {
+  "local": { "url": "http://localhost:8000/", "store": "../site" },
+  "remote": {
+    "url": "https://data.example.org/samples/shop/",
+    "store": "s3://example-bucket/samples/shop/"
+  }
+}
+```
+
+The reader URL must serve the same files and support HTTP GET and Range requests. It is embedded in the Iceberg metadata. Give each dataset its own prefix. Use `--to` to select a host. With no selection, FDL uses the only host or the one named `default`.
+
+### S3-compatible storage
+
+Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
+
+```sh
+fdl -C shop push --to remote
+fdl -C shop publish --to remote
+```
+
+Both commands accept a commit ID after the host selection. The store needs read, list and write access, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+
+### Integrity and concurrent publishing
+
+Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata and finally the commit manifest. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
+
+Before replacing the root `datapackage.json`, FDL saves its exact bytes as `history/<UTC timestamp>.datapackage.json`. Numbers present in the current list or any saved list are reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+
+A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
 ## Describe a dataset
 
@@ -118,6 +153,35 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 JSON columns are distributed as strings and geometry columns as WKB binary, because the Iceberg library has no geometry type yet. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
 
+## Run the MinIO integration test
+
+Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckDB needs the `httpfs` and `iceberg` extensions installed or available for download. Supply a local MinIO image whose entrypoint runs `minio`:
+
+```sh
+FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
+```
+
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, an Iceberg query, concurrent publishing and rejection of a stale ETag.
+
+Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
+
+To build the image locally with Go 1.24.8 or later and Docker:
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  cd "$work"
+  export GOOS=linux GOARCH=$(docker version --format '{{.Server.Arch}}') CGO_ENABLED=0
+  go mod download github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c
+  mkdir -p image/usr/bin image/root image/tmp image/data
+  (cd "$(go env GOMODCACHE)/github.com/minio/minio@v0.0.0-20260212201848-7aac2a2c5b7c" &&
+    go build -ldflags="-s -w" -o "$work/image/usr/bin/minio" .)
+  tar -C image -cf - . | docker import --change 'ENTRYPOINT ["/usr/bin/minio"]' --change 'ENV HOME=/root' - fdl-minio:local
+  rm -rf "$work"
+)
+```
+
 ## Not implemented yet
 
-Data profiles, `diff`, object storage hosts and the registry ping.
+Data profiles, `diff` and the registry ping.

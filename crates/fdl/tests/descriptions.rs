@@ -47,7 +47,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     doc["language"] = json!("en");
     doc["fdl:undescribed"] = json!("hidden");
     doc["title"] = json!({"en":"Shop","ja":"店舗"});
-    doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"dir":site}});
+    doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"store":site}});
     doc["fdl:dbt"] = json!({"manifest":"target/manifest.json"});
     fs::write(&source, serde_json::to_vec(&doc)?)?;
     fs::create_dir_all(root.join("target"))?;
