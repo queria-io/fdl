@@ -1,0 +1,397 @@
+//! Relative object keys shared by push and publish. Only a local store needs
+//! a lock: object stores compare the version list's ETag on the server.
+use anyhow::{Context, Result, bail, ensure};
+use opendal::{ErrorKind, Operator, services::S3};
+use sha2::{Digest, Sha256};
+use std::{
+    env, fs,
+    io::{ErrorKind as IoKind, Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+pub enum Store {
+    Local(PathBuf),
+    S3(Operator),
+}
+
+pub struct Object {
+    pub bytes: Vec<u8>,
+    pub etag: Option<String>,
+}
+
+pub struct Lock(PathBuf);
+impl Drop for Lock {
+    fn drop(&mut self) {
+        if let Err(e) = fs::remove_file(&self.0) {
+            eprintln!("warning: cannot release {}: {e}", self.0.display());
+        }
+    }
+}
+
+pub fn check_key(key: &str) -> Result<()> {
+    ensure!(
+        !key.contains(['\\', '\0'])
+            && !key.contains("://")
+            && !key.split('/').any(|p| matches!(p, "" | "." | "..")),
+        "invalid relative object key {key:?}"
+    );
+    Ok(())
+}
+
+fn s3_location(value: &str) -> Result<(&str, &str)> {
+    let (bucket, root) = value.split_once('/').unwrap_or((value, ""));
+    ensure!(
+        !bucket.is_empty()
+            && bucket
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+            && !matches!(bucket, "." | ".."),
+        "expected s3://<bucket>/<prefix>/"
+    );
+    ensure!(
+        !root.contains(['?', '#']),
+        "S3 store must not include a query or fragment"
+    );
+    if !root.is_empty() {
+        check_key(root.strip_suffix('/').unwrap_or(root))?;
+    }
+    Ok((bucket, root))
+}
+
+fn environment(name: &str) -> Result<String> {
+    env::var(name)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .with_context(|| format!("set {name} for an S3 store"))
+}
+
+fn conditional(result: opendal::Result<opendal::Metadata>, key: &str) -> Result<bool> {
+    match result {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::ConditionNotMatch => Ok(false),
+        Err(e) => Err(e).with_context(|| {
+            format!(
+                "conditional PUT failed for {key}; store must support If-Match and If-None-Match"
+            )
+        }),
+    }
+}
+
+fn atomic(
+    path: &Path,
+    replace: bool,
+    write: impl FnOnce(&mut fs::File) -> Result<()>,
+) -> Result<bool> {
+    let parent = path.parent().context("missing store directory")?;
+    fs::create_dir_all(parent)?;
+    let mut builder = tempfile::Builder::new();
+    // Match ordinary file creation permissions (subject to the user's umask)
+    // so a separate static server can read the published files.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut tmp = builder.tempfile_in(parent)?;
+    write(tmp.as_file_mut())?;
+    if replace {
+        tmp.persist(path)?;
+        return Ok(true);
+    }
+    match tmp.persist_noclobber(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.error.kind() == IoKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
+impl Store {
+    pub fn open(root: &Path, value: &str) -> Result<Self> {
+        let Some(s3) = value.strip_prefix("s3://") else {
+            ensure!(
+                !value.is_empty() && !value.contains("://"),
+                "store must be a local folder or s3://<bucket>/<prefix>/"
+            );
+            return Ok(Self::Local(root.join(value)));
+        };
+        let (bucket, prefix) = s3_location(s3)?;
+        opendal::install_default();
+        let mut builder = S3::default()
+            .bucket(bucket)
+            .root(prefix)
+            .disable_config_load()
+            .disable_ec2_metadata()
+            .region(&environment("AWS_REGION")?)
+            .access_key_id(&environment("AWS_ACCESS_KEY_ID")?)
+            .secret_access_key(&environment("AWS_SECRET_ACCESS_KEY")?);
+        if let Ok(endpoint) = env::var("AWS_ENDPOINT_URL") {
+            builder = builder.endpoint(&endpoint);
+        }
+        if let Ok(token) = env::var("AWS_SESSION_TOKEN") {
+            builder = builder.session_token(&token);
+        }
+        Ok(Self::S3(Operator::new(builder)?))
+    }
+
+    pub async fn lock(&self) -> Result<Option<Lock>> {
+        let Self::Local(root) = self else {
+            return Ok(None);
+        };
+        fs::create_dir_all(root)?;
+        let path = root.join(".fdl-publish.lock");
+        for _ in 0..100 {
+            match fs::File::create_new(&path) {
+                Ok(_) => return Ok(Some(Lock(path))),
+                Err(e) if e.kind() == IoKind::AlreadyExists => {
+                    tokio::time::sleep(Duration::from_millis(50)).await
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        bail!("timed out waiting for {}", path.display())
+    }
+
+    pub async fn read(&self, key: &str) -> Result<Option<Object>> {
+        check_key(key)?;
+        match self {
+            Self::Local(root) => match fs::read(root.join(key)) {
+                Ok(bytes) => Ok(Some(Object { bytes, etag: None })),
+                Err(e) if e.kind() == IoKind::NotFound => Ok(None),
+                Err(e) => Err(e.into()),
+            },
+            Self::S3(op) => {
+                // A concurrent replacement between HEAD and GET must never pair
+                // old bytes with a new token (or the other way around).
+                for _ in 0..=5 {
+                    let meta = match op.stat(key).await {
+                        Ok(m) => m,
+                        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                        Err(e) => return Err(e.into()),
+                    };
+                    let etag = meta
+                        .etag()
+                        .filter(|v| !v.is_empty())
+                        .context("store returned no ETag for conditional read")?;
+                    match op.read_with(key).if_match(etag).await {
+                        Ok(data) => {
+                            return Ok(Some(Object {
+                                bytes: data.to_vec(),
+                                etag: Some(etag.into()),
+                            }));
+                        }
+                        Err(e) if e.kind() == ErrorKind::ConditionNotMatch => continue,
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+                bail!("object changed repeatedly while reading {key}")
+            }
+        }
+    }
+
+    pub async fn history(&self) -> Result<Vec<String>> {
+        let keys: Vec<_> = match self {
+            Self::Local(root) => match fs::read_dir(root.join("history")) {
+                Ok(entries) => entries
+                    .map(|e| Ok(format!("history/{}", e?.file_name().to_string_lossy())))
+                    .collect::<Result<_>>()?,
+                Err(e) if e.kind() == IoKind::NotFound => vec![],
+                Err(e) => return Err(e.into()),
+            },
+            Self::S3(op) => op
+                .list("history/")
+                .await?
+                .into_iter()
+                .map(|e| e.path().to_string())
+                .collect(),
+        };
+        Ok(keys
+            .into_iter()
+            .filter(|k| k.ends_with(".datapackage.json"))
+            .collect())
+    }
+
+    pub async fn create(&self, key: &str, bytes: Vec<u8>) -> Result<bool> {
+        check_key(key)?;
+        match self {
+            Self::Local(root) => atomic(&root.join(key), false, |f| Ok(f.write_all(&bytes)?)),
+            Self::S3(op) => conditional(op.write_with(key, bytes).if_not_exists(true).await, key),
+        }
+    }
+
+    pub async fn replace(&self, key: &str, bytes: Vec<u8>, etag: Option<&str>) -> Result<bool> {
+        check_key(key)?;
+        match self {
+            Self::Local(root) => atomic(&root.join(key), true, |f| Ok(f.write_all(&bytes)?)),
+            Self::S3(op) => conditional(
+                op.write_with(key, bytes)
+                    .if_match(etag.context("cannot replace without ETag")?)
+                    .await,
+                key,
+            ),
+        }
+    }
+
+    /// None means absent. For DuckLake files a HEAD alone is sufficient.
+    pub async fn matches(&self, key: &str, hash: Option<&str>, bytes: u64) -> Result<Option<bool>> {
+        check_key(key)?;
+        match self {
+            Self::Local(root) => {
+                let path = root.join(key);
+                if !path.try_exists()? {
+                    return Ok(None);
+                }
+                Ok(Some(match hash {
+                    Some(h) => format!("sha256:{}", crate::package::sha256_file(&path)?) == h,
+                    None => fs::metadata(path)?.len() == bytes,
+                }))
+            }
+            Self::S3(op) => {
+                let stat = match op.stat(key).await {
+                    Ok(m) => m,
+                    Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                    Err(e) => return Err(e.into()),
+                };
+                let Some(expected) = hash else {
+                    return Ok(Some(stat.content_length() == bytes));
+                };
+                let mut sha = Sha256::new();
+                let reader = op
+                    .reader_with(key)
+                    .if_match(stat.etag().context("missing data ETag")?)
+                    .await?;
+                let mut start = 0;
+                while start < stat.content_length() {
+                    let end = stat.content_length().min(start + CHUNK as u64);
+                    let data = reader.read(start..end).await?;
+                    ensure!(
+                        data.len() as u64 == end - start,
+                        "incomplete range for {key}"
+                    );
+                    sha.update(data.to_bytes());
+                    start = end;
+                }
+                Ok(Some(format!("sha256:{:x}", sha.finalize()) == expected))
+            }
+        }
+    }
+
+    pub async fn upload(&self, key: &str, path: &Path) -> Result<bool> {
+        check_key(key)?;
+        match self {
+            Self::Local(root) => atomic(&root.join(key), false, |out| {
+                std::io::copy(&mut fs::File::open(path)?, out)?;
+                Ok(())
+            }),
+            Self::S3(op) => {
+                let mut file = fs::File::open(path)?;
+                let len = file.metadata()?.len();
+                if len <= CHUNK as u64 {
+                    return self.create(key, fs::read(path)?).await;
+                }
+                let chunk = CHUNK.max(len.div_ceil(10_000) as usize);
+                let mut writer = op.writer_with(key).chunk(chunk).if_not_exists(true).await?;
+                let result = async {
+                    let mut remaining = len;
+                    while remaining > 0 {
+                        let mut buf = vec![0; remaining.min(chunk as u64) as usize];
+                        file.read_exact(&mut buf)?;
+                        remaining -= buf.len() as u64;
+                        writer.write(buf).await?;
+                    }
+                    conditional(writer.close().await, key)
+                }
+                .await;
+                if !matches!(result, Ok(true)) {
+                    let _ = writer.abort().await;
+                }
+                result
+            }
+        }
+    }
+}
+
+const CHUNK: usize = 16 * 1024 * 1024;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stores_and_keys() {
+        let base = Path::new("project");
+        assert!(
+            matches!(Store::open(base,"site").unwrap(),Store::Local(p) if p==base.join("site"))
+        );
+        assert!(
+            matches!(Store::open(base,"/site").unwrap(),Store::Local(p) if p==Path::new("/site"))
+        );
+        assert_eq!(s3_location("bucket/a/b/").unwrap(), ("bucket", "a/b/"));
+        assert_eq!(s3_location("bucket").unwrap(), ("bucket", ""));
+        for invalid in [
+            "/prefix",
+            "user@bucket/key",
+            "bucket/../x",
+            "bucket/a?x",
+            "bucket/a//b",
+        ] {
+            assert!(s3_location(invalid).is_err());
+        }
+        for invalid in [
+            "",
+            "/absolute",
+            "../outside",
+            "a/../b",
+            "https://example.org/path",
+        ] {
+            assert!(check_key(invalid).is_err());
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn unsupported_conditions_fail_closed() -> Result<()> {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("http://{}", listener.local_addr()?);
+        let server = std::thread::spawn(move || -> Result<()> {
+            for header in ["if-none-match: *", "if-match: \"old\""] {
+                let (mut stream, _) = listener.accept()?;
+                stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+                let mut request = BufReader::new(&stream);
+                let mut headers = String::new();
+                while !headers.ends_with("\r\n\r\n") {
+                    ensure!(request.read_line(&mut headers)? != 0);
+                }
+                ensure!(headers.starts_with("PUT /test-bucket/test/"));
+                ensure!(headers.to_ascii_lowercase().lines().any(|s| s == header));
+                let mut body = [0; 2];
+                request.read_exact(&mut body)?;
+                stream.write_all(b"HTTP/1.1 501 Not Implemented\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
+            }
+            Ok(())
+        });
+        opendal::install_default();
+        let store = Store::S3(Operator::new(
+            S3::default()
+                .bucket("test-bucket")
+                .root("test/")
+                .endpoint(&endpoint)
+                .disable_config_load()
+                .disable_ec2_metadata()
+                .region("us-east-1")
+                .access_key_id("fixture")
+                .secret_access_key("fixture"),
+        )?);
+        let first = store.create("list", b"{}".to_vec()).await.unwrap_err();
+        let second = store
+            .replace("list", b"{}".to_vec(), Some("\"old\""))
+            .await
+            .unwrap_err();
+        server.join().unwrap()?;
+        for e in [first, second] {
+            ensure!(e.to_string().contains("conditional PUT"), "{e:#}");
+        }
+        Ok(())
+    }
+}

@@ -3,6 +3,7 @@ mod ducklake;
 mod package;
 mod publish;
 mod push;
+mod store;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -59,14 +60,15 @@ enum Command {
     },
 }
 
-fn main() {
-    if let Err(e) = run(Cli::parse()) {
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    if let Err(e) = run(Cli::parse()).await {
         eprintln!("error: {e:#}");
         std::process::exit(1);
     }
 }
 
-fn run(cli: Cli) -> Result<()> {
+async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Init { name } => {
             package::init(&cli.dir, name.as_deref())?;
@@ -88,7 +90,7 @@ fn run(cli: Cli) -> Result<()> {
             let project = Project::open(&cli.dir)?;
             let host = push::host(&project, to.as_deref())?;
             let id = resolve(&project, commit)?;
-            push::push(&project, &host, &id)?;
+            push::push(&project, &host, &id).await?;
             println!("pushed {id} to {}", host.url);
         }
         Command::Publish {
@@ -107,7 +109,7 @@ fn run(cli: Cli) -> Result<()> {
             } else {
                 None
             };
-            let version = publish::publish(&host, &id, level)?;
+            let version = publish::publish(&project, &host, &id, level).await?;
             println!("published {id} as {version}");
         }
     }
