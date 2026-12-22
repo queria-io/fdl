@@ -15,6 +15,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 duckdb = { version = "=1.20001.0", features = ["bundled"] }
 iceberg = "=0.11.0"
+apache-avro = "0.21"
+parquet = { version = "58", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"

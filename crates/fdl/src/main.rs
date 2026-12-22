@@ -1,6 +1,7 @@
 mod add;
 mod descriptions;
 mod ducklake;
+mod geometry;
 mod package;
 mod publish;
 mod push;
