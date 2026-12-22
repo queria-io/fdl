@@ -279,6 +279,14 @@ A host in `fdl:publish` has `url`, used by readers, and `store`, where FDL write
 
 - Reason: a commit pushed with different content is never published as if it were the local one
 
+### 40. Datasets moved from v1 stay at the same prefix (2026-12-22)
+
+A dataset distributed with v1 is moved to v2 by adding the v2 files under the same prefix. The file names do not overlap (v1 uses `fdl.json`, `HEAD`, `refs/` and `versions/`; v2 uses `datapackage.json`, `<ID>.datapackage.json`, `catalog/` and `history/`). Tables from DuckLake point at the Parquet files v1 already placed under `tables/`.
+
+- v1 cleanup, which deletes data files no v1 version reaches, does not know v2 manifests. It is stopped for datasets with a v2 manifest until v1 is retired
+- Reason: no data is copied, and v1 readers keep working during the move
+- Rejected: a separate prefix for v2. All data would be copied, doubling storage and transfer
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
