@@ -287,9 +287,23 @@ A dataset distributed with v1 is moved to v2 by adding the v2 files under the sa
 - Reason: no data is copied, and v1 readers keep working during the move
 - Rejected: a separate prefix for v2. All data would be copied, doubling storage and transfer
 
+### 41. Readers use a dataset name and version, and Iceberg tables keep their identity (2026-12-22)
+
+Readers name a dataset and a version. They never build paths such as `catalog/<ID>/<table>/metadata/v1.metadata.json` or `tables/`.
+
+- A lock file fixes the dataset, the resolved version, the commit ID and the manifest hash. Catalog URLs in it are a cache: when they fail, FDL resolves the same commit again from the dataset root. If the commit is gone, it is an error; FDL never switches to another version
+- On hosts that can serve it (object storage such as R2 and S3), push writes a static Iceberg REST catalog per commit at `rest/<ID>/v1/…`: `config`, `namespaces`, `namespaces/<schema>`, `namespaces/<schema>/tables` and `namespaces/<schema>/tables/<table>`. `config` lists only these read endpoints. Namespaces have one level, the schema. Folders and GitHub Pages cannot hold a file and a folder with the same name (`namespaces` and `namespaces/…`), so there FDL readers resolve tables instead
+- No catalog that is overwritten to follow the latest version. Readers follow new versions by resolving again (`fdl update`)
+- Each table keeps one Iceberg table UUID across commits, derived from the dataset and the table name. Each commit adds a snapshot whose ID and sequence number increase with commits. Metadata holds only the current snapshot; choosing an earlier version stays with FDL
+- Schema, table and column names match `[a-z_][a-z0-9_]*`, so they can be used unquoted in common engines. `fdl check` reports other names as errors
+- Data stays at `https://` URLs. Readers that can read them (DuckDB, including DuckDB-Wasm with `ACCESS_DELEGATION_MODE 'none'`) are the supported readers. Engines that read only cloud storage are reached by adding a host on that storage
+- Reason: v1 readers broke when a dataset moved its files, because they knew the layout. A table UUID that changes per commit makes engines treat each version as a new table, so they cannot follow updates, and changing it after readers connect breaks them
+- Verified: DuckDB 2.0.1 read all 423 tables of e_stat through a static catalog with row counts matching v1; on R2, catalogs of two versions returned each version's rows; DuckDB-Wasm 2.0.1 read through the catalog on R2 without changing its CORS rules
+- Rejected: a vendor-specific DuckDB file of views as the output of `fdl install`. It serves only DuckDB
+
 ## Open questions
 
-- Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
+- The registry that maps a dataset name to its current root URL, and the format of the lock file
 - How attachments are described as resources, and the content of profiles in `_meta`
 - Inlined data and partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
