@@ -1,0 +1,49 @@
+# Convert tabledoc descriptions to FDL v2
+
+Run this once per dataset, starting with a clean checkout or a disposable copy.
+The argument is the directory containing `tabledoc.yml`. Nested datasets are
+independent. Expand symlinked dbt model directories in the copy first so the
+conversion cannot delete descriptions shared with other projects.
+
+```sh
+uv run tools/convert_tabledoc.py /path/to/dataset
+git -C /path/to/dataset status --short
+```
+
+The script prints a source-to-destination table and removes the old descriptions
+and guides after writing their replacements. It does not stage or commit files.
+Running it again after conversion leaves the files unchanged.
+
+- Dataset fields move to `datapackage.json`. Existing resources and FDL settings
+  stay in place. Conflicting description fields stop conversion. The script uses
+  the HTTPS URL of the Git origin if no repository is specified.
+- Each schema in `schemas` gets a `schemas/<name>.fdl.yml` file. Table files
+  stay beside their sources. A table with a Markdown guide gets a single
+  `.fdl.md` file with YAML front matter. The script updates relative inline
+  Markdown links to moved files. Review other references before committing.
+- A root table belongs to `main`. A table one directory down takes its schema
+  from that directory. For dbt models, provide a current `target/manifest.json`
+  to use dbt's resolved schema and alias. Without it, the script warns and
+  infers names from model paths, project settings and literal model configs.
+  Check those names, especially with custom macros or dynamic configuration.
+- A dbt project gets `fdl:dbt` and, if YAML descriptions are under a model
+  path, a matching `.dbtignore` rule. A literal or default assignment of
+  `hidden` to `FDL_UNDESCRIBED` in `scripts/build.sh` sets `fdl:undescribed`.
+  The converter never executes the script or runs dbt.
+
+The converter reports every occurrence of `title_reading`, `issued`,
+`distributions`, `sql` and `depends_on` and exits with status 1 before
+writing. Review the list. To discard those fields explicitly, run
+
+```sh
+uv run tools/convert_tabledoc.py --drop-removed /path/to/dataset
+```
+
+Run `fdl -C /path/to/dataset check` with the project's actual tables and,
+for dbt, its manifest to verify the converted descriptions.
+
+## Tests
+
+```sh
+uv run --no-project --with pyyaml python -m unittest discover -s tools
+```
