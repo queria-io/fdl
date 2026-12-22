@@ -1,6 +1,7 @@
 //! `fdl push`: copy a commit to a host and write Iceberg metadata with the host's URL.
 
 use crate::package::{self, Project, SOURCE};
+use crate::store::{Store, check_key};
 use anyhow::{Context, Result, bail};
 use iceberg::io::FileIO;
 use iceberg::puffin::{
@@ -12,16 +13,16 @@ use iceberg::spec::{
     SortOrder, Summary, TableMetadataBuilder, Type,
 };
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// Where a host is served from (`url`) and where FDL writes its files (`dir`).
+/// Where a host is served from (`url`) and where FDL writes its files (`store`).
 pub struct Host {
     pub name: String,
     pub url: String,
-    pub dir: PathBuf,
+    pub store: Store,
 }
 
 /// Read a host from `fdl:publish` in the source datapackage.json.
@@ -47,6 +48,9 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
                 .context("several hosts are configured: name one")?,
         ),
     };
+    if config.get("dir").is_some() {
+        bail!("host {name:?}: rename `dir` to `store` in fdl:publish");
+    }
     let url = config
         .get("url")
         .and_then(Value::as_str)
@@ -54,10 +58,10 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file://")) {
         bail!("host url must start with https://, http:// or file://");
     }
-    let dir = config
-        .get("dir")
+    let store = config
+        .get("store")
         .and_then(Value::as_str)
-        .context("host needs a \"dir\" to write to")?;
+        .context("host needs a `store` to write to")?;
     let url = if url.ends_with('/') {
         url.to_string()
     } else {
@@ -66,87 +70,86 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     Ok(Host {
         name: name.to_string(),
         url,
-        dir: project.root.join(dir),
+        store: Store::open(&project.root, store)?,
     })
 }
 
-pub fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
-    let manifest_path = project.commit_dir(id).join(SOURCE);
-    let manifest =
-        package::read_object(&manifest_path).with_context(|| format!("commit {id} not found"))?;
-    let resources = package::resources(&manifest)?;
-    let target = host.dir.join(manifest_name(id));
-    // A pushed commit is immutable: never regenerate what readers may be reading.
-    if target.exists() {
-        if package::sha256_file(&target)? != package::sha256_file(&manifest_path)? {
+pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
+    uuid::Uuid::parse_str(id).context("invalid commit ID")?;
+    let bytes = fs::read(project.commit_dir(id).join(SOURCE))
+        .with_context(|| format!("commit {id} not found"))?;
+    let target = manifest_name(id);
+    let verify = |remote: &[u8]| -> Result<()> {
+        if Sha256::digest(remote) != Sha256::digest(&bytes) {
             bail!(
                 "commit {id} on host {} differs from the local commit",
                 host.name
             );
         }
-        return Ok(());
+        Ok(())
+    };
+    if let Some(object) = host.store.read(&target).await? {
+        return verify(&object.bytes);
     }
-
-    // 1. Data files. Files already on the host are kept; they must match.
+    let manifest = serde_json::from_slice(&bytes)?;
+    let resources = package::resources(&manifest)?;
     for resource in &resources {
         for file in files(resource)? {
-            place(project, host, &file)?;
+            place(project, host, &file).await?;
         }
     }
-
-    // 2. Iceberg metadata, generated for this host.
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
     for resource in &resources {
-        runtime.block_on(write_table(project, host, id, resource))?;
+        write_table(project, host, id, resource).await?;
     }
-
-    // 3. The manifest, last: readers enter through it.
-    fs::create_dir_all(target.parent().unwrap())?;
-    let tmp = target.with_extension("json.tmp");
-    fs::copy(&manifest_path, &tmp)?;
-    fs::rename(&tmp, &target)?;
+    // Only the final conditional PUT makes the commit discoverable.
+    if !host.store.create(&target, bytes.clone()).await? {
+        let winner = host
+            .store
+            .read(&target)
+            .await?
+            .context("manifest missing after concurrent push")?;
+        verify(&winner.bytes)?;
+    }
     Ok(())
 }
 
-/// Make sure a data file is on the host, copying it from the dataset when it is not.
-/// Files that DuckLake wrote have no hash; their size is checked instead.
-fn place(project: &Project, host: &Host, file: &Map<String, Value>) -> Result<()> {
+/// Reuse existing objects only if they agree with the frozen file entry.
+async fn place(project: &Project, host: &Host, file: &Map<String, Value>) -> Result<()> {
     let path = file
         .get("path")
         .and_then(Value::as_str)
         .context("file entry without path")?;
-    let bytes = file.get("bytes").and_then(Value::as_u64);
+    let bytes = file
+        .get("bytes")
+        .and_then(Value::as_u64)
+        .context("file entry without bytes")?;
     let hash = file.get("hash").and_then(Value::as_str);
-    let matches = |p: &Path| -> Result<bool> {
-        Ok(match hash {
-            Some(h) => format!("sha256:{}", package::sha256_file(p)?) == h,
-            None => Some(fs::metadata(p)?.len()) == bytes,
-        })
-    };
-    let target = host.dir.join(path);
-    if target.exists() {
-        if !matches(&target)? {
-            bail!(
-                "{path} already exists on host {} with different content",
-                host.name
-            );
+    let mut existing = host.store.matches(path, hash, bytes).await?;
+    if existing.is_none() {
+        let local = project.root.join(path);
+        if !local.try_exists()? {
+            bail!("{path} is neither on host {} nor in the dataset", host.name);
         }
+        let valid = match hash {
+            Some(h) => format!("sha256:{}", package::sha256_file(&local)?) == h,
+            None => fs::metadata(&local)?.len() == bytes,
+        };
+        if !valid {
+            bail!("{path} in the dataset differs from the commit");
+        }
+        if host.store.upload(path, &local).await? {
+            return Ok(());
+        }
+        // Another writer created the key after our initial existence check.
+        existing = host.store.matches(path, hash, bytes).await?;
+    }
+    if existing == Some(true) {
         return Ok(());
     }
-    let local = project.root.join(path);
-    if !local.exists() {
-        bail!("{path} is neither on host {} nor in the dataset", host.name);
-    }
-    if !matches(&local)? {
-        bail!("{path} in the dataset differs from the commit");
-    }
-    fs::create_dir_all(target.parent().unwrap())?;
-    let tmp = target.with_extension("tmp");
-    fs::copy(&local, &tmp).with_context(|| format!("cannot copy {path}"))?;
-    fs::rename(&tmp, &target)?;
-    Ok(())
+    bail!(
+        "{path} already exists on host {} with different content",
+        host.name
+    )
 }
 
 fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
@@ -185,9 +188,13 @@ async fn write_table(
         .and_then(Value::as_str)
         .context("resource without name")?;
     let table = format!("{}{name}", catalog_dir(id));
-    let local = |rel: &str| host.dir.join(&table).join(rel).display().to_string();
+    check_key(&table)?;
+    // Iceberg's filesystem writer stages one table at a time. Only public
+    // URLs enter the manifests, regardless of the destination backend.
+    let staging = tempfile::tempdir()?;
+    let local = |rel: &str| staging.path().join(rel).display().to_string();
     let public = |rel: &str| format!("{}{table}/{rel}", host.url);
-    fs::create_dir_all(host.dir.join(&table).join("metadata"))?;
+    fs::create_dir_all(local("metadata"))?;
 
     let schema = schema(resource)?;
     let spec = PartitionSpec::unpartition_spec();
@@ -257,7 +264,7 @@ async fn write_table(
     let mut deleted_rows = 0u64;
     if !deletes.is_empty() {
         let puffin = "data/deletes.puffin";
-        fs::create_dir_all(host.dir.join(&table).join("data"))?;
+        fs::create_dir_all(local("data"))?;
         let output = io.new_output(local(puffin))?;
         let mut writer = PuffinWriter::new(
             &output,
@@ -280,10 +287,13 @@ async fn write_table(
                 .get("rows")
                 .and_then(Value::as_u64)
                 .context("delete entry without rows")?;
-            let file = [host.dir.join(path), project.root.join(path)]
-                .into_iter()
-                .find(|p| p.exists())
-                .with_context(|| format!("{path} is neither on the host nor in the dataset"))?;
+            let file = if let Some(obj) = host.store.read(path).await? {
+                let temp = staging.path().join("positions.parquet");
+                fs::write(&temp, obj.bytes)?;
+                temp
+            } else {
+                project.root.join(path)
+            };
             let positions = crate::ducklake::positions(&file)?;
             if positions.len() as u64 != rows {
                 bail!(
@@ -400,10 +410,46 @@ async fn write_table(
     .set_branch_snapshot(snapshot, "main")?
     .build()?
     .metadata;
-    let path = Path::new(&local("metadata/v1.metadata.json")).to_path_buf();
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec(&metadata)?)?;
-    fs::rename(&tmp, &path)?;
+    // Dependencies first. Concurrent pushes of this commit may have already
+    // installed a complete object. Never overwrite it beneath a reader.
+    for rel in [
+        "metadata/data.avro",
+        "data/deletes.puffin",
+        "metadata/deletes.avro",
+        "metadata/snap-1.avro",
+    ] {
+        let file = staging.path().join(rel);
+        if file.try_exists()? {
+            let key = format!("{table}/{rel}");
+            if !host.store.upload(&key, &file).await?
+                && host
+                    .store
+                    .matches(&key, None, file.metadata()?.len())
+                    .await?
+                    != Some(true)
+            {
+                bail!("missing or conflicting Iceberg object after concurrent push: {key}");
+            }
+        }
+    }
+    let key = format!("{table}/metadata/v1.metadata.json");
+    if !host
+        .store
+        .create(&key, serde_json::to_vec(&metadata)?)
+        .await?
+    {
+        let existing = host
+            .store
+            .read(&key)
+            .await?
+            .context("missing Iceberg metadata after concurrent push")?;
+        let current: Value = serde_json::from_slice(&existing.bytes)?;
+        if current["location"] != metadata.location()
+            || current["table-uuid"] != table_uuid.to_string()
+        {
+            bail!("conflicting Iceberg metadata for {table}");
+        }
+    }
     Ok(())
 }
 
@@ -538,5 +584,22 @@ mod tests {
         assert_eq!(crc, crc32fast::hash(body));
         let bitmap = roaring::RoaringTreemap::deserialize_from(&body[4..]).unwrap();
         assert_eq!(bitmap.iter().collect::<Vec<_>>(), positions);
+    }
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+    #[test]
+    fn rejects_legacy_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = Project {
+            root: tmp.path().to_owned(),
+        };
+        let data =
+            serde_json::json!({"fdl:publish":{"local":{"url":"https://example.org","dir":"site"}}});
+        project.write_source(data.as_object().unwrap()).unwrap();
+        let error = host(&project, None).err().unwrap().to_string();
+        assert!(error.contains("dir") && error.contains("store"));
     }
 }
