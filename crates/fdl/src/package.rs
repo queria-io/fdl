@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 pub const SOURCE: &str = "datapackage.json";
 pub const STATE_DIR: &str = ".fdl";
-const PROFILE: &str = "https://datapackage.org/profiles/2.0/datapackage.json";
+const PROFILE: &str = "https://fdl.queria.io/schemas/dataset/v1.json";
 /// Commit manifests follow Data Package 2.0 but list data files only in
 /// `fdl:files`, so they name FDL's own profile.
 pub const MANIFEST_PROFILE: &str = "https://fdl.queria.io/profiles/2/datapackage.json";
@@ -109,13 +109,7 @@ pub fn commit(
     project: &Project,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
 ) -> Result<Option<String>> {
-    let mut manifest = project.source()?;
-    // Hosts are configuration, not content: a commit carries no URL.
-    manifest.remove("fdl:publish");
-    // A DuckLake catalog is local input: its tables become the resources.
-    if let Some(ducklake) = manifest.remove("fdl:ducklake") {
-        crate::ducklake::merge(&project.root, &ducklake, &mut manifest)?;
-    }
+    let mut manifest = crate::descriptions::read(project)?.manifest(&project.root)?;
     let resources = manifest
         .get_mut("resources")
         .and_then(Value::as_array_mut)
@@ -158,9 +152,11 @@ pub fn commit(
     let id = uuid::Uuid::now_v7().to_string();
     manifest.insert("fdl:commit".into(), json!(id));
     manifest.insert("created".into(), json!(now_rfc3339()));
+    let manifest = Value::Object(manifest);
+    crate::descriptions::check_manifest(&manifest)?;
     let dir = project.commit_dir(&id);
     fs::create_dir_all(&dir)?;
-    write_json(&dir.join(SOURCE), &Value::Object(manifest))?;
+    write_json(&dir.join(SOURCE), &manifest)?;
     fs::write(project.root.join(STATE_DIR).join("HEAD"), format!("{id}\n"))?;
     Ok(Some(id))
 }

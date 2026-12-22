@@ -1,4 +1,5 @@
 mod add;
+mod descriptions;
 mod ducklake;
 mod package;
 mod publish;
@@ -36,6 +37,10 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
+    /// Check table and column descriptions without committing.
+    Check,
+    /// List tables and their descriptions before committing.
+    Preview,
     /// Freeze the dataset into an immutable commit.
     Commit,
     /// Upload a commit to a host and write its Iceberg metadata.
@@ -78,6 +83,15 @@ async fn run(cli: Cli) -> Result<()> {
             let project = Project::open(&cli.dir)?;
             let name = add::add(&project, &file, name.as_deref())?;
             println!("added table {name}");
+        }
+        Command::Check | Command::Preview => {
+            let project = Project::open(&cli.dir)?;
+            let checked = descriptions::read(&project)?;
+            if matches!(cli.command, Command::Preview) {
+                checked.preview();
+            } else {
+                println!("descriptions checked");
+            }
         }
         Command::Commit => {
             let project = Project::open(&cli.dir)?;

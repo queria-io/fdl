@@ -1,0 +1,854 @@
+//! Collect and validate the same inputs for check, preview and commit.
+mod dbt;
+mod documents;
+mod meta;
+mod rules;
+
+use crate::package::{Project, SOURCE};
+use anyhow::{Context, Result, bail};
+use documents::Documents;
+use serde_json::{Map, Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+type Object = Map<String, Value>;
+type Records = BTreeMap<String, Value>;
+
+#[derive(Default)]
+struct Report {
+    errors: Vec<String>,
+    warnings: Vec<String>,
+}
+impl Report {
+    fn validate(&mut self, kind: &str, record: &Value, origin: &str) {
+        let mut errors = vec![];
+        let mut warnings = vec![];
+        rules::validate(kind, record, &mut errors, &mut warnings);
+        self.errors
+            .extend(errors.into_iter().map(|s| format!("{origin}{s}")));
+        self.warnings
+            .extend(warnings.into_iter().map(|s| format!("{origin}{s}")));
+    }
+    fn finish(self) -> Result<()> {
+        for w in self.warnings {
+            eprintln!("warning: {w}");
+        }
+        if !self.errors.is_empty() {
+            bail!("{}", self.errors.join("\n"))
+        }
+        Ok(())
+    }
+}
+
+pub struct Checked {
+    dataset: Value,
+    schemas: Records,
+    tables: Records,
+    guides: BTreeSet<String>,
+}
+
+fn qualified(name: &str) -> String {
+    if name.contains('.') {
+        name.into()
+    } else {
+        format!("main.{name}")
+    }
+}
+
+fn array(v: &Value) -> &[Value] {
+    v.as_array().map_or(&[], Vec::as_slice)
+}
+
+impl Checked {
+    pub fn preview(&self) {
+        println!("table\ttitle\tcolumns\tdescribed\tguide");
+        let language = self.dataset["language"].as_str().unwrap_or("und");
+        for resource in array(&self.dataset["resources"]) {
+            let name = qualified(resource["name"].as_str().unwrap());
+            let table = &self.tables[&name];
+            let title = table["title"]
+                .get(language)
+                .or_else(|| table["title"].as_object()?.values().next())
+                .and_then(Value::as_str)
+                .unwrap_or("-");
+            let n = array(&resource["schema"]["fields"]).len();
+            let described = array(&table["columns"])
+                .iter()
+                .filter(|c| c.get("description").is_some())
+                .count();
+            let guide = if self.guides.contains(&name) {
+                "yes"
+            } else {
+                "no"
+            };
+            println!("{name}\t{title}\t{n}\t{described}\t{guide}");
+        }
+    }
+
+    pub fn manifest(self, root: &Path) -> Result<Object> {
+        let mut dataset = self.dataset;
+        let mut tables = self.tables;
+        for name in self.guides {
+            if let Some(record) = tables.get_mut(&name) {
+                record["guide"] = json!(true);
+            }
+        }
+        let generated = meta::write(root, &dataset, &self.schemas, &tables)?;
+        dataset.as_object_mut().unwrap().remove("fdl:undescribed");
+        let resources = dataset["resources"]
+            .as_array_mut()
+            .context("missing resources")?;
+        for r in resources.iter_mut() {
+            let name = qualified(r["name"].as_str().unwrap());
+            let mut description = tables[&name].as_object().unwrap().clone();
+            description.remove("table");
+            description.remove("guide");
+            r.as_object_mut().unwrap().remove("columns");
+            if let Some(columns) = description.remove("columns") {
+                let fields = r["schema"]["fields"]
+                    .as_array_mut()
+                    .context("missing fields")?;
+                for col in array(&columns) {
+                    if let Some(field) = fields.iter_mut().find(|f| f["name"] == col["name"]) {
+                        field
+                            .as_object_mut()
+                            .unwrap()
+                            .extend(col.as_object().unwrap().clone());
+                    }
+                }
+            }
+            r.as_object_mut().unwrap().extend(description);
+        }
+        resources.extend(generated);
+        Ok(dataset.as_object().unwrap().clone())
+    }
+}
+
+fn walk(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+    for entry in fs::read_dir(root.join(dir))? {
+        let entry = entry?;
+        let path = dir.join(entry.file_name());
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let kind = entry.file_type()?;
+        if kind.is_dir()
+            && !name.starts_with('.')
+            && !matches!(
+                name.as_ref(),
+                "target" | "dbt_packages" | "node_modules" | "tables"
+            )
+        {
+            walk(root, &path, files)?;
+        } else if kind.is_file() && (name.ends_with(".fdl.yml") || name.ends_with(".fdl.md")) {
+            files.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn parse(text: &str, markdown: bool) -> Result<(Value, Option<&str>)> {
+    let (yaml, guide) = if markdown {
+        let rest = text
+            .strip_prefix("---\n")
+            .context("line 1: expected YAML front matter")?;
+        let end = rest
+            .split_inclusive('\n')
+            .scan(0, |offset, line| {
+                let start = *offset;
+                *offset += line.len();
+                Some((start, line))
+            })
+            .find(|(_, line)| line.trim_end() == "---")
+            .context("line 1: unterminated YAML front matter")?;
+        let body = &rest[end.0 + end.1.len()..];
+        (
+            &text[..4 + end.0],
+            (!body.trim().is_empty()).then_some(body),
+        )
+    } else {
+        (text, None)
+    };
+    let parsed: serde_yaml::Value = serde_yaml::from_str(yaml)?;
+    Ok((serde_json::to_value(parsed)?, guide))
+}
+
+#[derive(Default)]
+struct Sources {
+    schemas: Records,
+    tables: Records,
+    spelling: BTreeMap<String, String>,
+    origins: BTreeMap<(String, String), String>,
+    documents: Documents,
+    report: Report,
+}
+
+impl Sources {
+    fn insert(&mut self, mut value: Value, origin: &str, dbt: bool, guide: Option<&str>) {
+        let (kind, target) = match (value.get("table"), value.get("schema")) {
+            (Some(t), None) => ("table", t.as_str()),
+            (None, Some(s)) => ("schema", s.as_str()),
+            _ => {
+                self.report
+                    .errors
+                    .push(format!("{origin}: specify exactly one of table or schema"));
+                return;
+            }
+        };
+        let Some(raw) = target.map(str::to_owned) else {
+            self.report
+                .errors
+                .push(format!("{origin}/{kind}: expected a string"));
+            return;
+        };
+        let name = self
+            .spelling
+            .get(&raw.to_lowercase())
+            .cloned()
+            .unwrap_or(raw);
+        if kind == "table" {
+            if let Some(cols) = value.get_mut("columns").and_then(Value::as_array_mut) {
+                for col in cols {
+                    if let Some(c) = col["name"].as_str()
+                        && let Some(actual) =
+                            self.spelling.get(&format!("{name}.{c}").to_lowercase())
+                    {
+                        col["name"] = json!(actual);
+                    }
+                }
+            }
+            if let Some(keys) = value.get_mut("primary_key").and_then(Value::as_array_mut) {
+                for key in keys {
+                    if let Some(c) = key.as_str()
+                        && let Some(actual) =
+                            self.spelling.get(&format!("{name}.{c}").to_lowercase())
+                    {
+                        *key = json!(actual);
+                    }
+                }
+            }
+        }
+        let mut validation = value.clone();
+        if dbt {
+            for key in ["materialized", "source_path"] {
+                validation.as_object_mut().unwrap().remove(key);
+            }
+        }
+        self.report.validate(kind, &validation, origin);
+        if let Some(text) = guide {
+            self.documents.guide(
+                &name,
+                Path::new(origin),
+                Some(text),
+                origin,
+                &mut self.report,
+            );
+        }
+        self.documents.list(&name, &value, origin, &mut self.report);
+        let records = if kind == "table" {
+            &mut self.tables
+        } else {
+            &mut self.schemas
+        };
+        let record = records
+            .entry(name.clone())
+            .or_insert_with(|| json!({(kind):name}));
+
+        for (i, col) in array(&value["columns"]).iter().enumerate() {
+            if let Some(column) = col["name"].as_str() {
+                self.origins
+                    .entry((name.clone(), format!("column/{column}")))
+                    .or_insert_with(|| format!("{origin}/columns/{i}/name"));
+            }
+        }
+        let mut insert =
+            |obj: &mut Value, key: &str, field: &Value, path: String, location: String| {
+                let first = self
+                    .origins
+                    .entry((name.clone(), path))
+                    .or_insert_with(|| location.clone());
+                if obj.get(key).is_some() {
+                    self.report
+                        .errors
+                        .push(format!("{location}: duplicate {name}.{key} (also {first})"));
+                } else {
+                    obj[key] = field.clone();
+                }
+            };
+        let fields = value.as_object_mut().unwrap();
+        fields.remove("$schema");
+        fields.remove(kind);
+        if let Some(columns) = fields.remove("columns") {
+            let list = record
+                .as_object_mut()
+                .unwrap()
+                .entry("columns")
+                .or_insert_with(|| json!([]))
+                .as_array_mut()
+                .unwrap();
+            for (i, col) in array(&columns).iter().enumerate() {
+                let Some(column) = col["name"].as_str() else {
+                    continue;
+                };
+                let idx = list
+                    .iter()
+                    .position(|c| c["name"] == column)
+                    .unwrap_or_else(|| {
+                        list.push(json!({"name":column}));
+                        list.len() - 1
+                    });
+                for (k, v) in col.as_object().unwrap() {
+                    if k != "name" {
+                        insert(
+                            &mut list[idx],
+                            k,
+                            v,
+                            format!("columns/{column}/{k}"),
+                            format!("{origin}/columns/{i}/{k}"),
+                        );
+                    }
+                }
+            }
+        }
+        for (k, v) in fields.iter() {
+            insert(record, k, v, k.clone(), format!("{origin}/{k}"));
+        }
+        self.origins
+            .entry((name.clone(), kind.to_owned()))
+            .or_insert_with(|| format!("{origin}/{kind}"));
+    }
+
+    fn files(&mut self, root: &Path) -> Result<()> {
+        let mut paths = vec![];
+        walk(root, Path::new(""), &mut paths)?;
+        paths.sort();
+        if let Err(e) = dbt::check_ignore(root, &paths) {
+            self.report.errors.push(format!("dbt_project.yml: {e:#}"));
+        }
+        for path in paths {
+            let origin = path.display().to_string();
+            let text = match fs::read_to_string(root.join(&path)) {
+                Ok(s) => s.replace("\r\n", "\n"),
+                Err(e) => {
+                    self.report.errors.push(format!("{origin}: {e}"));
+                    continue;
+                }
+            };
+            match parse(&text, origin.ends_with(".md")) {
+                Ok((v, guide)) => {
+                    // Preserve line numbers when checking links in Markdown bodies.
+                    let body = guide.map(|g| {
+                        format!(
+                            "{}{}",
+                            "\n".repeat(text[..text.len() - g.len()].matches('\n').count()),
+                            g
+                        )
+                    });
+                    self.insert(v, &origin, false, body.as_deref());
+                }
+                Err(e) => self.report.errors.push(format!("{origin}: {e:#}")),
+            }
+        }
+        Ok(())
+    }
+
+    fn dbt(&mut self, root: &Path, config: &Value) {
+        let Some(path) = config["manifest"].as_str() else {
+            return;
+        };
+        let result = (|| -> Result<Value> {
+            let full = root.join(path).canonicalize()?;
+            if !full.starts_with(root) {
+                bail!("manifest outside project")
+            }
+            Ok(serde_json::from_slice(&fs::read(full)?)?)
+        })();
+        match result {
+            Ok(manifest) => {
+                let mut errors = vec![];
+                let mut warnings = vec![];
+                for (where_, v) in dbt::extract(&manifest, &mut errors, &mut warnings) {
+                    self.insert(v, &format!("{path}#{where_}"), true, None);
+                }
+                self.report
+                    .errors
+                    .extend(errors.into_iter().map(|e| format!("{path}: {e}")));
+                self.report
+                    .warnings
+                    .extend(warnings.into_iter().map(|e| format!("{path}: {e}")));
+            }
+            Err(e) => self
+                .report
+                .errors
+                .push(format!("{SOURCE}/fdl:dbt/manifest: {path}: {e:#}")),
+        }
+    }
+}
+
+/// Extract only author-supplied descriptions, before a catalog can replace the
+/// source fields with actual column names and types.
+fn inline(source: &Value, sources: &mut Sources) {
+    for (i, r) in array(&source["resources"]).iter().enumerate() {
+        let label = format!("{SOURCE}/resources/{i}");
+        let Some(name) = r["name"].as_str() else {
+            sources
+                .report
+                .errors
+                .push(format!("{label}/name: missing resource name"));
+            continue;
+        };
+        let mut desc = json!({"table":qualified(name)});
+        for (k, v) in r.as_object().unwrap() {
+            if !matches!(
+                k.as_str(),
+                "name"
+                    | "schema"
+                    | "path"
+                    | "type"
+                    | "format"
+                    | "mediatype"
+                    | "encoding"
+                    | "bytes"
+                    | "hash"
+                    | "dialect"
+                    | "profile"
+                    | "data"
+            ) && !k.starts_with("fdl:")
+            {
+                desc[k] = v.clone();
+            }
+        }
+        let mut columns = vec![];
+        for f in array(&r["schema"]["fields"]) {
+            let Some(obj) = f.as_object() else { continue };
+            let mut col = json!({"name":f["name"]});
+            for (k, v) in obj {
+                if !matches!(
+                    k.as_str(),
+                    "name"
+                        | "type"
+                        | "format"
+                        | "constraints"
+                        | "bareNumber"
+                        | "decimalChar"
+                        | "groupChar"
+                        | "missingValues"
+                        | "trueValues"
+                        | "falseValues"
+                ) && !k.starts_with("fdl:")
+                {
+                    col[k] = v.clone();
+                }
+            }
+            if col.as_object().unwrap().len() > 1 {
+                columns.push(col);
+            }
+        }
+        if !columns.is_empty() {
+            if let Some(existing) = desc.get_mut("columns").and_then(Value::as_array_mut) {
+                existing.extend(columns);
+            } else {
+                desc["columns"] = Value::Array(columns);
+            }
+        }
+        if let Some(pk) = r["schema"].get("primaryKey") {
+            if desc.get("primary_key").is_some() {
+                sources.report.errors.push(format!(
+                    "{label}/primary_key: duplicate of {label}/schema/primaryKey"
+                ));
+            }
+            desc["primary_key"] = if pk.is_string() {
+                json!([pk])
+            } else {
+                pk.clone()
+            };
+        }
+        if desc.as_object().unwrap().len() > 1 {
+            sources.insert(desc, &label, false, None);
+        }
+    }
+}
+
+impl Sources {
+    fn check_targets(&mut self, root: &Path, dataset: &Value) {
+        let mut names = BTreeSet::new();
+        let mut schemas = BTreeSet::new();
+        for (i, r) in array(&dataset["resources"]).iter().enumerate() {
+            let Some(name) = r["name"].as_str().map(qualified) else {
+                continue;
+            };
+            let label = format!("{SOURCE}/resources/{i}");
+            self.report.validate("resource", r, &label);
+            let (schema, _) = name.split_once('.').unwrap();
+            if schema == "_meta" || !names.insert(name.clone()) {
+                self.report
+                    .errors
+                    .push(format!("{label}: reserved or duplicate table {name}"));
+            }
+            schemas.insert(schema.to_owned());
+            if r.get("fdl:files").is_none() {
+                match crate::package::paths(r.as_object().unwrap()) {
+                    Ok(paths) => {
+                        for path in paths {
+                            if !root.join(&path).is_file() {
+                                self.report
+                                    .errors
+                                    .push(format!("{label}/path: missing file {path}"));
+                            }
+                        }
+                    }
+                    Err(e) => self.report.errors.push(format!("{label}/path: {e}")),
+                }
+            }
+            let table = self.tables.entry(name.clone()).or_insert_with(|| json!({}));
+            let fields = array(&r["schema"]["fields"]);
+            for (i, c) in array(&table["columns"]).iter().enumerate() {
+                let Some(column) = c["name"].as_str() else {
+                    continue;
+                };
+                let field = fields.iter().find(|f| f["name"] == column);
+                let at = self
+                    .origins
+                    .get(&(name.clone(), format!("column/{column}")))
+                    .cloned()
+                    .unwrap_or_else(|| format!("{label}/columns/{i}"));
+                if let Some(field) = field {
+                    if c["asset"] == true && field["type"] != "string" {
+                        self.report.errors.push(format!(
+                            "{at}: asset column {name}.{column} must be a string"
+                        ));
+                    }
+                } else {
+                    self.report
+                        .errors
+                        .push(format!("{at}: unknown column {name}.{column}"));
+                }
+            }
+            for (i, key) in array(&table["primary_key"]).iter().enumerate() {
+                let columns = array(&table["columns"]);
+                if !columns.is_empty() && !columns.iter().any(|c| c["name"] == *key) {
+                    let at = &self.origins[&(name.clone(), "primary_key".into())];
+                    self.report
+                        .warnings
+                        .push(format!("{at}/{i}: {key} is not listed in columns"));
+                }
+                if !fields.iter().any(|f| f["name"] == *key) {
+                    let at = &self.origins[&(name.clone(), "primary_key".into())];
+                    self.report.errors.push(format!(
+                        "{at}/{i}: unknown primary key column {key} on {name}"
+                    ));
+                }
+            }
+        }
+        for (kind, records, actual) in [
+            ("table", &self.tables, &names),
+            ("schema", &self.schemas, &schemas),
+        ] {
+            for key in records.keys().filter(|key| !actual.contains(*key)) {
+                let at = &self.origins[&(key.clone(), kind.into())];
+                self.report
+                    .errors
+                    .push(format!("{at}: unknown {kind} {key}"));
+            }
+        }
+    }
+}
+
+pub fn check_manifest(manifest: &Value) -> Result<()> {
+    let mut report = Report::default();
+    report.validate("manifest", manifest, SOURCE);
+    report.finish()
+}
+
+pub fn read(project: &Project) -> Result<Checked> {
+    let root = project.root.canonicalize()?;
+    let mut sources = Sources::default();
+    let mut dataset = match project.source() {
+        Ok(map) => Value::Object(map),
+        Err(e) => {
+            sources.report.errors.push(format!("{SOURCE}: {e:#}"));
+            json!({})
+        }
+    };
+    sources.report.validate("dataset", &dataset, SOURCE);
+    if root.join("README.md").is_file() {
+        sources.documents.guide(
+            "",
+            Path::new("README.md"),
+            None,
+            "README.md",
+            &mut sources.report,
+        );
+    }
+    sources
+        .documents
+        .list("", &dataset, SOURCE, &mut sources.report);
+    let source = dataset.clone();
+    let obj = dataset.as_object_mut().unwrap();
+    obj.remove("fdl:publish");
+    if let Some(config) = obj.remove("fdl:ducklake")
+        && let Err(e) = crate::ducklake::merge(&root, &config, obj)
+    {
+        sources
+            .report
+            .errors
+            .push(format!("{SOURCE}/fdl:ducklake: {e:#}"));
+    }
+    for r in array(&dataset["resources"]) {
+        if let Some(name) = r["name"].as_str().map(qualified) {
+            let schema = name.split_once('.').unwrap().0;
+            sources
+                .spelling
+                .insert(schema.to_lowercase(), schema.into());
+            sources.spelling.insert(name.to_lowercase(), name.clone());
+            for f in array(&r["schema"]["fields"]) {
+                if let Some(col) = f["name"].as_str() {
+                    sources
+                        .spelling
+                        .insert(format!("{name}.{col}").to_lowercase(), col.into());
+                }
+            }
+        }
+    }
+    inline(&source, &mut sources);
+    sources.files(&root)?;
+    if let Some(config) = dataset.as_object_mut().unwrap().remove("fdl:dbt") {
+        sources.dbt(&root, &config);
+    }
+    if array(&dataset["resources"]).is_empty() {
+        sources.report.errors.push(format!(
+            "{SOURCE}/resources: nothing to commit: add a table first"
+        ));
+    }
+    sources.check_targets(&root, &dataset);
+    let Sources {
+        mut schemas,
+        mut tables,
+        documents,
+        origins,
+        mut report,
+        ..
+    } = sources;
+    let guides = tables
+        .keys()
+        .filter(|key| documents.has_guide(key))
+        .cloned()
+        .collect();
+    documents.check(
+        &root,
+        schemas.keys().chain(tables.keys()).cloned(),
+        &mut report,
+    );
+    let language = dataset["language"].as_str().unwrap_or("und").to_owned();
+    rules::normalize("dataset", &mut dataset, &language);
+    for (kind, records) in [("schema", &mut schemas), ("table", &mut tables)] {
+        for (name, v) in records.iter_mut() {
+            rules::normalize(kind, v, &language);
+            for note in rules::notes(v) {
+                eprintln!("info: {name}{note}");
+            }
+        }
+    }
+    for key in ["licenses", "sources"] {
+        let mut records = vec![(SOURCE, &mut dataset)];
+        for (name, record) in &mut tables {
+            if let Some(label) = origins.get(&(name.clone(), key.into())) {
+                records.push((
+                    label
+                        .rsplit_once('/')
+                        .map_or(label.as_str(), |(file, _)| file),
+                    record,
+                ));
+            }
+        }
+        rules::resolve_key(key, &mut records, &mut report.errors, &mut report.warnings);
+    }
+    report.finish()?;
+    Ok(Checked {
+        dataset,
+        schemas,
+        tables,
+        guides,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (tempfile::TempDir, Project) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_owned();
+        fs::write(root.join("data.parquet"), []).unwrap();
+        let project = Project { root };
+        let data = json!({"name":"test","resources":[{"name":"t","path":"data.parquet",
+            "schema":{"fields":[{"name":"ID","type":"integer"},{"name":"file","type":"string"}]}}]});
+        project.write_source(data.as_object().unwrap()).unwrap();
+        (dir, project)
+    }
+    fn errors(project: &Project) -> String {
+        let err = read(project).err().expect("invalid descriptions");
+        assert!(!project.root.join(".fdl").exists());
+        format!("{err:#}")
+    }
+    #[test]
+    fn discovers_by_suffix_and_target_only() {
+        let (_tmp, p) = fixture();
+        for folder in [
+            ".venv",
+            ".git",
+            ".hidden",
+            "target",
+            "node_modules",
+            "dbt_packages",
+            "tables",
+        ] {
+            let dir = p.root.join("nested").join(folder);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("x.fdl.yml"), "garbage").unwrap();
+        }
+        fs::write(
+            p.root.join("nested/a.fdl.md"),
+            "---\r\ntable: MAIN.t\r\n---\r\nGuide",
+        )
+        .unwrap();
+        fs::write(p.root.join("b.fdl.yml"), "schema: main\ntitle: Example").unwrap();
+        let checked = read(&p).unwrap();
+        assert!(checked.guides.contains("main.t"));
+        assert_eq!(checked.schemas["main"]["title"]["und"], "Example");
+        for bad in ["---\ntable: main.t", "no front matter"] {
+            assert!(parse(bad, true).is_err());
+        }
+        assert!(parse("title: x\ntitle: y", false).is_err());
+    }
+
+    #[test]
+    fn collects_unknown_subjects_columns_and_keys() {
+        let (_tmp, p) = fixture();
+        let path = p.root.join("t.fdl.yml");
+        fs::write(&path,"table: main.t\nprimary_key: [id]\ncolumns: [{name: id, title: Code}, {name: file, asset: true}]").unwrap();
+        let checked = read(&p).unwrap();
+        assert_eq!(checked.tables["main.t"]["primary_key"][0], "ID");
+        assert_eq!(checked.tables["main.t"]["columns"][0]["name"], "ID");
+        fs::write(
+            path,
+            "table: main.t\nprimary_key: [oops]\ncolumns: [{name: bad}, {name: ID, asset: true}]",
+        )
+        .unwrap();
+        for (name, text) in [
+            ("both", "schema: main\ntable: main.t"),
+            ("neither", "title: foo"),
+            ("missing", "schema: other"),
+            ("malformed", "table: ["),
+        ] {
+            fs::write(p.root.join(format!("{name}.fdl.yml")), text).unwrap();
+        }
+        let e = errors(&p);
+        for s in [
+            "unknown schema other",
+            "bad",
+            "oops",
+            "asset column",
+            "both.fdl",
+            "neither.fdl",
+            "malformed.fdl",
+        ] {
+            assert!(e.contains(s), "{e}");
+        }
+    }
+
+    #[test]
+    fn merges_disjoint_keys_and_reports_all_conflicting_sources() {
+        let (_tmp, p) = fixture();
+        let mut doc = p.source().unwrap();
+        doc.get_mut("resources").unwrap()[0]["schema"]["fields"][0]["title"] = json!("Code");
+        doc.insert("fdl:dbt".into(), json!({"manifest":"manifest.json"}));
+        p.write_source(&doc).unwrap();
+        let path = p.root.join("t.fdl.yml");
+        fs::write(
+            &path,
+            "table: main.t\ncolumns: [{name: ID, description: Key}]",
+        )
+        .unwrap();
+        assert!(errors(&p).contains("manifest.json"));
+        let dbt = json!({"nodes":{"model.p.t":{"resource_type":"model","schema":"main","alias":"t","config":{"materialized":"table"},"columns":{"ID":{"name":"ID","config":{"meta":{"title":"Column"}}}}}}});
+        fs::write(p.root.join("manifest.json"), dbt.to_string()).unwrap();
+        fs::write(
+            &path,
+            "table: main.t\ncolumns: [{name: id, title: Identifier}]",
+        )
+        .unwrap();
+        fs::write(
+            p.root.join("z.fdl.yml"),
+            "table: main.t\nsources: [missing]",
+        )
+        .unwrap();
+        let e = errors(&p);
+        for s in [
+            "manifest.json#nodes.model.p.t",
+            "datapackage.json/resources/0",
+            "t.fdl.yml",
+            "z.fdl.yml/sources/0",
+        ] {
+            assert!(e.contains(s), "{e}");
+        }
+        doc.remove("fdl:dbt");
+        p.write_source(&doc).unwrap();
+        fs::write(
+            path,
+            "table: main.t\ncolumns: [{name: ID, description: Key}]\nsources: [missing]",
+        )
+        .unwrap();
+        fs::write(
+            p.root.join("z.fdl.yml"),
+            "table: main.t\nlicenses: [custom]",
+        )
+        .unwrap();
+        doc.insert(
+            "sources".into(),
+            json!([{"id":"missing","title":"Resolved"}]),
+        );
+        p.write_source(&doc).unwrap();
+        let checked = read(&p).unwrap();
+        assert_eq!(checked.tables["main.t"]["sources"][0]["title"], "Resolved");
+        let c = &checked.tables["main.t"]["columns"][0];
+        assert_eq!(c["title"]["und"], "Code");
+        assert_eq!(c["description"]["und"], "Key");
+    }
+
+    #[test]
+    fn checks_model_paths_and_guide_conflicts() {
+        let (_tmp, p) = fixture();
+        fs::create_dir(p.root.join("custom")).unwrap();
+        fs::write(p.root.join("dbt_project.yml"), "model-paths: [custom]").unwrap();
+        fs::write(
+            p.root.join("custom/t.fdl.yml"),
+            "table: main.t\ndocuments: [README.md]",
+        )
+        .unwrap();
+        fs::write(p.root.join("README.md"), "Guide").unwrap();
+        fs::write(
+            p.root.join("body.fdl.md"),
+            "---\ntable: main.t\n---\n[x](\n../out)",
+        )
+        .unwrap();
+        let e = errors(&p);
+        for s in [
+            ".dbtignore",
+            "duplicate guide",
+            "body.fdl.md:4",
+            "outside dataset",
+        ] {
+            assert!(e.contains(s), "{e}");
+        }
+        fs::write(p.root.join(".dbtignore"), "**/*.fdl.yml").unwrap();
+        fs::write(p.root.join("custom/t.fdl.yml"), "table: main.t").unwrap();
+        fs::write(
+            p.root.join("body.fdl.md"),
+            "---\ntable: main.t\n---\n[x](README.md)",
+        )
+        .unwrap();
+        read(&p).unwrap();
+    }
+}
