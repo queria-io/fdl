@@ -180,10 +180,40 @@ fn minio_push_publish_and_read() -> Result<()> {
             db.execute_batch(&format!("INSTALL {ext}; LOAD {ext}"))?;
         }
     }
-    let metadata = format!("{url}catalog/{first}/sales/metadata/v1.metadata.json");
-    let amount: i64 = db.query_row("SELECT amount FROM iceberg_scan(?)", [metadata], |r| {
+    let metadata = format!("{url}catalog/{first}/main.sales/metadata/v1.metadata.json");
+    let amount: i64 = db.query_row("SELECT amount FROM iceberg_scan(?)", [&metadata], |r| {
         r.get(0)
     })?;
+    assert_eq!(amount, 10);
+
+    let rest = format!("{url}rest/{first}");
+    for path in [
+        "config",
+        "namespaces",
+        "namespaces/main",
+        "namespaces/main/tables",
+        "namespaces/main/tables/sales",
+    ] {
+        let headers = output(curl(&format!("{rest}/v1/{path}")).args(["-fI"]))?;
+        ensure!(
+            headers
+                .to_ascii_lowercase()
+                .contains("content-type: application/json"),
+            "{path}: {headers}"
+        );
+    }
+    let load: Value = serde_json::from_str(&output(
+        curl(&format!("{rest}/v1/namespaces/main/tables/sales")).arg("-f"),
+    )?)?;
+    assert_eq!(load["metadata-location"], metadata);
+    assert_eq!(
+        load["metadata"],
+        serde_json::from_str::<Value>(&output(curl(&metadata).arg("-f"))?)?
+    );
+    db.execute_batch(&format!(
+        "ATTACH 'x' AS cat (TYPE iceberg, ENDPOINT '{rest}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')"
+    ))?;
+    let amount: i64 = db.query_row("SELECT amount FROM cat.main.sales", [], |r| r.get(0))?;
     assert_eq!(amount, 10);
 
     let list = format!("{url}datapackage.json");

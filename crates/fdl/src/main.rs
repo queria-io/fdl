@@ -4,6 +4,7 @@ mod ducklake;
 mod package;
 mod publish;
 mod push;
+mod rest;
 mod store;
 
 use anyhow::{Context, Result};

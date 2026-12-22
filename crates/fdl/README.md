@@ -10,7 +10,7 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
 | `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
-| `fdl check` | Validate descriptions and table references |
+| `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit` | Freeze the dataset into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
@@ -74,11 +74,27 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 ### Integrity and concurrent publishing
 
-Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata and finally the commit manifest. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
+Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
 
 Before replacing the root `datapackage.json`, FDL saves its exact bytes as `history/<UTC timestamp>.datapackage.json`. Numbers present in the current list or any saved list are reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
+
+### Read a commit with DuckDB
+
+Find the version in the root `datapackage.json` and use its `fdl:commit` as `<ID>`. On S3-compatible stores, each commit has a static, read-only Iceberg REST catalog. Use the public reader URL as `<url>`:
+
+```sql
+ATTACH 'x' AS cat (TYPE iceberg, ENDPOINT '<url>/rest/<ID>',
+    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+SELECT * FROM cat.main.sales;
+```
+
+Each schema is a single namespace. Unqualified table names belong to `main`. The catalog advertises four GET operations for listing and loading namespaces and tables. Push writes the table responses first and `v1/config` last. Local folders cannot store both an object named `namespaces` and a directory with that name, so they only support direct metadata access.
+
+For direct reads, use the version's `fdl:catalog` directory. On object storage the metadata path under it is `<schema>.<table>/metadata/v1.metadata.json`. Local folders use the original resource name in place of `<schema>.<table>`.
+
+The dataset's `name` and the qualified table name determine the table UUID. Use distinct dataset names for independent datasets. Each commit contains only its own snapshot. The UUIDv7 commit timestamp in milliseconds supplies the snapshot ID and sequence number across all hosts. New commits advance at least one millisecond past their parent.
 
 ## Describe a dataset
 
@@ -131,6 +147,8 @@ fdl -C shop preview
 fdl -C shop commit
 ```
 
+Schema, table and column names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule.
+
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
 
 The commit includes translations in the manifest and queryable `_meta` tables. Push writes their Iceberg metadata alongside the data tables. For example:
@@ -161,7 +179,7 @@ Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckD
 FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
 ```
 
-The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, an Iceberg query, concurrent publishing and rejection of a stale ETag.
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, a DuckDB REST catalog ATTACH and query, concurrent publishing and rejection of a stale ETag.
 
 Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
 

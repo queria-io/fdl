@@ -143,6 +143,36 @@ fn lifecycle() {
     assert_eq!(rows(&site, &second, "sales"), 1);
     assert_eq!(rows(&site, &first, "sales"), 3);
 
+    assert!(!site.join("rest").exists());
+    let v1 = read_json(&metadata);
+    let v2 = read_json(&site.join(format!("catalog/{second}/sales/metadata/v1.metadata.json")));
+    assert_eq!(v1["table-uuid"], v2["table-uuid"]);
+    for key in ["current-snapshot-id", "last-sequence-number"] {
+        assert!(v1[key].as_i64().unwrap() < v2[key].as_i64().unwrap());
+    }
+    for version in [&v1, &v2] {
+        let snapshots = version["snapshots"].as_array().unwrap();
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0]["snapshot-id"], version["current-snapshot-id"]);
+        assert_eq!(
+            snapshots[0]["sequence-number"],
+            version["last-sequence-number"]
+        );
+        assert!(snapshots[0].get("parent-snapshot-id").is_none());
+    }
+    let mut source_doc = read_json(&source);
+    source_doc["fdl:publish"]["mirror"] =
+        json!({"url":"https://example.org/other/","store":"../mirror"});
+    fs::write(&source, source_doc.to_string()).unwrap();
+    fdl(&root, &["push", "--to", "mirror", &first]);
+    let mirror = read_json(&tmp.path().join(format!(
+        "mirror/catalog/{first}/sales/metadata/v1.metadata.json"
+    )));
+    assert_ne!(mirror["location"], v1["location"]);
+    for key in ["table-uuid", "current-snapshot-id", "last-sequence-number"] {
+        assert_eq!(mirror[key], v1[key]);
+    }
+
     let list = read_json(&site.join("datapackage.json"));
     let versions: Vec<_> = list["resources"]
         .as_array()
@@ -313,4 +343,89 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     let restored = read_json(&list);
     assert_eq!(restored["resources"][1]["fdl:commit"], d);
     assert_ne!(restored["resources"][1]["fdl:version"], "1.0.1");
+}
+
+#[test]
+fn check_reports_all_invalid_identifiers_and_blocks_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let path = root.join("datapackage.json");
+    let mut doc = read_json(&path);
+    doc["resources"][0]["name"] = json!("Upper.bad-table");
+    doc["resources"][0]["schema"]["fields"][0]["name"] = json!("3d");
+    fs::write(&path, doc.to_string()).unwrap();
+    let result = run(&root, &["check"]);
+    assert!(!result.status.success());
+    let msg = String::from_utf8_lossy(&result.stderr);
+    for expected in [
+        "invalid schema name",
+        "invalid table name",
+        "invalid column name",
+        "Upper",
+        "bad-table",
+        "3d",
+    ] {
+        assert!(msg.contains(expected), "{msg}");
+    }
+    assert!(!run(&root, &["commit"]).status.success());
+    assert!(!root.join(".fdl/HEAD").exists());
+    doc["resources"][0]["name"] = json!("_one.t2");
+    doc["resources"][0]["schema"]["fields"][0]["name"] = json!("_3d");
+    fs::write(&path, doc.to_string()).unwrap();
+    fdl(&root, &["check"]);
+}
+
+#[test]
+fn data_and_delete_files_follow_the_commit_sequence() {
+    use iceberg::spec::{FormatVersion, Manifest, ManifestList};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    let table = &mut doc["resources"][0];
+    let path = table["path"][0].as_str().unwrap();
+    let deletes = root.join("positions.parquet");
+    duckdb::Connection::open_in_memory()
+        .unwrap()
+        .execute_batch(&format!(
+            "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
+            deletes.display()
+        ))
+        .unwrap();
+    table["fdl:files"] = json!([{
+        "path":path,"rows":1,"bytes":fs::metadata(root.join(path)).unwrap().len(),
+        "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
+    }]);
+    fs::write(source, doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    let dir = tmp
+        .path()
+        .join(format!("site/catalog/{}/t/metadata", id.trim()));
+    let metadata = dir.join("v1.metadata.json");
+    let mut doc = read_json(&metadata);
+    let seq = doc["last-sequence-number"].as_i64().unwrap();
+    assert!(seq > 1);
+    let list = ManifestList::parse_with_version(
+        &fs::read(dir.join("snap-1.avro")).unwrap(),
+        FormatVersion::V3,
+    )
+    .unwrap();
+    assert_eq!(list.entries().len(), 2);
+    for item in list.entries() {
+        assert_eq!(item.sequence_number, seq);
+        assert_eq!(item.min_sequence_number, seq);
+        assert_eq!(item.added_snapshot_id, seq);
+        let file = item.manifest_path.rsplit('/').next().unwrap();
+        let manifest = Manifest::parse_avro(&fs::read(dir.join(file)).unwrap()).unwrap();
+        assert_eq!(manifest.entries().len(), 1);
+        let entry = &manifest.entries()[0];
+        assert_eq!(entry.sequence_number(), Some(seq));
+        assert_eq!(entry.snapshot_id(), Some(seq));
+    }
+    doc["current-snapshot-id"] = json!(1);
+    fs::write(metadata, doc.to_string()).unwrap();
+    let out = run(&root, &["push"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting Iceberg metadata"));
 }

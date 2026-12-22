@@ -75,7 +75,7 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
 }
 
 pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
-    uuid::Uuid::parse_str(id).context("invalid commit ID")?;
+    let sequence = package::commit_ms(id).context("invalid commit ID")?;
     let bytes = fs::read(project.commit_dir(id).join(SOURCE))
         .with_context(|| format!("commit {id} not found"))?;
     let target = manifest_name(id);
@@ -88,18 +88,62 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         }
         Ok(())
     };
-    if let Some(object) = host.store.read(&target).await? {
-        return verify(&object.bytes);
+    let existing = host.store.read(&target).await?;
+    if let Some(object) = &existing {
+        verify(&object.bytes)?;
     }
-    let manifest = serde_json::from_slice(&bytes)?;
+    let manifest: Map<String, Value> = serde_json::from_slice(&bytes)?;
+    let dataset = manifest
+        .get("name")
+        .and_then(Value::as_str)
+        .context("missing dataset name")?;
+    let namespace = uuid::Uuid::new_v5(
+        &uuid::Uuid::NAMESPACE_URL,
+        format!("fdl:{dataset}").as_bytes(),
+    );
     let resources = package::resources(&manifest)?;
-    for resource in &resources {
-        for file in files(resource)? {
-            place(project, host, &file).await?;
+    if existing.is_none() {
+        for resource in &resources {
+            for file in files(resource)? {
+                place(project, host, &file).await?;
+            }
         }
     }
+    let remote = matches!(host.store, Store::S3(_));
+    let mut catalog = crate::rest::Catalog::default();
     for resource in &resources {
-        write_table(project, host, id, resource).await?;
+        let name = resource
+            .get("name")
+            .and_then(Value::as_str)
+            .context("resource without name")?;
+        let qualified = crate::descriptions::qualified(name);
+        let uuid = uuid::Uuid::new_v5(&namespace, qualified.as_bytes());
+        let key = if remote { qualified.as_str() } else { name };
+        let table = format!("{}{key}", catalog_dir(id));
+        if existing.is_some() {
+            verify_table(host, &table, uuid, sequence).await?;
+            continue;
+        }
+        let metadata = write_table(project, host, sequence, resource, &table, uuid).await?;
+        if remote {
+            let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
+            catalog.add(&qualified, location, metadata)?;
+        }
+    }
+    if existing.is_some() {
+        if remote
+            && host
+                .store
+                .read(&format!("rest/{id}/v1/config"))
+                .await?
+                .is_none()
+        {
+            bail!("commit {id} has no static catalog on this host");
+        }
+        return Ok(());
+    }
+    if remote {
+        catalog.write(&host.store, id).await?;
     }
     // Only the final conditional PUT makes the commit discoverable.
     if !host.store.create(&target, bytes.clone()).await? {
@@ -180,15 +224,12 @@ pub fn catalog_dir(id: &str) -> String {
 async fn write_table(
     project: &Project,
     host: &Host,
-    id: &str,
+    sequence: i64,
     resource: &Map<String, Value>,
-) -> Result<()> {
-    let name = resource
-        .get("name")
-        .and_then(Value::as_str)
-        .context("resource without name")?;
-    let table = format!("{}{name}", catalog_dir(id));
-    check_key(&table)?;
+    table: &str,
+    table_uuid: uuid::Uuid,
+) -> Result<Value> {
+    check_key(table)?;
     // Iceberg's filesystem writer stages one table at a time. Only public
     // URLs enter the manifests, regardless of the destination backend.
     let staging = tempfile::tempdir()?;
@@ -199,18 +240,7 @@ async fn write_table(
     let schema = schema(resource)?;
     let spec = PartitionSpec::unpartition_spec();
     let io = FileIO::new_with_fs();
-    let snapshot_id = 1;
-    // Derive everything that would otherwise vary between runs from the
-    // commit ID, so pushing the same commit always writes the same bytes.
-    let commit = uuid::Uuid::parse_str(id)?;
-    let timestamp_ms = commit
-        .get_timestamp()
-        .map(|t| {
-            let (s, n) = t.to_unix();
-            (s * 1000 + u64::from(n) / 1_000_000) as i64
-        })
-        .context("commit IDs must be UUIDv7")?;
-    let table_uuid = uuid::Uuid::new_v5(&commit, name.as_bytes());
+    let snapshot_id = sequence;
 
     let mut manifest = ManifestWriterBuilder::new(
         io.new_output(local("metadata/data.avro"))?,
@@ -244,7 +274,7 @@ async fn write_table(
             .file_size_in_bytes(bytes)
             .partition_spec_id(0)
             .build()?;
-        manifest.add_file(data, 1)?;
+        manifest.add_file(data, sequence)?;
     }
     let mut entry = manifest.write_manifest_file().await?;
     entry.manifest_path = public("metadata/data.avro");
@@ -309,6 +339,7 @@ async fn write_table(
                     Blob::builder()
                         .r#type(DELETION_VECTOR_V1.to_string())
                         .fields(vec![ROW_POSITION_FIELD_ID])
+                        // Puffin v1 requires -1 here. The Iceberg manifest carries the sequence.
                         .snapshot_id(-1)
                         .sequence_number(-1)
                         .data(data)
@@ -345,7 +376,7 @@ async fn write_table(
                 .content_offset(Some(offset as i64))
                 .content_size_in_bytes(Some(length as i64))
                 .build()?;
-            manifest.add_file(vector, 1)?;
+            manifest.add_file(vector, sequence)?;
         }
         let mut entry = manifest.write_manifest_file().await?;
         entry.manifest_path = public("metadata/deletes.avro");
@@ -358,7 +389,7 @@ async fn write_table(
             .await?,
         snapshot_id,
         None,
-        1,
+        sequence,
         Some(0),
     );
     list.add_manifests(manifests.into_iter())?;
@@ -388,9 +419,9 @@ async fn write_table(
     }
     let snapshot = Snapshot::builder()
         .with_snapshot_id(snapshot_id)
-        .with_sequence_number(1)
+        .with_sequence_number(sequence)
         .with_schema_id(0)
-        .with_timestamp_ms(timestamp_ms)
+        .with_timestamp_ms(sequence)
         .with_manifest_list(public("metadata/snap-1.avro"))
         .with_row_range(0, total_rows)
         .with_summary(Summary {
@@ -438,19 +469,29 @@ async fn write_table(
         .create(&key, serde_json::to_vec(&metadata)?)
         .await?
     {
-        let existing = host
-            .store
-            .read(&key)
-            .await?
-            .context("missing Iceberg metadata after concurrent push")?;
-        let current: Value = serde_json::from_slice(&existing.bytes)?;
-        if current["location"] != metadata.location()
-            || current["table-uuid"] != table_uuid.to_string()
-        {
-            bail!("conflicting Iceberg metadata for {table}");
-        }
+        return verify_table(host, table, table_uuid, sequence).await;
     }
-    Ok(())
+    Ok(serde_json::to_value(metadata)?)
+}
+
+async fn verify_table(host: &Host, table: &str, uuid: uuid::Uuid, sequence: i64) -> Result<Value> {
+    let key = format!("{table}/metadata/v1.metadata.json");
+    let existing = host
+        .store
+        .read(&key)
+        .await?
+        .with_context(|| format!("missing Iceberg metadata for {table}"))?;
+    let current: Value = serde_json::from_slice(&existing.bytes)?;
+    if current["location"] != format!("{}{table}", host.url)
+        || current["table-uuid"] != uuid.to_string()
+        || current["current-snapshot-id"] != sequence
+        || current["last-sequence-number"] != sequence
+        || current["snapshots"][0]["snapshot-id"] != sequence
+        || current["snapshots"][0]["sequence-number"] != sequence
+    {
+        bail!("conflicting Iceberg metadata for {table}");
+    }
+    Ok(current)
 }
 
 /// Iceberg's reserved field ID for the row position (`_pos`).
