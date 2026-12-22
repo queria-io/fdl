@@ -8,15 +8,19 @@ use iceberg::{NamespaceIdent, TableIdent};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
-fn fdl(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_fdl"))
+fn run(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_fdl"))
         .arg("-C")
         .arg(dir)
         .args(args)
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+fn fdl(dir: &Path, args: &[&str]) -> String {
+    let out = run(dir, args);
     assert!(
         out.status.success(),
         "fdl {args:?}: {}",
@@ -76,7 +80,7 @@ fn lifecycle() {
     fs::create_dir_all(&site).unwrap();
     let site = site.canonicalize().unwrap();
     doc["fdl:publish"] =
-        json!({"local": {"url": format!("file://{}/", site.display()), "dir": site}});
+        json!({"local": {"url": format!("file://{}/", site.display()), "store": site}});
     fs::write(&source, serde_json::to_string(&doc).unwrap()).unwrap();
 
     let first = fdl(&root, &["commit"]).trim().to_string();
@@ -161,25 +165,25 @@ fn lifecycle() {
     );
 }
 
-#[test]
-fn publish_needs_push() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path().join("ds");
-    let csv = tmp.path().join("t.csv");
+fn project(tmp: &Path) -> std::path::PathBuf {
+    let root = tmp.join("ds");
+    let csv = tmp.join("t.csv");
     fs::write(&csv, "a\n1\n").unwrap();
     fdl(&root, &["init"]);
     fdl(&root, &["add", csv.to_str().unwrap()]);
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:publish"] = json!({"h": {"url": "https://example.com/ds/", "dir": "../site"}});
+    doc["fdl:publish"] = json!({"h": {"url": "https://example.com/ds/", "store": "../site"}});
     fs::write(&source, serde_json::to_string(&doc).unwrap()).unwrap();
+    root
+}
+
+#[test]
+fn publish_needs_push() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
     fdl(&root, &["commit"]);
-    let out = Command::new(env!("CARGO_BIN_EXE_fdl"))
-        .arg("-C")
-        .arg(&root)
-        .arg("publish")
-        .output()
-        .unwrap();
+    let out = run(&root, &["publish"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("fdl push"));
 }
@@ -207,4 +211,106 @@ fn dropped_column_ids_are_not_reused() {
         })
         .collect();
     assert_eq!(ids, [("a".to_string(), 1), ("c".to_string(), 3)]);
+}
+
+#[test]
+fn mismatched_files_block_push_and_publish() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    let manifest = site.join(format!("{id}.datapackage.json"));
+    let source = read_json(&root.join("datapackage.json"));
+    let path = source["resources"][0]["path"][0].as_str().unwrap();
+    let data = site.join(path);
+    fs::create_dir_all(data.parent().unwrap()).unwrap();
+
+    // Corruption with the same byte length must still fail the hash check.
+    let mut bytes = fs::read(root.join(path)).unwrap();
+    bytes[0] ^= 1;
+    fs::write(&data, &bytes).unwrap();
+    assert!(!run(&root, &["push"]).status.success());
+    assert_eq!(fs::read(&data).unwrap(), bytes);
+    assert!(!manifest.exists());
+
+    // A matching file on the host can be used without a local copy.
+    fs::copy(root.join(path), &data).unwrap();
+    fs::remove_file(root.join(path)).unwrap();
+    fdl(&root, &["push"]);
+    // Keep the JSON valid and change only the hash.
+    let mut changed = fs::read(&manifest).unwrap();
+    changed.push(b' ');
+    fs::write(&manifest, &changed).unwrap();
+    for command in ["push", "publish"] {
+        assert!(!run(&root, &[command]).status.success());
+        assert_eq!(fs::read(&manifest).unwrap(), changed);
+    }
+    assert!(!site.join("datapackage.json").exists());
+}
+
+#[test]
+fn concurrent_publish_preserves_both_versions_and_history() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let list = site.join("datapackage.json");
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    let mut push = |title: &str| {
+        doc["title"] = json!(title);
+        fs::write(&source, serde_json::to_vec(&doc).unwrap()).unwrap();
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        fdl(&root, &["push"]);
+        id
+    };
+    let a = push("A");
+    let b = push("B");
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for id in [&a, &b] {
+            let barrier = &barrier;
+            let root = &root;
+            scope.spawn(move || {
+                barrier.wait();
+                fdl(root, &["publish", id]);
+            });
+        }
+    });
+    let before = fs::read(&list).unwrap();
+    let current = read_json(&list);
+    let entries = current["resources"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for id in [&a, &b] {
+        assert!(entries.iter().any(|e| e["fdl:commit"] == id.as_str()));
+        fdl(&root, &["publish", id]);
+    }
+    assert_eq!(fs::read(&list).unwrap(), before);
+    assert_eq!(entries[0]["fdl:version"], "1.0.0");
+    assert_eq!(entries[1]["fdl:version"], "1.0.1");
+    assert_ne!(entries[0]["fdl:default"], true);
+    assert_eq!(entries[1]["fdl:default"], true);
+
+    let mut history = fs::read_dir(site.join("history")).unwrap();
+    let first = history.next().unwrap().unwrap().path();
+    assert!(history.next().is_none());
+    let old = read_json(&first);
+    assert_eq!(old["resources"].as_array().unwrap().len(), 1);
+    assert_eq!(old["resources"][0]["fdl:commit"], entries[0]["fdl:commit"]);
+    assert_eq!(old["resources"][0]["fdl:default"], true);
+
+    // Publishing C archives the exact list containing 1.0.1. Even after
+    // restoring the first list, that version must never be assigned again.
+    let c = push("C");
+    fdl(&root, &["publish", &c]);
+    assert!(
+        fs::read_dir(site.join("history"))
+            .unwrap()
+            .any(|entry| { fs::read(entry.unwrap().path()).unwrap() == before })
+    );
+    fs::copy(first, &list).unwrap();
+    let d = push("D");
+    fdl(&root, &["publish", &d]);
+    let restored = read_json(&list);
+    assert_eq!(restored["resources"][1]["fdl:commit"], d);
+    assert_ne!(restored["resources"][1]["fdl:version"], "1.0.1");
 }
