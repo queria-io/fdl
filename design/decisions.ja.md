@@ -25,7 +25,7 @@ FDL は、データを作る処理（dbt、SQL モデル、スクリプトの実
 
 FDL は commit・branch・merge を持ちません。扱う単位はリリースだけで、リリースは親リリースへの参照を持ちます。`fdl release` が内容を確定させ、`fdl publish` が公開します。リリースだけ作って公開しない状態も置けます。ソースの履歴は git などで管理します。DuckLake の metadata.db の保存と、主キーによるマージは FDL から外します。
 
-### 5. リリースの目録（2026-12-20）
+### 5. リリースの目録（2026-12-20、VIEW は決定37で置き換え）
 
 リリースの目録は、Data Package 2.0 の datapackage.json 1つです。表ごとに resource を1つ立てます。`path` には Parquet の相対パスを並べ、`schema` には列を書きます。列 ID、削除ファイル、VIEW、親リリースは `fdl:` で始まる拡張の項目に入れます。目録には URL を書きません。
 
@@ -258,6 +258,14 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 - `repository` は datapackage.json に書く。Git から自動では埋めない
 - 説明の無い表は既定で一覧に出す。datapackage.json に `"fdl:undescribed": "hidden"` があるときだけ、説明の無い表を `hidden: true` にする。表やスキーマに書いた `hidden` が優先し、スキーマの `hidden: true` は配下の表すべてに効く
 
+### 37. VIEW は配らない（2026-12-22）
+
+FDL は表だけを配ります。DuckLake の VIEW は commit に含めず、VIEW を対象にした説明はエラーにします。配りたい VIEW は、データセット側で表として作ります。
+
+- 理由: VIEW の定義は SQL の文字列で、実行できる道具でしか開けないため。Iceberg の view はカタログが管理する前提で、ファイルから直接開ける道具が見当たらない
+- 採らなかった案: commit のときに VIEW を実行して表として配る。中間の表に実体がある VIEW では、同じ行を2回持つことになるため
+- 採らなかった案: 定義を `fdl:` 拡張に載せ、読み手が VIEW を作る。DuckDB でしか開けないため
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定
@@ -267,7 +275,6 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 - DuckDB に依存しないコアのライブラリを CLI から切り出すか
 - `$schema` に書く FDL のプロファイルの公開
 - GC と保持期間。datapackage.json の一覧だけでは付属ファイルを拾えないことが分かっています。参照している列を読む必要があります
-- VIEW の読み方。Iceberg の view メタデータも書くか、どの読み手で実行できるか。定義は `fdl:` 拡張に置きます（決定5）
 - `fdl export --site` の要否
 - コピーしたフォルダの URL を書き換えるコマンドの名前
 - 取り込み処理と DuckDB 依存の切り分け

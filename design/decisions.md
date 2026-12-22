@@ -25,7 +25,7 @@ FDL does not produce data: it does not run dbt, SQL models or scripts. It only i
 
 FDL has no commit, branch or merge. Its unit is the release, which refers to its parent releases. `fdl release` freezes the content and `fdl publish` makes it public. A release can stay unpublished. Source history belongs in git or a similar tool. Storing DuckLake's metadata.db and merging rows by primary key are removed from FDL.
 
-### 5. Release manifest (2026-12-20)
+### 5. Release manifest (2026-12-20, views replaced by #37)
 
 A release is described by one Data Package 2.0 datapackage.json. Each table is one resource. `path` lists the relative paths of its Parquet files and `schema` describes its columns. Column IDs, delete files, views and parent releases go in extension properties prefixed with `fdl:`. The manifest contains no URL.
 
@@ -258,6 +258,14 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - `repository` is written in datapackage.json and is not filled in from Git
 - Tables without a description are listed by default. With `"fdl:undescribed": "hidden"` in datapackage.json they get `hidden: true`. `hidden` on a table or schema takes precedence, and `hidden: true` on a schema applies to all its tables
 
+### 37. Views are not distributed (2026-12-22)
+
+FDL distributes tables only. DuckLake views are left out of commits, and a description whose subject is a view is an error. A dataset that wants to distribute a view builds it as a table.
+
+- Reason: a view definition is SQL text that only tools able to run it can open. Iceberg views are managed by a catalog, and no tool was found that opens one from files
+- Rejected: running views at commit and distributing the results as tables. A view over a stored intermediate table would keep the same rows twice
+- Rejected: carrying definitions in an `fdl:` extension for readers to create. Only DuckDB could open them
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
@@ -267,7 +275,6 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
-- How views are read: whether to also write Iceberg view metadata, and which readers can run them. Their definitions are stored in `fdl:` properties (#5)
 - Whether `fdl export --site` is needed
 - The name of the command that rewrites URLs in a copied folder
 - Separating file import and its DuckDB dependency
