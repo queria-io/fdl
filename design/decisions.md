@@ -266,10 +266,22 @@ FDL distributes tables only. DuckLake views are left out of commits, and a descr
 - Rejected: running views at commit and distributing the results as tables. A view over a stored intermediate table would keep the same rows twice
 - Rejected: carrying definitions in an `fdl:` extension for readers to create. Only DuckDB could open them
 
+### 38. Writing to object storage (2026-12-22)
+
+A host in `fdl:publish` has `url`, used by readers, and `store`, where FDL writes. `store` is a local folder or `s3://<bucket>/<prefix>/`. FDL writes directly to any store with the S3 API (S3, R2, GCS, MinIO and others). Credentials and the endpoint are not written in datapackage.json; they come from the standard AWS environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL` and others). Writes go through OpenDAL.
+
+- Reason: FDL performs the conditional writes of #34, and credentials are passed the same way as in v1
+- Rejected: writing only to a local folder and syncing with rclone or similar. Conditional writes would not be available
+
+### 39. Publish checks the manifest on the host (2026-12-22)
+
+`fdl publish` compares the hash of the commit manifest on the host with the local commit and stops if they differ.
+
+- Reason: a commit pushed with different content is never published as if it were the local one
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided
-- Host settings for object storage and conditional writes of the version list
 - How attachments are described as resources, and the content of profiles in `_meta`
 - Inlined data and partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
