@@ -110,6 +110,19 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         }
     }
     let remote = matches!(host.store, Store::S3(_));
+    // A repeated push can fill the prefix tree for a previously pinned-only catalog.
+    let write_catalog = remote
+        && (existing.is_none()
+            || host
+                .store
+                .read(&format!("rest/{id}/v1/config"))
+                .await?
+                .is_none()
+            || host
+                .store
+                .read(&format!("rest/v1/{id}/namespaces"))
+                .await?
+                .is_none());
     let mut catalog = crate::rest::Catalog::default();
     for resource in &resources {
         let name = resource
@@ -118,32 +131,22 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             .context("resource without name")?;
         let qualified = crate::descriptions::qualified(name);
         let uuid = uuid::Uuid::new_v5(&namespace, qualified.as_bytes());
-        let key = if remote { qualified.as_str() } else { name };
-        let table = format!("{}{key}", catalog_dir(id));
-        if existing.is_some() {
-            verify_table(host, &table, uuid, sequence).await?;
-            continue;
-        }
-        let metadata = write_table(project, host, sequence, resource, &table, uuid).await?;
-        if remote {
+        let table = format!("{}{qualified}", catalog_dir(id));
+        let metadata = if existing.is_some() {
+            verify_table(host, &table, uuid, sequence).await?
+        } else {
+            write_table(project, host, sequence, resource, &table, uuid).await?
+        };
+        if write_catalog {
             let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
             catalog.add(&qualified, location, metadata)?;
         }
     }
-    if existing.is_some() {
-        if remote
-            && host
-                .store
-                .read(&format!("rest/{id}/v1/config"))
-                .await?
-                .is_none()
-        {
-            bail!("commit {id} has no static catalog on this host");
-        }
-        return Ok(());
-    }
-    if remote {
+    if write_catalog {
         catalog.write(&host.store, id).await?;
+    }
+    if existing.is_some() {
+        return Ok(());
     }
     // Only the final conditional PUT makes the commit discoverable.
     if !host.store.create(&target, bytes.clone()).await? {

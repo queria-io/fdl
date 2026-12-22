@@ -42,7 +42,7 @@ The version list is at `http://localhost:8000/datapackage.json`. Each table can 
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/sales/metadata/v1.metadata.json');
+SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/main.sales/metadata/v1.metadata.json');
 ```
 
 ## Publication hosts
@@ -80,19 +80,25 @@ Before replacing the root `datapackage.json`, FDL saves its exact bytes as `hist
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
-### Read a commit with DuckDB
+### Read the default or a pinned version with DuckDB
 
-Find the version in the root `datapackage.json` and use its `fdl:commit` as `<ID>`. On S3-compatible stores, each commit has a static, read-only Iceberg REST catalog. Use the public reader URL as `<url>`:
+On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the default version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
 
 ```sql
-ATTACH 'x' AS cat (TYPE iceberg, ENDPOINT '<url>/rest/<ID>',
+ATTACH 'x' AS current_data (TYPE iceberg, ENDPOINT '<url>/rest',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
-SELECT * FROM cat.main.sales;
+ATTACH 'x' AS pinned (TYPE iceberg, ENDPOINT '<url>/rest/<ID>',
+    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+SELECT * FROM current_data.main.sales;
+SELECT * FROM pinned.main.sales;
 ```
 
-Each schema is a single namespace. Unqualified table names belong to `main`. The catalog advertises four GET operations for listing and loading namespaces and tables. Push writes the table responses first and `v1/config` last. Local folders cannot store both an object named `namespaces` and a directory with that name, so they only support direct metadata access.
+Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under both `rest/<ID>/v1/` and `rest/v1/<ID>/`. Only the first tree has its own config.
 
-For direct reads, use the version's `fdl:catalog` directory. On object storage the metadata path under it is `<schema>.<table>/metadata/v1.metadata.json`. Local folders use the original resource name in place of `<schema>.<table>`.
+After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.prefix` selects the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If publication stops between the two writes, rerun `fdl publish` to synchronize the config with the version list.
+
+Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
 The dataset's `name` and the qualified table name determine the table UUID. Use distinct dataset names for independent datasets. Each commit contains only its own snapshot. The UUIDv7 commit timestamp in milliseconds supplies the snapshot ID and sequence number across all hosts. New commits advance at least one millisecond past their parent.
 
@@ -147,7 +153,7 @@ fdl -C shop preview
 fdl -C shop commit
 ```
 
-Schema, table and column names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule.
+Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule. Columns keep their source names, including uppercase and Japanese characters. Quote identifiers in SQL when needed.
 
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
 
@@ -179,7 +185,7 @@ Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckD
 FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
 ```
 
-The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, a DuckDB REST catalog ATTACH and query, concurrent publishing and rejection of a stale ETag.
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, DuckDB reads of the default and pinned catalogs, config cache headers and recovery, concurrent publishing and rejection of a stale ETag.
 
 Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
 

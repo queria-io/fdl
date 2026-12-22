@@ -489,15 +489,6 @@ impl Sources {
                     ));
                 }
             }
-            for (index, field) in array(&r["schema"]["fields"]).iter().enumerate() {
-                if let Some(column) = field["name"].as_str()
-                    && !crate::package::identifier(column)
-                {
-                    self.report.errors.push(format!(
-                        "{label}/schema/fields/{index}/name: invalid column name {column:?} in {name:?}, expected [a-z_][a-z0-9_]*"
-                    ));
-                }
-            }
             if schema == "_meta" || !names.insert(name.clone()) {
                 self.report
                     .errors

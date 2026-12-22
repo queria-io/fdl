@@ -1,4 +1,4 @@
-//! Immutable responses for the read-only, single-level Iceberg REST catalog.
+//! Static responses for the read-only, single-level Iceberg REST catalog.
 use crate::{package::identifier, store::Store};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -42,36 +42,80 @@ impl Catalog {
         }
         objects.extend(listings);
         objects.push(("namespaces".into(), json!({"namespaces":namespaces})));
-        objects.push((
-            "config".into(),
-            json!({
-                "defaults":{}, "overrides":{},
-                "endpoints":[
-                    "GET /v1/{prefix}/namespaces",
-                    "GET /v1/{prefix}/namespaces/{namespace}",
-                    "GET /v1/{prefix}/namespaces/{namespace}/tables",
-                    "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}"
-                ]
-            }),
-        ));
+        objects.push(("config".into(), config(None)));
         objects
     }
 
     pub async fn write(self, store: &Store, id: &str) -> Result<()> {
         for (path, value) in self.responses() {
-            let key = format!("rest/{id}/v1/{path}");
-            if !store.create(&key, serde_json::to_vec(&value)?).await? {
-                let existing = store
-                    .read(&key)
-                    .await?
-                    .with_context(|| format!("missing {key} after conditional write"))?;
-                ensure!(
-                    serde_json::from_slice::<Value>(&existing.bytes)? == value,
-                    "conflicting catalog response at {key}"
-                );
+            let pinned = format!("rest/{id}/v1/{path}");
+            let prefixed = (path != "config").then(|| format!("rest/v1/{id}/{path}"));
+            for key in [Some(pinned), prefixed].into_iter().flatten() {
+                if !store.create(&key, serde_json::to_vec(&value)?).await? {
+                    let existing = store
+                        .read(&key)
+                        .await?
+                        .with_context(|| format!("missing {key} after conditional write"))?;
+                    ensure!(
+                        serde_json::from_slice::<Value>(&existing.bytes)? == value,
+                        "conflicting catalog response at {key}"
+                    );
+                }
             }
         }
         Ok(())
+    }
+}
+
+fn config(prefix: Option<&str>) -> Value {
+    let mut response = json!({
+        "defaults":{}, "overrides":{},
+        "endpoints":[
+            "GET /v1/{prefix}/namespaces",
+            "GET /v1/{prefix}/namespaces/{namespace}",
+            "GET /v1/{prefix}/namespaces/{namespace}/tables",
+            "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}"
+        ]
+    });
+    if let Some(id) = prefix {
+        response["overrides"]["prefix"] = json!(id);
+    }
+    response
+}
+
+// Read config before the version list: a concurrent publisher that changes
+// config after this read invalidates our conditional write. Always use the
+// current default, even when the caller is republishing an older commit.
+pub async fn sync_default(store: &Store) -> Result<bool> {
+    if matches!(store, Store::Local(_)) {
+        return Ok(true);
+    }
+    const KEY: &str = "rest/v1/config";
+    let current = store.read(KEY).await?;
+    let list = store
+        .read(crate::package::SOURCE)
+        .await?
+        .context("missing version list")?;
+    let list: Value = serde_json::from_slice(&list.bytes)?;
+    let id = list["resources"]
+        .as_array()
+        .context("missing resources")?
+        .iter()
+        .find(|e| e["fdl:default"] == true)
+        .and_then(|e| e["fdl:commit"].as_str())
+        .context("missing default commit")?;
+    ensure!(
+        store
+            .read(&format!("rest/v1/{id}/namespaces"))
+            .await?
+            .is_some(),
+        "missing catalog for default commit {id}; run fdl push {id} before retrying publish"
+    );
+    let bytes = serde_json::to_vec(&config(Some(id)))?;
+    match current {
+        Some(old) if old.bytes == bytes => Ok(true),
+        Some(old) => store.replace(KEY, bytes, old.etag.as_deref()).await,
+        None => store.create(KEY, bytes).await,
     }
 }
 

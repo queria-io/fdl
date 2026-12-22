@@ -109,7 +109,7 @@ fn lifecycle() {
     let metadata = site
         .join("catalog")
         .join(&first)
-        .join("sales/metadata/v1.metadata.json");
+        .join("main.sales/metadata/v1.metadata.json");
     // The manifest sits at the root, so its relative data paths resolve as Data Package requires.
     let pushed = read_json(&site.join(format!("{first}.datapackage.json")));
     let data = pushed["resources"][0]["fdl:files"][0]["path"]
@@ -125,7 +125,7 @@ fn lifecycle() {
         "pushing again must not rewrite a commit"
     );
     assert!(fdl(&root, &["publish"]).contains("1.0.0"));
-    assert_eq!(rows(&site, &first, "sales"), 3);
+    assert_eq!(rows(&site, &first, "main.sales"), 3);
 
     // A new column is a minor version; the old commit stays readable.
     fs::write(&csv, "id,store,amount,staff\n1,a,1.5,x\n").unwrap();
@@ -140,12 +140,14 @@ fn lifecycle() {
     assert_eq!(manifest["fdl:parent"], json!(first));
     fdl(&root, &["push"]);
     assert!(fdl(&root, &["publish"]).contains("1.1.0"));
-    assert_eq!(rows(&site, &second, "sales"), 1);
-    assert_eq!(rows(&site, &first, "sales"), 3);
+    assert_eq!(rows(&site, &second, "main.sales"), 1);
+    assert_eq!(rows(&site, &first, "main.sales"), 3);
 
     assert!(!site.join("rest").exists());
     let v1 = read_json(&metadata);
-    let v2 = read_json(&site.join(format!("catalog/{second}/sales/metadata/v1.metadata.json")));
+    let v2 = read_json(&site.join(format!(
+        "catalog/{second}/main.sales/metadata/v1.metadata.json"
+    )));
     assert_eq!(v1["table-uuid"], v2["table-uuid"]);
     for key in ["current-snapshot-id", "last-sequence-number"] {
         assert!(v1[key].as_i64().unwrap() < v2[key].as_i64().unwrap());
@@ -166,7 +168,7 @@ fn lifecycle() {
     fs::write(&source, source_doc.to_string()).unwrap();
     fdl(&root, &["push", "--to", "mirror", &first]);
     let mirror = read_json(&tmp.path().join(format!(
-        "mirror/catalog/{first}/sales/metadata/v1.metadata.json"
+        "mirror/catalog/{first}/main.sales/metadata/v1.metadata.json"
     )));
     assert_ne!(mirror["location"], v1["location"]);
     for key in ["table-uuid", "current-snapshot-id", "last-sequence-number"] {
@@ -206,6 +208,24 @@ fn project(tmp: &Path) -> std::path::PathBuf {
     doc["fdl:publish"] = json!({"h": {"url": "https://example.com/ds/", "store": "../site"}});
     fs::write(&source, serde_json::to_string(&doc).unwrap()).unwrap();
     root
+}
+
+#[test]
+fn push_preserves_source_column_names_in_qualified_local_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "Code,金額\n1,20\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["check"]);
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    let catalog = tmp.path().join(format!("site/catalog/{}", id.trim()));
+    assert!(!catalog.join("t").exists());
+    let metadata = read_json(&catalog.join("main.t/metadata/v1.metadata.json"));
+    let fields = &metadata["schemas"][0]["fields"];
+    assert_eq!(fields[0]["name"], "Code");
+    assert_eq!(fields[1]["name"], "金額");
 }
 
 #[test]
@@ -360,17 +380,14 @@ fn check_reports_all_invalid_identifiers_and_blocks_commit() {
     for expected in [
         "invalid schema name",
         "invalid table name",
-        "invalid column name",
         "Upper",
         "bad-table",
-        "3d",
     ] {
         assert!(msg.contains(expected), "{msg}");
     }
     assert!(!run(&root, &["commit"]).status.success());
     assert!(!root.join(".fdl/HEAD").exists());
     doc["resources"][0]["name"] = json!("_one.t2");
-    doc["resources"][0]["schema"]["fields"][0]["name"] = json!("_3d");
     fs::write(&path, doc.to_string()).unwrap();
     fdl(&root, &["check"]);
 }
@@ -401,7 +418,7 @@ fn data_and_delete_files_follow_the_commit_sequence() {
     fdl(&root, &["push"]);
     let dir = tmp
         .path()
-        .join(format!("site/catalog/{}/t/metadata", id.trim()));
+        .join(format!("site/catalog/{}/main.t/metadata", id.trim()));
     let metadata = dir.join("v1.metadata.json");
     let mut doc = read_json(&metadata);
     let seq = doc["last-sequence-number"].as_i64().unwrap();
