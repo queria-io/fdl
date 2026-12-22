@@ -251,6 +251,13 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Vocabulary: tabledoc v1 minus `title_reading`, `issued`, `distributions`, `sql` and `depends_on`, which no dataset uses (0 of 1,283 files)
 - Documents (guides and `documents`) are read and checked; how they are distributed is left to the open question about attachments as resources
 
+### 36. Details of reading descriptions (2026-12-22)
+
+- Plain strings without a dataset language are read as `und`. Table names without a schema are read in the `main` schema
+- `title`, `description` and other description keys on resources and fields of the source datapackage.json are read as descriptions. The same property in a `*.fdl.yml` is an error
+- `repository` is written in datapackage.json and is not filled in from Git
+- Tables without a description are listed by default. With `"fdl:undescribed": "hidden"` in datapackage.json they get `hidden: true`. `hidden` on a table or schema takes precedence, and `hidden: true` on a schema applies to all its tables
+
 ## Open questions
 
 - Name resolution and the commands for dataset users (install, update, lock file, registry). A lock file is a goal; its format is not decided

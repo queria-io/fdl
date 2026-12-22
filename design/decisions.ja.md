@@ -251,6 +251,13 @@ JSON の列は、Iceberg の文字列として配り、Data Package の型は `a
 - 語彙: tabledoc v1 から、使われていない `title_reading`・`issued`・`distributions`・`sql`・`depends_on` を外す（dataset-* の 1,283 ファイルで0件）
 - 文書（ガイドと `documents`）は読み込んで検査するが、配る形は未決事項「添付ファイルを resource として書く形」で決める
 
+### 36. 説明の読み込みの細部（2026-12-22）
+
+- 言語を書いていない文字列は `und` として扱う。スキーマを書いていない表名は `main` のスキーマとして扱う
+- ソースの datapackage.json の resource と列に書いた `title`・`description` なども説明として読む。`*.fdl.yml` と同じ項目が重なればエラー
+- `repository` は datapackage.json に書く。Git から自動では埋めない
+- 説明の無い表は既定で一覧に出す。datapackage.json に `"fdl:undescribed": "hidden"` があるときだけ、説明の無い表を `hidden: true` にする。表やスキーマに書いた `hidden` が優先し、スキーマの `hidden: true` は配下の表すべてに効く
+
 ## 未決事項
 
 - 名前解決と、使う側のコマンド（install、update、ロックファイル、レジストリ）。ロックファイルは目標に含むが、形式は未定
