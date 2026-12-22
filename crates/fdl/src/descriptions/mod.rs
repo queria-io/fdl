@@ -50,7 +50,7 @@ pub struct Checked {
     guides: BTreeSet<String>,
 }
 
-fn qualified(name: &str) -> String {
+pub(crate) fn qualified(name: &str) -> String {
     if name.contains('.') {
         name.into()
     } else {
@@ -481,7 +481,14 @@ impl Sources {
             };
             let label = format!("{SOURCE}/resources/{i}");
             self.report.validate("resource", r, &label);
-            let (schema, _) = name.split_once('.').unwrap();
+            let (schema, table_name) = name.split_once('.').unwrap();
+            for (kind, value) in [("schema", schema), ("table", table_name)] {
+                if !crate::package::identifier(value) {
+                    self.report.errors.push(format!(
+                        "{label}/name: invalid {kind} name {value:?} in {name:?}, expected [a-z_][a-z0-9_]*"
+                    ));
+                }
+            }
             if schema == "_meta" || !names.insert(name.clone()) {
                 self.report
                     .errors
@@ -683,7 +690,7 @@ mod tests {
         fs::write(root.join("data.parquet"), []).unwrap();
         let project = Project { root };
         let data = json!({"name":"test","resources":[{"name":"t","path":"data.parquet",
-            "schema":{"fields":[{"name":"ID","type":"integer"},{"name":"file","type":"string"}]}}]});
+            "schema":{"fields":[{"name":"id","type":"integer"},{"name":"file","type":"string"}]}}]});
         project.write_source(data.as_object().unwrap()).unwrap();
         (dir, project)
     }
@@ -727,10 +734,10 @@ mod tests {
     fn collects_unknown_subjects_columns_and_keys() {
         let (_tmp, p) = fixture();
         let path = p.root.join("t.fdl.yml");
-        fs::write(&path,"table: main.t\nprimary_key: [id]\ncolumns: [{name: id, title: Code}, {name: file, asset: true}]").unwrap();
+        fs::write(&path,"table: main.t\nprimary_key: [ID]\ncolumns: [{name: ID, title: Code}, {name: file, asset: true}]").unwrap();
         let checked = read(&p).unwrap();
-        assert_eq!(checked.tables["main.t"]["primary_key"][0], "ID");
-        assert_eq!(checked.tables["main.t"]["columns"][0]["name"], "ID");
+        assert_eq!(checked.tables["main.t"]["primary_key"][0], "id");
+        assert_eq!(checked.tables["main.t"]["columns"][0]["name"], "id");
         fs::write(
             path,
             "table: main.t\nprimary_key: [oops]\ncolumns: [{name: bad}, {name: ID, asset: true}]",

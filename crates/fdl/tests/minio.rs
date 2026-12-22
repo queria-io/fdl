@@ -145,7 +145,7 @@ fn minio_push_publish_and_read() -> Result<()> {
     let mut doc: Value = serde_json::from_slice(&fs::read(&source)?)?;
     doc["fdl:publish"] = json!({"test":{"url":url,"store":"s3://fdl-test/datasets/test/"}});
     fs::write(&source, serde_json::to_vec(&doc)?)?;
-    // The second and third pushes must verify this shared multipart object.
+    // Later pushes must verify this shared multipart object.
     let db = duckdb::Connection::open_in_memory()?;
     let large = tmp.path().join("samples.parquet");
     db.execute_batch(&format!(
@@ -155,8 +155,9 @@ fn minio_push_publish_and_read() -> Result<()> {
     fdl(&["add", large.to_str().unwrap()])?;
     let csv = tmp.path().join("sales.csv");
     let push = |amount: u8| -> Result<String> {
-        fs::write(&csv, format!("id,amount\n1,{amount}\n"))?;
+        fs::write(&csv, format!("Code,金額\n1,{amount}\n"))?;
         fdl(&["add", csv.to_str().unwrap()])?;
+        fdl(&["check"])?;
         let id = fdl(&["commit"])?;
         fdl(&["push"])?;
         Ok(id)
@@ -180,10 +181,56 @@ fn minio_push_publish_and_read() -> Result<()> {
             db.execute_batch(&format!("INSTALL {ext}; LOAD {ext}"))?;
         }
     }
-    let metadata = format!("{url}catalog/{first}/sales/metadata/v1.metadata.json");
-    let amount: i64 = db.query_row("SELECT amount FROM iceberg_scan(?)", [metadata], |r| {
+    let metadata = format!("{url}catalog/{first}/main.sales/metadata/v1.metadata.json");
+    let amount: i64 = db.query_row("SELECT 金額 FROM iceberg_scan(?)", [&metadata], |r| {
         r.get(0)
     })?;
+    assert_eq!(amount, 10);
+
+    let rest = format!("{url}rest/{first}");
+    for path in [
+        "config",
+        "namespaces",
+        "namespaces/main",
+        "namespaces/main/tables",
+        "namespaces/main/tables/sales",
+    ] {
+        let pinned = format!("{rest}/v1/{path}");
+        let prefixed = format!("{url}rest/v1/{first}/{path}");
+        if path == "config" {
+            assert!(output(curl(&prefixed).arg("-f")).is_err());
+        } else {
+            assert_eq!(
+                output(curl(&pinned).arg("-f"))?,
+                output(curl(&prefixed).arg("-f"))?
+            );
+        }
+        let headers = output(curl(&pinned).args(["-fI"]))?;
+        ensure!(
+            headers
+                .to_ascii_lowercase()
+                .contains("cache-control: max-age=31536000, immutable"),
+            "{path}: {headers}"
+        );
+        ensure!(
+            headers
+                .to_ascii_lowercase()
+                .contains("content-type: application/json"),
+            "{path}: {headers}"
+        );
+    }
+    let load: Value = serde_json::from_str(&output(
+        curl(&format!("{rest}/v1/namespaces/main/tables/sales")).arg("-f"),
+    )?)?;
+    assert_eq!(load["metadata-location"], metadata);
+    assert_eq!(
+        load["metadata"],
+        serde_json::from_str::<Value>(&output(curl(&metadata).arg("-f"))?)?
+    );
+    db.execute_batch(&format!(
+        "ATTACH 'x' AS cat (TYPE iceberg, ENDPOINT '{rest}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')"
+    ))?;
+    let amount: i64 = db.query_row("SELECT 金額 FROM cat.main.sales", [], |r| r.get(0))?;
     assert_eq!(amount, 10);
 
     let list = format!("{url}datapackage.json");
@@ -196,15 +243,51 @@ fn minio_push_publish_and_read() -> Result<()> {
         .1
         .trim();
     let second = push(20)?;
+    let config = format!("{url}rest/v1/config");
+    let read_config =
+        || -> Result<Value> { Ok(serde_json::from_str(&output(curl(&config).arg("-f"))?)?) };
+    let previous = read_config()?;
+    assert_eq!(previous["overrides"]["prefix"], first);
+    fdl(&["publish", &second])?;
+    let listed: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
+    let versions = listed["resources"].as_array().context("no versions")?;
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[1]["fdl:default"], true);
+    assert_eq!(versions[1]["fdl:commit"], second);
+    let latest = read_config()?;
+    assert_eq!(latest["overrides"]["prefix"], second);
+    assert_eq!(latest["endpoints"], previous["endpoints"]);
+    let headers = output(curl(&config).arg("-fI"))?.to_ascii_lowercase();
+    ensure!(
+        headers.contains("content-type: application/json")
+            && headers.contains("cache-control: max-age=60"),
+        "{headers}"
+    );
+
+    db.execute_batch(&format!(
+        "ATTACH 'x' AS following (TYPE iceberg, ENDPOINT '{url}rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')"
+    ))?;
+    let amounts: (i64,i64) = db.query_row(
+        r#"SELECT a."金額", b."金額" FROM cat.main.sales a JOIN following.main.sales b USING ("Code")"#, [],
+        |r| Ok((r.get(0)?,r.get(1)?)),
+    )?;
+    assert_eq!(amounts, (10, 20));
+
+    // Simulate interruption after updating the list. Even replaying the
+    // earlier publish must restore the actual default without a new version.
+    output(put(&config, &previous.to_string()).arg("-f"))?;
+    fdl(&["publish", &first])?;
+    assert_eq!(read_config()?, latest);
+
     let third = push(30)?;
+    let fourth = push(40)?;
     thread::scope(|scope| -> Result<()> {
-        let a = scope.spawn(|| fdl(&["publish", &second]));
+        let a = scope.spawn(|| fdl(&["publish", &fourth]));
         let b = scope.spawn(|| fdl(&["publish", &third]));
         a.join().unwrap()?;
         b.join().unwrap()?;
         Ok(())
     })?;
-    fdl(&["publish", &second])?;
     let status = output(put(&list, "{}").args([
         "-H",
         &format!("If-Match: {etag}"),
@@ -216,11 +299,16 @@ fn minio_push_publish_and_read() -> Result<()> {
     assert_eq!(status, "412");
     let versions: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let entries = versions["resources"].as_array().context("no versions")?;
-    assert_eq!(entries.len(), 3);
-    for id in [first, second, third] {
+    assert_eq!(entries.len(), 4);
+    let default = entries
+        .iter()
+        .find(|e| e["fdl:default"] == true)
+        .context("missing default")?;
+    assert_eq!(read_config()?["overrides"]["prefix"], default["fdl:commit"]);
+    for id in [first, second, third, fourth] {
         assert!(entries.iter().any(|entry| entry["fdl:commit"] == id));
     }
-    for version in ["1.0.0", "1.0.1", "1.0.2"] {
+    for version in ["1.0.0", "1.0.1", "1.0.2", "1.0.3"] {
         assert!(entries.iter().any(|entry| entry["fdl:version"] == version));
     }
     Ok(())
