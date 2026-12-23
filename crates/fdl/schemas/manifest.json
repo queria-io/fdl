@@ -150,6 +150,34 @@
                 "bytes": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "lower": {
+                  "type": "object",
+                  "propertyNames": {
+                    "pattern": "^[0-9]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "upper": {
+                  "type": "object",
+                  "propertyNames": {
+                    "pattern": "^[0-9]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "nulls": {
+                  "type": "object",
+                  "propertyNames": {
+                    "pattern": "^[0-9]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
                 }
               }
             }

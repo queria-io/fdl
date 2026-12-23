@@ -9,9 +9,9 @@ use iceberg::puffin::{
     Blob, CREATED_BY_PROPERTY, CompressionCodec, DELETION_VECTOR_V1, PuffinWriter,
 };
 use iceberg::spec::{
-    DataContentType, DataFileBuilder, DataFileFormat, FormatVersion, ListType, ManifestListWriter,
-    ManifestWriterBuilder, NestedField, Operation, PartitionSpec, PrimitiveType, Schema, Snapshot,
-    SortOrder, Summary, TableMetadataBuilder, Type,
+    DataContentType, DataFileBuilder, DataFileFormat, Datum, FormatVersion, ListType,
+    ManifestListWriter, ManifestWriterBuilder, NestedField, Operation, PartitionSpec,
+    PrimitiveType, Schema, Snapshot, SortOrder, Summary, TableMetadataBuilder, Type,
 };
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -270,6 +270,25 @@ async fn write_table(
             .and_then(Value::as_u64)
             .context("file entry without bytes")?;
         total_rows += rows;
+        // Null counts of top-level columns; their value counts are the file's rows.
+        let nulls: HashMap<i32, u64> = file
+            .get("nulls")
+            .and_then(Value::as_object)
+            .map(|counts| {
+                counts
+                    .iter()
+                    .filter_map(|(id, n)| {
+                        let id: i32 = id.parse().ok()?;
+                        let n = n.as_u64().filter(|n| *n <= rows)?;
+                        schema
+                            .field_by_id(id)?
+                            .field_type
+                            .is_primitive()
+                            .then_some((id, n))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         total_bytes += bytes;
         let data = DataFileBuilder::default()
             .file_path(format!("{}{path}", host.url))
@@ -278,6 +297,10 @@ async fn write_table(
             .record_count(rows)
             .file_size_in_bytes(bytes)
             .partition_spec_id(0)
+            .lower_bounds(bounds(&schema, file.get("lower"), false))
+            .upper_bounds(bounds(&schema, file.get("upper"), true))
+            .null_value_counts(nulls.clone())
+            .value_counts(nulls.keys().map(|id| (*id, rows)).collect())
             .build()?;
         manifest.add_file(data, sequence)?;
     }
@@ -521,6 +544,59 @@ fn deletion_vector(positions: &[u64]) -> Result<Vec<u8>> {
     Ok(blob)
 }
 
+/// Column bounds of a data file, by field ID. A bound that does not convert
+/// exactly to the column's Iceberg type is left out: a reader then reads the file.
+/// `upper` says which side the values bound.
+fn bounds(schema: &Schema, values: Option<&Value>, upper: bool) -> HashMap<i32, Datum> {
+    let Some(values) = values.and_then(Value::as_object) else {
+        return HashMap::new();
+    };
+    values
+        .iter()
+        .filter_map(|(id, value)| {
+            let id: i32 = id.parse().ok()?;
+            let text = value.as_str()?;
+            let Type::Primitive(kind) = schema.field_by_id(id)?.field_type.as_ref() else {
+                return None;
+            };
+            let datum = match kind {
+                PrimitiveType::Boolean => Datum::bool(match text {
+                    "0" | "false" => false,
+                    "1" | "true" => true,
+                    _ => return None,
+                }),
+                PrimitiveType::Int => Datum::int(i32::try_from(text.parse::<i64>().ok()?).ok()?),
+                PrimitiveType::Long => Datum::long(text.parse::<i64>().ok()?),
+                // DuckLake writes 0.0 for a file that also holds -0.0, which
+                // Iceberg orders first: widen a zero bound to cover both.
+                PrimitiveType::Float => {
+                    let v = finite(text.parse::<f32>().ok()?)?;
+                    Datum::float(if v == 0.0 {
+                        if upper { 0.0 } else { -0.0 }
+                    } else {
+                        v
+                    })
+                }
+                PrimitiveType::Double => {
+                    let v = finite(text.parse::<f64>().ok()?)?;
+                    Datum::double(if v == 0.0 {
+                        if upper { 0.0 } else { -0.0 }
+                    } else {
+                        v
+                    })
+                }
+                PrimitiveType::String => Datum::string(text),
+                _ => return None,
+            };
+            Some((id, datum))
+        })
+        .collect()
+}
+
+fn finite<T: Into<f64> + Copy>(value: T) -> Option<T> {
+    value.into().is_finite().then_some(value)
+}
+
 fn schema(resource: &Map<String, Value>) -> Result<Schema> {
     let fields = resource
         .get("schema")
@@ -599,6 +675,75 @@ fn primitive(kind: &str) -> Result<PrimitiveType> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bounds_keep_only_exact_values() {
+        let schema = Schema::builder()
+            .with_fields(
+                [
+                    (1, PrimitiveType::Boolean),
+                    (2, PrimitiveType::Int),
+                    (3, PrimitiveType::Long),
+                    (4, PrimitiveType::Float),
+                    (5, PrimitiveType::Double),
+                    (6, PrimitiveType::String),
+                    (7, PrimitiveType::Date),
+                ]
+                .map(|(id, kind)| {
+                    Arc::new(NestedField::optional(
+                        id,
+                        format!("c{id}"),
+                        Type::Primitive(kind),
+                    ))
+                }),
+            )
+            .build()
+            .unwrap();
+        let read = |values: Value, upper| {
+            let mut out: Vec<_> = bounds(&schema, Some(&values), upper).into_iter().collect();
+            out.sort_by_key(|(id, _)| *id);
+            out
+        };
+        assert_eq!(
+            read(
+                serde_json::json!({"1": "1", "2": "-7", "3": "4294967295", "4": "1.5",
+                    "5": "0.10000000149011612", "6": "渋谷", "7": "2024-01-01", "99": "1"}),
+                false
+            ),
+            [
+                (1, Datum::bool(true)),
+                (2, Datum::int(-7)),
+                (3, Datum::long(4294967295i64)),
+                (4, Datum::float(1.5f32)),
+                (5, Datum::double(0.10000000149011612)),
+                (6, Datum::string("渋谷")),
+            ]
+        );
+        // Out of range, not finite, or not a value of the type: no bound.
+        assert!(
+            read(
+                serde_json::json!({"1": "yes", "2": "2147483648", "3": "1.5", "4": "nan",
+                    "5": "inf", "6": 3}),
+                true
+            )
+            .is_empty()
+        );
+        for (upper, zero) in [(false, -0.0f64), (true, 0.0)] {
+            let got = read(serde_json::json!({"4": "0.0", "5": "-0.0"}), upper);
+            // Compare the serialized bounds: -0.0 equals 0.0 as a number.
+            let bytes: Vec<_> = got
+                .iter()
+                .map(|(_, d)| d.to_bytes().unwrap().to_vec())
+                .collect();
+            assert_eq!(
+                bytes,
+                [
+                    (zero as f32).to_le_bytes().to_vec(),
+                    zero.to_le_bytes().to_vec()
+                ]
+            );
+        }
+    }
+
     use super::*;
     use iceberg::puffin::PuffinReader;
 
