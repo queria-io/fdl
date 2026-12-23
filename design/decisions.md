@@ -440,6 +440,20 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Reason: messages of scheduled updates repeat the same sentence and do not say what changed. People are not asked to write what the manifests already show
 - Limit: when values change but row counts do not, only the fact that the data changed is known
 
+### 54. Which number goes up (2026-12-24, moves description changes from patch to minor in the semver rules)
+
+| Number | Raised automatically when | For readers |
+| --- | --- | --- |
+| major | A table or column was removed, or a type changed | SQL has to be reviewed |
+| minor | A table or column was added, or a description changed | Keeps working |
+| patch | Only the data changed | Keeps working |
+
+- `fdl publish` decides by comparing with the manifest of the previous version. `--minor` and `--major` can only raise it
+- FDL cannot tell when the meaning of values changes while the columns stay the same, such as a new definition of a total. The author raises it with `--major`
+- Restoring an earlier version also makes a major version when tables or columns go away
+- Reason: the number tells data updates from description edits (#50), and tells readers what they have to do
+- Rejected: serial numbers 1, 2, 3. They do not tell whether a change breaks readers
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
