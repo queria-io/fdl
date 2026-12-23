@@ -359,7 +359,7 @@ A profile is one JSON file per table. `fdl commit` makes it, stores it at `profi
 
 ### 45. What is accepted from DuckLake tables (2026-12-24, adds to #18)
 
-- A table with rows inlined in the catalog is not committed. A registration without rows is accepted. Datasets write with `DATA_INLINING_ROW_LIMIT 0`
+- A table with rows inlined in the catalog, or with deletions recorded only there, is not committed. A registration without rows is accepted. Datasets write with `DATA_INLINING_ROW_LIMIT 0`
 - `struct`, `map` and nested `list` are distributed as Iceberg `struct`, `map` and `list`. The manifest records the IDs, names and types of child columns recursively
 - Integers without an Iceberg type, such as `int128` and `uint64`, are refused. The error names the table and column, and the dataset casts it to `BIGINT` or `DECIMAL`
 - Reason: inlined rows are not in Parquet, so Iceberg cannot read them, and writing them out would make FDL produce data (#3). DuckDB writes `HUGEINT` to Parquet as double-precision floating point, so it cannot be distributed as an integer
@@ -374,6 +374,17 @@ FDL never deletes a published version by itself. As with npm, a published number
 - Commits that were never published, and files no commit refers to, may be deleted after a grace period. The check covers data files, delete files, attachments, profiles and Iceberg metadata
 - Reason: a reader pinned to a number must not stop working one day. Commits share unchanged files, so keeping a version costs only what changed
 - Rejected: keeping only the newest N versions by default. Pinned readers would break without having done anything
+
+### 47. Going back to a version, and withdrawal (2026-12-24)
+
+Both change only marks in the version list. No file is deleted, and a reader pinned to a number can still read it.
+
+- `fdl default <version>` moves `fdl:default`, like npm's `dist-tag`. It sends readers back to an earlier version
+- `fdl withdraw <version> -m <reason>` writes the reason to `fdl:withdrawn`, like npm's `deprecate`. `--undo` removes it. Pages and tools show the reason
+- The default version cannot be withdrawn, and a withdrawn version cannot be made the default. The other command has to run first
+- After going back, `fdl publish` still numbers from the highest version and makes the published version the default
+- Reason: when wrong data was published, readers can return to the previous version without waiting for a rebuild
+- Rejected: publishing the earlier content again under a new number. Two numbers would hold the same content, and it would be unclear which to use
 
 ## Open questions
 

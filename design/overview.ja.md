@@ -96,7 +96,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl:published` | publish した時刻 |
 | `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
 | `fdl:default` | 最新の印（任意） |
-| `fdl:withdrawn` | 取り下げの印（任意） |
+| `fdl:withdrawn` | 取り下げた理由（任意） |
 
 番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15）。
 
@@ -127,6 +127,8 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
+| `fdl default` | 公開したバージョンを最新にする |
+| `fdl withdraw` | 公開したバージョンに、使わないよう印を付ける |
 
 名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
 
