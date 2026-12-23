@@ -148,7 +148,16 @@ pub struct Authorship {
     pub git_head: Option<String>,
 }
 
-const AUTHORSHIP: [&str; 3] = ["fdl:author", "fdl:message", "fdl:gitHead"];
+/// What a manifest says about the commit, not about its content.
+pub const CIRCUMSTANCES: [&str; 7] = [
+    "fdl:commit",
+    "fdl:parent",
+    "created",
+    "fdl:author",
+    "fdl:message",
+    "fdl:gitHead",
+    crate::restore::RESTORED,
+];
 
 /// `fdl commit`: freeze the source into an immutable manifest.
 /// Returns the new commit ID, or None when nothing changed since the parent.
@@ -202,19 +211,31 @@ pub fn commit(
         .as_ref()
         .map(|id| project.commit_manifest(id))
         .transpose()?;
-    if let (Some(parent), Some(previous)) = (&parent, &previous) {
-        if content(previous) == content(&manifest) {
-            return Ok(None);
-        }
-        manifest.insert("fdl:parent".into(), json!(parent));
+    if let Some(previous) = &previous
+        && content(previous) == content(&manifest)
+    {
+        return Ok(None);
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
     let ducklake = crate::ducklake::catalog(project)?;
     let resources = manifest["resources"].as_array_mut().unwrap();
     crate::profile::attach(project, resources, previous.as_ref(), &visible, ducklake)?;
-    for key in AUTHORSHIP {
+    for key in CIRCUMSTANCES {
         manifest.remove(key);
+    }
+    record(project, manifest, parent, authorship).map(Some)
+}
+
+/// Write a commit with the content of `manifest` and make it the latest one.
+pub fn record(
+    project: &Project,
+    mut manifest: Map<String, Value>,
+    parent: Option<String>,
+    authorship: Authorship,
+) -> Result<String> {
+    if let Some(parent) = &parent {
+        manifest.insert("fdl:parent".into(), json!(parent));
     }
     let mut author = json!({ "name": authorship.name });
     if let Some(email) = authorship.email {
@@ -236,16 +257,13 @@ pub fn commit(
     fs::create_dir_all(&dir)?;
     write_json(&dir.join(SOURCE), &manifest)?;
     fs::write(project.root.join(STATE_DIR).join("HEAD"), format!("{id}\n"))?;
-    Ok(Some(id))
+    Ok(id)
 }
 
 /// The manifest without the properties that every commit changes.
 fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     let mut m = manifest.clone();
-    for key in ["fdl:parent", "fdl:commit", "created"]
-        .into_iter()
-        .chain(AUTHORSHIP)
-    {
+    for key in CIRCUMSTANCES {
         m.remove(key);
     }
     // Profiles follow from the data.

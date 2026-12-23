@@ -1,6 +1,7 @@
 mod add;
 mod authorship;
 mod descriptions;
+mod diff;
 mod ducklake;
 mod geometry;
 mod package;
@@ -8,6 +9,7 @@ mod profile;
 mod publish;
 mod push;
 mod rest;
+mod restore;
 mod store;
 
 use anyhow::{Context, Result};
@@ -71,23 +73,36 @@ enum Command {
         #[arg(long)]
         major: bool,
     },
-    /// Make a published version the one readers get by default.
-    Default {
+    /// Show what changed between two versions.
+    Diff {
         #[arg(long)]
         to: Option<String>,
-        version: semver::Version,
+        /// Version number, tag, commit ID or `latest`.
+        #[arg(value_name = "OLD")]
+        before: String,
+        #[arg(value_name = "NEW")]
+        after: String,
     },
-    /// Mark a published version as one not to use. Its files stay readable.
-    Deprecate {
+    /// Commit the content of an earlier version again.
+    Restore {
         #[arg(long)]
         to: Option<String>,
-        version: semver::Version,
-        /// Why the version should not be used.
-        #[arg(short, long, required_unless_present = "undo")]
-        message: Option<String>,
-        /// Take the mark back.
-        #[arg(long, conflicts_with = "message")]
-        undo: bool,
+        /// Version number, tag or commit ID.
+        version: String,
+        /// Why the version is restored. Repeat for further paragraphs.
+        #[arg(short, long, required = true)]
+        message: Vec<String>,
+        /// Keep the descriptions of the latest version.
+        #[arg(long)]
+        data_only: bool,
+    },
+    /// Give a published version a name that always means that version.
+    Tag {
+        #[arg(long)]
+        to: Option<String>,
+        name: String,
+        /// Version number, tag, commit ID or `latest`.
+        version: String,
     },
 }
 
@@ -144,36 +159,44 @@ async fn run(cli: Cli) -> Result<()> {
             let host = push::host(&project, to.as_deref())?;
             let id = resolve(&project, commit)?;
             let level = if major {
-                Some(publish::Level::Major)
+                Some(diff::Level::Major)
             } else if minor {
-                Some(publish::Level::Minor)
+                Some(diff::Level::Minor)
             } else {
                 None
             };
             let version = publish::publish(&project, &host, &id, level).await?;
             println!("published {id} as {version}");
         }
-        Command::Default { to, version } => {
-            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
-            publish::set_default(&host, &version).await?;
-            println!("{version} is the default");
+        Command::Diff { to, before, after } => {
+            let project = Project::open(&cli.dir)?;
+            let host = push::host(&project, to.as_deref())?;
+            let changes = publish::diff(&project, &host, &before, &after).await?;
+            if changes.is_empty() {
+                println!("no difference");
+            }
+            for change in changes {
+                println!("{change}");
+            }
         }
-        Command::Deprecate {
+        Command::Restore {
             to,
             version,
             message,
-            undo,
+            data_only,
         } => {
+            let project = Project::open(&cli.dir)?;
+            let host = push::host(&project, to.as_deref())?;
+            let mut authorship = authorship::read(&project, &message)?;
+            // The content does not come from the source that is checked out.
+            authorship.git_head = None;
+            let id = restore::restore(&project, &host, &version, data_only, authorship).await?;
+            println!("{id}");
+        }
+        Command::Tag { to, name, version } => {
             let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
-            publish::deprecate(&host, &version, message.as_deref()).await?;
-            println!(
-                "{version} is {}",
-                if undo {
-                    "no longer deprecated"
-                } else {
-                    "deprecated"
-                }
-            );
+            let version = publish::tag(&host, &name, &version).await?;
+            println!("tagged {version} as {name}");
         }
     }
     Ok(())
