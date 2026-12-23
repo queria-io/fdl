@@ -144,7 +144,7 @@ pub fn identifier(name: &str) -> bool {
 pub struct Authorship {
     pub name: String,
     pub email: Option<String>,
-    pub message: String,
+    pub message: Option<String>,
     pub git_head: Option<String>,
 }
 
@@ -221,7 +221,9 @@ pub fn commit(
         author["email"] = json!(email);
     }
     manifest.insert("fdl:author".into(), author);
-    manifest.insert("fdl:message".into(), json!(authorship.message));
+    if let Some(message) = authorship.message {
+        manifest.insert("fdl:message".into(), json!(message));
+    }
     if let Some(head) = authorship.git_head {
         manifest.insert("fdl:gitHead".into(), json!(head));
     }

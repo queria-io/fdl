@@ -111,14 +111,14 @@ Each commit records its time, author and message, as in Git.
 fdl commit -m "Add the December sales" -m "Built-From: 1a2b3c4"
 ```
 
-Repeat `-m` to add paragraphs; the last one can hold trailers. Without `-m`, FDL opens `$VISUAL`, `$EDITOR` or `vi` in a terminal and stops elsewhere, such as in CI. An empty message is refused. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit` and needs no message.
+The message is optional. Use it for what the manifests do not show, such as the reason for a correction: which tables, columns and row counts changed follows from comparing two manifests. Repeat `-m` to add paragraphs; the last one can hold trailers. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`.
 
-The author's name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
+The author is what the committer states, not proof of who published. The name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
 
 | Property | Commit manifest | Version list |
 |---|---|---|
 | `created` | Time of the commit | Copied |
-| `fdl:author`, `fdl:message` | Author and message | Copied |
+| `fdl:author`, `fdl:message` | Author, and message if any | Copied |
 | `fdl:gitHead` | Source commit in Git, if any | |
 | `fdl:published` | | Time of the publication |
 
