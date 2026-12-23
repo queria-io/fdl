@@ -2,7 +2,7 @@
 
 use crate::diff::{Change, Level, compare, level};
 use crate::package::{self, Project, SOURCE};
-use crate::push::{Host, catalog_dir, manifest_name};
+use crate::push::{Host, catalog_dir, manifest_name, missing};
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
 use crate::withdraw::WITHDRAWN;
@@ -45,6 +45,16 @@ pub async fn publish(
         );
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
+    let missing = missing(host, id, &manifest).await?;
+    if !missing.is_empty() {
+        let shown = missing.iter().take(10).cloned().collect::<Vec<_>>();
+        bail!(
+            "{} files of commit {id} are missing or incomplete on host {}: run `fdl push {id}` again\n  {}",
+            missing.len(),
+            host.name,
+            shown.join("\n  ")
+        );
+    }
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
     sync_latest(host).await?;
     Ok(version)

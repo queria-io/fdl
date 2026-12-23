@@ -6,6 +6,7 @@ use iceberg::io::FileIO;
 use iceberg::table::StaticTable;
 use iceberg::{NamespaceIdent, TableIdent};
 use serde_json::{Value, json};
+use sha2::Digest;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -1444,6 +1445,96 @@ fn ducklake_commit_keeps_only_safe_bounds() {
         assert_eq!(bound(first, "lower", column), None, "{column}");
         assert_eq!(bound(second, "upper", column), None, "{column}");
     }
+}
+
+#[test]
+fn publish_needs_every_file_and_push_brings_them_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let manifest = read_json(&site.join(format!("commits/{id}.json")));
+    let table = &manifest["resources"][0];
+    let metadata = json!(format!("catalog/{id}/main.t/metadata/v1.metadata.json"));
+    for path in [
+        &table["fdl:files"][0]["path"],
+        &table["fdl:profile"]["path"],
+        &metadata,
+    ] {
+        let path = path.as_str().unwrap();
+        fs::remove_file(site.join(path)).unwrap();
+        let out = run(&root, &["publish"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains(path), "{err}");
+        assert!(!site.join("datapackage.json").exists());
+        fdl(&root, &["push"]);
+    }
+    // A file that was cut short counts as missing.
+    let data = site.join(table["fdl:files"][0]["path"].as_str().unwrap());
+    let bytes = fs::read(&data).unwrap();
+    fs::write(&data, &bytes[1..]).unwrap();
+    assert!(!run(&root, &["publish"]).status.success());
+    fs::write(&data, bytes).unwrap();
+    fdl(&root, &["publish"]);
+    assert_eq!(
+        read_json(&site.join("datapackage.json"))["resources"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn ducklake_files_keep_the_hash_of_the_previous_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(tmp.path(), 0, "CREATE TABLE l.main.a AS SELECT 1 AS x");
+    let site = tmp.path().join("site");
+    let commit = || {
+        let out = run(&root, &["commit"]);
+        assert!(out.status.success(), "{out:?}");
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+        let warned = String::from_utf8_lossy(&out.stderr).contains("committed without a hash");
+        (
+            resource(&manifest, "main.a")["fdl:files"][0].clone(),
+            warned,
+        )
+    };
+    let describe = |title: &str| {
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc["title"] = json!(title);
+        fs::write(&source, doc.to_string()).unwrap();
+    };
+    let (file, warned) = commit();
+    let path = file["path"].as_str().unwrap();
+    let bytes = fs::read(root.join(path)).unwrap();
+    let hash = format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes)));
+    assert_eq!(file["hash"], json!(hash));
+    assert!(!warned);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+
+    // The data is only on the host from here on.
+    fs::remove_file(root.join(path)).unwrap();
+    describe("A");
+    assert_eq!(commit().0["hash"], json!(hash));
+    // The published version vouches for the content, so only the size is checked.
+    let mut other = bytes.clone();
+    other[0] ^= 1;
+    fs::write(site.join(path), &other).unwrap();
+    fdl(&root, &["push"]);
+    fs::write(site.join(path), &other[1..]).unwrap();
+    describe("B");
+    commit();
+    assert!(!run(&root, &["push"]).status.success());
+
+    fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
+    fs::remove_file(root.join(".fdl/HEAD")).unwrap();
+    let (file, warned) = commit();
+    assert!(file.get("hash").is_none() && warned);
 }
 
 #[test]

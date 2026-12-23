@@ -2,9 +2,11 @@
 
 use crate::package::{self, Project, SOURCE};
 use crate::profile;
+use crate::publish::Listed;
 use crate::store::{Store, check_key};
 use crate::withdraw::WITHDRAWN;
 use anyhow::{Context, Result, bail};
+use futures::{StreamExt, TryStreamExt};
 use iceberg::io::FileIO;
 use iceberg::puffin::{
     Blob, CREATED_BY_PROPERTY, CompressionCodec, DELETION_VECTOR_V1, PuffinWriter,
@@ -109,17 +111,23 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .context("missing fdl:id")
         .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
     let resources = package::resources(&manifest)?;
-    if existing.is_none() {
+    // Reading every file of a large dataset on each push would take long, so
+    // the contents of files that an earlier push checked are not read again.
+    let checked = if existing.is_some() {
+        package::hashes(&manifest)?
+    } else {
         crate::withdraw::check_push(&host.store, &manifest).await?;
-        for resource in &resources {
-            for file in files(resource)? {
-                let path = file["path"].as_str().unwrap_or_default();
-                place(host, &file, &project.root.join(path)).await?;
-            }
-            if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
-                let path = profile["path"].as_str().unwrap_or_default();
-                place(host, profile, &profile::local(project, path)).await?;
-            }
+        published_hashes(host).await?
+    };
+    // A repeated push brings back files that went missing.
+    for resource in &resources {
+        for file in files(resource)? {
+            let path = file["path"].as_str().unwrap_or_default();
+            place(host, &file, &project.root.join(path), &checked).await?;
+        }
+        if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
+            let path = profile["path"].as_str().unwrap_or_default();
+            place(host, profile, &profile::local(project, path), &checked).await?;
         }
     }
     let remote = matches!(host.store, Store::S3(_));
@@ -144,7 +152,8 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let qualified = crate::descriptions::qualified(name);
         let uuid = uuid::Uuid::new_v5(&namespace, qualified.as_bytes());
         let table = format!("{}{qualified}", catalog_dir(id));
-        let metadata = if existing.is_some() {
+        let key = format!("{table}/metadata/v1.metadata.json");
+        let metadata = if host.store.matches(&key, None, 0).await?.is_some() {
             verify_table(host, &table, uuid, sequence).await?
         } else {
             write_table(project, host, sequence, resource, language, &table, uuid).await?
@@ -172,8 +181,54 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Reuse existing objects only if they agree with the frozen file entry.
-async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<()> {
+/// The hashes of the files of the latest version.
+async fn published_hashes(host: &Host) -> Result<HashMap<String, String>> {
+    let Some(list) = host.store.read(SOURCE).await? else {
+        return Ok(HashMap::new());
+    };
+    let list = serde_json::from_slice(&list.bytes).context("invalid version list")?;
+    let versions = Listed::read(&list)?;
+    package::hashes(&Listed::latest(&versions)?.manifest(host).await?)
+}
+
+/// The files that readers of a commit need and the host lacks.
+pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Result<Vec<String>> {
+    // Path, and size if the manifest says.
+    let mut needed = Vec::new();
+    for resource in package::resources(manifest)? {
+        let profile = resource.get(profile::PROFILE).and_then(Value::as_object);
+        for file in files(&resource)?.iter().chain(profile) {
+            let path = file["path"].as_str().context("file entry without path")?;
+            needed.push((path.to_owned(), file["bytes"].as_u64()));
+        }
+        let name = resource["name"].as_str().context("resource without name")?;
+        let table = crate::descriptions::qualified(name);
+        let metadata = format!("{}{table}/metadata/v1.metadata.json", catalog_dir(id));
+        needed.push((metadata, None));
+    }
+    if matches!(host.store, Store::S3(_)) {
+        needed.push((format!("rest/{id}/v1/config"), None));
+    }
+    let checks = needed.into_iter().map(async |(path, bytes)| {
+        let found = host.store.matches(&path, None, bytes.unwrap_or(0)).await?;
+        let ok = found.is_some_and(|same| same || bytes.is_none());
+        anyhow::Ok((!ok).then_some(path))
+    });
+    let checked: Vec<_> = futures::stream::iter(checks)
+        .buffered(16)
+        .try_collect()
+        .await?;
+    Ok(checked.into_iter().flatten().collect())
+}
+
+/// Reuse existing objects only if they agree with the frozen file entry. For
+/// files whose hash is in `checked`, the size is enough.
+async fn place(
+    host: &Host,
+    file: &Map<String, Value>,
+    local: &Path,
+    checked: &HashMap<String, String>,
+) -> Result<()> {
     let path = file
         .get("path")
         .and_then(Value::as_str)
@@ -183,7 +238,8 @@ async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<(
         .and_then(Value::as_u64)
         .context("file entry without bytes")?;
     let hash = file.get("hash").and_then(Value::as_str);
-    let mut existing = host.store.matches(path, hash, bytes).await?;
+    let unread = hash.filter(|h| checked.get(path).is_none_or(|known| known != h));
+    let mut existing = host.store.matches(path, unread, bytes).await?;
     if existing.is_none() {
         if !local.try_exists()? {
             bail!("{path} is neither on host {} nor in the dataset", host.name);
