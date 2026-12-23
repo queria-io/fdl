@@ -426,6 +426,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - The latest version is always the highest number. The list has no mark for it
 - After a bad version, the content of an earlier version is published under a new number. If 1.0.1 is bad, the content of 1.0.0 is published as 1.0.2
 - `fdl restore <version> -m <reason>` makes a commit with the content of that version. It reuses the data files. It can also restore only the data and keep the latest descriptions
+- The manifest records which version was restored (`fdl:restored`) and the reason, which is required. Pages and tools can show on the versions in between that a later version went back
 - There is no `fdl default` or `fdl deprecate`
 - `fdl withdraw` (#48) stays, only for deleting data that must not be published. The latest version cannot be deleted, so a version without that data is published first
 - Reason: versions are only added and the latest never goes back. No rule is needed to find the latest from marks
