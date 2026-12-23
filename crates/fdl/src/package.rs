@@ -144,7 +144,7 @@ pub fn identifier(name: &str) -> bool {
 pub struct Authorship {
     pub name: String,
     pub email: Option<String>,
-    pub message: String,
+    pub message: Option<String>,
     pub git_head: Option<String>,
 }
 
@@ -159,7 +159,7 @@ pub fn commit(
 ) -> Result<Option<String>> {
     let checked = crate::descriptions::read(project)?;
     let visible = checked.visible();
-    let mut manifest = checked.manifest(&project.root)?;
+    let mut manifest = checked.manifest()?;
     if !manifest.contains_key("fdl:id") {
         bail!(
             "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",
@@ -221,7 +221,9 @@ pub fn commit(
         author["email"] = json!(email);
     }
     manifest.insert("fdl:author".into(), author);
-    manifest.insert("fdl:message".into(), json!(authorship.message));
+    if let Some(message) = authorship.message {
+        manifest.insert("fdl:message".into(), json!(message));
+    }
     if let Some(head) = authorship.git_head {
         manifest.insert("fdl:gitHead".into(), json!(head));
     }
