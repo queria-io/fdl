@@ -216,6 +216,58 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             );
         }
 
+        // Readers skip files by these statistics, so only exact ones are kept.
+        // Bounds are kept for types whose DuckLake text converts exactly, and not
+        // for floats with NaN. Null counts are kept for top-level columns.
+        let bounded: std::collections::HashSet<i64> = rows
+            .iter()
+            .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
+            .map(|r| r.0)
+            .collect();
+        let counted: std::collections::HashSet<i64> = rows
+            .iter()
+            .filter(|r| r.3.is_none() && !NESTED.contains(&r.2.as_str()))
+            .map(|r| r.0)
+            .collect();
+        let mut stats = db.prepare(
+            "SELECT s.data_file_id, s.column_id, s.min_value, s.max_value,
+                    s.contains_nan IS NOT TRUE,
+                    s.value_count + s.null_count = d.record_count, s.null_count
+             FROM m.ducklake_file_column_stats s
+             JOIN m.ducklake_data_file d USING (data_file_id)
+             WHERE s.table_id = ?
+             ORDER BY s.data_file_id, s.column_id",
+        )?;
+        let mut statistics: std::collections::HashMap<i64, [Map<String, Value>; 3]> =
+            std::collections::HashMap::new();
+        for row in stats.query_map([table_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, bool>(4)?,
+                r.get::<_, Option<bool>>(5)?,
+                r.get::<_, Option<i64>>(6)?,
+            ))
+        })? {
+            let (file_id, column_id, min, max, no_nan, complete, nulls) = row?;
+            let [lower, upper, null_counts] = statistics.entry(file_id).or_default();
+            let key = column_id.to_string();
+            if bounded.contains(&column_id) && no_nan {
+                if let Some(min) = min {
+                    lower.insert(key.clone(), json!(min));
+                }
+                if let Some(max) = max {
+                    upper.insert(key.clone(), json!(max));
+                }
+            }
+            if let (true, Some(true), Some(nulls)) = (counted.contains(&column_id), complete, nulls)
+            {
+                null_counts.insert(key, json!(nulls));
+            }
+        }
+
         let mut data = db.prepare(&format!(
             "SELECT data_file_id, path, path_is_relative, record_count, file_size_bytes
              FROM m.ducklake_data_file d WHERE table_id = ? AND {}
@@ -235,6 +287,13 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let (file_id, path, relative, rows, bytes) = row?;
             let path = host_path(path, relative)?;
             let mut entry = json!({ "path": path, "bytes": bytes, "rows": rows });
+            if let Some(found) = statistics.remove(&file_id) {
+                for (key, values) in ["lower", "upper", "nulls"].into_iter().zip(found) {
+                    if !values.is_empty() {
+                        entry[key] = Value::Object(values);
+                    }
+                }
+            }
             if let Some(d) = delete_files.remove(&file_id) {
                 entry["deletes"] = d;
             }
@@ -268,6 +327,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
     manifest.insert("resources".into(), Value::Array(resources));
     Ok(())
 }
+
+/// DuckLake column types whose file statistics become Iceberg bounds.
+const BOUNDED: [&str; 11] = [
+    "boolean", "int8", "int16", "int32", "uint8", "uint16", "int64", "uint32", "float32",
+    "float64", "varchar",
+];
 
 /// Whether the catalog itself holds rows of a table, or deletions from its
 /// files. Neither is in the files, so readers would miss them. DuckLake also

@@ -1130,3 +1130,201 @@ fn inlined_rows_are_found_in_older_catalogs() {
         assert!(accepted || err.contains("inlined"), "{err}");
     }
 }
+
+#[test]
+fn file_bounds_let_readers_skip_files() {
+    use iceberg::expr::Reference;
+    use iceberg::spec::{Datum, Manifest};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    fs::create_dir_all(&site).unwrap();
+    let site = site.canonicalize().unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"] =
+        json!({"h": {"url": format!("file://{}/", site.display()), "store": site}});
+    let table = &mut doc["resources"][0];
+    let field = &table["schema"]["fields"][0];
+    let id = field["fdl:id"].as_i64().unwrap();
+    assert_eq!(field["fdl:type"], "long");
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    let mut files = Vec::new();
+    for (name, first) in [("low.parquet", 1), ("high.parquet", 10)] {
+        db.execute_batch(&format!(
+            "COPY (SELECT range::BIGINT AS a FROM range({first}, {first} + 3)) TO '{}'
+             (FORMAT PARQUET, FIELD_IDS {{a: {id}}})",
+            root.join(name).display()
+        ))
+        .unwrap();
+        files.push(json!({
+            "path": name, "rows": 3, "bytes": fs::metadata(root.join(name)).unwrap().len(),
+            "lower": {id.to_string(): first.to_string()},
+            "upper": {id.to_string(): (first + 2).to_string()},
+            "nulls": {id.to_string(): 0},
+        }));
+    }
+    db.execute_batch(&format!(
+        "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
+        root.join("positions.parquet").display()
+    ))
+    .unwrap();
+    files[1]["deletes"] = json!({"path": "positions.parquet", "rows": 1,
+        "bytes": fs::metadata(root.join("positions.parquet")).unwrap().len()});
+    // A bound that is not an exact value of the column type is left out.
+    files[0]["upper"][id.to_string()] = json!("nan");
+    table["fdl:files"] = Value::Array(files);
+    table.as_object_mut().unwrap().remove("path");
+    fs::write(&source, doc.to_string()).unwrap();
+    let commit = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
+    fdl(&root, &["push"]);
+
+    let dir = site.join(format!("catalog/{commit}/main.t/metadata"));
+    let manifest = Manifest::parse_avro(&fs::read(dir.join("data.avro")).unwrap()).unwrap();
+    let bounds: Vec<_> = manifest
+        .entries()
+        .iter()
+        .map(|e| {
+            let file = e.data_file();
+            (
+                file.lower_bounds().get(&(id as i32)).cloned(),
+                file.upper_bounds().get(&(id as i32)).cloned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        bounds,
+        [
+            (Some(Datum::long(1)), None),
+            (Some(Datum::long(10)), Some(Datum::long(12))),
+        ]
+    );
+    for entry in manifest.entries() {
+        let file = entry.data_file();
+        assert_eq!(file.null_value_counts().get(&(id as i32)), Some(&0));
+        assert_eq!(file.value_counts().get(&(id as i32)), Some(&3));
+    }
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let planned = |filter: Option<iceberg::expr::Predicate>| {
+        runtime.block_on(async {
+            let table = StaticTable::from_metadata_file(
+                &format!("file://{}", dir.join("v1.metadata.json").display()),
+                TableIdent::new(NamespaceIdent::new("main".into()), "t".into()),
+                FileIO::new_with_fs(),
+            )
+            .await
+            .unwrap();
+            let mut scan = table.scan();
+            if let Some(filter) = filter {
+                scan = scan.with_filter(filter);
+            }
+            let tasks: Vec<_> = scan
+                .build()
+                .unwrap()
+                .plan_files()
+                .await
+                .unwrap()
+                .try_collect()
+                .await
+                .unwrap();
+            let mut tasks: Vec<_> = tasks
+                .iter()
+                .map(|t| {
+                    let name = t.data_file_path().rsplit('/').next().unwrap().to_string();
+                    (name, t.deletes().len())
+                })
+                .collect();
+            tasks.sort();
+            tasks
+        })
+    };
+    let a = || Reference::new("a");
+    assert_eq!(planned(None).len(), 2);
+    // Neither file has a null in the column.
+    assert!(planned(Some(a().is_null())).is_empty());
+    assert_eq!(planned(Some(a().is_not_null())).len(), 2);
+    assert_eq!(
+        planned(Some(a().less_than(Datum::long(5)))),
+        [("low.parquet".to_string(), 0)]
+    );
+    // The low file has no upper bound, so it cannot be ruled out.
+    assert_eq!(
+        planned(Some(a().greater_than(Datum::long(20)))),
+        [("low.parquet".to_string(), 0)]
+    );
+    assert_eq!(
+        planned(Some(a().equal_to(Datum::long(11)))),
+        [
+            ("high.parquet".to_string(), 1),
+            ("low.parquet".to_string(), 0)
+        ]
+    );
+}
+
+#[test]
+fn ducklake_commit_keeps_only_safe_bounds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    if db.execute_batch("LOAD ducklake").is_err() {
+        db.execute_batch("INSTALL ducklake; LOAD ducklake").unwrap();
+    }
+    db.execute_batch(&format!(
+        "ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT 0);
+         CREATE TABLE l.x (i INTEGER, f FLOAT, s VARCHAR, j JSON, b BOOLEAN, n INTEGER[]);
+         INSERT INTO l.x VALUES (1, 'nan', 'b', '{{}}', true, [1]), (5, 2.5, 'é', '[]', NULL, [2]);
+         ALTER TABLE l.x ALTER i SET DATA TYPE BIGINT;
+         INSERT INTO l.x VALUES (3000000000, -1.5, 'a', '1', false, [3]);
+         DETACH l;",
+        root.join("metadata.db").display(),
+        root.join("tables").display()
+    ))
+    .unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    std::mem::forget(db);
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
+    fs::write(&source, doc.to_string()).unwrap();
+    let commit = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
+    let manifest = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
+    let table = manifest["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "main.x")
+        .unwrap();
+    let ids: std::collections::HashMap<_, _> = table["schema"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap(), f["fdl:id"].to_string()))
+        .collect();
+    let bound = |file: &Value, side: &str, column: &str| file[side].get(&ids[column]).cloned();
+    let files = table["fdl:files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    let (first, second) = (&files[0], &files[1]);
+    // The integer column was widened: both files are read as BIGINT.
+    assert_eq!(bound(first, "lower", "i"), Some(json!("1")));
+    assert_eq!(bound(second, "upper", "i"), Some(json!("3000000000")));
+    // A float column with NaN in the file gets no bound.
+    assert_eq!(bound(first, "lower", "f"), None);
+    assert_eq!(bound(first, "upper", "f"), None);
+    assert_eq!(bound(second, "lower", "f"), Some(json!("-1.5")));
+    assert_eq!(bound(first, "upper", "s"), Some(json!("é")));
+    assert_eq!(bound(first, "lower", "b"), Some(json!("1")));
+    let nulls = |file: &Value, column: &str| file["nulls"].get(&ids[column]).cloned();
+    assert_eq!(nulls(first, "b"), Some(json!(1)));
+    assert_eq!(nulls(second, "b"), Some(json!(0)));
+    // A float with NaN still has an exact null count; a list column has none.
+    assert_eq!(nulls(first, "f"), Some(json!(0)));
+    assert_eq!(nulls(first, "n"), None);
+    for column in ["j", "n"] {
+        assert_eq!(bound(first, "lower", column), None, "{column}");
+        assert_eq!(bound(second, "upper", column), None, "{column}");
+    }
+}
