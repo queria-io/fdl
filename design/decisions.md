@@ -355,14 +355,32 @@ A profile is one JSON file per table. `fdl commit` makes it, stores it at `profi
 - Rejected: Iceberg statistics files (Puffin). No standard blob type holds first rows or common values
 - Rejected: embedding in the commit manifest. Every commit would repeat the profiles of unchanged tables
 
+### 45. What is accepted from DuckLake tables (2026-12-24, adds to #18)
+
+- A table with rows inlined in the catalog is not committed. A registration without rows is accepted. Datasets write with `DATA_INLINING_ROW_LIMIT 0`
+- `struct`, `map` and nested `list` are distributed as Iceberg `struct`, `map` and `list`. The manifest records the IDs, names and types of child columns recursively
+- Integers without an Iceberg type, such as `int128` and `uint64`, are refused. The error names the table and column, and the dataset casts it to `BIGINT` or `DECIMAL`
+- Reason: inlined rows are not in Parquet, so Iceberg cannot read them, and writing them out would make FDL produce data (#3). DuckDB writes `HUGEINT` to Parquet as double-precision floating point, so it cannot be distributed as an integer
+- Rejected: FDL writing inlined rows to Parquet
+- Rejected: distributing `int128` as `double`, which silently rounds large values
+
+### 46. Every published version is kept (2026-12-24)
+
+FDL never deletes a published version by itself. As with npm, a published number can be read at any time by default.
+
+- Old versions are deleted only when the dataset's owner explicitly asks. A deleted number stays in the list and is not given to other content
+- Commits that were never published, and files no commit refers to, may be deleted after a grace period. The check covers data files, delete files, attachments, profiles and Iceberg metadata
+- Reason: a reader pinned to a number must not stop working one day. Commits share unchanged files, so keeping a version costs only what changed
+- Rejected: keeping only the newest N versions by default. Pinned readers would break without having done anything
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
 - How attachments are described as resources
-- Inlined data and partition specs of DuckLake tables
+- Partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`
-- GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
+- The command that deletes unreferenced files. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
 - Whether `fdl export --site` is needed
 - The name of the command that rewrites URLs in a copied folder, and moving a host to a new URL on the same storage, which needs a catalog directory per URL
 - Separating file import and its DuckDB dependency
