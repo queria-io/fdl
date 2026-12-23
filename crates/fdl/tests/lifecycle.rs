@@ -110,7 +110,7 @@ fn lifecycle() {
         .join("catalog")
         .join(&first)
         .join("main.sales/metadata/v1.metadata.json");
-    // The manifest sits at the root, so its relative data paths resolve as Data Package requires.
+    // The manifest sits under commits/; its data paths are relative to the dataset root.
     let pushed = read_json(&site.join(format!("commits/{first}.json")));
     let data = pushed["resources"][0]["fdl:files"][0]["path"]
         .as_str()

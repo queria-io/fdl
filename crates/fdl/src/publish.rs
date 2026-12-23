@@ -242,12 +242,14 @@ mod tests {
     }
 
     #[test]
-    fn skip_versions_reserved_in_history() -> Result<()> {
-        let list = json!({"resources":[{"fdl:version":"1.0.0"}]});
-        let history = json!({"resources":[{"fdl:version":"1.0.1"},{"fdl:version":"1.0.2"}]});
-        let used = versions(&list)?
-            .chain(versions(&history)?)
-            .collect::<Result<_>>()?;
+    fn skip_versions_already_in_the_list() -> Result<()> {
+        // Withdrawn versions stay listed, so their numbers stay taken.
+        let list = json!({"resources":[
+            {"fdl:version":"1.0.0"},
+            {"fdl:version":"1.0.1","fdl:withdrawn":true},
+            {"fdl:version":"1.0.2"}
+        ]});
+        let used = versions(&list)?.collect::<Result<_>>()?;
         assert_eq!(
             unused_version(Version::new(1, 0, 0), &used),
             Version::new(1, 0, 3)
