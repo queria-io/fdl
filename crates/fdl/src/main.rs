@@ -46,7 +46,7 @@ enum Command {
     Preview,
     /// Freeze the dataset into an immutable commit.
     Commit {
-        /// What changed. Repeat for further paragraphs. Opens an editor when omitted.
+        /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
         #[arg(short, long)]
         message: Vec<String>,
     },
