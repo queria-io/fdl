@@ -78,7 +78,12 @@ pub fn init(root: &Path, name: Option<&str>) -> Result<()> {
     check_name(&name)?;
     write_json(
         &source,
-        &json!({ "$schema": PROFILE, "name": name, "resources": [] }),
+        &json!({
+            "$schema": PROFILE,
+            "name": name,
+            "fdl:id": uuid::Uuid::now_v7().to_string(),
+            "resources": []
+        }),
     )?;
     let readme = root.join("README.md");
     if !readme.exists() {
@@ -142,6 +147,12 @@ pub fn commit(
     files: &dyn Fn(&Path) -> Result<FileInfo>,
 ) -> Result<Option<String>> {
     let mut manifest = crate::descriptions::read(project)?.manifest(&project.root)?;
+    if !manifest.contains_key("fdl:id") {
+        bail!(
+            "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",
+            uuid::Uuid::now_v7()
+        );
+    }
     let resources = manifest
         .get_mut("resources")
         .and_then(Value::as_array_mut)

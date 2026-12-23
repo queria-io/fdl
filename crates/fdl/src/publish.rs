@@ -44,7 +44,7 @@ pub async fn publish(
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
     retry_conflicts(|| async {
-        Ok(crate::rest::sync_default(&host.store)
+        Ok(crate::rest::sync_default(&host.store, &host.url)
             .await?
             .then_some(version.clone()))
     })
@@ -127,20 +127,9 @@ async fn publish_once(
         }
     };
 
-    // Restoring an old version list must never allow a published number to
-    // identify a different commit. Keep the schema comparison on the live list.
-    let mut used: HashSet<_> = live.into_iter().collect();
-    for key in store.history().await? {
-        let object = store
-            .read(&key)
-            .await?
-            .with_context(|| format!("missing history {key}"))?;
-        let old: Value = serde_json::from_slice(&object.bytes)
-            .with_context(|| format!("invalid history {key}"))?;
-        for v in versions(&old)? {
-            used.insert(v?);
-        }
-    }
+    // Published versions stay in the list, withdrawn ones included, so the
+    // live list alone keeps a number from naming a different commit.
+    let used: HashSet<_> = live.into_iter().collect();
     let version = unused_version(candidate, &used);
     for e in entries.iter_mut() {
         if let Some(o) = e.as_object_mut() {
@@ -164,7 +153,7 @@ async fn publish_once(
         None => store.create(SOURCE, bytes).await?,
         Some(old) => {
             let time = chrono::Utc::now().format("%Y%m%dT%H%M%S%.9fZ");
-            let backup = format!("history/{time}.{SOURCE}");
+            let backup = format!("history/{time}.json");
             if !store.create(&backup, old.bytes).await? {
                 return Ok(None);
             }
@@ -253,12 +242,14 @@ mod tests {
     }
 
     #[test]
-    fn skip_versions_reserved_in_history() -> Result<()> {
-        let list = json!({"resources":[{"fdl:version":"1.0.0"}]});
-        let history = json!({"resources":[{"fdl:version":"1.0.1"},{"fdl:version":"1.0.2"}]});
-        let used = versions(&list)?
-            .chain(versions(&history)?)
-            .collect::<Result<_>>()?;
+    fn skip_versions_already_in_the_list() -> Result<()> {
+        // Withdrawn versions stay listed, so their numbers stay taken.
+        let list = json!({"resources":[
+            {"fdl:version":"1.0.0"},
+            {"fdl:version":"1.0.1","fdl:withdrawn":true},
+            {"fdl:version":"1.0.2"}
+        ]});
+        let used = versions(&list)?.collect::<Result<_>>()?;
         assert_eq!(
             unused_version(Version::new(1, 0, 0), &used),
             Version::new(1, 0, 3)

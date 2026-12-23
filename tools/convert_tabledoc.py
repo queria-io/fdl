@@ -8,8 +8,11 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
+import time
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import ClassVar
@@ -215,6 +218,14 @@ def strip_removed(data, location, removed):
                 strip_removed(data[key], f"{location}.{key}", removed)
 
 
+def uuid7() -> str:
+    """A UUIDv7 for the permanent dataset ID that table UUIDs derive from."""
+    value = (time.time_ns() // 1_000_000) << 80 | secrets.randbits(80)
+    value = value & ~(0xF << 76) | 7 << 76
+    value = value & ~(0x3 << 62) | 0x2 << 62
+    return str(uuid.UUID(int=value))
+
+
 def schema_url(kind):
     return f"https://fdl.queria.io/schemas/{kind}/v1.json"
 
@@ -359,6 +370,7 @@ def convert(root, drop):
             raise ValueError(f"{dest}: conflicting field {key}")
         package[key] = value
     package["$schema"] = schema_url("dataset")
+    package.setdefault("fdl:id", uuid7())
     if "repository" not in package and (url := repository(root)):
         package["repository"] = url
     build = root / "scripts/build.sh"

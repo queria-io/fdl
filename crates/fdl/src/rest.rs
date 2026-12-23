@@ -42,33 +42,30 @@ impl Catalog {
         }
         objects.extend(listings);
         objects.push(("namespaces".into(), json!({"namespaces":namespaces})));
-        objects.push(("config".into(), config(None)));
+        objects.push(("config".into(), config()));
         objects
     }
 
     pub async fn write(self, store: &Store, id: &str) -> Result<()> {
         for (path, value) in self.responses() {
-            let pinned = format!("rest/{id}/v1/{path}");
-            let prefixed = (path != "config").then(|| format!("rest/v1/{id}/{path}"));
-            for key in [Some(pinned), prefixed].into_iter().flatten() {
-                if !store.create(&key, serde_json::to_vec(&value)?).await? {
-                    let existing = store
-                        .read(&key)
-                        .await?
-                        .with_context(|| format!("missing {key} after conditional write"))?;
-                    ensure!(
-                        serde_json::from_slice::<Value>(&existing.bytes)? == value,
-                        "conflicting catalog response at {key}"
-                    );
-                }
+            let key = format!("rest/{id}/v1/{path}");
+            if !store.create(&key, serde_json::to_vec(&value)?).await? {
+                let existing = store
+                    .read(&key)
+                    .await?
+                    .with_context(|| format!("missing {key} after conditional write"))?;
+                ensure!(
+                    serde_json::from_slice::<Value>(&existing.bytes)? == value,
+                    "conflicting catalog response at {key}"
+                );
             }
         }
         Ok(())
     }
 }
 
-fn config(prefix: Option<&str>) -> Value {
-    let mut response = json!({
+fn config() -> Value {
+    json!({
         "defaults":{}, "overrides":{},
         "endpoints":[
             "GET /v1/{prefix}/namespaces",
@@ -76,17 +73,20 @@ fn config(prefix: Option<&str>) -> Value {
             "GET /v1/{prefix}/namespaces/{namespace}/tables",
             "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}"
         ]
-    });
-    if let Some(id) = prefix {
-        response["overrides"]["prefix"] = json!(id);
-    }
+    })
+}
+
+/// The latest entry point sends clients to the pinned catalog of `id`.
+fn latest(url: &str, id: &str) -> Value {
+    let mut response = config();
+    response["overrides"]["uri"] = json!(format!("{url}rest/{id}"));
     response
 }
 
 // Read config before the version list: a concurrent publisher that changes
 // config after this read invalidates our conditional write. Always use the
 // current default, even when the caller is republishing an older commit.
-pub async fn sync_default(store: &Store) -> Result<bool> {
+pub async fn sync_default(store: &Store, url: &str) -> Result<bool> {
     if matches!(store, Store::Local(_)) {
         return Ok(true);
     }
@@ -106,12 +106,12 @@ pub async fn sync_default(store: &Store) -> Result<bool> {
         .context("missing default commit")?;
     ensure!(
         store
-            .read(&format!("rest/v1/{id}/namespaces"))
+            .read(&format!("rest/{id}/v1/namespaces"))
             .await?
             .is_some(),
         "missing catalog for default commit {id}; run fdl push {id} before retrying publish"
     );
-    let bytes = serde_json::to_vec(&config(Some(id)))?;
+    let bytes = serde_json::to_vec(&latest(url, id))?;
     match current {
         Some(old) if old.bytes == bytes => Ok(true),
         Some(old) => store.replace(KEY, bytes, old.etag.as_deref()).await,

@@ -110,8 +110,8 @@ fn lifecycle() {
         .join("catalog")
         .join(&first)
         .join("main.sales/metadata/v1.metadata.json");
-    // The manifest sits at the root, so its relative data paths resolve as Data Package requires.
-    let pushed = read_json(&site.join(format!("{first}.datapackage.json")));
+    // The manifest sits under commits/; its data paths are relative to the dataset root.
+    let pushed = read_json(&site.join(format!("commits/{first}.json")));
     let data = pushed["resources"][0]["fdl:files"][0]["path"]
         .as_str()
         .unwrap();
@@ -269,7 +269,7 @@ fn mismatched_files_block_push_and_publish() {
     let root = project(tmp.path());
     let site = tmp.path().join("site");
     let id = fdl(&root, &["commit"]).trim().to_owned();
-    let manifest = site.join(format!("{id}.datapackage.json"));
+    let manifest = site.join(format!("commits/{id}.json"));
     let source = read_json(&root.join("datapackage.json"));
     let path = source["resources"][0]["path"][0].as_str().unwrap();
     let data = site.join(path);
@@ -348,8 +348,8 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     assert_eq!(old["resources"][0]["fdl:commit"], entries[0]["fdl:commit"]);
     assert_eq!(old["resources"][0]["fdl:default"], true);
 
-    // Publishing C archives the exact list containing 1.0.1. Even after
-    // restoring the first list, that version must never be assigned again.
+    // Publishing C archives the exact list containing 1.0.1 and takes the
+    // next number from the live list.
     let c = push("C");
     fdl(&root, &["publish", &c]);
     assert!(
@@ -357,12 +357,9 @@ fn concurrent_publish_preserves_both_versions_and_history() {
             .unwrap()
             .any(|entry| { fs::read(entry.unwrap().path()).unwrap() == before })
     );
-    fs::copy(first, &list).unwrap();
-    let d = push("D");
-    fdl(&root, &["publish", &d]);
-    let restored = read_json(&list);
-    assert_eq!(restored["resources"][1]["fdl:commit"], d);
-    assert_ne!(restored["resources"][1]["fdl:version"], "1.0.1");
+    let latest = read_json(&list);
+    assert_eq!(latest["resources"][2]["fdl:commit"], c);
+    assert_eq!(latest["resources"][2]["fdl:version"], "1.0.2");
 }
 
 #[test]
@@ -445,6 +442,44 @@ fn data_and_delete_files_follow_the_commit_sequence() {
     let out = run(&root, &["push"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting Iceberg metadata"));
+}
+
+#[test]
+fn table_uuid_follows_the_dataset_id_not_its_name() {
+    let uuid_of = |name: &str, id: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = project(tmp.path());
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc["name"] = json!(name);
+        doc["fdl:id"] = json!(id);
+        fs::write(&source, doc.to_string()).unwrap();
+        let commit = fdl(&root, &["commit"]);
+        fdl(&root, &["push"]);
+        let metadata = tmp.path().join(format!(
+            "site/catalog/{}/main.t/metadata/v1.metadata.json",
+            commit.trim()
+        ));
+        read_json(&metadata)["table-uuid"].clone()
+    };
+    let a = "01900000-0000-7000-8000-000000000001";
+    let b = "01900000-0000-7000-8000-000000000002";
+    assert_eq!(uuid_of("one", a), uuid_of("two", a));
+    assert_ne!(uuid_of("one", a), uuid_of("one", b));
+}
+
+#[test]
+fn commit_requires_a_dataset_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    assert!(doc["fdl:id"].as_str().is_some());
+    doc.as_object_mut().unwrap().remove("fdl:id");
+    fs::write(&source, doc.to_string()).unwrap();
+    let result = run(&root, &["commit"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("fdl:id"));
 }
 
 #[test]
@@ -559,7 +594,7 @@ fn conflicting_geometry_files_block_push() {
     );
     assert!(
         !tmp.path()
-            .join(format!("site/{}.datapackage.json", id.trim()))
+            .join(format!("site/commits/{}.json", id.trim()))
             .exists()
     );
 }

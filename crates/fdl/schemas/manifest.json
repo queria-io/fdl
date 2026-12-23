@@ -3,13 +3,37 @@
   "$id": "https://fdl.queria.io/profiles/2/datapackage.json",
   "title": "FDL commit manifest",
   "type": "object",
-  "required": ["$schema", "name", "fdl:commit", "created", "resources"],
+  "required": [
+    "$schema",
+    "name",
+    "fdl:id",
+    "fdl:commit",
+    "created",
+    "resources"
+  ],
   "properties": {
-    "$schema": { "const": "https://fdl.queria.io/profiles/2/datapackage.json" },
-    "name": { "type": "string" },
-    "fdl:commit": { "type": "string", "format": "uuid" },
-    "fdl:parent": { "type": "string", "format": "uuid" },
-    "created": { "type": "string", "format": "date-time" },
+    "$schema": {
+      "const": "https://fdl.queria.io/profiles/2/datapackage.json"
+    },
+    "name": {
+      "type": "string"
+    },
+    "fdl:id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fdl:commit": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fdl:parent": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time"
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,
@@ -19,22 +43,39 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["name", "schema", "fdl:files"],
+        "required": [
+          "name",
+          "schema",
+          "fdl:files"
+        ],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
           "path": false,
           "schema": {
             "type": "object",
-            "required": ["fields"],
+            "required": [
+              "fields"
+            ],
             "properties": {
               "fields": {
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["name", "type"],
+                  "required": [
+                    "name",
+                    "type"
+                  ],
                   "properties": {
-                    "name": { "type": "string", "minLength": 1 },
-                    "type": { "type": "string" }
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -44,11 +85,24 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["path", "bytes", "rows"],
+              "required": [
+                "path",
+                "bytes",
+                "rows"
+              ],
               "properties": {
-                "path": { "type": "string", "minLength": 1 },
-                "rows": { "type": "integer", "minimum": 0 },
-                "bytes": { "type": "integer", "minimum": 0 }
+                "path": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "rows": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
               }
             }
           }

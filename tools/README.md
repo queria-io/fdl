@@ -16,7 +16,8 @@ Running it again after conversion leaves the files unchanged.
 
 - Dataset fields move to `datapackage.json`. Existing resources and FDL settings
   stay in place. Conflicting description fields stop conversion. The script uses
-  the HTTPS URL of the Git origin if no repository is specified.
+  the HTTPS URL of the Git origin if no repository is specified. A package
+  without `fdl:id` gets a new dataset ID; commit it with the converted files.
 - Each schema in `schemas` gets a `schemas/<name>.fdl.yml` file. Table files
   stay beside their sources. A table with a Markdown guide gets a single
   `.fdl.md` file with YAML front matter. The script updates relative inline

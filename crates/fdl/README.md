@@ -77,9 +77,9 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 ### Integrity and concurrent publishing
 
-Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
+Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
 
-Before replacing the root `datapackage.json`, FDL saves its exact bytes as `history/<UTC timestamp>.datapackage.json`. Numbers present in the current list or any saved list are reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+Published versions stay in the root `datapackage.json`, so every number in it is reserved. Mark a withdrawn version with `fdl:withdrawn` instead of removing it. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
@@ -97,13 +97,13 @@ SELECT * FROM current_data.main.sales;
 SELECT * FROM pinned.main.sales;
 ```
 
-Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under both `rest/<ID>/v1/` and `rest/v1/<ID>/`. Only the first tree has its own config.
+Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`.
 
-After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.prefix` selects the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If publication stops between the two writes, rerun `fdl publish` to synchronize the config with the version list.
+After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If publication stops between the two writes, rerun `fdl publish` to synchronize the config with the version list.
 
 Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
-The dataset's `name` and the qualified table name determine the table UUID. Use distinct dataset names for independent datasets. Each commit contains only its own snapshot. The UUIDv7 commit timestamp in milliseconds supplies the snapshot ID and sequence number across all hosts. New commits advance at least one millisecond past their parent.
+`fdl init` writes a permanent dataset ID as `fdl:id` in the source `datapackage.json`. Keep it in version control: the dataset ID and the qualified table name determine the table UUID, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs. Each commit contains only its own snapshot. The UUIDv7 commit timestamp in milliseconds supplies the snapshot ID and sequence number across all hosts. New commits advance at least one millisecond past their parent.
 
 ## Describe a dataset
 
