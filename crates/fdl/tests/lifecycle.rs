@@ -728,3 +728,249 @@ fn commits_without_authorship_stay_valid() {
     assert_eq!(entry["created"], old["created"]);
     assert!(entry.get("fdl:author").is_none() && entry.get("fdl:message").is_none());
 }
+
+fn profile(site: &Path, resource: &Value) -> Value {
+    read_json(&site.join(resource["fdl:profile"]["path"].as_str().unwrap()))
+}
+
+fn resource<'a>(manifest: &'a Value, name: &str) -> &'a Value {
+    manifest["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == name)
+        .unwrap()
+}
+
+#[test]
+fn profiles_summarize_tables_and_are_shared_between_commits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    let file = tmp.path().join("kinds.parquet");
+    let import = |sql: &str| {
+        db.execute_batch(&format!(
+            "COPY ({sql}) TO '{}' (FORMAT PARQUET, OVERWRITE)",
+            file.display()
+        ))
+        .unwrap();
+        fdl(&root, &["add", file.to_str().unwrap()]);
+    };
+    import(
+        "SELECT i::INTEGER AS i, CASE i WHEN 0 THEN 'nan'::DOUBLE WHEN 1 THEN NULL ELSE i END AS f,
+                'v' || i AS code, CASE WHEN i % 3 = 0 THEN 'a' ELSE 'b' END AS \"区 分\",
+                DATE '2026-01-01' + i::INTEGER AS d, TIME '01:02:03' AS t, i < 5 AS b,
+                (i / 4)::DECIMAL(9, 2) AS m, 'x'::BLOB AS bin
+         FROM range(3000) r(i)",
+    );
+    let first = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let m = manifest(&first);
+    let p = profile(&site, resource(&m, "kinds"));
+    assert_eq!(p["rows"], 3000);
+    let column = |name: &str| {
+        p["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap()
+    };
+    let i = column("i");
+    assert_eq!((&i["type"], &i["null_count"]), (&json!("int"), &json!(0)));
+    assert_eq!(
+        (i["min"].as_f64(), i["max"].as_f64()),
+        (Some(0.0), Some(2999.0))
+    );
+    assert_eq!(i["histogram"].as_array().unwrap().len(), 20);
+    let counted: i64 = i["histogram"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["count"].as_i64().unwrap())
+        .sum();
+    assert_eq!(counted, 3000);
+    // More than 2,000 distinct values: only the most common are listed.
+    assert_eq!(column("code")["distinct_count"], 3000);
+    assert_eq!(column("code")["values"].as_array().unwrap().len(), 10);
+    assert_eq!(
+        column("区 分")["values"],
+        json!([{"value": "b", "count": 2000}, {"value": "a", "count": 1000}])
+    );
+    // NaN does not hide the other values.
+    let f = column("f");
+    assert_eq!(
+        (&f["null_count"], f["min"].as_f64()),
+        (&json!(1), Some(2.0))
+    );
+    assert_eq!(
+        (&column("d")["min"], &column("d")["span_days"]),
+        (&json!("2026-01-01"), &json!(2999))
+    );
+    assert!(column("t").get("span_days").is_none());
+    assert_eq!(
+        (&column("b")["true_count"], &column("b")["false_count"]),
+        (&json!(5), &json!(2995))
+    );
+    assert_eq!(column("m")["max"].as_f64(), Some(749.75));
+    assert_eq!(
+        column("bin"),
+        &json!({"name": "bin", "type": "binary", "null_count": 0})
+    );
+    let head = p["head"].as_array().unwrap();
+    assert_eq!(head.len(), 10);
+    assert_eq!(
+        (&head[0]["f"], &head[3]["区 分"]),
+        (&Value::Null, &json!("a"))
+    );
+    assert!(head[0].get("bin").is_none());
+    assert!(resource(&m, "_meta.tables").get("fdl:profile").is_none());
+
+    // Only the changed table gets a new profile. The unchanged one is not read again.
+    let kept = resource(&m, "t")["fdl:profile"].clone();
+    fs::remove_dir_all(root.join(".fdl/profiles")).unwrap();
+    import("SELECT 1::INTEGER AS i");
+    let second = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    assert_eq!(fs::read_dir(root.join(".fdl/profiles")).unwrap().count(), 1);
+    fdl(&root, &["push"]);
+    let m = manifest(&second);
+    assert_eq!(resource(&m, "t")["fdl:profile"], kept);
+    assert_eq!(profile(&site, resource(&m, "kinds"))["rows"], 1);
+
+    // A hidden table has no profile.
+    fs::write(
+        root.join("kinds.fdl.yml"),
+        "table: main.kinds\nhidden: true\n",
+    )
+    .unwrap();
+    let third = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    assert!(
+        resource(&manifest(&third), "kinds")
+            .get("fdl:profile")
+            .is_none()
+    );
+}
+
+#[test]
+fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    for extension in ["ducklake", "spatial"] {
+        if db.execute_batch(&format!("LOAD {extension}")).is_err() {
+            db.execute_batch(&format!("INSTALL {extension}; LOAD {extension}"))
+                .unwrap();
+        }
+    }
+    db.execute_batch(&format!(
+        "ATTACH 'ducklake:{0}' AS l (DATA_PATH '{1}/', DATA_INLINING_ROW_LIMIT 0);
+         CREATE TABLE l.p (i INTEGER, j JSON, g GEOMETRY);
+         INSERT INTO l.p SELECT i, '{{}}', ST_Point(i, 2 * i) FROM range(100) r(i);
+         DELETE FROM l.p WHERE i >= 40;
+         INSERT INTO l.p VALUES (7, NULL, NULL);
+         DETACH l;
+         ATTACH '{0}' AS m;
+         UPDATE m.ducklake_metadata SET value = 'tables/' WHERE key = 'data_path';
+         DETACH m;",
+        root.join("metadata.db").display(),
+        root.join("tables").display()
+    ))
+    .unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
+    fs::write(&source, doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let p = profile(&site, resource(&m, "main.p"));
+    assert_eq!(p["rows"], 41);
+    assert_eq!(p["columns"][0]["max"].as_f64(), Some(39.0));
+    assert_eq!(
+        p["columns"][1],
+        json!({"name": "j", "type": "string", "null_count": 1})
+    );
+    assert_eq!(p["head"][0], json!({"i": 0}));
+    let g = &p["geometry"];
+    assert_eq!(
+        (&g["column"], &g["count"], &g["types"]),
+        (&json!("g"), &json!(40), &json!(["POINT"]))
+    );
+    let bbox: Vec<_> = g["bbox"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap())
+        .collect();
+    assert_eq!(bbox, [0.0, 0.0, 39.0, 78.0]);
+    let shapes = g["sample"]["features"].as_array().unwrap();
+    assert_eq!(shapes.len(), 40);
+    assert_eq!(shapes[0]["geometry"]["type"], "Point");
+
+    // Deleting rows changes the profile though the data files stay.
+    db.execute_batch(&format!(
+        "ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+         DELETE FROM l.p WHERE i < 10; DETACH l;",
+        root.join("metadata.db").display(),
+        root.join("tables").display()
+    ))
+    .unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    std::mem::forget(db);
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let m = read_json(&site.join(format!("commits/{id}.json")));
+    assert_eq!(profile(&site, resource(&m, "main.p"))["rows"], 30);
+}
+
+#[test]
+fn profiles_keep_every_digit_and_an_unreadable_table_is_committed_without_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let file = tmp.path().join("digits.parquet");
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!(
+        "COPY (SELECT 22.878154609952578::DOUBLE + 1.1 * i AS v, 92008.64::DOUBLE AS same,
+                      NULL::BOOLEAN AS b FROM range(50) r(i)) TO '{0}' (FORMAT PARQUET)",
+        file.display()
+    ))
+    .unwrap();
+    fdl(&root, &["add", file.to_str().unwrap()]);
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let p = profile(&site, resource(&m, "digits"));
+    let v = &p["columns"][0];
+    assert_eq!(v["min"].as_f64(), Some(22.878154609952578));
+    assert_eq!(p["head"][0]["v"].as_f64(), Some(22.878154609952578));
+    assert_eq!(v["histogram"][0]["start"], v["min"]);
+    assert_eq!(
+        p["columns"][1]["histogram"],
+        json!([{"start": 92008.64, "end": 92009.64, "count": 50}])
+    );
+    let b = &p["columns"][2];
+    assert_eq!(
+        (&b["true_count"], &b["null_count"]),
+        (&json!(0), &json!(50))
+    );
+
+    // The file has no such column, so the statistics fail.
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    let field = &mut doc["resources"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["name"] == "digits")
+        .unwrap()["schema"]["fields"][0];
+    field["name"] = json!("missing");
+    fs::write(&source, doc.to_string()).unwrap();
+    let out = run(&root, &["commit", "-m", "Update"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no profile for table digits"));
+}

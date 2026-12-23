@@ -273,6 +273,9 @@ impl Store {
 
     pub async fn upload(&self, key: &str, path: &Path) -> Result<bool> {
         check_key(key)?;
+        if key.ends_with(".json") {
+            return self.create(key, fs::read(path)?).await;
+        }
         match self {
             Self::Local(root) => atomic(&root.join(key), false, |out| {
                 std::io::copy(&mut fs::File::open(path)?, out)?;

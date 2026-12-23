@@ -79,6 +79,29 @@
             "minLength": 1
           },
           "path": false,
+          "fdl:profile": {
+            "type": "object",
+            "required": [
+              "path",
+              "bytes",
+              "hash"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^profiles/[0-9a-f]{64}\\.json$"
+              },
+              "bytes": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "hash": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
+            },
+            "additionalProperties": false
+          },
           "schema": {
             "type": "object",
             "required": [

@@ -157,7 +157,9 @@ pub fn commit(
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
-    let mut manifest = crate::descriptions::read(project)?.manifest(&project.root)?;
+    let checked = crate::descriptions::read(project)?;
+    let visible = checked.visible();
+    let mut manifest = checked.manifest(&project.root)?;
     if !manifest.contains_key("fdl:id") {
         bail!(
             "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",
@@ -196,15 +198,21 @@ pub fn commit(
     }
     manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
     let parent = project.head()?;
-    if let Some(parent) = &parent {
-        let previous = project.commit_manifest(parent)?;
-        if content(&previous) == content(&manifest) {
+    let previous = parent
+        .as_ref()
+        .map(|id| project.commit_manifest(id))
+        .transpose()?;
+    if let (Some(parent), Some(previous)) = (&parent, &previous) {
+        if content(previous) == content(&manifest) {
             return Ok(None);
         }
         manifest.insert("fdl:parent".into(), json!(parent));
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
+    let ducklake = crate::ducklake::catalog(project)?;
+    let resources = manifest["resources"].as_array_mut().unwrap();
+    crate::profile::attach(project, resources, previous.as_ref(), &visible, ducklake)?;
     for key in AUTHORSHIP {
         manifest.remove(key);
     }
@@ -237,6 +245,12 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
         .chain(AUTHORSHIP)
     {
         m.remove(key);
+    }
+    // Profiles follow from the data.
+    if let Some(resources) = m.get_mut("resources").and_then(Value::as_array_mut) {
+        for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
+            resource.remove(crate::profile::PROFILE);
+        }
     }
     m
 }

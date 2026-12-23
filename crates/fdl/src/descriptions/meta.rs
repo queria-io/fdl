@@ -306,24 +306,11 @@ fn collect(dataset: &Value, schemas: &Subjects, tables: &Subjects) -> Result<Row
             rows.entry(key).or_default().push(row);
         }
     }
-    let hide_undescribed = dataset["fdl:undescribed"] == "hidden";
     let mut names: BTreeSet<_> = schemas.keys().map(String::as_str).collect();
     for (name, v) in tables {
         let (s, t) = name.split_once('.').context("expected schema.table")?;
-        let schema_hidden = schemas.get(s).and_then(|schema| schema["hidden"].as_bool());
         names.insert(s);
-        // Physical relations without an author description stay queryable.
-        let described = v.as_object().is_some_and(|o| {
-            o.keys()
-                .any(|k| !matches!(k.as_str(), "table" | "materialized" | "source_path"))
-        });
-        // A hidden schema hides every table, even an explicitly visible one.
-        let hidden = schema_hidden == Some(true)
-            || v["hidden"]
-                .as_bool()
-                .or(schema_hidden)
-                .unwrap_or(hide_undescribed && !described);
-        table(&mut rows, v, s, t, hidden)?;
+        table(&mut rows, v, s, t, hidden(dataset, schemas.get(s), v))?;
     }
     for name in names {
         let v = schemas.get(name).unwrap_or(&Value::Null);
@@ -333,6 +320,22 @@ fn collect(dataset: &Value, schemas: &Subjects, tables: &Subjects) -> Result<Row
         describe(&mut rows, v, name, "", "");
     }
     Ok(rows)
+}
+
+/// Whether listings leave a table out. Hidden tables stay queryable.
+pub fn hidden(dataset: &Value, schema: Option<&Value>, table: &Value) -> bool {
+    let schema_hidden = schema.and_then(|schema| schema["hidden"].as_bool());
+    // Physical relations without an author description stay queryable.
+    let described = table.as_object().is_some_and(|o| {
+        o.keys()
+            .any(|k| !matches!(k.as_str(), "table" | "materialized" | "source_path"))
+    });
+    // A hidden schema hides every table, even an explicitly visible one.
+    schema_hidden == Some(true)
+        || table["hidden"]
+            .as_bool()
+            .or(schema_hidden)
+            .unwrap_or(dataset["fdl:undescribed"] == "hidden" && !described)
 }
 
 fn cell(v: &Value) -> Result<Cell> {

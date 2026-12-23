@@ -213,6 +213,19 @@ fn minio_push_publish_and_read() -> Result<()> {
             "{path}: {headers}"
         );
     }
+    let commit: Value = serde_json::from_str(&output(
+        curl(&format!("{url}commits/{first}.json")).arg("-f"),
+    )?)?;
+    let profile = commit["resources"]
+        .as_array()
+        .and_then(|r| r.iter().find_map(|r| r["fdl:profile"]["path"].as_str()))
+        .context("no profile")?;
+    let headers = output(curl(&format!("{url}{profile}")).args(["-fI"]))?.to_ascii_lowercase();
+    ensure!(
+        headers.contains("cache-control: max-age=31536000, immutable")
+            && headers.contains("content-type: application/json"),
+        "{profile}: {headers}"
+    );
     let load: Value = serde_json::from_str(&output(
         curl(&format!("{rest}/v1/namespaces/main/tables/sales")).arg("-f"),
     )?)?;

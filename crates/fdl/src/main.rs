@@ -4,6 +4,7 @@ mod descriptions;
 mod ducklake;
 mod geometry;
 mod package;
+mod profile;
 mod publish;
 mod push;
 mod rest;
