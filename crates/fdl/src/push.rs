@@ -132,6 +132,10 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
                 .await?
                 .is_none());
     let mut catalog = crate::rest::Catalog::default();
+    let language = manifest
+        .get("language")
+        .and_then(Value::as_str)
+        .unwrap_or("und");
     for resource in &resources {
         let name = resource
             .get("name")
@@ -143,7 +147,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let metadata = if existing.is_some() {
             verify_table(host, &table, uuid, sequence).await?
         } else {
-            write_table(project, host, sequence, resource, &table, uuid).await?
+            write_table(project, host, sequence, resource, language, &table, uuid).await?
         };
         if write_catalog {
             let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
@@ -236,6 +240,7 @@ async fn write_table(
     host: &Host,
     sequence: i64,
     resource: &Map<String, Value>,
+    language: &str,
     table: &str,
     table_uuid: uuid::Uuid,
 ) -> Result<Value> {
@@ -247,7 +252,7 @@ async fn write_table(
     let public = |rel: &str| format!("{}{table}/{rel}", host.url);
     fs::create_dir_all(local("metadata"))?;
 
-    let schema = schema(resource)?;
+    let schema = schema(resource, language)?;
     let data_files = files(resource)?;
     let geometry = crate::geometry::Geometry::resolve(&schema, resource, &host.store, &data_files)
         .await
@@ -475,7 +480,11 @@ async fn write_table(
         SortOrder::unsorted_order(),
         format!("{}{table}", host.url),
         FormatVersion::V3,
-        HashMap::new(),
+        // Iceberg has no field for it. Engines keep table comments here.
+        text(&Value::Object(resource.clone()), language)
+            .map(|text| ("comment".to_string(), text))
+            .into_iter()
+            .collect(),
     )?
     .assign_uuid(table_uuid)
     .set_branch_snapshot(snapshot, "main")?
@@ -606,7 +615,22 @@ fn finite<T: Into<f64> + Copy>(value: T) -> Option<T> {
     value.into().is_finite().then_some(value)
 }
 
-fn schema(resource: &Map<String, Value>) -> Result<Schema> {
+/// The title and description in one string, since Iceberg has no translations:
+/// in the dataset's language, or else in the first one there is.
+fn text(described: &Value, language: &str) -> Option<String> {
+    let pick = |key: &str| {
+        let texts = described.get(key)?.as_object()?;
+        let text = texts.get(language).or_else(|| texts.values().next())?;
+        text.as_str()
+    };
+    let parts: Vec<_> = [pick("title"), pick("description")]
+        .into_iter()
+        .flatten()
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+fn schema(resource: &Map<String, Value>, language: &str) -> Result<Schema> {
     let fields = resource
         .get("schema")
         .and_then(|s| s.get("fields"))
@@ -623,7 +647,9 @@ fn schema(resource: &Map<String, Value>) -> Result<Schema> {
             .and_then(Value::as_i64)
             .with_context(|| format!("field {name:?} has no fdl:id"))?;
         let field_type = field_type(f).with_context(|| format!("field {name:?}"))?;
-        nested.push(Arc::new(NestedField::optional(id as i32, name, field_type)));
+        let mut field = NestedField::optional(id as i32, name, field_type);
+        field.doc = text(f, language);
+        nested.push(Arc::new(field));
     }
     Ok(Schema::builder().with_fields(nested).build()?)
 }

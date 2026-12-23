@@ -265,7 +265,6 @@ fn minio_push_publish_and_read() -> Result<()> {
     let listed: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let versions = listed["resources"].as_array().context("no versions")?;
     assert_eq!(versions.len(), 2);
-    assert_eq!(versions[1]["fdl:default"], true);
     assert_eq!(versions[1]["fdl:commit"], second);
     let latest = read_config()?;
     assert_eq!(
@@ -290,17 +289,9 @@ fn minio_push_publish_and_read() -> Result<()> {
     assert_eq!(amounts, (10, 20));
 
     // Simulate interruption after updating the list. Even replaying the
-    // earlier publish must restore the actual default without a new version.
+    // earlier publish must send readers to the latest version without a new one.
     output(put(&config, &previous.to_string()).arg("-f"))?;
     fdl(&["publish", &first])?;
-    assert_eq!(read_config()?, latest);
-
-    // Going back changes the catalog that readers are sent to.
-    fdl(&["default", "1.0.0"])?;
-    assert_eq!(read_config()?, previous);
-    fdl(&["deprecate", "1.0.1", "-m", "Wrong amount"])?;
-    fdl(&["deprecate", "1.0.1", "--undo"])?;
-    fdl(&["default", "1.0.1"])?;
     assert_eq!(read_config()?, latest);
 
     let third = push(30)?;
@@ -321,24 +312,23 @@ fn minio_push_publish_and_read() -> Result<()> {
         "%{http_code}",
     ]))?;
     assert_eq!(status, "412");
-    // Moving the default back and forth at once leaves both files in agreement.
-    thread::scope(|scope| -> Result<()> {
-        let a = scope.spawn(|| fdl(&["default", "1.0.0"]));
-        let b = scope.spawn(|| fdl(&["default", "1.0.3"]));
-        a.join().unwrap()?;
-        b.join().unwrap()?;
-        Ok(())
-    })?;
     let versions: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let entries = versions["resources"].as_array().context("no versions")?;
     assert_eq!(entries.len(), 4);
-    let default = entries
-        .iter()
-        .find(|e| e["fdl:default"] == true)
-        .context("missing default")?;
+    // Whichever came last has the highest number and is the latest.
+    let latest = entries.last().context("no versions")?;
+    assert_eq!(latest["fdl:version"], "1.0.3");
     assert_eq!(
         read_config()?["overrides"]["uri"],
-        format!("{url}rest/{}", default["fdl:commit"].as_str().unwrap())
+        format!("{url}rest/{}", latest["fdl:commit"].as_str().unwrap())
+    );
+    // Going back needs none of the files here.
+    let id = fdl(&["restore", "1.0.0", "-m", "Wrong amount"])?;
+    fdl(&["push", id.trim()])?;
+    fdl(&["publish", id.trim()])?;
+    assert_eq!(
+        read_config()?["overrides"]["uri"],
+        format!("{url}rest/{}", id.trim())
     );
     for id in [first, second, third, fourth] {
         assert!(entries.iter().any(|entry| entry["fdl:commit"] == id));

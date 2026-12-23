@@ -1,0 +1,336 @@
+//! What changed between two commit manifests. Decides the version number and
+//! is what `fdl diff` prints.
+
+use crate::descriptions::qualified;
+use crate::package::{self, CIRCUMSTANCES};
+use crate::profile::PROFILE;
+use crate::push::files;
+use anyhow::Result;
+use serde_json::{Map, Value};
+use std::collections::BTreeSet;
+use std::fmt;
+
+/// How a change affects readers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    /// Only the data changed.
+    Patch,
+    /// A table or column was added, or a description changed.
+    Minor,
+    /// A table or column was removed, or a type changed.
+    Major,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub level: Level,
+    /// The table or column. Empty for the dataset.
+    pub at: String,
+    pub what: String,
+}
+
+impl fmt::Display for Change {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let level = match self.level {
+            Level::Patch => "patch",
+            Level::Minor => "minor",
+            Level::Major => "major",
+        };
+        let at = if self.at.is_empty() {
+            "dataset"
+        } else {
+            &self.at
+        };
+        write!(f, "{level}  {at}: {}", self.what)
+    }
+}
+
+/// Properties of a table that do not describe it.
+pub const PHYSICAL_TABLE: [&str; 9] = [
+    "name",
+    "schema",
+    "path",
+    "format",
+    "mediatype",
+    "materialized",
+    "source_path",
+    "fdl:files",
+    PROFILE,
+];
+/// Properties of a column that do not describe it.
+pub const PHYSICAL_FIELD: [&str; 8] = [
+    "name",
+    "type",
+    "fdl:id",
+    "fdl:type",
+    "fdl:fields",
+    "fdl:element",
+    "fdl:key",
+    "fdl:value",
+];
+const NESTED: [(&str, &str); 3] = [
+    ("fdl:element", "element"),
+    ("fdl:key", "key"),
+    ("fdl:value", "value"),
+];
+
+pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<Vec<Change>> {
+    let mut changes = Changes::default();
+    let skip: Vec<_> = CIRCUMSTANCES
+        .into_iter()
+        .chain(["$schema", "resources", "fdl:schemas"])
+        .collect();
+    changes.descriptions("", before, after, &skip);
+    let schemas = |manifest: &Map<String, Value>| named(manifest.get("fdl:schemas"));
+    let (old, new) = (schemas(before), schemas(after));
+    let names: BTreeSet<_> = old.iter().chain(&new).map(|(name, _)| name).collect();
+    let nothing = Map::new();
+    for name in names {
+        let [a, b] = [&old, &new].map(|list| find(list, name).unwrap_or(&nothing));
+        changes.descriptions(&format!("schema {name}"), a, b, &["name"]);
+    }
+
+    let tables = |manifest: &Map<String, Value>| -> Result<Vec<(String, Map<String, Value>)>> {
+        let resources = package::resources(manifest)?.into_iter();
+        Ok(resources
+            .map(|r| (qualified(r["name"].as_str().unwrap_or_default()), r))
+            .collect())
+    };
+    let (old, new) = (tables(before)?, tables(after)?);
+    for (name, a) in &old {
+        let Some(b) = find(&new, name) else {
+            changes.add(Level::Major, name, "table removed");
+            continue;
+        };
+        changes.fields(name, &a["schema"]["fields"], &b["schema"]["fields"]);
+        changes.descriptions(name, a, b, &PHYSICAL_TABLE);
+        let (a, b) = (Data::read(a)?, Data::read(b)?);
+        if a.paths != b.paths {
+            let rows = if a.rows == b.rows {
+                format!("data changed, still {} rows", b.rows)
+            } else {
+                format!("data changed, {} to {} rows", a.rows, b.rows)
+            };
+            changes.add(Level::Patch, name, rows);
+        }
+    }
+    for (name, b) in &new {
+        if find(&old, name).is_none() {
+            let rows = Data::read(b)?.rows;
+            changes.add(Level::Minor, name, format!("table added, {rows} rows"));
+        }
+    }
+    Ok(changes.0)
+}
+
+/// The level of all changes together.
+pub fn level(changes: &[Change]) -> Level {
+    changes
+        .iter()
+        .map(|c| c.level)
+        .max()
+        .unwrap_or(Level::Patch)
+}
+
+#[derive(Default)]
+struct Changes(Vec<Change>);
+
+impl Changes {
+    fn add(&mut self, level: Level, at: &str, what: impl Into<String>) {
+        self.0.push(Change {
+            level,
+            at: at.into(),
+            what: what.into(),
+        });
+    }
+
+    fn descriptions(
+        &mut self,
+        at: &str,
+        before: &Map<String, Value>,
+        after: &Map<String, Value>,
+        skip: &[&str],
+    ) {
+        let keys: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+        for key in keys {
+            if !skip.contains(&key.as_str()) && before.get(key) != after.get(key) {
+                self.add(Level::Minor, at, format!("{key} changed"));
+            }
+        }
+    }
+
+    /// Fields of a struct count as columns.
+    fn fields(&mut self, at: &str, before: &Value, after: &Value) {
+        let (before, after) = (named(Some(before)), named(Some(after)));
+        for (name, a) in &before {
+            let at = format!("{at}.{name}");
+            match find(&after, name) {
+                Some(b) => {
+                    self.types(&at, a, b);
+                    self.descriptions(&at, a, b, &PHYSICAL_FIELD);
+                }
+                None => self.add(Level::Major, &at, "column removed"),
+            }
+        }
+        for (name, _) in &after {
+            if find(&before, name).is_none() {
+                self.add(Level::Minor, &format!("{at}.{name}"), "column added");
+            }
+        }
+    }
+
+    fn types(&mut self, at: &str, before: &Map<String, Value>, after: &Map<String, Value>) {
+        let of = |node: &Map<String, Value>, key: &str| node.get(key).cloned().unwrap_or_default();
+        let [a, b] = [before, after].map(|node| of(node, "fdl:type"));
+        if a != b {
+            let [a, b] = [a, b].map(|t| t.as_str().unwrap_or("unknown").to_owned());
+            self.add(Level::Major, at, format!("type changed from {a} to {b}"));
+            return;
+        }
+        for (key, name) in NESTED {
+            if let [Value::Object(a), Value::Object(b)] = [before, after].map(|n| of(n, key)) {
+                self.types(&format!("{at}.{name}"), &a, &b);
+            }
+        }
+        self.fields(at, &of(before, "fdl:fields"), &of(after, "fdl:fields"));
+    }
+}
+
+type Named = Vec<(String, Map<String, Value>)>;
+
+fn named(list: Option<&Value>) -> Named {
+    let items = list.and_then(Value::as_array).into_iter().flatten();
+    items
+        .filter_map(|item| Some((item["name"].as_str()?.to_owned(), item.as_object()?.clone())))
+        .collect()
+}
+
+fn find<'a>(list: &'a Named, name: &str) -> Option<&'a Map<String, Value>> {
+    list.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+}
+
+struct Data {
+    paths: BTreeSet<String>,
+    rows: u64,
+}
+
+impl Data {
+    fn read(resource: &Map<String, Value>) -> Result<Self> {
+        let mut data = Self {
+            paths: BTreeSet::new(),
+            rows: 0,
+        };
+        for file in files(resource)? {
+            data.rows += file["rows"].as_u64().unwrap_or_default();
+            data.paths.extend(file["path"].as_str().map(str::to_owned));
+            if let Some(deletes) = file.get("deletes") {
+                data.rows -= deletes["rows"].as_u64().unwrap_or_default().min(data.rows);
+                data.paths
+                    .extend(deletes["path"].as_str().map(str::to_owned));
+            }
+        }
+        Ok(data)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Lines for the change from the first manifest to the second.
+    fn lines(before: &Value, after: &Value) -> Vec<String> {
+        let changes = compare(before.as_object().unwrap(), after.as_object().unwrap()).unwrap();
+        changes.iter().map(ToString::to_string).collect()
+    }
+
+    fn package(fields: Value) -> Value {
+        json!({"title": {"en": "Shop"}, "fdl:commit": "1", "resources": [{
+            "name": "a",
+            "schema": {"fields": fields},
+            "fdl:files": [{"path": "tables/a/1.parquet", "rows": 5}],
+        }]})
+    }
+
+    #[test]
+    fn tables_columns_and_types() {
+        let one = package(json!([{"name": "x", "fdl:type": "int"}]));
+        let two = package(json!([
+            {"name": "x", "fdl:type": "int"}, {"name": "y", "fdl:type": "string"}
+        ]));
+        let long = package(json!([{"name": "x", "fdl:type": "long"}]));
+        assert!(lines(&one, &one).is_empty());
+        assert_eq!(lines(&one, &two), ["minor  main.a.y: column added"]);
+        assert_eq!(lines(&two, &one), ["major  main.a.y: column removed"]);
+        assert_eq!(
+            lines(&one, &long),
+            ["major  main.a.x: type changed from int to long"]
+        );
+        let mut renamed = one.clone();
+        renamed["resources"][0]["name"] = json!("b");
+        assert_eq!(
+            lines(&one, &renamed),
+            [
+                "major  main.a: table removed",
+                "minor  main.b: table added, 5 rows"
+            ]
+        );
+        // `main` is the schema of a name without one.
+        renamed["resources"][0]["name"] = json!("main.a");
+        assert!(lines(&one, &renamed).is_empty());
+    }
+
+    #[test]
+    fn nested_types() {
+        let of = |fields: Value| {
+            let element = json!({"fdl:type": "struct", "fdl:fields": fields});
+            package(json!([{"name": "l", "fdl:type": "list", "fdl:element": element}]))
+        };
+        let one = of(json!([{"name": "a", "fdl:type": "int"}]));
+        let two = of(json!([
+            {"name": "a", "fdl:type": "int"}, {"name": "b", "fdl:type": "string"}
+        ]));
+        let long = of(json!([{"name": "a", "fdl:type": "long"}]));
+        assert_eq!(
+            lines(&one, &two),
+            ["minor  main.a.l.element.b: column added"]
+        );
+        assert_eq!(
+            lines(&two, &one),
+            ["major  main.a.l.element.b: column removed"]
+        );
+        assert_eq!(
+            lines(&one, &long),
+            ["major  main.a.l.element.a: type changed from int to long"]
+        );
+    }
+
+    #[test]
+    fn descriptions_and_data() {
+        let before = package(json!([{"name": "x", "fdl:type": "int", "fdl:id": 1}]));
+        let mut after = before.clone();
+        // What belongs to the commit, and where columns and files are, is no change.
+        after["fdl:commit"] = json!("2");
+        after["fdl:message"] = json!("Update");
+        after["resources"][0]["fdl:profile"] = json!({"path": "profiles/1.json"});
+        after["resources"][0]["schema"]["fields"][0]["fdl:id"] = json!(2);
+        assert!(lines(&before, &after).is_empty());
+
+        after["title"] = json!({"en": "Store"});
+        after["fdl:schemas"] = json!([{"name": "main", "hidden": true}]);
+        after["resources"][0]["description"] = json!({"en": "Sales"});
+        after["resources"][0]["schema"]["fields"][0]["title"] = json!({"en": "X"});
+        after["resources"][0]["fdl:files"] =
+            json!([{"path": "tables/a/2.parquet", "rows": 9, "deletes": {"path": "d", "rows": 2}}]);
+        assert_eq!(
+            lines(&before, &after),
+            [
+                "minor  dataset: title changed",
+                "minor  schema main: hidden changed",
+                "minor  main.a.x: title changed",
+                "minor  main.a: description changed",
+                "patch  main.a: data changed, 5 to 7 rows",
+            ]
+        );
+    }
+}

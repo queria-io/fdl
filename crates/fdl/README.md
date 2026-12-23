@@ -15,8 +15,9 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl commit [-m MESSAGE]` | Freeze the dataset into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
-| `fdl default [--to HOST] VERSION` | Make a published version the default |
-| `fdl deprecate [--to HOST] VERSION -m REASON` | Mark a published version as one not to use |
+| `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
+| `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
+| `fdl tag [--to HOST] NAME VERSION` | Give a published version a name |
 | `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
 Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
@@ -86,21 +87,47 @@ Published versions stay in the root `datapackage.json`, so every number in it is
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
-### Go back to a version or deprecate one
+### Version numbers and names
 
-The latest published version is the default. To send readers back to an earlier one, name it. The next publish makes the new version the default again.
+The commit ID identifies the content. A version number and any names are labels for it in the version list. The latest version is the one with the highest number. `fdl publish` compares the commit with the latest version and chooses the number:
 
-```sh
-fdl default 1.2.0
-fdl deprecate 1.3.0 -m "Populations of 2025 are wrong"
-fdl deprecate 1.3.0 --undo
+| Number | Goes up when | For readers |
+|---|---|---|
+| Major | A table or column was removed, or a type changed | Queries need a review |
+| Minor | A table or column was added, or a description changed | Queries keep working |
+| Patch | Only the data changed | Queries keep working |
+
+`--minor` and `--major` can only raise it. Use `--major` when values change their meaning while the columns stay the same.
+
+`fdl diff` prints the changes behind the number. It takes version numbers, names, commit IDs and `latest`. The ID of a local commit shows what publishing it would change.
+
+```console
+$ fdl diff 1.1.0 latest
+minor  main.sales.amount: description changed
+patch  main.sales: data changed, 1200 to 1350 rows
 ```
 
-`fdl deprecate` records the reason in the version's `fdl:deprecated`, for pages and tools to show. The version keeps its number, and its data is not deleted: readers who pinned it can still read it. The default version cannot be deprecated, and a deprecated version cannot be made the default. The commands change only the version list and, for the default, the config of the REST catalog. Both take `--to`.
+`fdl tag` names a version, such as one that a report cites. A name cannot move to another version, and cannot read as a version, as `latest`, `1.2` or `2025` would.
+
+```sh
+fdl tag fy2025-report 1.1.0
+```
+
+### Go back to an earlier version
+
+Versions are only added. To undo a bad one, publish the earlier content again under a new number:
+
+```sh
+fdl restore 1.2.0 -m "1.3.0 lost the rows of Hokkaido"
+fdl push
+fdl publish
+```
+
+`fdl restore` makes a commit that reuses the data files on the host. It records the restored commit as `fdl:restored` and needs a reason. Publish copies both to the version list, so that pages can tell readers of the versions in between. With `--data-only`, the descriptions stay those of the latest version. The dataset directory does not change: fix the source before the next `fdl commit`, which would otherwise bring the bad content back.
 
 ### Delete data that must not stay public
 
-`fdl withdraw` deletes the files of published versions, such as ones with personal data published by mistake. First publish a version without the data, since the default version cannot be withdrawn. Then name every version that holds it:
+`fdl withdraw` deletes the files of published versions, such as ones with personal data published by mistake. First publish a version without the data, since the latest version cannot be withdrawn. Then name every version that holds it:
 
 ```sh
 fdl withdraw 1.2.0 1.3.0
@@ -111,15 +138,15 @@ The first command only prints what would be deleted. Files that a remaining vers
 
 - The data files, delete files, profiles and Iceberg metadata of the versions are deleted. Commits that were pushed but have no version go too if they read a deleted file, with the files that only they read
 - The versions stay in the list with the reason in `fdl:withdrawn`, and their numbers are not used again. Their messages and authors also stay, as does the reason, so leave the data out of them
-- `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths, except files that hold only descriptions. Mirrors can use the record to delete their copies
+- `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths. Mirrors can use the record to delete their copies
 - If the command stops half way, run it again. Do not push or publish to the host meanwhile
 - Caches may keep the deleted files, which are served as immutable. Purge the CDN after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
 
 If the host also has versions written by the Python CLI (`versions/`), FDL warns that it does not check them: withdraw those with that CLI.
 
-### Read the default or a pinned version with DuckDB
+### Read the latest or a pinned version with DuckDB
 
-On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the default version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
+On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the latest version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
 
 ```sql
 ATTACH 'x' AS current_data (TYPE iceberg, ENDPOINT '<url>/rest',
@@ -133,7 +160,7 @@ SELECT * FROM pinned.main.sales;
 
 Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`.
 
-After updating the version list, publish and `fdl default` conditionally write `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If a command stops between the two writes, run the same command again to synchronize the config with the version list.
+After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the latest version. Readers may cache this config for 60 seconds. Reattach to pick up a new version. If publish stops between the two writes, run it again to synchronize the config with the version list.
 
 Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
@@ -145,15 +172,16 @@ Each commit records its time, author and message, as in Git.
 fdl commit -m "Add the December sales" -m "Built-From: 1a2b3c4"
 ```
 
-Repeat `-m` to add paragraphs; the last one can hold trailers. Without `-m`, FDL opens `$VISUAL`, `$EDITOR` or `vi` in a terminal and stops elsewhere, such as in CI. An empty message is refused. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit` and needs no message.
+The message is optional. Use it for what the manifests do not show, such as the reason for a correction: which tables, columns and row counts changed follows from comparing two manifests. Repeat `-m` to add paragraphs; the last one can hold trailers. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`.
 
-The author's name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
+The author is what the committer states, not proof of who published. The name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
 
 | Property | Commit manifest | Version list |
 |---|---|---|
 | `created` | Time of the commit | Copied |
-| `fdl:author`, `fdl:message` | Author and message | Copied |
+| `fdl:author`, `fdl:message` | Author, and message if any | Copied |
 | `fdl:gitHead` | Source commit in Git, if any | |
+| `fdl:restored` | Commit whose content was restored, if any | Copied |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity
@@ -199,7 +227,7 @@ Each row represents one sale.
 
 The Markdown body is the guide. For a description without a guide, use just the YAML in a `*.fdl.yml` file. FDL searches recursively, skipping hidden directories, `target`, `dbt_packages`, `node_modules` and `tables`. Moving a file does not change its subject.
 
-Tables without descriptions are visible by default. To hide them from listings, add `"fdl:undescribed": "hidden"` to the root `datapackage.json`. Omit the setting to keep them visible. Any other value is an error. This setting affects `_meta.tables.hidden` and stays out of the commit manifest. Hidden tables remain queryable.
+Tables without descriptions are visible by default. To hide them from listings, add `"fdl:undescribed": "hidden"` to the root `datapackage.json`. Omit the setting to keep them visible. Any other value is an error. The commit manifest holds the outcome: a table left out of listings has `"hidden": true`. Hidden tables remain queryable.
 
 An explicit table or schema `hidden` value overrides this default. A hidden schema hides every table in it, even one with `hidden: false`. In a schema with `hidden: false`, only tables marked `hidden: true` are hidden.
 
@@ -215,13 +243,17 @@ Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl 
 
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
 
-The commit includes translations in the manifest and queryable `_meta` tables. Push writes their Iceberg metadata alongside the data tables. For example:
+The commit manifest holds the descriptions with their translations: those of the dataset at its root, of schemas in `fdl:schemas`, of tables in `resources` and of columns in `schema.fields`. SQL can read them:
 
 ```sql
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/_meta.descriptions/metadata/v1.metadata.json');
+SELECT r.name, r.title FROM (
+  SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/commits/<commit>.json')
+);
 ```
 
-FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet, so `_meta.files` is empty.
+Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
+
+FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet.
 
 ## DuckLake catalogs
 
@@ -280,7 +312,7 @@ Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckD
 FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
 ```
 
-The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, DuckDB reads of the default and pinned catalogs, config cache headers and recovery, concurrent publishing and rejection of a stale ETag.
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, DuckDB reads of the latest and pinned catalogs, config cache headers and recovery, concurrent publishing and rejection of a stale ETag.
 
 Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
 
@@ -303,4 +335,4 @@ To build the image locally with Go 1.24.8 or later and Docker:
 
 ## Not implemented yet
 
-`diff` and the registry ping.
+The registry ping.

@@ -6,7 +6,7 @@
 use crate::descriptions::qualified;
 use crate::package::{self, SOURCE};
 use crate::profile::PROFILE;
-use crate::publish::{DEFAULT, retry_conflicts, versions, write_list};
+use crate::publish::{Listed, read_list, retry_conflicts, write_list};
 use crate::push::{Host, catalog_dir, files, manifest_name};
 use crate::rest::Catalog;
 use crate::store::Store;
@@ -42,21 +42,16 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
     let _guard = host.store.lock().await?;
     let store = &host.store;
     let plan = retry_conflicts(|| async move {
-        let current = store
-            .read(SOURCE)
-            .await?
-            .with_context(|| format!("nothing is published on host {}", host.name))?;
-        let mut list: Value =
-            serde_json::from_slice(&current.bytes).context("invalid version list")?;
-        let plan = plan(host, &list, targets).await?;
+        let (current, mut list) = read_list(host).await?;
+        let versions = Listed::read(&list)?;
+        let plan = plan(host, &versions, targets).await?;
         let Some(reason) = reason else {
             return Ok(Some(plan));
         };
         let before = list.clone();
-        let numbers = versions(&list)?.collect::<Result<Vec<_>>>()?;
-        let entries = list["resources"].as_array_mut().unwrap();
-        for (entry, version) in entries.iter_mut().zip(&numbers) {
-            if targets.contains(version) && entry.get(WITHDRAWN).is_none() {
+        for version in &versions {
+            if targets.contains(&version.number) && version.withdrawn.is_none() {
+                let entry = &mut list["resources"][version.position];
                 let entry = entry.as_object_mut().context("invalid version")?;
                 entry.insert(WITHDRAWN.into(), json!(reason));
                 // Neither is true once the files are gone.
@@ -83,12 +78,11 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
     Ok(plan)
 }
 
-async fn plan(host: &Host, list: &Value, targets: &[Version]) -> Result<Plan> {
+async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<Plan> {
     let store = &host.store;
-    let numbers = versions(list)?.collect::<Result<Vec<_>>>()?;
     for target in targets {
         ensure!(
-            numbers.contains(target),
+            versions.iter().any(|v| v.number == *target),
             "no version {target} on host {}",
             host.name
         );
@@ -99,25 +93,21 @@ async fn plan(host: &Host, list: &Value, targets: &[Version]) -> Result<Plan> {
     };
     let mut listed = HashSet::new();
     let mut remaining = Vec::new();
-    for (version, entry) in numbers
-        .into_iter()
-        .zip(list["resources"].as_array().unwrap())
-    {
-        let id = entry["fdl:commit"].as_str().context("missing fdl:commit")?;
+    let latest = Listed::latest(versions)?;
+    for entry in versions {
+        let (version, id) = (&entry.number, entry.commit.as_str());
         uuid::Uuid::parse_str(id).context("invalid commit ID")?;
         listed.insert(id.to_owned());
-        if targets.contains(&version) {
-            if entry[DEFAULT] == true {
-                bail!(
-                    "version {version} is the default: publish a version without the data, or run `fdl default <VERSION>` first"
-                );
+        if targets.contains(version) {
+            if *version == latest.number {
+                bail!("version {version} is the latest: publish a version without the data first");
             }
             let manifest = manifest(store, id).await?;
             if manifest.get(WITHDRAWN).is_none() {
                 plan.delete.extend(paths(&manifest)?);
-                plan.versions.push((version, id.to_owned()));
+                plan.versions.push((version.clone(), id.to_owned()));
             }
-        } else if entry.get(WITHDRAWN).is_none() {
+        } else if entry.withdrawn.is_none() {
             remaining.push((version, id));
         }
     }
@@ -237,21 +227,12 @@ pub async fn check_push(store: &Store, manifest: &Map<String, Value>) -> Result<
         return Ok(());
     };
     let list: Value = serde_json::from_slice(&list.bytes).context("invalid version list")?;
-    let mut wanted = None;
-    for entry in list["resources"].as_array().into_iter().flatten() {
-        if entry.get(WITHDRAWN).is_none() {
+    let wanted = paths(manifest)?;
+    for version in Listed::read(&list)? {
+        let Some(reason) = &version.withdrawn else {
             continue;
-        }
-        let id = entry["fdl:commit"].as_str().context("missing fdl:commit")?;
-        let record = self::manifest(store, id).await?;
-        if wanted.is_none() {
-            // Files of `_meta` hold only descriptions and are named by their
-            // content, so an unrelated commit can come to the same name.
-            let mut paths = paths(manifest)?;
-            paths.retain(|p| !p.starts_with("tables/_meta/"));
-            wanted = Some(paths);
-        }
-        let wanted = wanted.as_ref().unwrap();
+        };
+        let record = self::manifest(store, &version.commit).await?;
         for path in record
             .get(DELETED)
             .and_then(Value::as_array)
@@ -260,9 +241,8 @@ pub async fn check_push(store: &Store, manifest: &Map<String, Value>) -> Result<
         {
             if path.as_str().is_some_and(|p| wanted.contains(p)) {
                 bail!(
-                    "{path} was withdrawn from this host with version {}: {}",
-                    entry["fdl:version"].as_str().unwrap_or_default(),
-                    entry[WITHDRAWN].as_str().unwrap_or_default()
+                    "{path} was withdrawn from this host with version {}: {reason}",
+                    version.number
                 );
             }
         }
