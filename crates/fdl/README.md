@@ -10,19 +10,22 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
 | `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
-| `fdl check` | Validate descriptions and table references |
+| `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit` | Freeze the dataset into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 
+Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
+
 ## Try it
 
 ```sh
 cargo build
-fdl=target/debug/fdl
-$fdl -C shop init
-$fdl -C shop add sales.csv
+export PATH="$PWD/target/debug:$PATH"
+mkdir shop && cd shop
+fdl init
+fdl add ../sales.csv
 ```
 
 Add a host to `shop/datapackage.json`. `url` is where the files will be served and `store` is where FDL writes them:
@@ -32,17 +35,17 @@ Add a host to `shop/datapackage.json`. `url` is where the files will be served a
 ```
 
 ```sh
-$fdl -C shop commit
-$fdl -C shop push
-$fdl -C shop publish
-npx http-server site -p 8000 --cors
+fdl commit
+fdl push
+fdl publish
+npx http-server ../site -p 8000 --cors
 ```
 
 The version list is at `http://localhost:8000/datapackage.json`. Each table can be read with DuckDB:
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/sales/metadata/v1.metadata.json');
+SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/main.sales/metadata/v1.metadata.json');
 ```
 
 ## Publication hosts
@@ -66,19 +69,41 @@ The reader URL must serve the same files and support HTTP GET and Range requests
 Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
 
 ```sh
-fdl -C shop push --to remote
-fdl -C shop publish --to remote
+fdl push --to remote
+fdl publish --to remote
 ```
 
 Both commands accept a commit ID after the host selection. The store needs read, list and write access, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
 
 ### Integrity and concurrent publishing
 
-Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata and finally the commit manifest. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
+Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
 
-Before replacing the root `datapackage.json`, FDL saves its exact bytes as `history/<UTC timestamp>.datapackage.json`. Numbers present in the current list or any saved list are reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+Published versions stay in the root `datapackage.json`, so every number in it is reserved. Mark a withdrawn version with `fdl:withdrawn` instead of removing it. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
+
+### Read the default or a pinned version with DuckDB
+
+On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the default version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
+
+```sql
+ATTACH 'x' AS current_data (TYPE iceberg, ENDPOINT '<url>/rest',
+    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+ATTACH 'x' AS pinned (TYPE iceberg, ENDPOINT '<url>/rest/<ID>',
+    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+SELECT * FROM current_data.main.sales;
+SELECT * FROM pinned.main.sales;
+```
+
+Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`.
+
+After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If publication stops between the two writes, rerun `fdl publish` to synchronize the config with the version list.
+
+Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
+
+`fdl init` writes a permanent dataset ID as `fdl:id` in the source `datapackage.json`. Keep it in version control: the dataset ID and the qualified table name determine the table UUID, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs. Each commit contains only its own snapshot. The UUIDv7 commit timestamp in milliseconds supplies the snapshot ID and sequence number across all hosts. New commits advance at least one millisecond past their parent.
 
 ## Describe a dataset
 
@@ -126,10 +151,12 @@ An explicit table or schema `hidden` value overrides this default. A hidden sche
 To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to the source package. Generate the manifest before checking. FDL matches models by schema and alias and imports model and column descriptions, primary keys, semantic properties, simple metrics and supported `config.meta` properties. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ```sh
-fdl -C shop check
-fdl -C shop preview
-fdl -C shop commit
+fdl check
+fdl preview
+fdl commit
 ```
+
+Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule. Columns keep their source names, including uppercase and Japanese characters. Quote identifiers in SQL when needed.
 
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
 
@@ -151,7 +178,15 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 `fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. Commit manifests list data files only in `fdl:files`; resources have no `path`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
 
-JSON columns are distributed as strings and geometry columns as WKB binary, because the Iceberg library has no geometry type yet. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+JSON columns are distributed as strings. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+
+## Geometry columns
+
+FDL publishes top-level DuckLake geometry columns and geometry columns imported with `fdl add` as Iceberg v3 geometry. For example, a reader with the DuckDB `iceberg` and `spatial` extensions loaded can use `ST_Area(shape)` directly on a geometry column named `shape`. Binary columns and geometry elements inside DuckLake lists keep their binary representation.
+
+The commit records `"fdl:type": "geometry"`. On push, FDL reads the Parquet footers by field ID and writes the coordinate reference system (CRS) into the Iceberg schema, for example `geometry(EPSG:4612)`. Existing DuckLake data files stay unchanged. A Parquet GEOMETRY annotation without a CRS means `OGC:CRS84`. FDL does not reproject coordinates.
+
+Push fails if a geometry column has no annotated file, if a matching field lacks the GEOMETRY annotation, if the CRS has no usable authority and code, or if files disagree on the CRS. To migrate a previously published binary column, commit the DuckLake dataset again and publish the new commit. The change from binary to geometry triggers a major version bump.
 
 ## Run the MinIO integration test
 
@@ -161,7 +196,7 @@ Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckD
 FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
 ```
 
-The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, an Iceberg query, concurrent publishing and rejection of a stale ETag.
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, DuckDB reads of the default and pinned catalogs, config cache headers and recovery, concurrent publishing and rejection of a stale ETag.
 
 Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
 

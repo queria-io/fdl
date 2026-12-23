@@ -15,6 +15,14 @@ pub enum Store {
     S3(Operator),
 }
 
+fn json_cache_control(key: &str) -> &'static str {
+    match key {
+        "rest/v1/config" => "max-age=60",
+        "datapackage.json" => "no-cache",
+        _ => "max-age=31536000, immutable",
+    }
+}
+
 pub struct Object {
     pub bytes: Vec<u8>,
     pub etag: Option<String>,
@@ -189,33 +197,18 @@ impl Store {
         }
     }
 
-    pub async fn history(&self) -> Result<Vec<String>> {
-        let keys: Vec<_> = match self {
-            Self::Local(root) => match fs::read_dir(root.join("history")) {
-                Ok(entries) => entries
-                    .map(|e| Ok(format!("history/{}", e?.file_name().to_string_lossy())))
-                    .collect::<Result<_>>()?,
-                Err(e) if e.kind() == IoKind::NotFound => vec![],
-                Err(e) => return Err(e.into()),
-            },
-            Self::S3(op) => op
-                .list("history/")
-                .await?
-                .into_iter()
-                .map(|e| e.path().to_string())
-                .collect(),
-        };
-        Ok(keys
-            .into_iter()
-            .filter(|k| k.ends_with(".datapackage.json"))
-            .collect())
-    }
-
     pub async fn create(&self, key: &str, bytes: Vec<u8>) -> Result<bool> {
         check_key(key)?;
         match self {
             Self::Local(root) => atomic(&root.join(key), false, |f| Ok(f.write_all(&bytes)?)),
-            Self::S3(op) => conditional(op.write_with(key, bytes).if_not_exists(true).await, key),
+            Self::S3(op) => conditional(
+                op.write_with(key, bytes)
+                    .content_type("application/json")
+                    .cache_control(json_cache_control(key))
+                    .if_not_exists(true)
+                    .await,
+                key,
+            ),
         }
     }
 
@@ -225,6 +218,8 @@ impl Store {
             Self::Local(root) => atomic(&root.join(key), true, |f| Ok(f.write_all(&bytes)?)),
             Self::S3(op) => conditional(
                 op.write_with(key, bytes)
+                    .content_type("application/json")
+                    .cache_control(json_cache_control(key))
                     .if_match(etag.context("cannot replace without ETag")?)
                     .await,
                 key,
@@ -287,7 +282,12 @@ impl Store {
                 let mut file = fs::File::open(path)?;
                 let len = file.metadata()?.len();
                 if len <= CHUNK as u64 {
-                    return self.create(key, fs::read(path)?).await;
+                    return conditional(
+                        op.write_with(key, fs::read(path)?)
+                            .if_not_exists(true)
+                            .await,
+                        key,
+                    );
                 }
                 let chunk = CHUNK.max(len.div_ceil(10_000) as usize);
                 let mut writer = op.writer_with(key).chunk(chunk).if_not_exists(true).await?;

@@ -96,8 +96,14 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
         .map(|(n, id)| format!("{}: {id}", sql_string(n)))
         .collect::<Vec<_>>()
         .join(", ");
+    // Preserve the Parquet GEOMETRY logical type and its CRS for push.
+    let geo = if columns.iter().any(|c| c.iceberg_type == "geometry") {
+        ", GEOPARQUET_VERSION 'BOTH'"
+    } else {
+        ""
+    };
     db.execute_batch(&format!(
-        "COPY (SELECT {select} FROM {input}) TO {} (FORMAT parquet, FIELD_IDS {{{field_ids}}})",
+        "COPY (SELECT {select} FROM {input}) TO {} (FORMAT parquet, FIELD_IDS {{{field_ids}}}{geo})",
         sql_string(&output.display().to_string())
     ))?;
 
@@ -181,6 +187,8 @@ fn map_type(duck: &str) -> Option<(&'static str, String, Option<&'static str>)> 
         "TIMESTAMP" => simple("datetime", "timestamp", None),
         "TIMESTAMP_S" | "TIMESTAMP_MS" => simple("datetime", "timestamp", Some("TIMESTAMP")),
         "TIMESTAMP WITH TIME ZONE" => simple("datetime", "timestamptz", None),
+        "GEOMETRY" => simple("any", "geometry", None),
+        _ if t.starts_with("GEOMETRY(") => simple("any", "geometry", None),
         "BLOB" => simple("any", "binary", None),
         "UUID" => simple("string", "uuid", None),
         _ if t.starts_with("DECIMAL(") => {

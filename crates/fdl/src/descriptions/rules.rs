@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn manifest_file_layout() {
-        let mut v = json!({"$schema":crate::package::MANIFEST_PROFILE,"name":"d",
+        let mut v = json!({"$schema":crate::package::MANIFEST_PROFILE,"name":"d","fdl:id":uuid::Uuid::now_v7().to_string(),
         "fdl:commit":uuid::Uuid::now_v7().to_string(),"created":"2026-01-01T00:00:00Z",
         "resources":[{"name":"t","schema":{"fields":[{"name":"id","type":"integer"}]},"fdl:files":[{"path":"t.parquet","rows":1,"bytes":123}]}]});
         assert!(check("manifest", &v).is_empty());

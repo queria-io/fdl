@@ -155,7 +155,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
                 let [(element_id, _, element_kind, _)] = children[..] else {
                     bail!("{} has no single element column", context());
                 };
-                let (_, element_type) = types(element_kind).with_context(context)?;
+                // Only top-level geometry columns carry CRS information in FDL.
+                let element_type = if element_kind == "geometry" {
+                    "binary".to_owned()
+                } else {
+                    types(element_kind).with_context(context)?.1
+                };
                 json!({
                     "type": "array",
                     "fdl:type": "list",
@@ -262,8 +267,7 @@ fn types(kind: &str) -> Result<(&'static str, String)> {
         "uuid" => ("string", "uuid".into()),
         // Iceberg has no JSON type: the text is kept as a string.
         "json" => ("any", "string".into()),
-        // The Iceberg library has no geometry type yet: WKB is kept as binary.
-        "geometry" => ("any", "binary".into()),
+        "geometry" => ("any", "geometry".into()),
         "blob" => ("any", "binary".into()),
         _ if kind.starts_with("decimal(") => ("number", kind.to_string()),
         _ => bail!("DuckLake type {kind:?} is not supported yet"),

@@ -109,9 +109,9 @@ fn lifecycle() {
     let metadata = site
         .join("catalog")
         .join(&first)
-        .join("sales/metadata/v1.metadata.json");
-    // The manifest sits at the root, so its relative data paths resolve as Data Package requires.
-    let pushed = read_json(&site.join(format!("{first}.datapackage.json")));
+        .join("main.sales/metadata/v1.metadata.json");
+    // The manifest sits under commits/; its data paths are relative to the dataset root.
+    let pushed = read_json(&site.join(format!("commits/{first}.json")));
     let data = pushed["resources"][0]["fdl:files"][0]["path"]
         .as_str()
         .unwrap();
@@ -125,7 +125,7 @@ fn lifecycle() {
         "pushing again must not rewrite a commit"
     );
     assert!(fdl(&root, &["publish"]).contains("1.0.0"));
-    assert_eq!(rows(&site, &first, "sales"), 3);
+    assert_eq!(rows(&site, &first, "main.sales"), 3);
 
     // A new column is a minor version; the old commit stays readable.
     fs::write(&csv, "id,store,amount,staff\n1,a,1.5,x\n").unwrap();
@@ -140,8 +140,40 @@ fn lifecycle() {
     assert_eq!(manifest["fdl:parent"], json!(first));
     fdl(&root, &["push"]);
     assert!(fdl(&root, &["publish"]).contains("1.1.0"));
-    assert_eq!(rows(&site, &second, "sales"), 1);
-    assert_eq!(rows(&site, &first, "sales"), 3);
+    assert_eq!(rows(&site, &second, "main.sales"), 1);
+    assert_eq!(rows(&site, &first, "main.sales"), 3);
+
+    assert!(!site.join("rest").exists());
+    let v1 = read_json(&metadata);
+    let v2 = read_json(&site.join(format!(
+        "catalog/{second}/main.sales/metadata/v1.metadata.json"
+    )));
+    assert_eq!(v1["table-uuid"], v2["table-uuid"]);
+    for key in ["current-snapshot-id", "last-sequence-number"] {
+        assert!(v1[key].as_i64().unwrap() < v2[key].as_i64().unwrap());
+    }
+    for version in [&v1, &v2] {
+        let snapshots = version["snapshots"].as_array().unwrap();
+        assert_eq!(snapshots.len(), 1);
+        assert_eq!(snapshots[0]["snapshot-id"], version["current-snapshot-id"]);
+        assert_eq!(
+            snapshots[0]["sequence-number"],
+            version["last-sequence-number"]
+        );
+        assert!(snapshots[0].get("parent-snapshot-id").is_none());
+    }
+    let mut source_doc = read_json(&source);
+    source_doc["fdl:publish"]["mirror"] =
+        json!({"url":"https://example.org/other/","store":"../mirror"});
+    fs::write(&source, source_doc.to_string()).unwrap();
+    fdl(&root, &["push", "--to", "mirror", &first]);
+    let mirror = read_json(&tmp.path().join(format!(
+        "mirror/catalog/{first}/main.sales/metadata/v1.metadata.json"
+    )));
+    assert_ne!(mirror["location"], v1["location"]);
+    for key in ["table-uuid", "current-snapshot-id", "last-sequence-number"] {
+        assert_eq!(mirror[key], v1[key]);
+    }
 
     let list = read_json(&site.join("datapackage.json"));
     let versions: Vec<_> = list["resources"]
@@ -176,6 +208,24 @@ fn project(tmp: &Path) -> std::path::PathBuf {
     doc["fdl:publish"] = json!({"h": {"url": "https://example.com/ds/", "store": "../site"}});
     fs::write(&source, serde_json::to_string(&doc).unwrap()).unwrap();
     root
+}
+
+#[test]
+fn push_preserves_source_column_names_in_qualified_local_metadata() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "Code,金額\n1,20\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["check"]);
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    let catalog = tmp.path().join(format!("site/catalog/{}", id.trim()));
+    assert!(!catalog.join("t").exists());
+    let metadata = read_json(&catalog.join("main.t/metadata/v1.metadata.json"));
+    let fields = &metadata["schemas"][0]["fields"];
+    assert_eq!(fields[0]["name"], "Code");
+    assert_eq!(fields[1]["name"], "金額");
 }
 
 #[test]
@@ -219,7 +269,7 @@ fn mismatched_files_block_push_and_publish() {
     let root = project(tmp.path());
     let site = tmp.path().join("site");
     let id = fdl(&root, &["commit"]).trim().to_owned();
-    let manifest = site.join(format!("{id}.datapackage.json"));
+    let manifest = site.join(format!("commits/{id}.json"));
     let source = read_json(&root.join("datapackage.json"));
     let path = source["resources"][0]["path"][0].as_str().unwrap();
     let data = site.join(path);
@@ -298,8 +348,8 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     assert_eq!(old["resources"][0]["fdl:commit"], entries[0]["fdl:commit"]);
     assert_eq!(old["resources"][0]["fdl:default"], true);
 
-    // Publishing C archives the exact list containing 1.0.1. Even after
-    // restoring the first list, that version must never be assigned again.
+    // Publishing C archives the exact list containing 1.0.1 and takes the
+    // next number from the live list.
     let c = push("C");
     fdl(&root, &["publish", &c]);
     assert!(
@@ -307,10 +357,244 @@ fn concurrent_publish_preserves_both_versions_and_history() {
             .unwrap()
             .any(|entry| { fs::read(entry.unwrap().path()).unwrap() == before })
     );
-    fs::copy(first, &list).unwrap();
-    let d = push("D");
-    fdl(&root, &["publish", &d]);
-    let restored = read_json(&list);
-    assert_eq!(restored["resources"][1]["fdl:commit"], d);
-    assert_ne!(restored["resources"][1]["fdl:version"], "1.0.1");
+    let latest = read_json(&list);
+    assert_eq!(latest["resources"][2]["fdl:commit"], c);
+    assert_eq!(latest["resources"][2]["fdl:version"], "1.0.2");
+}
+
+#[test]
+fn check_reports_all_invalid_identifiers_and_blocks_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let path = root.join("datapackage.json");
+    let mut doc = read_json(&path);
+    doc["resources"][0]["name"] = json!("Upper.bad-table");
+    doc["resources"][0]["schema"]["fields"][0]["name"] = json!("3d");
+    fs::write(&path, doc.to_string()).unwrap();
+    let result = run(&root, &["check"]);
+    assert!(!result.status.success());
+    let msg = String::from_utf8_lossy(&result.stderr);
+    for expected in [
+        "invalid schema name",
+        "invalid table name",
+        "Upper",
+        "bad-table",
+    ] {
+        assert!(msg.contains(expected), "{msg}");
+    }
+    assert!(!run(&root, &["commit"]).status.success());
+    assert!(!root.join(".fdl/HEAD").exists());
+    doc["resources"][0]["name"] = json!("_one.t2");
+    fs::write(&path, doc.to_string()).unwrap();
+    fdl(&root, &["check"]);
+}
+
+#[test]
+fn data_and_delete_files_follow_the_commit_sequence() {
+    use iceberg::spec::{FormatVersion, Manifest, ManifestList};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    let table = &mut doc["resources"][0];
+    let path = table["path"][0].as_str().unwrap();
+    let deletes = root.join("positions.parquet");
+    duckdb::Connection::open_in_memory()
+        .unwrap()
+        .execute_batch(&format!(
+            "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
+            deletes.display()
+        ))
+        .unwrap();
+    table["fdl:files"] = json!([{
+        "path":path,"rows":1,"bytes":fs::metadata(root.join(path)).unwrap().len(),
+        "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
+    }]);
+    fs::write(source, doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    let dir = tmp
+        .path()
+        .join(format!("site/catalog/{}/main.t/metadata", id.trim()));
+    let metadata = dir.join("v1.metadata.json");
+    let mut doc = read_json(&metadata);
+    let seq = doc["last-sequence-number"].as_i64().unwrap();
+    assert!(seq > 1);
+    let list = ManifestList::parse_with_version(
+        &fs::read(dir.join("snap-1.avro")).unwrap(),
+        FormatVersion::V3,
+    )
+    .unwrap();
+    assert_eq!(list.entries().len(), 2);
+    for item in list.entries() {
+        assert_eq!(item.sequence_number, seq);
+        assert_eq!(item.min_sequence_number, seq);
+        assert_eq!(item.added_snapshot_id, seq);
+        let file = item.manifest_path.rsplit('/').next().unwrap();
+        let manifest = Manifest::parse_avro(&fs::read(dir.join(file)).unwrap()).unwrap();
+        assert_eq!(manifest.entries().len(), 1);
+        let entry = &manifest.entries()[0];
+        assert_eq!(entry.sequence_number(), Some(seq));
+        assert_eq!(entry.snapshot_id(), Some(seq));
+    }
+    doc["current-snapshot-id"] = json!(1);
+    fs::write(metadata, doc.to_string()).unwrap();
+    let out = run(&root, &["push"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting Iceberg metadata"));
+}
+
+#[test]
+fn table_uuid_follows_the_dataset_id_not_its_name() {
+    let uuid_of = |name: &str, id: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = project(tmp.path());
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc["name"] = json!(name);
+        doc["fdl:id"] = json!(id);
+        fs::write(&source, doc.to_string()).unwrap();
+        let commit = fdl(&root, &["commit"]);
+        fdl(&root, &["push"]);
+        let metadata = tmp.path().join(format!(
+            "site/catalog/{}/main.t/metadata/v1.metadata.json",
+            commit.trim()
+        ));
+        read_json(&metadata)["table-uuid"].clone()
+    };
+    let a = "01900000-0000-7000-8000-000000000001";
+    let b = "01900000-0000-7000-8000-000000000002";
+    assert_eq!(uuid_of("one", a), uuid_of("two", a));
+    assert_ne!(uuid_of("one", a), uuid_of("one", b));
+}
+
+#[test]
+fn commit_requires_a_dataset_id() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    assert!(doc["fdl:id"].as_str().is_some());
+    doc.as_object_mut().unwrap().remove("fdl:id");
+    fs::write(&source, doc.to_string()).unwrap();
+    let result = run(&root, &["commit"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("fdl:id"));
+}
+
+#[test]
+fn geometry_preserves_field_ids_and_manifest_schema() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    let file = tmp.path().join("t.parquet");
+    // Replace column a (ID 1) with a geometry and an unrelated binary column.
+    db.execute_batch(&format!(
+        "COPY (SELECT 'POINT (1 2)'::GEOMETRY AS shape, 'abc'::BLOB AS payload)
+         TO '{}' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH')",
+        file.display()
+    ))
+    .unwrap();
+    fdl(&root, &["add", file.to_str().unwrap()]);
+    // Model the file references supplied by DuckLake, including a row deletion.
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    let table = &mut doc["resources"][0];
+    let path = table["path"][0].as_str().unwrap();
+    let deletes = root.join("positions.parquet");
+    db.execute_batch(&format!(
+        "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
+        deletes.display()
+    ))
+    .unwrap();
+    table["fdl:files"] = json!([{
+        "path":path,"rows":1,"bytes":fs::metadata(root.join(path)).unwrap().len(),
+        "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
+    }]);
+    fs::write(source, doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    let dir = tmp
+        .path()
+        .join(format!("site/catalog/{}/main.t/metadata", id.trim()));
+    let metadata = read_json(&dir.join("v1.metadata.json"));
+    let schema = &metadata["schemas"][0];
+    assert_eq!(metadata["last-column-id"], 3);
+    assert_eq!(schema["fields"][0]["id"], 2);
+    assert_eq!(schema["fields"][0]["type"], "geometry(OGC:CRS84)");
+    assert_eq!(schema["fields"][1]["type"], "binary");
+    let list = fs::read(dir.join("snap-1.avro")).unwrap();
+    let entries: Vec<_> = apache_avro::Reader::new(list.as_slice())
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    for (file, entry) in ["data.avro", "deletes.avro"].into_iter().zip(entries) {
+        let data = fs::read(dir.join(file)).unwrap();
+        let mut reader = apache_avro::Reader::new(data.as_slice()).unwrap();
+        assert_eq!(
+            &serde_json::from_slice::<Value>(&reader.user_metadata()["schema"]).unwrap(),
+            schema
+        );
+        assert!(reader.next().unwrap().is_ok());
+        let apache_avro::types::Value::Record(fields) = entry else {
+            panic!()
+        };
+        assert!(fields.contains(&(
+            "manifest_length".into(),
+            apache_avro::types::Value::Long(data.len() as i64)
+        )));
+    }
+}
+
+#[test]
+fn conflicting_geometry_files_block_push() {
+    use parquet::basic::{LogicalType, Type as Physical};
+    use parquet::file::writer::SerializedFileWriter;
+    use parquet::schema::types::Type;
+    use std::sync::Arc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let mut doc = read_json(&root.join("datapackage.json"));
+    let table = &mut doc["resources"][0];
+    table["schema"]["fields"][0]["fdl:type"] = json!("geometry");
+    table["path"] = json!(["first.parquet", "second.parquet"]);
+    for (file, crs) in [
+        ("first.parquet", "EPSG:4612"),
+        ("second.parquet", "EPSG:4326"),
+    ] {
+        let column = Type::primitive_type_builder("a", Physical::BYTE_ARRAY)
+            .with_id(Some(1))
+            .with_logical_type(Some(LogicalType::Geometry {
+                crs: Some(crs.into()),
+            }))
+            .build()
+            .unwrap();
+        let schema = Type::group_type_builder("root")
+            .with_fields(vec![Arc::new(column)])
+            .build()
+            .unwrap();
+        SerializedFileWriter::new(
+            fs::File::create(root.join(file)).unwrap(),
+            Arc::new(schema),
+            Default::default(),
+        )
+        .unwrap()
+        .close()
+        .unwrap();
+    }
+    fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]);
+    let out = run(&root, &["push"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && error.contains("conflicting CRS"),
+        "{error}"
+    );
+    assert!(
+        !tmp.path()
+            .join(format!("site/commits/{}.json", id.trim()))
+            .exists()
+    );
 }

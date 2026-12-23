@@ -1,9 +1,11 @@
 mod add;
 mod descriptions;
 mod ducklake;
+mod geometry;
 mod package;
 mod publish;
 mod push;
+mod rest;
 mod store;
 
 use anyhow::{Context, Result};
