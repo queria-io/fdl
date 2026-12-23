@@ -197,28 +197,6 @@ impl Store {
         }
     }
 
-    pub async fn history(&self) -> Result<Vec<String>> {
-        let keys: Vec<_> = match self {
-            Self::Local(root) => match fs::read_dir(root.join("history")) {
-                Ok(entries) => entries
-                    .map(|e| Ok(format!("history/{}", e?.file_name().to_string_lossy())))
-                    .collect::<Result<_>>()?,
-                Err(e) if e.kind() == IoKind::NotFound => vec![],
-                Err(e) => return Err(e.into()),
-            },
-            Self::S3(op) => op
-                .list("history/")
-                .await?
-                .into_iter()
-                .map(|e| e.path().to_string())
-                .collect(),
-        };
-        Ok(keys
-            .into_iter()
-            .filter(|k| k.ends_with(".datapackage.json"))
-            .collect())
-    }
-
     pub async fn create(&self, key: &str, bytes: Vec<u8>) -> Result<bool> {
         check_key(key)?;
         match self {

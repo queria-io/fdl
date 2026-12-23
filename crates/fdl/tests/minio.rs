@@ -196,15 +196,8 @@ fn minio_push_publish_and_read() -> Result<()> {
         "namespaces/main/tables/sales",
     ] {
         let pinned = format!("{rest}/v1/{path}");
-        let prefixed = format!("{url}rest/v1/{first}/{path}");
-        if path == "config" {
-            assert!(output(curl(&prefixed).arg("-f")).is_err());
-        } else {
-            assert_eq!(
-                output(curl(&pinned).arg("-f"))?,
-                output(curl(&prefixed).arg("-f"))?
-            );
-        }
+        // The latest entry point redirects to this tree instead of copying it.
+        assert!(output(curl(&format!("{url}rest/v1/{first}/{path}")).arg("-f")).is_err());
         let headers = output(curl(&pinned).args(["-fI"]))?;
         ensure!(
             headers
@@ -247,7 +240,10 @@ fn minio_push_publish_and_read() -> Result<()> {
     let read_config =
         || -> Result<Value> { Ok(serde_json::from_str(&output(curl(&config).arg("-f"))?)?) };
     let previous = read_config()?;
-    assert_eq!(previous["overrides"]["prefix"], first);
+    assert_eq!(
+        previous["overrides"],
+        json!({"uri": format!("{url}rest/{first}")})
+    );
     fdl(&["publish", &second])?;
     let listed: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let versions = listed["resources"].as_array().context("no versions")?;
@@ -255,7 +251,10 @@ fn minio_push_publish_and_read() -> Result<()> {
     assert_eq!(versions[1]["fdl:default"], true);
     assert_eq!(versions[1]["fdl:commit"], second);
     let latest = read_config()?;
-    assert_eq!(latest["overrides"]["prefix"], second);
+    assert_eq!(
+        latest["overrides"],
+        json!({"uri": format!("{url}rest/{second}")})
+    );
     assert_eq!(latest["endpoints"], previous["endpoints"]);
     let headers = output(curl(&config).arg("-fI"))?.to_ascii_lowercase();
     ensure!(
@@ -304,7 +303,10 @@ fn minio_push_publish_and_read() -> Result<()> {
         .iter()
         .find(|e| e["fdl:default"] == true)
         .context("missing default")?;
-    assert_eq!(read_config()?["overrides"]["prefix"], default["fdl:commit"]);
+    assert_eq!(
+        read_config()?["overrides"]["uri"],
+        format!("{url}rest/{}", default["fdl:commit"].as_str().unwrap())
+    );
     for id in [first, second, third, fourth] {
         assert!(entries.iter().any(|entry| entry["fdl:commit"] == id));
     }

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 import yaml
@@ -86,6 +87,7 @@ schemas:
         self.assertNotIn("schemas", ds)
         self.assertNotIn("fdl:undescribed", ds)
         self.assertNotIn("fdl:dbt", ds)
+        self.assertEqual(uuid.UUID(ds["fdl:id"]).version, 7)
         self.assertEqual(
             self.record("schemas/geo.fdl.yml"),
             {

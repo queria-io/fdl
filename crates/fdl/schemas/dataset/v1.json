@@ -17,6 +17,11 @@
     "name": {
       "$ref": "#/$defs/name"
     },
+    "fdl:id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Permanent dataset ID. Written once by fdl init; table UUIDs derive from it."
+    },
     "title": {
       "$ref": "#/$defs/text",
       "minLength": 1
