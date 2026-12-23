@@ -83,7 +83,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     let commit = fdl(&root, &["commit"]);
     assert_eq!(fdl(&root, &["commit"]), "nothing to commit");
     fdl(&root, &["push"]);
-    let manifest = read_json(&site.join(format!("{commit}.datapackage.json")));
+    let manifest = read_json(&site.join(format!("commits/{commit}.json")));
     assert_eq!(manifest["title"], doc["title"]);
     assert!(manifest.get("fdl:dbt").is_none());
     assert!(manifest.get("fdl:undescribed").is_none());

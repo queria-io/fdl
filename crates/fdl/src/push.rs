@@ -93,14 +93,11 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         verify(&object.bytes)?;
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&bytes)?;
-    let dataset = manifest
-        .get("name")
+    let namespace = manifest
+        .get("fdl:id")
         .and_then(Value::as_str)
-        .context("missing dataset name")?;
-    let namespace = uuid::Uuid::new_v5(
-        &uuid::Uuid::NAMESPACE_URL,
-        format!("fdl:{dataset}").as_bytes(),
-    );
+        .context("missing fdl:id")
+        .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
     let resources = package::resources(&manifest)?;
     if existing.is_none() {
         for resource in &resources {
@@ -110,17 +107,12 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         }
     }
     let remote = matches!(host.store, Store::S3(_));
-    // A repeated push can fill the prefix tree for a previously pinned-only catalog.
+    // A repeated push can fill in a catalog that an interrupted push left out.
     let write_catalog = remote
         && (existing.is_none()
             || host
                 .store
                 .read(&format!("rest/{id}/v1/config"))
-                .await?
-                .is_none()
-            || host
-                .store
-                .read(&format!("rest/v1/{id}/namespaces"))
                 .await?
                 .is_none());
     let mut catalog = crate::rest::Catalog::default();
@@ -213,10 +205,10 @@ fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
         .collect()
 }
 
-/// The commit manifest sits at the host root so that its relative paths
-/// (`tables/…`) resolve as Data Package requires.
+/// Where a commit manifest is written on a host. Paths in it are relative to
+/// the dataset root.
 pub fn manifest_name(id: &str) -> String {
-    format!("{id}.{SOURCE}")
+    format!("commits/{id}.json")
 }
 
 /// Where a commit's Iceberg metadata is written on a host.
