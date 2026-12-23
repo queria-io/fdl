@@ -375,14 +375,15 @@ FDL never deletes a published version by itself. As with npm, a published number
 - Reason: a reader pinned to a number must not stop working one day. Commits share unchanged files, so keeping a version costs only what changed
 - Rejected: keeping only the newest N versions by default. Pinned readers would break without having done anything
 
-### 47. Going back to a version, and withdrawal (2026-12-24)
+### 47. Going back to a version, and deprecation (2026-12-24, narrows `fdl:withdrawn`)
 
 Both change only marks in the version list. No file is deleted, and a reader pinned to a number can still read it.
 
 - `fdl default <version>` moves `fdl:default`, like npm's `dist-tag`. It sends readers back to an earlier version
-- `fdl withdraw <version> -m <reason>` writes the reason to `fdl:withdrawn`, like npm's `deprecate`. `--undo` removes it. Pages and tools show the reason
-- The default version cannot be withdrawn, and a withdrawn version cannot be made the default. The other command has to run first
+- `fdl deprecate <version> -m <reason>` writes the reason to `fdl:deprecated`, like npm's `deprecate`. `--undo` removes it. Pages and tools show the reason
+- The default version cannot be deprecated, and a deprecated version cannot be made the default. The other command has to run first
 - After going back, `fdl publish` still numbers from the highest version and makes the published version the default
+- `fdl:withdrawn` and `fdl withdraw` are kept for deleting the files of versions that hold data that must not be published (#46), as in v1
 - Reason: when wrong data was published, readers can return to the previous version without waiting for a rebuild
 - Rejected: publishing the earlier content again under a new number. Two numbers would hold the same content, and it would be unclear which to use
 
