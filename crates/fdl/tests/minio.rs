@@ -346,5 +346,39 @@ fn minio_push_publish_and_read() -> Result<()> {
     for version in ["1.0.0", "1.0.1", "1.0.2", "1.0.3"] {
         assert!(entries.iter().any(|entry| entry["fdl:version"] == version));
     }
+    // Withdrawing removes the catalog and the data of one version only.
+    let entries: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
+    let commit = |i: usize| entries["resources"][i]["fdl:commit"].as_str().unwrap();
+    let file = |i: usize| -> Result<String> {
+        let manifest = output(curl(&format!("{url}commits/{}.json", commit(i))).arg("-f"))?;
+        let manifest: Value = serde_json::from_str(&manifest)?;
+        let resources = manifest["resources"].as_array().unwrap();
+        let sales = resources.iter().find(|r| r["name"] == "sales").unwrap();
+        Ok(sales["fdl:files"][0]["path"].as_str().unwrap().to_owned())
+    };
+    let keys = |i: usize, data: String| {
+        let id = commit(i);
+        [
+            data,
+            format!("rest/{id}/v1/config"),
+            format!("rest/{id}/v1/namespaces/main/tables"),
+            format!("catalog/{id}/main.sales/metadata/v1.metadata.json"),
+        ]
+    };
+    let (gone, kept) = (keys(1, file(1)?), keys(0, file(0)?));
+    fdl(&["withdraw", "1.0.1", "--yes", "-m", "Personal data"])?;
+    for key in gone {
+        assert!(
+            output(curl(&format!("{url}{key}")).arg("-f")).is_err(),
+            "{key}"
+        );
+    }
+    for key in kept {
+        output(curl(&format!("{url}{key}")).args(["-f", "-o", "/dev/null"]))?;
+    }
+    let record: Value = serde_json::from_str(&output(
+        curl(&format!("{url}commits/{}.json", commit(1))).arg("-f"),
+    )?)?;
+    assert_eq!(record["fdl:withdrawn"], "Personal data");
     Ok(())
 }

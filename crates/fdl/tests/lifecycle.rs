@@ -1384,3 +1384,150 @@ fn ducklake_commit_keeps_only_safe_bounds() {
         assert_eq!(bound(second, "upper", column), None, "{column}");
     }
 }
+
+#[test]
+fn a_withdrawn_version_loses_its_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let csv = tmp.path().join("people.csv");
+    let source = root.join("datapackage.json");
+    let describe = |text: &str| {
+        let mut doc = read_json(&source);
+        doc["description"] = json!(text);
+        for table in doc["resources"].as_array_mut().unwrap() {
+            if table["name"] == "extra" {
+                table["title"] = json!("Extra");
+            }
+        }
+        fs::write(&source, doc.to_string()).unwrap();
+        fdl(&root, &["commit", "-m", text]).trim().to_owned()
+    };
+    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let release = |value: &str| -> String {
+        fs::write(&csv, format!("name\n{value}\n")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        let id = fdl(&root, &["commit", "-m", value]).trim().to_owned();
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        id
+    };
+    let secret = release("secret");
+    // Pushed without a version, and it reads the same file.
+    fs::write(&csv, "name\nextra\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap(), "--name", "extra"]);
+    let draft = describe("Draft");
+    fdl(&root, &["push"]);
+    let extra = manifest(&draft)["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "extra")
+        .map(|r| {
+            [&r["fdl:files"][0]["path"], &r["fdl:profile"]["path"]]
+                .map(|p| p.as_str().unwrap().to_owned())
+        })
+        .unwrap();
+    let mut doc = read_json(&source);
+    doc["resources"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|r| r["name"] != "extra");
+    fs::write(&source, doc.to_string()).unwrap();
+    // Not pushed yet.
+    let late = describe("Late");
+    let before = manifest(&secret);
+    let path = |table: &str, key: &str| {
+        let resources = before["resources"].as_array().unwrap();
+        let found = resources.iter().find(|r| r["name"] == table).unwrap();
+        found.pointer(key).unwrap().as_str().unwrap().to_owned()
+    };
+    let data = path("people", "/fdl:files/0/path");
+    let profile = path("people", "/fdl:profile/path");
+    let shared = path("t", "/fdl:files/0/path");
+    let public = release("public");
+    assert_eq!(manifest(&draft).to_string().matches(&data).count(), 1);
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+
+    assert!(refused(&["withdraw", "1.1.0", "--yes", "-m", "x"]).contains("no version"));
+    assert!(refused(&["withdraw", "1.0.1", "--yes", "-m", "x"]).contains("is the default"));
+    refused(&["withdraw", "1.0.0", "--yes"]);
+    refused(&["withdraw", "1.0.0", "--yes", "-m", " "]);
+    let shown = fdl(&root, &["withdraw", "1.0.0"]);
+    for line in [
+        format!("delete   {data}"),
+        format!("delete   {profile}"),
+        format!("keep     {shared}, which 1.0.1 reads"),
+        format!("withdraw commit {draft}"),
+        "nothing is deleted yet".into(),
+    ] {
+        assert!(shown.contains(&line), "{shown}");
+    }
+    assert!(site.join(&data).exists());
+
+    let withdraw = ["withdraw", "1.0.0", "--yes", "-m", "Personal data"];
+    // Stop half way: the list says withdrawn, one file is gone, the rest stays.
+    let copy = |keys: &[String]| -> Vec<(String, Vec<u8>)> {
+        let read = |k: &String| (k.clone(), fs::read(site.join(k)).unwrap());
+        keys.iter().map(read).collect()
+    };
+    let saved = copy(&[format!("commits/{secret}.json"), profile.clone()]);
+    fdl(&root, &withdraw);
+    for (key, bytes) in saved {
+        fs::write(site.join(key), bytes).unwrap();
+    }
+    let complete = manifest(&draft);
+    fdl(&root, &withdraw);
+    assert_eq!(manifest(&secret), complete);
+    for path in extra {
+        assert!(!site.join(&path).exists(), "{path}");
+    }
+    for gone in [
+        data.clone(),
+        profile,
+        format!("catalog/{secret}"),
+        format!("catalog/{draft}"),
+    ] {
+        assert!(!site.join(&gone).exists(), "{gone}");
+    }
+    assert!(site.join(&shared).exists());
+    assert!(site.join(format!("catalog/{public}")).exists());
+    let entry = &read_json(&site.join("datapackage.json"))["resources"][0];
+    assert_eq!(entry["fdl:withdrawn"], "Personal data");
+    assert!(entry.get("hash").is_none());
+    for id in [&secret, &draft] {
+        let record = manifest(id);
+        assert_eq!(record["fdl:withdrawn"], "Personal data");
+        assert!(record["fdl:deleted"].to_string().contains(&data));
+        assert!(record.get("resources").is_none());
+    }
+    let again = fdl(&root, &["withdraw", "1.0.0", "--yes", "-m", "Again"]);
+    assert!(again.contains("nothing left to delete"));
+
+    // Neither the commits nor a new one brings the data back.
+    assert!(refused(&["push", &secret]).contains("was withdrawn"));
+    assert!(refused(&["publish", &draft]).contains("withdrawn"));
+    assert!(refused(&["default", "1.0.0"]).contains("is withdrawn"));
+    assert!(refused(&["push", &late]).contains("with version 1.0.0: Personal data"));
+    assert!(!site.join(&data).exists());
+
+    // The same tables with the same descriptions can come back without the data.
+    fs::write(&csv, "name\nclean\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap(), "--name", "extra"]);
+    describe("Draft");
+    fdl(&root, &["push"]);
+
+    // The number of a withdrawn version is not used again.
+    fdl(&root, &["default", "1.0.1"]);
+    release("next");
+    fdl(&root, &["withdraw", "1.0.1", "--yes", "-m", "Also wrong"]);
+    release("last");
+    let list = read_json(&site.join("datapackage.json"));
+    // The first one added the table `extra`.
+    assert_eq!(list["resources"][2]["fdl:version"], "1.1.0");
+    assert_eq!(list["resources"][3]["fdl:version"], "1.1.1");
+}

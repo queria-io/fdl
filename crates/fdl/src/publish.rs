@@ -3,6 +3,7 @@
 use crate::package::{self, Project, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name};
 use crate::store::{Object, Store};
+use crate::withdraw::WITHDRAWN;
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde_json::{Map, Value, json};
@@ -10,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 const MAX_RETRIES: usize = 5;
-const DEFAULT: &str = "fdl:default";
+pub const DEFAULT: &str = "fdl:default";
 const DEPRECATED: &str = "fdl:deprecated";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -37,6 +38,12 @@ pub async fn publish(
             host.name
         )
     })?;
+    if serde_json::from_slice::<Value>(&remote.bytes)?
+        .get(WITHDRAWN)
+        .is_some()
+    {
+        bail!("commit {id} was withdrawn from host {}", host.name);
+    }
     let hash = package::sha256_file(&project.commit_dir(id).join(SOURCE))?;
     if hash != hex::encode(Sha256::digest(&remote.bytes)) {
         bail!(
@@ -117,6 +124,9 @@ async fn change(
             .position(|v| v == version)
             .with_context(|| format!("no version {version} on host {}", host.name))?;
         let entries = list["resources"].as_array_mut().unwrap();
+        if entries[position].get(WITHDRAWN).is_some() {
+            bail!("version {version} is withdrawn: its files are deleted");
+        }
         edit(entries, position)?;
         if list == before {
             return Ok(Some(()));
@@ -139,7 +149,7 @@ fn make_default(entries: &mut [Value], position: usize) {
 
 /// Replace the version list, keeping the old bytes under `history/`. False
 /// means that another writer was first.
-async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Result<bool> {
+pub async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Result<bool> {
     let mut bytes = serde_json::to_vec_pretty(list)?;
     bytes.push(b'\n');
     let Some(old) = current else {
@@ -153,7 +163,7 @@ async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Res
 
 // Only a failed write precondition warrants rebuilding the version list.
 // Propagate transport errors and unsupported conditional writes immediately.
-async fn retry_conflicts<T, F, Fut>(mut attempt: F) -> Result<T>
+pub async fn retry_conflicts<T, F, Fut>(mut attempt: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<Option<T>>>,
@@ -166,7 +176,7 @@ where
     bail!("conditional write conflict after {MAX_RETRIES} retries")
 }
 
-fn versions(list: &Value) -> Result<impl Iterator<Item = Result<Version>> + '_> {
+pub fn versions(list: &Value) -> Result<impl Iterator<Item = Result<Version>> + '_> {
     Ok(list["resources"]
         .as_array()
         .context("version list has no resources")?
@@ -212,9 +222,16 @@ async fn publish_once(
         return Ok(Some(live[i].clone()));
     }
 
-    let candidate = match live.iter().zip(entries.iter()).max_by_key(|(v, _)| *v) {
+    // The manifest of a withdrawn version is gone, so compare with the highest
+    // version that is left. The number still goes on from the highest of all.
+    let previous = live
+        .iter()
+        .zip(entries.iter())
+        .filter(|(_, entry)| entry.get(WITHDRAWN).is_none())
+        .max_by_key(|(v, _)| *v);
+    let candidate = match live.iter().max().zip(previous) {
         None => Version::new(1, 0, 0),
-        Some((v, entry)) => {
+        Some((v, (_, entry))) => {
             let prev_path = entry["path"].as_str().context("entry without path")?;
             let previous = store
                 .read(prev_path)

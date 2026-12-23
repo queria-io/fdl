@@ -17,6 +17,7 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl default [--to HOST] VERSION` | Make a published version the default |
 | `fdl deprecate [--to HOST] VERSION -m REASON` | Mark a published version as one not to use |
+| `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
 Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
 
@@ -75,7 +76,7 @@ fdl push --to remote
 fdl publish --to remote
 ```
 
-Both commands accept a commit ID after the host selection. The store needs read, list and write access, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+Both commands accept a commit ID after the host selection. The store needs read, list and write access, and delete access for `fdl withdraw`, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
 
 ### Integrity and concurrent publishing
 
@@ -96,6 +97,25 @@ fdl deprecate 1.3.0 --undo
 ```
 
 `fdl deprecate` records the reason in the version's `fdl:deprecated`, for pages and tools to show. The version keeps its number, and its data is not deleted: readers who pinned it can still read it. The default version cannot be deprecated, and a deprecated version cannot be made the default. The commands change only the version list and, for the default, the config of the REST catalog. Both take `--to`.
+
+### Delete data that must not stay public
+
+`fdl withdraw` deletes the files of published versions, such as ones with personal data published by mistake. First publish a version without the data, since the default version cannot be withdrawn. Then name every version that holds it:
+
+```sh
+fdl withdraw 1.2.0 1.3.0
+fdl withdraw 1.2.0 1.3.0 -m "Personal data published by mistake" --yes
+```
+
+The first command only prints what would be deleted. Files that a remaining version reads are kept and listed with that version: if they hold the data, withdraw that version too. Deletion cannot be undone.
+
+- The data files, delete files, profiles and Iceberg metadata of the versions are deleted. Commits that were pushed but have no version go too if they read a deleted file, with the files that only they read
+- The versions stay in the list with the reason in `fdl:withdrawn`, and their numbers are not used again. Their messages and authors also stay, as does the reason, so leave the data out of them
+- `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths, except files that hold only descriptions. Mirrors can use the record to delete their copies
+- If the command stops half way, run it again. Do not push or publish to the host meanwhile
+- Caches may keep the deleted files, which are served as immutable. Purge the CDN after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
+
+If the host also has versions written by the Python CLI (`versions/`), FDL warns that it does not check them: withdraw those with that CLI.
 
 ### Read the default or a pinned version with DuckDB
 

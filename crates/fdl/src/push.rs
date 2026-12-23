@@ -3,6 +3,7 @@
 use crate::package::{self, Project, SOURCE};
 use crate::profile;
 use crate::store::{Store, check_key};
+use crate::withdraw::WITHDRAWN;
 use anyhow::{Context, Result, bail};
 use iceberg::io::FileIO;
 use iceberg::puffin::{
@@ -92,6 +93,13 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     };
     let existing = host.store.read(&target).await?;
     if let Some(object) = &existing {
+        let remote: Value = serde_json::from_slice(&object.bytes)?;
+        if let Some(reason) = remote.get(WITHDRAWN) {
+            bail!(
+                "commit {id} was withdrawn from host {}: {reason}",
+                host.name
+            );
+        }
         verify(&object.bytes)?;
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&bytes)?;
@@ -102,6 +110,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
     let resources = package::resources(&manifest)?;
     if existing.is_none() {
+        crate::withdraw::check_push(&host.store, &manifest).await?;
         for resource in &resources {
             for file in files(resource)? {
                 let path = file["path"].as_str().unwrap_or_default();
@@ -197,7 +206,7 @@ async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<(
     )
 }
 
-fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+pub fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     resource
         .get("fdl:files")
         .and_then(Value::as_array)
