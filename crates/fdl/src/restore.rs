@@ -2,6 +2,7 @@
 
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
 use crate::package::{self, Authorship, CIRCUMSTANCES, Project};
+use crate::profile::PROFILE;
 use crate::publish::{Listed, version_list};
 use crate::push::Host;
 use anyhow::{Result, bail};
@@ -70,16 +71,19 @@ fn with_descriptions(
                 replace(field, from, &PHYSICAL_FIELD);
             }
         }
-        let mut key = from.get("primary_key").and_then(Value::as_array);
-        let fields = table["schema"]["fields"].as_array();
-        let known = |c: &Value| fields.is_some_and(|fields| fields.iter().any(|f| f["name"] == *c));
-        key = key.filter(|key| key.iter().all(known));
         let own = table.get("primary_key").cloned();
-        let key = key.cloned().map(Value::Array).or(own);
         replace(table, from, &PHYSICAL_TABLE);
-        table.shift_remove("primary_key");
-        if let Some(key) = key {
-            table.insert("primary_key".into(), key);
+        // A key with a column that the restored data lacks does not hold for it.
+        let fields = table["schema"]["fields"].as_array().into_iter().flatten();
+        let columns: Vec<_> = fields.map(|f| &f["name"]).collect();
+        let key = table.get("primary_key").and_then(Value::as_array);
+        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(&c))) {
+            table.shift_remove("primary_key");
+            table.extend(own.map(|key| ("primary_key".to_owned(), key)));
+        }
+        // Profiles show rows, so hidden tables have none.
+        if table.get("hidden").is_some() {
+            table.shift_remove(PROFILE);
         }
     }
     let mut manifest = new.clone();
@@ -92,4 +96,42 @@ fn replace(to: &mut Map<String, Value>, from: &Map<String, Value>, physical: &[&
     to.retain(|key, _| physical.contains(&key.as_str()));
     let described = from.iter().filter(|(k, _)| !physical.contains(&k.as_str()));
     to.extend(described.map(|(k, v)| (k.clone(), v.clone())));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptions_come_from_the_latest_version() {
+        let package = |columns: &[&str], extra: Value| {
+            let fields: Vec<_> = columns.iter().map(|c| json!({"name": c})).collect();
+            let mut table = json!({"name": "t", "schema": {"fields": fields}});
+            let extra = extra.as_object().unwrap().clone();
+            table.as_object_mut().unwrap().extend(extra);
+            let package = json!({"resources": [table]});
+            package.as_object().unwrap().clone()
+        };
+        let old = package(
+            &["x"],
+            json!({"primary_key": ["x"], "title": "Old", "fdl:lastColumnId": 1, PROFILE: {}}),
+        );
+        for (columns, latest, expected) in [
+            // Dropped descriptions stay dropped, and a hidden table has no profile.
+            (
+                &["x"][..],
+                json!({"hidden": true, "fdl:lastColumnId": 2}),
+                json!({"hidden": true, "fdl:lastColumnId": 1}),
+            ),
+            // The latest key names a column that the old data lacks.
+            (
+                &["x", "y"],
+                json!({"primary_key": ["x", "y"], "title": "New"}),
+                json!({"primary_key": ["x"], "title": "New", "fdl:lastColumnId": 1, PROFILE: {}}),
+            ),
+        ] {
+            let restored = with_descriptions(old.clone(), &package(columns, latest)).unwrap();
+            assert_eq!(restored, package(&["x"], expected));
+        }
+    }
 }

@@ -46,7 +46,9 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 9] = [
+pub const PHYSICAL_TABLE: [&str; 11] = [
+    "type",
+    "fdl:lastColumnId",
     "name",
     "schema",
     "path",
@@ -313,6 +315,7 @@ mod tests {
         after["fdl:commit"] = json!("2");
         after["fdl:message"] = json!("Update");
         after["resources"][0]["fdl:profile"] = json!({"path": "profiles/1.json"});
+        after["resources"][0]["fdl:lastColumnId"] = json!(2);
         after["resources"][0]["schema"]["fields"][0]["fdl:id"] = json!(2);
         assert!(lines(&before, &after).is_empty());
 
