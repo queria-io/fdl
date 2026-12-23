@@ -16,13 +16,16 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 
+Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
+
 ## Try it
 
 ```sh
 cargo build
-fdl=target/debug/fdl
-$fdl -C shop init
-$fdl -C shop add sales.csv
+export PATH="$PWD/target/debug:$PATH"
+mkdir shop && cd shop
+fdl init
+fdl add ../sales.csv
 ```
 
 Add a host to `shop/datapackage.json`. `url` is where the files will be served and `store` is where FDL writes them:
@@ -32,10 +35,10 @@ Add a host to `shop/datapackage.json`. `url` is where the files will be served a
 ```
 
 ```sh
-$fdl -C shop commit
-$fdl -C shop push
-$fdl -C shop publish
-npx http-server site -p 8000 --cors
+fdl commit
+fdl push
+fdl publish
+npx http-server ../site -p 8000 --cors
 ```
 
 The version list is at `http://localhost:8000/datapackage.json`. Each table can be read with DuckDB:
@@ -66,8 +69,8 @@ The reader URL must serve the same files and support HTTP GET and Range requests
 Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
 
 ```sh
-fdl -C shop push --to remote
-fdl -C shop publish --to remote
+fdl push --to remote
+fdl publish --to remote
 ```
 
 Both commands accept a commit ID after the host selection. The store needs read, list and write access, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
@@ -148,9 +151,9 @@ An explicit table or schema `hidden` value overrides this default. A hidden sche
 To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to the source package. Generate the manifest before checking. FDL matches models by schema and alias and imports model and column descriptions, primary keys, semantic properties, simple metrics and supported `config.meta` properties. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ```sh
-fdl -C shop check
-fdl -C shop preview
-fdl -C shop commit
+fdl check
+fdl preview
+fdl commit
 ```
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule. Columns keep their source names, including uppercase and Japanese characters. Quote identifiers in SQL when needed.
