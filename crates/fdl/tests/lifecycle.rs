@@ -660,11 +660,6 @@ fn commits_record_author_message_and_source_commit() {
         command(None, None, &["commit", "-m", "x"]),
         "FDL_AUTHOR_NAME",
     );
-    refused(command(Some("A"), None, &["commit"]), "no commit message");
-    refused(
-        command(Some("A"), None, &["commit", "-m", " "]),
-        "empty commit message",
-    );
 
     // Outside Git there is no source commit.
     let out = command(
@@ -706,9 +701,11 @@ fn commits_record_author_message_and_source_commit() {
     let csv = tmp.path().join("more.csv");
     fs::write(&csv, "a\n1\n").unwrap();
     fdl(&root, &["add", csv.to_str().unwrap()]);
-    let out = command(None, None, &["commit", "-m", "More"]);
+    let out = command(None, None, &["commit"]);
     assert!(out.status.success(), "{out:?}");
     let m = manifest(String::from_utf8(out.stdout).unwrap().trim());
+    // A message is optional.
+    assert!(m.get("fdl:message").is_none());
     // Git's email stays private.
     assert_eq!(m["fdl:author"], json!({"name": "Ren"}));
     assert_eq!(m["fdl:gitHead"], json!(git(&["rev-parse", "HEAD"])));
