@@ -95,7 +95,6 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `fdl:version` | Semver number |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
-| `fdl:yanked` | Why the version should not be used (optional). The latest version is the highest number with neither this nor `fdl:withdrawn` |
 | `fdl:withdrawn` | Marks a version whose files were deleted (optional) |
 
 `fdl publish` chooses the number from the difference to the previously published version (#15):
@@ -127,7 +126,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl diff` | Show the difference between two commits |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
-| `fdl yank` | Mark a published version as one not to use. If it is the latest, the one before it becomes the latest |
+| `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).

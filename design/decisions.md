@@ -421,17 +421,15 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Table and column descriptions are also written to the standard fields of the Iceberg metadata
 - Reason: `_meta` is a copy of the manifest that must be rewritten whenever a description changes, and it adds 16 tables to every dataset
 
-### 52. `fdl yank` is the only mark for a bad version (2026-12-24, replaces #47 and the rule in #48 that the default version cannot be withdrawn)
+### 52. Going back also publishes a new version (2026-12-24, replaces #47)
 
-- `fdl yank <version> -m <reason>` writes the reason to the list (`fdl:yanked`), like cargo's `yank`. `--undo` removes it
-- The latest version is the highest number with neither `fdl:yanked` nor `fdl:withdrawn`. It follows from the list, so there is no `fdl:default`
-- No file is deleted. A reader pinned to a number can still read a yanked version. Pages and tools show the reason
-- Yanking and undoing it also rewrite the entry point for the latest version, `rest/v1/config`, by the same rule
-- The next number follows the highest number, yanked or not
-- The latest version can also be deleted with `fdl withdraw`. The one before it becomes the latest. A yank or withdrawal that would leave no usable version is refused
+- The latest version is always the highest number. The list has no mark for it
+- After a bad version, the content of an earlier version is published under a new number. If 1.0.1 is bad, the content of 1.0.0 is published as 1.0.2
+- `fdl restore <version> -m <reason>` makes a commit with the content of that version. It reuses the data files. It can also restore only the data and keep the latest descriptions
 - There is no `fdl default` or `fdl deprecate`
-- Reason: going back and marking a version are one operation, so the latest version and the marks cannot disagree
-- Rejected: a separate mark for the latest version. The two operations would need a fixed order to keep a marked version from staying the latest
+- `fdl withdraw` (#48) stays, only for deleting data that must not be published. The latest version cannot be deleted, so a version without that data is published first
+- Reason: versions are only added and the latest never goes back. No rule is needed to find the latest from marks
+- Rejected: marking the bad version and moving the latest one back, like cargo's `yank`. It could warn readers pinned to that number, but every reader would have to check the marks to find the latest
 
 ## Open questions
 
