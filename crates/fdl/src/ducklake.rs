@@ -4,6 +4,7 @@
 //! DuckLake specification defines, so no DuckLake extension is involved.
 //! Data files are referenced where DuckLake wrote them; nothing is copied.
 
+use crate::add::sql_ident;
 use crate::package::Project;
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
@@ -133,13 +134,10 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         tables
     {
         let name = format!("{schema_name}.{table_name}");
-        let inlined: i64 = db.query_row(
-            "SELECT count(*) FROM m.ducklake_inlined_data_tables WHERE table_id = ?",
-            [table_id],
-            |r| r.get(0),
-        )?;
-        if inlined > 0 {
-            bail!("table {name} has inlined data, which is not supported yet");
+        if inlined(&db, table_id)? {
+            bail!(
+                "table {name} has rows or deletions inlined in the catalog: flush them with ducklake_flush_inlined_data and write with DATA_INLINING_ROW_LIMIT 0"
+            );
         }
         // Each level of DuckLake paths is either absolute or relative to the level above.
         let schema_dir = if schema_rel {
@@ -181,23 +179,11 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
                 continue;
             }
             let context = || format!("column {column:?} of table {name}");
-            let mut field = if kind == "list" {
-                // A list has one child column, its element.
-                let children: Vec<_> = rows.iter().filter(|r| r.3 == Some(*id)).collect();
-                let [(element_id, _, element_kind, _)] = children[..] else {
-                    bail!("{} has no single element column", context());
-                };
-                // Only top-level geometry columns carry CRS information in FDL.
-                let element_type = if element_kind == "geometry" {
-                    "binary".to_owned()
-                } else {
-                    types(element_kind).with_context(context)?.1
-                };
-                json!({
-                    "type": "array",
-                    "fdl:type": "list",
-                    "fdl:element": { "fdl:id": element_id, "fdl:type": element_type },
-                })
+            let mut field = if NESTED.contains(&kind.as_str()) {
+                let package_type = if kind == "list" { "array" } else { "object" };
+                let mut field = nested(&rows, *id, kind).with_context(context)?;
+                field["type"] = json!(package_type);
+                field
             } else {
                 let (package_type, iceberg_type) = types(kind).with_context(context)?;
                 json!({ "type": package_type, "fdl:type": iceberg_type })
@@ -283,6 +269,83 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
     Ok(())
 }
 
+/// Whether the catalog itself holds rows of a table, or deletions from its
+/// files. Neither is in the files, so readers would miss them. DuckLake also
+/// registers empty tables for rows, which are harmless.
+fn inlined(db: &Connection, table_id: i64) -> Result<bool> {
+    let mut query = db.prepare(
+        "SELECT table_name FROM duckdb_tables() WHERE database_name = 'm' AND (table_name = ?
+             OR table_name IN (SELECT table_name FROM m.ducklake_inlined_data_tables WHERE table_id = ?))",
+    )?;
+    let deletions = format!("ducklake_inlined_delete_{table_id}");
+    let tables: Vec<String> = query
+        .query_map(duckdb::params![deletions, table_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for table in tables {
+        let live = if table == deletions {
+            "true".to_owned()
+        } else {
+            // Named `end_snapshot` before DuckLake 1.1. The columns of the
+            // table itself come after it.
+            let end: String = db.query_row(
+                "SELECT column_name FROM duckdb_columns()
+                 WHERE database_name = 'm' AND table_name = ?
+                     AND column_name IN ('end_snapshot', '_ducklake_end_snapshot')
+                 ORDER BY column_index LIMIT 1",
+                [&table],
+                |r| r.get(0),
+            )?;
+            format!("{} IS NULL", sql_ident(&end))
+        };
+        let sql = format!("SELECT count(*) FROM m.{} WHERE {live}", sql_ident(&table));
+        if db.query_row(&sql, [], |r| r.get::<_, i64>(0))? > 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+const NESTED: [&str; 3] = ["list", "struct", "map"];
+
+/// The type of a column or of a column inside it: `fdl:type`, and `fdl:element`
+/// for a list, `fdl:fields` for a struct, `fdl:key` and `fdl:value` for a map.
+fn nested(rows: &[(i64, String, String, Option<i64>)], id: i64, kind: &str) -> Result<Value> {
+    if !NESTED.contains(&kind) {
+        // Only top-level geometry columns carry CRS information in FDL.
+        let iceberg_type = if kind == "geometry" {
+            "binary".to_owned()
+        } else {
+            types(kind)?.1
+        };
+        return Ok(json!({ "fdl:type": iceberg_type }));
+    }
+    let mut children = Vec::new();
+    for (child, name, kind, _) in rows.iter().filter(|r| r.3 == Some(id)) {
+        let mut node = nested(rows, *child, kind).with_context(|| format!("in {name:?}"))?;
+        node["fdl:id"] = json!(child);
+        children.push((name, node));
+    }
+    let mut out = json!({ "fdl:type": kind });
+    match (kind, &mut children[..]) {
+        ("list", [(_, element)]) => out["fdl:element"] = element.take(),
+        ("map", [(_, key), (_, value)]) => {
+            out["fdl:key"] = key.take();
+            out["fdl:value"] = value.take();
+        }
+        ("struct", [_, ..]) => {
+            out["fdl:fields"] = children
+                .into_iter()
+                .map(|(name, mut node)| {
+                    node["name"] = json!(name);
+                    node
+                })
+                .collect();
+        }
+        _ => bail!("unexpected columns inside a {kind}"),
+    }
+    Ok(out)
+}
+
 /// The Data Package type and the Iceberg type of a DuckLake column type.
 fn types(kind: &str) -> Result<(&'static str, String)> {
     Ok(match kind {
@@ -302,7 +365,10 @@ fn types(kind: &str) -> Result<(&'static str, String)> {
         "geometry" => ("any", "geometry".into()),
         "blob" => ("any", "binary".into()),
         _ if kind.starts_with("decimal(") => ("number", kind.to_string()),
-        _ => bail!("DuckLake type {kind:?} is not supported yet"),
+        "int128" | "uint64" | "uint128" => {
+            bail!("Iceberg has no type for {kind}: cast it to BIGINT or DECIMAL")
+        }
+        _ => bail!("DuckLake type {kind:?} is not supported"),
     })
 }
 

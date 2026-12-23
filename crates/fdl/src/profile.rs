@@ -91,7 +91,7 @@ pub fn attach(
 }
 
 /// What a profile is measured from: the data files, their deleted rows and the columns.
-fn data(resource: &Value) -> (Vec<[&Value; 2]>, Vec<[&Value; 4]>) {
+fn data(resource: &Value) -> (Vec<[&Value; 2]>, Vec<[&Value; 7]>) {
     let list = |v: &Value| v.as_array().map_or(0, Vec::len);
     let files = &resource["fdl:files"];
     let fields = &resource["schema"]["fields"];
@@ -102,7 +102,15 @@ fn data(resource: &Value) -> (Vec<[&Value; 2]>, Vec<[&Value; 4]>) {
         (0..list(fields))
             .map(|i| {
                 let f = &fields[i];
-                [&f["name"], &f["type"], &f["fdl:type"], &f["fdl:element"]]
+                [
+                    &f["name"],
+                    &f["type"],
+                    &f["fdl:type"],
+                    &f["fdl:element"],
+                    &f["fdl:fields"],
+                    &f["fdl:key"],
+                    &f["fdl:value"],
+                ]
             })
             .collect(),
     )

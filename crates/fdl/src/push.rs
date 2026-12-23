@@ -10,8 +10,8 @@ use iceberg::puffin::{
 };
 use iceberg::spec::{
     DataContentType, DataFileBuilder, DataFileFormat, FormatVersion, ListType, ManifestListWriter,
-    ManifestWriterBuilder, NestedField, Operation, PartitionSpec, PrimitiveType, Schema, Snapshot,
-    SortOrder, Summary, TableMetadataBuilder, Type,
+    ManifestWriterBuilder, MapType, NestedField, Operation, PartitionSpec, PrimitiveType, Schema,
+    Snapshot, SortOrder, StructType, Summary, TableMetadataBuilder, Type,
 };
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -481,7 +481,7 @@ async fn write_table(
     {
         return verify_table(host, table, table_uuid, sequence).await;
     }
-    Ok(serde_json::to_value(metadata)?)
+    Ok(document)
 }
 
 async fn verify_table(host: &Host, table: &str, uuid: uuid::Uuid, sequence: i64) -> Result<Value> {
@@ -537,33 +537,48 @@ fn schema(resource: &Map<String, Value>) -> Result<Schema> {
             .get("fdl:id")
             .and_then(Value::as_i64)
             .with_context(|| format!("field {name:?} has no fdl:id"))?;
-        let kind = f
-            .get("fdl:type")
-            .and_then(Value::as_str)
-            .with_context(|| format!("field {name:?} has no fdl:type"))?;
-        let field_type = if kind == "list" {
-            let element = f
-                .get("fdl:element")
-                .with_context(|| format!("list {name:?} has no fdl:element"))?;
-            let element_id = element
-                .get("fdl:id")
-                .and_then(Value::as_i64)
-                .context("list element without fdl:id")?;
-            let element_type = element
-                .get("fdl:type")
-                .and_then(Value::as_str)
-                .context("list element without fdl:type")?;
-            Type::List(ListType::new(Arc::new(NestedField::list_element(
-                element_id as i32,
-                Type::Primitive(primitive(element_type)?),
-                false,
-            ))))
-        } else {
-            Type::Primitive(primitive(kind)?)
-        };
+        let field_type = field_type(f).with_context(|| format!("field {name:?}"))?;
         nested.push(Arc::new(NestedField::optional(id as i32, name, field_type)));
     }
     Ok(Schema::builder().with_fields(nested).build()?)
+}
+
+/// The Iceberg type of a field, or of a node inside a nested one.
+fn field_type(node: &Value) -> Result<Type> {
+    let child = |key: &str| -> Result<(i32, Type)> {
+        let child = node.get(key).with_context(|| format!("no {key}"))?;
+        Ok((field_id(child)?, field_type(child)?))
+    };
+    let kind = node["fdl:type"].as_str().context("no fdl:type")?;
+    Ok(match kind {
+        "list" => {
+            let (id, element) = child("fdl:element")?;
+            let element = NestedField::list_element(id, element, false);
+            Type::List(ListType::new(Arc::new(element)))
+        }
+        "map" => {
+            let ((key_id, key), (value_id, value)) = (child("fdl:key")?, child("fdl:value")?);
+            Type::Map(MapType::new(
+                Arc::new(NestedField::map_key_element(key_id, key)),
+                Arc::new(NestedField::map_value_element(value_id, value, false)),
+            ))
+        }
+        "struct" => {
+            let fields = node["fdl:fields"].as_array().context("no fdl:fields")?;
+            let fields = fields.iter().map(|f| {
+                let name = f["name"].as_str().context("struct field without name")?;
+                let field = NestedField::optional(field_id(f)?, name, field_type(f)?);
+                Ok(Arc::new(field))
+            });
+            Type::Struct(StructType::new(fields.collect::<Result<_>>()?))
+        }
+        _ => Type::Primitive(primitive(kind)?),
+    })
+}
+
+fn field_id(node: &Value) -> Result<i32> {
+    let id = node["fdl:id"].as_i64().context("no fdl:id")?;
+    Ok(i32::try_from(id)?)
 }
 
 fn primitive(kind: &str) -> Result<PrimitiveType> {

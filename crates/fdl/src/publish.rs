@@ -180,55 +180,63 @@ fn bump(v: &Version, level: Level) -> Version {
 }
 
 /// Major when a table or column is removed or a column type changes, minor
-/// when one is added, patch otherwise.
+/// when one is added, patch otherwise. Fields of a struct count as columns.
 pub fn difference(previous: &Map<String, Value>, next: &Map<String, Value>) -> Result<Level> {
-    let columns = |m: &Map<String, Value>| -> Result<HashMap<String, HashMap<String, String>>> {
-        let mut tables = HashMap::new();
-        for r in package::resources(m)? {
-            let name = r
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let fields = r
-                .get("schema")
-                .and_then(|s| s.get("fields"))
-                .and_then(Value::as_array)
-                .map(|fs| {
-                    fs.iter()
-                        .filter_map(|f| {
-                            Some((
-                                f.get("name")?.as_str()?.to_string(),
-                                f.get("fdl:type")?.as_str()?.to_string(),
-                            ))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            tables.insert(name, fields);
-        }
-        Ok(tables)
+    let (before, after) = (package::resources(previous)?, package::resources(next)?);
+    let tables = |list: &[Map<String, Value>]| -> HashMap<String, Value> {
+        list.iter()
+            .map(|r| {
+                let name = r.get("name").and_then(Value::as_str).unwrap_or_default();
+                let fields = r.get("schema").map_or(Value::Null, |s| s["fields"].clone());
+                (name.to_owned(), fields)
+            })
+            .collect()
     };
-    let (before, after) = (columns(previous)?, columns(next)?);
+    let (before, after) = (tables(&before), tables(&after));
     let mut level = Level::Patch;
-    for (table, cols) in &before {
-        let Some(new_cols) = after.get(table) else {
+    for (table, fields) in &before {
+        let Some(new) = after.get(table) else {
             return Ok(Level::Major);
         };
-        for (col, kind) in cols {
-            match new_cols.get(col) {
-                Some(k) if k == kind => {}
-                _ => return Ok(Level::Major),
-            }
-        }
-        if new_cols.len() > cols.len() {
-            level = Level::Minor;
-        }
+        level = level.max(fields_difference(fields, new));
     }
     if after.len() > before.len() {
-        level = Level::Minor;
+        level = level.max(Level::Minor);
     }
     Ok(level)
+}
+
+fn fields_difference(before: &Value, after: &Value) -> Level {
+    let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let (before, after) = (list(before), list(after));
+    let mut level = if after.len() > before.len() {
+        Level::Minor
+    } else {
+        Level::Patch
+    };
+    for field in &before {
+        level = level.max(match after.iter().find(|f| f["name"] == field["name"]) {
+            Some(new) => type_difference(field, new),
+            None => Level::Major,
+        });
+    }
+    level
+}
+
+fn type_difference(before: &Value, after: &Value) -> Level {
+    if before["fdl:type"] != after["fdl:type"] {
+        return Level::Major;
+    }
+    ["fdl:element", "fdl:key", "fdl:value"]
+        .into_iter()
+        .filter(|key| before.get(key).is_some() || after.get(key).is_some())
+        .map(|key| type_difference(&before[key], &after[key]))
+        .chain([fields_difference(
+            &before["fdl:fields"],
+            &after["fdl:fields"],
+        )])
+        .max()
+        .unwrap()
 }
 
 #[cfg(test)]
@@ -267,6 +275,27 @@ mod tests {
             Version::new(2, 0, 0)
         );
         Ok(())
+    }
+
+    #[test]
+    fn levels_of_nested_types() {
+        let field = |name: &str, kind: &str| json!({"name": name, "fdl:type": kind});
+        let of = |fields: &[Value]| {
+            let element = json!({"fdl:type": "struct", "fdl:fields": fields});
+            let list = json!({"name": "l", "fdl:type": "list", "fdl:element": element});
+            json!({"resources": [{"name": "t", "schema": {"fields": [list]}}]})
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let (a, b) = (field("a", "int"), field("b", "string"));
+        let one = of(std::slice::from_ref(&a));
+        let two = of(&[a, b]);
+        assert_eq!(difference(&one, &one).unwrap(), Level::Patch);
+        assert_eq!(difference(&one, &two).unwrap(), Level::Minor);
+        assert_eq!(difference(&two, &one).unwrap(), Level::Major);
+        let changed = of(&[field("a", "long")]);
+        assert_eq!(difference(&one, &changed).unwrap(), Level::Major);
     }
 
     #[tokio::test(flavor = "current_thread")]

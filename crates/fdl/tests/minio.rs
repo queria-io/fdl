@@ -163,6 +163,9 @@ fn minio_push_publish_and_read() -> Result<()> {
         fdl(&["push"])?;
         Ok(id)
     };
+    // A dropped column leaves a gap in the column IDs.
+    fs::write(&csv, "Code,dropped,金額\n1,2,3\n")?;
+    fdl(&["add", csv.to_str().unwrap()])?;
     let first = push(10)?;
     fdl(&["push"])?;
     fdl(&["publish"])?;
