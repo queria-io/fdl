@@ -345,10 +345,12 @@ commit の記録は git に、公開の記録は npm に合わせます。
 
 ### 44. profile は JSON で持つ（2026-12-24、決定12の「`_meta` に書く」を置き換える）
 
-profile は表ごとの JSON ファイルにします。`fdl commit` が作り、`profiles/<JSON の SHA-256>.json` に置き、commit の目録の resource から `fdl:profile`（`path` と `hash`）で参照します。
+profile は表ごとの JSON ファイルにします。`fdl commit` が作り、`profiles/<JSON の SHA-256>.json` に置き、commit の目録の resource から `fdl:profile`（`path`・`bytes`・`hash`）で参照します。
 
 - 中身は v1 と同じ。行数、列ごとの統計・よく出る値・ヒストグラム、先頭の行、図形の範囲と見本を持つ
 - 名前が中身のハッシュなので、変わっていない表のファイルを commit 間で共有する。データファイルと列が親と同じ表は、計算もし直さない
+- 列の `type` には、commit の目録と同じ `fdl:type` を書く。非表示の表には作らない
+- データを読めなかった表は、警告を出して profile なしで commit する
 - profile は任意とする。読み手は無くても動くようにする
 - 理由: 画面や検索の索引は、クエリエンジンを起動せずに1つの小さなファイルを読めればよい
 - 採らなかった案: `_meta` の表にする。プレビューを出すだけでクエリエンジンが要る

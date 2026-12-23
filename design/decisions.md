@@ -345,10 +345,12 @@ Commits are recorded the way Git does it, and publishing the way npm does it.
 
 ### 44. Profiles are JSON files (2026-12-24, replaces "writes them to `_meta`" in #12)
 
-A profile is one JSON file per table. `fdl commit` makes it, stores it at `profiles/<SHA-256 of the JSON>.json`, and the table's resource in the commit manifest refers to it with `fdl:profile` (`path` and `hash`).
+A profile is one JSON file per table. `fdl commit` makes it, stores it at `profiles/<SHA-256 of the JSON>.json`, and the table's resource in the commit manifest refers to it with `fdl:profile` (`path`, `bytes` and `hash`).
 
 - The content is that of v1: the row count, statistics, common values and histogram of each column, the first rows, and the extent and a sample of shapes
 - The name is the hash of the content, so commits share the files of tables that did not change. A table whose data files and columns equal the parent's is not profiled again
+- The `type` of a column is the `fdl:type` of the commit manifest. Hidden tables get no profile
+- A table whose data cannot be read is committed with a warning and without a profile
 - Profiles are optional, and a reader must work without them
 - Reason: a page or a search index needs only one small file, without starting a query engine
 - Rejected: tables in `_meta`. Showing a preview would need a query engine
