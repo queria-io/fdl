@@ -45,6 +45,8 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 
 履歴は、commit が親をたどる一本道です。古い版を直すために、古い commit を親にした commit を作れます。名前付きのブランチ、merge、clone、pull は持ちません（決定13）。commit はその時点の全体を表すので、新しい commit を公開せずに、古い commit だけを公開できます。
 
+commit は git と同じく、時刻・作者・メッセージを持ちます。ソースのリポジトリの HEAD も `fdl:gitHead` に残します（決定43）。
+
 ## ソース
 
 データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の意味（`entity`・`dimension`・`granularity`）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
@@ -90,6 +92,8 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl:catalog` | その版の Iceberg メタデータのディレクトリ |
 | `hash` | commit の目録のバイト列の SHA-256 |
 | `fdl:version` | semver の番号 |
+| `fdl:published` | publish した時刻 |
+| `fdl:created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
 | `fdl:default` | 最新の印（任意） |
 | `fdl:withdrawn` | 取り下げの印（任意） |
 

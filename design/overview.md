@@ -45,6 +45,8 @@ A commit is checked before publishing by reading it by ID. Approval is a feature
 
 History is a single line of commits that follow their parents. To fix an older version, a commit can take an older commit as its parent. FDL has no named branches, merge, clone or pull (#13). A commit represents the whole content at that point, so an older commit can be published while newer ones stay unpublished.
 
+Like a Git commit, a commit records its time, author and message. It also keeps the HEAD of the source repository in `fdl:gitHead` (#43).
+
 ## Sources
 
 The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, column semantics (`entity`, `dimension`, `granularity`), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
@@ -90,6 +92,8 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
 | `fdl:version` | Semver number |
+| `fdl:published` | When the version was published |
+| `fdl:created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:default` | Marks the latest version (optional) |
 | `fdl:withdrawn` | Marks a withdrawn version (optional) |
 
