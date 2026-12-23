@@ -93,6 +93,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
 | `fdl:version` | Semver number |
+| `fdl:tags` | Names given to the version (optional, #55) |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:withdrawn` | Marks a version whose files were deleted (optional) |
@@ -127,6 +128,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
+| `fdl tag` | Give a published version a name |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).

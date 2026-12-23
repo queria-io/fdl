@@ -454,6 +454,15 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Reason: the number tells data updates from description edits (#50), and tells readers what they have to do
 - Rejected: serial numbers 1, 2, 3. They do not tell whether a change breaks readers
 
+### 55. Names for versions (2026-12-24)
+
+- The commit ID (UUIDv7) identifies the content. The semver number and names are both labels that point to a commit, like Git's commits and tags
+- `fdl tag <name> <version>` names a published version. The name goes to `fdl:tags` in the version list. Names are optional, and a version can have several
+- A name cannot move to another version. The same name always means the same data
+- Every published version gets a semver number. The latest version, and whether a change breaks readers, follow from the number
+- Rejected: publishing under a name without a number. Readers could not tell which one is newer or whether it still works for them
+- Rejected: names that can move, like npm's `dist-tag`. The data read under one name would change without notice
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
