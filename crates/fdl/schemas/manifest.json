@@ -34,6 +34,31 @@
       "type": "string",
       "format": "date-time"
     },
+    "fdl:author": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "fdl:message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fdl:gitHead": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,

@@ -12,7 +12,7 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
-| `fdl commit` | Freeze the dataset into an immutable commit |
+| `fdl commit [-m MESSAGE]` | Freeze the dataset into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 
@@ -35,7 +35,7 @@ Add a host to `shop/datapackage.json`. `url` is where the files will be served a
 ```
 
 ```sh
-fdl commit
+fdl commit -m "Update the tables"
 fdl push
 fdl publish
 npx http-server ../site -p 8000 --cors
@@ -103,6 +103,27 @@ After updating the version list, publish conditionally writes `rest/v1/config`. 
 
 Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
+### Commit messages and authors
+
+Each commit records its time, author and message, as in Git.
+
+```sh
+fdl commit -m "Add the December sales" -m "Built-From: 1a2b3c4"
+```
+
+Repeat `-m` to add paragraphs; the last one can hold trailers. Without `-m`, FDL opens `$VISUAL`, `$EDITOR` or `vi` in a terminal and stops elsewhere, such as in CI. An empty message is refused. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit` and needs no message.
+
+The author's name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
+
+| Property | Commit manifest | Version list |
+|---|---|---|
+| `created` | Time of the commit | Copied |
+| `fdl:author`, `fdl:message` | Author and message | Copied |
+| `fdl:gitHead` | Source commit in Git, if any | |
+| `fdl:published` | | Time of the publication |
+
+### Commit identity
+
 `fdl init` writes a permanent dataset ID as `fdl:id` in the source `datapackage.json`. Keep it in version control: the dataset ID and the qualified table name determine the table UUID, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs. Each commit contains only its own snapshot. The UUIDv7 commit timestamp in milliseconds supplies the snapshot ID and sequence number across all hosts. New commits advance at least one millisecond past their parent.
 
 ## Describe a dataset
@@ -153,7 +174,7 @@ To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to
 ```sh
 fdl check
 fdl preview
-fdl commit
+fdl commit -m "Update the tables"
 ```
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule. Columns keep their source names, including uppercase and Japanese characters. Quote identifiers in SQL when needed.
