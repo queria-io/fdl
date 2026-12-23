@@ -723,3 +723,61 @@ fn file_bounds_let_readers_skip_files() {
         ]
     );
 }
+
+#[test]
+fn ducklake_commit_keeps_only_safe_bounds() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    if db.execute_batch("LOAD ducklake").is_err() {
+        db.execute_batch("INSTALL ducklake; LOAD ducklake").unwrap();
+    }
+    db.execute_batch(&format!(
+        "ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT 0);
+         CREATE TABLE l.x (i INTEGER, f FLOAT, s VARCHAR, j JSON, b BOOLEAN, n INTEGER[]);
+         INSERT INTO l.x VALUES (1, 'nan', 'b', '{{}}', true, [1]), (5, 2.5, 'é', '[]', true, [2]);
+         ALTER TABLE l.x ALTER i SET DATA TYPE BIGINT;
+         INSERT INTO l.x VALUES (3000000000, -1.5, 'a', '1', false, [3]);
+         DETACH l;",
+        root.join("metadata.db").display(),
+        root.join("tables").display()
+    ))
+    .unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    std::mem::forget(db);
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
+    fs::write(&source, doc.to_string()).unwrap();
+    let commit = fdl(&root, &["commit"]).trim().to_string();
+    let manifest = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
+    let table = manifest["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "main.x")
+        .unwrap();
+    let ids: std::collections::HashMap<_, _> = table["schema"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["name"].as_str().unwrap(), f["fdl:id"].to_string()))
+        .collect();
+    let bound = |file: &Value, side: &str, column: &str| file[side].get(&ids[column]).cloned();
+    let files = table["fdl:files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    let (first, second) = (&files[0], &files[1]);
+    // The integer column was widened: both files are read as BIGINT.
+    assert_eq!(bound(first, "lower", "i"), Some(json!("1")));
+    assert_eq!(bound(second, "upper", "i"), Some(json!("3000000000")));
+    // A float column with NaN in the file gets no bound.
+    assert_eq!(bound(first, "lower", "f"), None);
+    assert_eq!(bound(first, "upper", "f"), None);
+    assert_eq!(bound(second, "lower", "f"), Some(json!("-1.5")));
+    assert_eq!(bound(first, "upper", "s"), Some(json!("é")));
+    assert_eq!(bound(first, "lower", "b"), Some(json!("1")));
+    for column in ["j", "n"] {
+        assert_eq!(bound(first, "lower", column), None, "{column}");
+        assert_eq!(bound(second, "upper", column), None, "{column}");
+    }
+}
