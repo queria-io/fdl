@@ -198,20 +198,29 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             );
         }
 
-        // Readers skip files by these bounds, so only types whose DuckLake text
-        // converts exactly are kept. Floats with NaN are left out.
+        // Readers skip files by these statistics, so only exact ones are kept.
+        // Bounds are kept for types whose DuckLake text converts exactly, and not
+        // for floats with NaN. Null counts are kept for top-level columns.
         let bounded: std::collections::HashSet<i64> = rows
             .iter()
             .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
             .map(|r| r.0)
             .collect();
+        let counted: std::collections::HashSet<i64> = rows
+            .iter()
+            .filter(|r| r.3.is_none() && r.2 != "list")
+            .map(|r| r.0)
+            .collect();
         let mut stats = db.prepare(
-            "SELECT data_file_id, column_id, min_value, max_value
-             FROM m.ducklake_file_column_stats
-             WHERE table_id = ? AND contains_nan IS NOT TRUE
-             ORDER BY data_file_id, column_id",
+            "SELECT s.data_file_id, s.column_id, s.min_value, s.max_value,
+                    s.contains_nan IS NOT TRUE,
+                    s.value_count + s.null_count = d.record_count, s.null_count
+             FROM m.ducklake_file_column_stats s
+             JOIN m.ducklake_data_file d USING (data_file_id)
+             WHERE s.table_id = ?
+             ORDER BY s.data_file_id, s.column_id",
         )?;
-        let mut bounds: std::collections::HashMap<i64, [Map<String, Value>; 2]> =
+        let mut statistics: std::collections::HashMap<i64, [Map<String, Value>; 3]> =
             std::collections::HashMap::new();
         for row in stats.query_map([table_id], |r| {
             Ok((
@@ -219,18 +228,25 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
                 r.get::<_, i64>(1)?,
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, Option<String>>(3)?,
+                r.get::<_, bool>(4)?,
+                r.get::<_, Option<bool>>(5)?,
+                r.get::<_, Option<i64>>(6)?,
             ))
         })? {
-            let (file_id, column_id, min, max) = row?;
-            if !bounded.contains(&column_id) {
-                continue;
+            let (file_id, column_id, min, max, no_nan, complete, nulls) = row?;
+            let [lower, upper, null_counts] = statistics.entry(file_id).or_default();
+            let key = column_id.to_string();
+            if bounded.contains(&column_id) && no_nan {
+                if let Some(min) = min {
+                    lower.insert(key.clone(), json!(min));
+                }
+                if let Some(max) = max {
+                    upper.insert(key.clone(), json!(max));
+                }
             }
-            let [lower, upper] = bounds.entry(file_id).or_default();
-            if let Some(min) = min {
-                lower.insert(column_id.to_string(), json!(min));
-            }
-            if let Some(max) = max {
-                upper.insert(column_id.to_string(), json!(max));
+            if let (true, Some(true), Some(nulls)) = (counted.contains(&column_id), complete, nulls)
+            {
+                null_counts.insert(key, json!(nulls));
             }
         }
 
@@ -253,12 +269,11 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let (file_id, path, relative, rows, bytes) = row?;
             let path = host_path(path, relative)?;
             let mut entry = json!({ "path": path, "bytes": bytes, "rows": rows });
-            if let Some([lower, upper]) = bounds.remove(&file_id) {
-                if !lower.is_empty() {
-                    entry["lower"] = Value::Object(lower);
-                }
-                if !upper.is_empty() {
-                    entry["upper"] = Value::Object(upper);
+            if let Some(found) = statistics.remove(&file_id) {
+                for (key, values) in ["lower", "upper", "nulls"].into_iter().zip(found) {
+                    if !values.is_empty() {
+                        entry[key] = Value::Object(values);
+                    }
                 }
             }
             if let Some(d) = delete_files.remove(&file_id) {

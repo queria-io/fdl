@@ -264,6 +264,25 @@ async fn write_table(
             .and_then(Value::as_u64)
             .context("file entry without bytes")?;
         total_rows += rows;
+        // Null counts of top-level columns; their value counts are the file's rows.
+        let nulls: HashMap<i32, u64> = file
+            .get("nulls")
+            .and_then(Value::as_object)
+            .map(|counts| {
+                counts
+                    .iter()
+                    .filter_map(|(id, n)| {
+                        let id: i32 = id.parse().ok()?;
+                        let n = n.as_u64().filter(|n| *n <= rows)?;
+                        schema
+                            .field_by_id(id)?
+                            .field_type
+                            .is_primitive()
+                            .then_some((id, n))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         total_bytes += bytes;
         let data = DataFileBuilder::default()
             .file_path(format!("{}{path}", host.url))
@@ -274,6 +293,8 @@ async fn write_table(
             .partition_spec_id(0)
             .lower_bounds(bounds(&schema, file.get("lower"), false))
             .upper_bounds(bounds(&schema, file.get("upper"), true))
+            .null_value_counts(nulls.clone())
+            .value_counts(nulls.keys().map(|id| (*id, rows)).collect())
             .build()?;
         manifest.add_file(data, sequence)?;
     }

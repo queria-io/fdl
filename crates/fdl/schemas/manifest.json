@@ -120,6 +120,16 @@
                   "additionalProperties": {
                     "type": "string"
                   }
+                },
+                "nulls": {
+                  "type": "object",
+                  "propertyNames": {
+                    "pattern": "^[0-9]+$"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
                 }
               }
             }

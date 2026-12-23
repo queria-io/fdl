@@ -629,6 +629,7 @@ fn file_bounds_let_readers_skip_files() {
             "path": name, "rows": 3, "bytes": fs::metadata(root.join(name)).unwrap().len(),
             "lower": {id.to_string(): first.to_string()},
             "upper": {id.to_string(): (first + 2).to_string()},
+            "nulls": {id.to_string(): 0},
         }));
     }
     db.execute_batch(&format!(
@@ -666,6 +667,11 @@ fn file_bounds_let_readers_skip_files() {
             (Some(Datum::long(10)), Some(Datum::long(12))),
         ]
     );
+    for entry in manifest.entries() {
+        let file = entry.data_file();
+        assert_eq!(file.null_value_counts().get(&(id as i32)), Some(&0));
+        assert_eq!(file.value_counts().get(&(id as i32)), Some(&3));
+    }
 
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -706,6 +712,9 @@ fn file_bounds_let_readers_skip_files() {
     };
     let a = || Reference::new("a");
     assert_eq!(planned(None).len(), 2);
+    // Neither file has a null in the column.
+    assert!(planned(Some(a().is_null())).is_empty());
+    assert_eq!(planned(Some(a().is_not_null())).len(), 2);
     assert_eq!(
         planned(Some(a().less_than(Datum::long(5)))),
         [("low.parquet".to_string(), 0)]
@@ -735,7 +744,7 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     db.execute_batch(&format!(
         "ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT 0);
          CREATE TABLE l.x (i INTEGER, f FLOAT, s VARCHAR, j JSON, b BOOLEAN, n INTEGER[]);
-         INSERT INTO l.x VALUES (1, 'nan', 'b', '{{}}', true, [1]), (5, 2.5, 'é', '[]', true, [2]);
+         INSERT INTO l.x VALUES (1, 'nan', 'b', '{{}}', true, [1]), (5, 2.5, 'é', '[]', NULL, [2]);
          ALTER TABLE l.x ALTER i SET DATA TYPE BIGINT;
          INSERT INTO l.x VALUES (3000000000, -1.5, 'a', '1', false, [3]);
          DETACH l;",
@@ -776,6 +785,12 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     assert_eq!(bound(second, "lower", "f"), Some(json!("-1.5")));
     assert_eq!(bound(first, "upper", "s"), Some(json!("é")));
     assert_eq!(bound(first, "lower", "b"), Some(json!("1")));
+    let nulls = |file: &Value, column: &str| file["nulls"].get(&ids[column]).cloned();
+    assert_eq!(nulls(first, "b"), Some(json!(1)));
+    assert_eq!(nulls(second, "b"), Some(json!(0)));
+    // A float with NaN still has an exact null count; a list column has none.
+    assert_eq!(nulls(first, "f"), Some(json!(0)));
+    assert_eq!(nulls(first, "n"), None);
     for column in ["j", "n"] {
         assert_eq!(bound(first, "lower", column), None, "{column}");
         assert_eq!(bound(second, "upper", column), None, "{column}");
