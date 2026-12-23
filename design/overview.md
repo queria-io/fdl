@@ -68,13 +68,15 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 
 ```text
 datapackage.json                 version list
-<ID>.datapackage.json            commit manifest (no URL, the same bytes on every host)
+commits/<ID>.json                commit manifest (no URL, the same bytes on every host)
+history/<time>.json              copy of the version list before each rewrite
 catalog/<ID>/…                   Iceberg metadata and _meta written with this host's URL
+rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
 tables/…                         data files and delete files shared across commits
 assets/…                         shared attachments, one resource per file
 ```
 
-The manifest sits at the root so that its relative paths resolve as Data Package requires. Push writes data files, then `catalog/<ID>/`, then `<ID>.datapackage.json`, so an interrupted push does not break what can already be read (#10, #21). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `commits/<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the default commit's catalog with `overrides.uri` (#41, #42). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
 Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records where each version's Iceberg metadata is (`fdl:catalog`), so a host moves to a new URL by writing new metadata elsewhere and then rewriting the version list. When a copied folder is served from another place, FDL rewrites the URLs (#2, #21).
 

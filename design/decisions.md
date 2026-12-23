@@ -127,7 +127,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 
 The registry protocol defines an optional ping. A registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs, reads the version list again itself and does not trust the request body, so no authentication is needed; requests are rate-limited per URL. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping to each of them. A failed ping prints a warning and does not fail the publish.
 
-### 21. Manifests at the host root (2026-12-20, replaces the layout in #19)
+### 21. Manifests at the host root (2026-12-20, replaces the layout in #19; manifest location replaced by #42)
 
 ```text
 datapackage.json               version list
@@ -237,7 +237,7 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Rejected: reading the manifest without configuration when `dbt_project.yml` exists. A missing manifest would then be skipped silently
 - Other tools are added when needed. The next candidate is DuckLake comments set with `COMMENT ON`
 
-### 34. Writing the version list (2026-12-22)
+### 34. Writing the version list (2026-12-22; history reads replaced by #42)
 
 `fdl publish` remembers the ETag of the version list it read and writes it conditionally (`If-Match` on object storage, `If-None-Match: *` when there is no list yet, a lock file in a local folder). On a mismatch it reads the list again, adds its version again and retries. Before writing, it copies the old list to `history/<time>.datapackage.json`.
 
@@ -281,13 +281,13 @@ A host in `fdl:publish` has `url`, used by readers, and `store`, where FDL write
 
 ### 40. Datasets moved from v1 stay at the same prefix (2026-12-22)
 
-A dataset distributed with v1 is moved to v2 by adding the v2 files under the same prefix. The file names do not overlap (v1 uses `fdl.json`, `HEAD`, `refs/` and `versions/`; v2 uses `datapackage.json`, `<ID>.datapackage.json`, `catalog/` and `history/`). Tables from DuckLake point at the Parquet files v1 already placed under `tables/`.
+A dataset distributed with v1 is moved to v2 by adding the v2 files under the same prefix. The file names do not overlap (v1 uses `fdl.json`, `HEAD`, `refs/` and `versions/`; v2 uses `datapackage.json`, `commits/`, `catalog/`, `rest/` and `history/`). Tables from DuckLake point at the Parquet files v1 already placed under `tables/`.
 
 - v1 cleanup, which deletes data files no v1 version reaches, does not know v2 manifests. It is stopped for datasets with a v2 manifest until v1 is retired
 - Reason: no data is copied, and v1 readers keep working during the move
 - Rejected: a separate prefix for v2. All data would be copied, doubling storage and transfer
 
-### 41. Readers use a dataset name and version, and Iceberg tables keep their identity (2026-12-22)
+### 41. Readers use a dataset name and version, and Iceberg tables keep their identity (2026-12-22; the second REST tree and the table UUID source replaced by #42)
 
 Readers name a dataset and a version. They never build paths such as `catalog/<ID>/<table>/metadata/v1.metadata.json` or `tables/`.
 
@@ -301,6 +301,28 @@ Readers name a dataset and a version. They never build paths such as `catalog/<I
 - Verified: DuckDB 2.0.1 and PyIceberg followed `overrides.prefix` from `config`; DuckDB 2.0.1 read all 423 tables of e_stat through a static catalog with row counts matching v1; on R2, catalogs of two versions returned each version's rows; DuckDB-Wasm 2.0.1 read through the catalog on R2 without changing its CORS rules
 - Rejected: a vendor-specific DuckDB file of views as the output of `fdl install`. It serves only DuckDB
 
+### 42. Layout revisions before release (2026-12-23, replaces the manifest location in #21, the history reads in #34 and the second REST tree and table UUID source in #41)
+
+```text
+datapackage.json                 version list, the only manifest at the root
+commits/<ID>.json                commit manifest (no URL, the same bytes on every host)
+history/<time>.json              copy of the version list before each rewrite
+catalog/<ID>/<schema.table>/…    Iceberg metadata with this host's URL
+rest/v1/config                   latest entry point
+rest/<ID>/v1/…                   static REST catalog of one commit
+tables/…  assets/…               shared data files and attachments
+```
+
+- Commit manifests move to `commits/<ID>.json`. #21 put them at the root so that `tables/…` resolved as Data Package relative paths, but since #25 a manifest has no resource `path` and does not validate as a standard Data Package. Paths in `fdl:files` are relative to the dataset root. The root then holds one `datapackage.json`, the version list
+- Publish does not read `history/`. A published version stays in the list for good; a withdrawn one gets `fdl:withdrawn`, and the default moves with `fdl:default`. The next number is chosen from the live list alone. `history/` is a backup for repairs by hand, and a list is never restored by copying an old one over it
+- The latest entry point `rest/v1/config` has `overrides.uri` set to `<url>/rest/<default ID>` and no `prefix`. Clients then read the pinned catalog of the default commit, so each commit has one REST tree. Publish rewrites this file with a conditional write after the version list, as before
+- `fdl init` writes a dataset ID (`fdl:id`, UUIDv7) to the source datapackage.json. Each table UUID is UUIDv5(dataset ID, `<schema>.<table>`). Two datasets with the same name get different UUIDs, and renaming a dataset keeps them
+- The snapshot ID comes from the commit time and only increases along one line of commits. A dataset's commits are made in one line; two commits from the same parent in the same millisecond may share a snapshot ID
+- Reason: the root no longer gains a file per commit; publish no longer reads every earlier list, which grew with the square of the number of versions; the REST files per commit are halved (1,045 to 523 for e_stat's 423 tables)
+- Verified: DuckDB 2.0.1 and PyIceberg 0.12.0 followed `overrides.uri` from both entry points on a local HTTP server
+- Rejected: `releases/<version>.json` created once per number. Numbers are kept by the list already, and a release written before a failed list update could not be told apart from a withdrawn one
+- Rejected: a `prefix` containing `/` to share one tree. DuckDB and PyIceberg accepted it, but OpenAPI forbids unescaped `/` in a path parameter, so later clients may encode it
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
@@ -310,6 +332,6 @@ Readers name a dataset and a version. They never build paths such as `catalog/<I
 - Publishing the FDL profile named by `$schema`
 - GC and retention. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
 - Whether `fdl export --site` is needed
-- The name of the command that rewrites URLs in a copied folder
+- The name of the command that rewrites URLs in a copied folder, and moving a host to a new URL on the same storage, which needs a catalog directory per URL
 - Separating file import and its DuckDB dependency
 - Encoding deletion bitmaps when using iceberg-rust
