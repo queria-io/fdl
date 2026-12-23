@@ -62,7 +62,7 @@ A commit is described by one datapackage.json in the form of Data Package 2.0, w
 - Column IDs, delete files, views and the parent commit go in extension properties prefixed with `fdl:`
 - It contains no URL
 
-The manifest is exposed to SQL as tables in the `_meta` schema (#6). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
+Descriptions are only in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
 Files that already exist on the host are referenced, not uploaded. `fdl commit` reads only their size, Parquet footer and ETag with Range requests. Files on a different host cannot be referenced (#16). For datasets built with DuckLake, FDL reads the current file lists from the DuckLake catalog (#18).
 
@@ -72,7 +72,7 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 datapackage.json                 version list
 commits/<ID>.json                commit manifest (no URL, the same bytes on every host)
 history/<time>.json              copy of the version list before each rewrite
-catalog/<ID>/…                   Iceberg metadata and _meta written with this host's URL
+catalog/<ID>/…                   Iceberg metadata written with this host's URL
 rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
@@ -95,8 +95,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `fdl:version` | Semver number |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
-| `fdl:default` | Marks the latest version (optional) |
-| `fdl:deprecated` | Why the version should not be used (optional) |
+| `fdl:yanked` | Why the version should not be used (optional). The latest version is the highest number with neither this nor `fdl:withdrawn` |
 | `fdl:withdrawn` | Marks a version whose files were deleted (optional) |
 
 `fdl publish` chooses the number from the difference to the previously published version (#15):
@@ -128,8 +127,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl diff` | Show the difference between two commits |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
-| `fdl default` | Make a published version the default |
-| `fdl deprecate` | Mark a published version as one not to use |
+| `fdl yank` | Mark a published version as one not to use. If it is the latest, the one before it becomes the latest |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).

@@ -62,7 +62,7 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 - 列 ID、削除ファイル、VIEW、親 commit は `fdl:` で始まる拡張の項目に入れる
 - URL を書かない
 
-目録の内容は、SQL からは `_meta` スキーマの表として見えます（決定6）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
 置き場所に既にあるファイルは、送らずに参照します。`fdl commit` は、そのファイルのサイズ、Parquet のフッター、ETag だけを Range で読みます。別の置き場所のファイルは参照できません（決定16）。DuckLake で作ったデータセットでは、FDL が DuckLake のカタログから今の状態のファイル一覧を読みます（決定18）。
 
@@ -72,7 +72,7 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 datapackage.json                 バージョン一覧
 commits/<ID>.json                commit の目録（URL を含まない。どの置き場所でも同じバイト列）
 history/<時刻>.json              書き換える前のバージョン一覧の写し
-catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータと _meta
+catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
 rest/v1/config, rest/<ID>/v1/…   静的な Iceberg REST Catalog（オブジェクトストレージだけ）
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
@@ -95,8 +95,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl:version` | semver の番号 |
 | `fdl:published` | publish した時刻 |
 | `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
-| `fdl:default` | 最新の印（任意） |
-| `fdl:deprecated` | 使わないほうがよい理由（任意） |
+| `fdl:yanked` | 使わないほうがよい理由（任意）。最新は、これも `fdl:withdrawn` も無い一番大きい番号 |
 | `fdl:withdrawn` | ファイルを消したバージョンの印（任意） |
 
 番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15）。
@@ -128,8 +127,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
-| `fdl default` | 公開したバージョンを最新にする |
-| `fdl deprecate` | 公開したバージョンに、使わないよう印を付ける |
+| `fdl yank` | 公開したバージョンに、使わないよう印を付ける。最新なら1つ前に戻る |
 | `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
 
 名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
