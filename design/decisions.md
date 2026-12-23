@@ -426,7 +426,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - The latest version is always the highest number. The list has no mark for it
 - After a bad version, the content of an earlier version is published under a new number. If 1.0.1 is bad, the content of 1.0.0 is published as 1.0.2
 - `fdl restore <version> -m <reason>` makes a commit with the content of that version. It reuses the data files. It can also restore only the data and keep the latest descriptions
-- The manifest records which version was restored (`fdl:restored`) and the reason, which is required. Pages and tools can show on the versions in between that a later version went back
+- The manifest records which version was restored (`fdl:restored`, its commit ID) and the reason, which is required. Pages and tools can show on the versions in between that a later version went back
 - There is no `fdl default` or `fdl deprecate`
 - `fdl withdraw` (#48) stays, only for deleting data that must not be published. The latest version cannot be deleted, so a version without that data is published first
 - Reason: versions are only added and the latest never goes back. No rule is needed to find the latest from marks
@@ -462,6 +462,13 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Every published version gets a semver number. The latest version, and whether a change breaks readers, follow from the number
 - Rejected: publishing under a name without a number. Readers could not tell which one is newer or whether it still works for them
 - Rejected: names that can move, like npm's `dist-tag`. The data read under one name would change without notice
+
+### 56. File hashes, and publishing only complete versions (2026-12-24)
+
+- `fdl commit` writes the SHA-256 of each data file to the manifest. The version list holds the hash of the manifest, so anyone can check that a file is what the author published
+- DuckLake does not record hashes. A file of the previous commit keeps its hash, and a new one is read from the dataset directory. A new file that is only on the host has no hash, and `fdl commit` warns about it
+- `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
+- `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
 
 ## Open questions
 

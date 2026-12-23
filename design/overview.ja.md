@@ -58,7 +58,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで、`$schema` には FDL のプロファイルを書きます（決定5、25）。
 
 - 表ごとに resource を1つ立てる
-- `fdl:files` に Parquet の相対パスを並べ、`schema` に列を書く。resource は `path` を持たない
+- `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
 - 列 ID、削除ファイル、VIEW、親 commit は `fdl:` で始まる拡張の項目に入れる
 - URL を書かない
 
@@ -96,12 +96,13 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl:tags` | バージョンに付けた名前（任意、決定55） |
 | `fdl:published` | publish した時刻 |
 | `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
+| `fdl:restored` | 内容を戻した元の commit（任意、決定52） |
 | `fdl:withdrawn` | ファイルを消したバージョンの印（任意） |
 
-番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15）。
+番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15、54）。
 
 - 行だけが変わったら patch
-- 表や列を足したら minor
+- 表や列を足したり説明を変えたりしたら minor
 - 表や列を消したり型を変えたりしたら major
 
 作る人は、上げ幅を大きくすることだけができます。使う側は、固定（`@1.4.27`）、互換の範囲（`@^1`）、最新（`@latest`）から選びます。

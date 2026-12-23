@@ -58,7 +58,7 @@ Hosts are named in the source datapackage.json under `fdl:publish`, and credenti
 A commit is described by one datapackage.json in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
-- `fdl:files` lists the relative paths of its Parquet files and `schema` describes its columns. Resources have no `path`
+- `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
 - Column IDs, delete files, views and the parent commit go in extension properties prefixed with `fdl:`
 - It contains no URL
 
@@ -96,12 +96,13 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `fdl:tags` | Names given to the version (optional, #55) |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
+| `fdl:restored` | Commit whose content this version brought back (optional, #52) |
 | `fdl:withdrawn` | Marks a version whose files were deleted (optional) |
 
-`fdl publish` chooses the number from the difference to the previously published version (#15):
+`fdl publish` chooses the number from the difference to the previously published version (#15, #54):
 
 - patch when only rows change
-- minor when tables or columns are added
+- minor when tables or columns are added or descriptions change
 - major when tables or columns are removed or their types change
 
 Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
