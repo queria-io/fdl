@@ -446,3 +446,120 @@ fn data_and_delete_files_follow_the_commit_sequence() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("conflicting Iceberg metadata"));
 }
+
+#[test]
+fn geometry_preserves_field_ids_and_manifest_schema() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    let file = tmp.path().join("t.parquet");
+    // Replace column a (ID 1) with a geometry and an unrelated binary column.
+    db.execute_batch(&format!(
+        "COPY (SELECT 'POINT (1 2)'::GEOMETRY AS shape, 'abc'::BLOB AS payload)
+         TO '{}' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH')",
+        file.display()
+    ))
+    .unwrap();
+    fdl(&root, &["add", file.to_str().unwrap()]);
+    // Model the file references supplied by DuckLake, including a row deletion.
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    let table = &mut doc["resources"][0];
+    let path = table["path"][0].as_str().unwrap();
+    let deletes = root.join("positions.parquet");
+    db.execute_batch(&format!(
+        "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
+        deletes.display()
+    ))
+    .unwrap();
+    table["fdl:files"] = json!([{
+        "path":path,"rows":1,"bytes":fs::metadata(root.join(path)).unwrap().len(),
+        "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
+    }]);
+    fs::write(source, doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    let dir = tmp
+        .path()
+        .join(format!("site/catalog/{}/main.t/metadata", id.trim()));
+    let metadata = read_json(&dir.join("v1.metadata.json"));
+    let schema = &metadata["schemas"][0];
+    assert_eq!(metadata["last-column-id"], 3);
+    assert_eq!(schema["fields"][0]["id"], 2);
+    assert_eq!(schema["fields"][0]["type"], "geometry(OGC:CRS84)");
+    assert_eq!(schema["fields"][1]["type"], "binary");
+    let list = fs::read(dir.join("snap-1.avro")).unwrap();
+    let entries: Vec<_> = apache_avro::Reader::new(list.as_slice())
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(entries.len(), 2);
+    for (file, entry) in ["data.avro", "deletes.avro"].into_iter().zip(entries) {
+        let data = fs::read(dir.join(file)).unwrap();
+        let mut reader = apache_avro::Reader::new(data.as_slice()).unwrap();
+        assert_eq!(
+            &serde_json::from_slice::<Value>(&reader.user_metadata()["schema"]).unwrap(),
+            schema
+        );
+        assert!(reader.next().unwrap().is_ok());
+        let apache_avro::types::Value::Record(fields) = entry else {
+            panic!()
+        };
+        assert!(fields.contains(&(
+            "manifest_length".into(),
+            apache_avro::types::Value::Long(data.len() as i64)
+        )));
+    }
+}
+
+#[test]
+fn conflicting_geometry_files_block_push() {
+    use parquet::basic::{LogicalType, Type as Physical};
+    use parquet::file::writer::SerializedFileWriter;
+    use parquet::schema::types::Type;
+    use std::sync::Arc;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let mut doc = read_json(&root.join("datapackage.json"));
+    let table = &mut doc["resources"][0];
+    table["schema"]["fields"][0]["fdl:type"] = json!("geometry");
+    table["path"] = json!(["first.parquet", "second.parquet"]);
+    for (file, crs) in [
+        ("first.parquet", "EPSG:4612"),
+        ("second.parquet", "EPSG:4326"),
+    ] {
+        let column = Type::primitive_type_builder("a", Physical::BYTE_ARRAY)
+            .with_id(Some(1))
+            .with_logical_type(Some(LogicalType::Geometry {
+                crs: Some(crs.into()),
+            }))
+            .build()
+            .unwrap();
+        let schema = Type::group_type_builder("root")
+            .with_fields(vec![Arc::new(column)])
+            .build()
+            .unwrap();
+        SerializedFileWriter::new(
+            fs::File::create(root.join(file)).unwrap(),
+            Arc::new(schema),
+            Default::default(),
+        )
+        .unwrap()
+        .close()
+        .unwrap();
+    }
+    fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]);
+    let out = run(&root, &["push"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && error.contains("conflicting CRS"),
+        "{error}"
+    );
+    assert!(
+        !tmp.path()
+            .join(format!("site/{}.datapackage.json", id.trim()))
+            .exists()
+    );
+}
