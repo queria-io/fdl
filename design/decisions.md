@@ -432,6 +432,14 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Reason: versions are only added and the latest never goes back. No rule is needed to find the latest from marks
 - Rejected: marking the bad version and moving the latest one back, like cargo's `yank`. It could warn readers pinned to that number, but every reader would have to check the marks to find the latest
 
+### 53. Differences are computed, and messages are optional (2026-12-24, replaces the message rules in #43)
+
+- Added tables, removed columns, changed types, row counts and description changes come from comparing the manifests of two versions. `fdl diff <version> <version>` shows them. They are not stored in a file
+- `-m` of `fdl commit` is optional. The reason of `fdl restore` is required (#52)
+- The author stays as in #43: `name`, and optionally `email`. It is what the author states, not proof of who published
+- Reason: messages of scheduled updates repeat the same sentence and do not say what changed. People are not asked to write what the manifests already show
+- Limit: when values change but row counts do not, only the fact that the data changed is known
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
