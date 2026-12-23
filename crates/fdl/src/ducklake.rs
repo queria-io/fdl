@@ -198,6 +198,42 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             );
         }
 
+        // Readers skip files by these bounds, so only types whose DuckLake text
+        // converts exactly are kept. Floats with NaN are left out.
+        let bounded: std::collections::HashSet<i64> = rows
+            .iter()
+            .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
+            .map(|r| r.0)
+            .collect();
+        let mut stats = db.prepare(
+            "SELECT data_file_id, column_id, min_value, max_value
+             FROM m.ducklake_file_column_stats
+             WHERE table_id = ? AND contains_nan IS NOT TRUE
+             ORDER BY data_file_id, column_id",
+        )?;
+        let mut bounds: std::collections::HashMap<i64, [Map<String, Value>; 2]> =
+            std::collections::HashMap::new();
+        for row in stats.query_map([table_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })? {
+            let (file_id, column_id, min, max) = row?;
+            if !bounded.contains(&column_id) {
+                continue;
+            }
+            let [lower, upper] = bounds.entry(file_id).or_default();
+            if let Some(min) = min {
+                lower.insert(column_id.to_string(), json!(min));
+            }
+            if let Some(max) = max {
+                upper.insert(column_id.to_string(), json!(max));
+            }
+        }
+
         let mut data = db.prepare(&format!(
             "SELECT data_file_id, path, path_is_relative, record_count, file_size_bytes
              FROM m.ducklake_data_file d WHERE table_id = ? AND {}
@@ -217,6 +253,14 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let (file_id, path, relative, rows, bytes) = row?;
             let path = host_path(path, relative)?;
             let mut entry = json!({ "path": path, "bytes": bytes, "rows": rows });
+            if let Some([lower, upper]) = bounds.remove(&file_id) {
+                if !lower.is_empty() {
+                    entry["lower"] = Value::Object(lower);
+                }
+                if !upper.is_empty() {
+                    entry["upper"] = Value::Object(upper);
+                }
+            }
             if let Some(d) = delete_files.remove(&file_id) {
                 entry["deletes"] = d;
             }
@@ -250,6 +294,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
     manifest.insert("resources".into(), Value::Array(resources));
     Ok(())
 }
+
+/// DuckLake column types whose file statistics become Iceberg bounds.
+const BOUNDED: [&str; 11] = [
+    "boolean", "int8", "int16", "int32", "uint8", "uint16", "int64", "uint32", "float32",
+    "float64", "varchar",
+];
 
 /// The Data Package type and the Iceberg type of a DuckLake column type.
 fn types(kind: &str) -> Result<(&'static str, String)> {

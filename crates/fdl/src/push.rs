@@ -8,9 +8,9 @@ use iceberg::puffin::{
     Blob, CREATED_BY_PROPERTY, CompressionCodec, DELETION_VECTOR_V1, PuffinWriter,
 };
 use iceberg::spec::{
-    DataContentType, DataFileBuilder, DataFileFormat, FormatVersion, ListType, ManifestListWriter,
-    ManifestWriterBuilder, NestedField, Operation, PartitionSpec, PrimitiveType, Schema, Snapshot,
-    SortOrder, Summary, TableMetadataBuilder, Type,
+    DataContentType, DataFileBuilder, DataFileFormat, Datum, FormatVersion, ListType,
+    ManifestListWriter, ManifestWriterBuilder, NestedField, Operation, PartitionSpec,
+    PrimitiveType, Schema, Snapshot, SortOrder, Summary, TableMetadataBuilder, Type,
 };
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -272,6 +272,8 @@ async fn write_table(
             .record_count(rows)
             .file_size_in_bytes(bytes)
             .partition_spec_id(0)
+            .lower_bounds(bounds(&schema, file.get("lower")))
+            .upper_bounds(bounds(&schema, file.get("upper")))
             .build()?;
         manifest.add_file(data, sequence)?;
     }
@@ -513,6 +515,42 @@ fn deletion_vector(positions: &[u64]) -> Result<Vec<u8>> {
     blob.extend_from_slice(&body);
     blob.extend_from_slice(&crc32fast::hash(&body).to_be_bytes());
     Ok(blob)
+}
+
+/// Column bounds of a data file, by field ID. A bound that does not convert
+/// exactly to the column's Iceberg type is left out: a reader then reads the file.
+fn bounds(schema: &Schema, values: Option<&Value>) -> HashMap<i32, Datum> {
+    let Some(values) = values.and_then(Value::as_object) else {
+        return HashMap::new();
+    };
+    values
+        .iter()
+        .filter_map(|(id, value)| {
+            let id: i32 = id.parse().ok()?;
+            let text = value.as_str()?;
+            let Type::Primitive(kind) = schema.field_by_id(id)?.field_type.as_ref() else {
+                return None;
+            };
+            let datum = match kind {
+                PrimitiveType::Boolean => Datum::bool(match text {
+                    "0" | "false" => false,
+                    "1" | "true" => true,
+                    _ => return None,
+                }),
+                PrimitiveType::Int => Datum::int(i32::try_from(text.parse::<i64>().ok()?).ok()?),
+                PrimitiveType::Long => Datum::long(text.parse::<i64>().ok()?),
+                PrimitiveType::Float => Datum::float(finite(text.parse::<f32>().ok()?)?),
+                PrimitiveType::Double => Datum::double(finite(text.parse::<f64>().ok()?)?),
+                PrimitiveType::String => Datum::string(text),
+                _ => return None,
+            };
+            Some((id, datum))
+        })
+        .collect()
+}
+
+fn finite<T: Into<f64> + Copy>(value: T) -> Option<T> {
+    value.into().is_finite().then_some(value)
 }
 
 fn schema(resource: &Map<String, Value>) -> Result<Schema> {
