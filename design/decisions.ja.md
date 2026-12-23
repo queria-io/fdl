@@ -329,7 +329,7 @@ commit の記録は git に、公開の記録は npm に合わせます。
 
 | 場所 | 項目 | 内容 | 手本 |
 | --- | --- | --- | --- |
-| commit の目録 | `fdl:created` | commit した時刻（UTC、ISO 8601） | git の日時 |
+| commit の目録 | `created` | commit した時刻（UTC、ISO 8601）。Data Package の標準の項目 | git の日時 |
 | commit の目録 | `fdl:author` | `name` と、任意の `email` | git の author |
 | commit の目録 | `fdl:message` | 何を変えたか。末尾に git と同じ形のトレーラー（`Built-From: …` など）を書ける | git のメッセージ |
 | commit の目録 | `fdl:gitHead` | ソースのリポジトリの HEAD。git の外では書かない | npm の `gitHead` |
@@ -338,7 +338,7 @@ commit の記録は git に、公開の記録は npm に合わせます。
 - `fdl commit -m <メッセージ>` で書く。`-m` が無ければ端末ではエディタを開き、CI など端末の無い環境ではエラーにする。空のメッセージは受け付けない
 - 作者の名前は環境変数、git の `user.name` の順に読む。どちらも無ければエラーにする。目録は公開されるので、git の `user.email` は自動では写さず、環境変数で渡したときだけ書く
 - 表と説明が親と同じなら commit しない。この表の項目だけの違いは変更に数えない
-- `fdl publish` は `fdl:created`・`fdl:author`・`fdl:message` をバージョン一覧にも写す。読み手は一覧だけで履歴を表示できる
+- `fdl publish` は `created`・`fdl:author`・`fdl:message` をバージョン一覧にも写す。読み手は一覧だけで履歴を表示できる
 - これらの項目が無い commit も有効とする。読み手は無いものとして表示する
 - 理由: commit ID から分かるのは時刻だけで、誰が何を変えたかが残らない。データを作ったコードも、目録からはたどれない
 - 採らなかった案: ソースの git の履歴だけに任せる。データだけが変わった更新は、git の履歴に残らないため

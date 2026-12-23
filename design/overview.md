@@ -94,7 +94,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `hash` | SHA-256 of the commit manifest's bytes |
 | `fdl:version` | Semver number |
 | `fdl:published` | When the version was published |
-| `fdl:created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
+| `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:default` | Marks the latest version (optional) |
 | `fdl:withdrawn` | Marks a withdrawn version (optional) |
 

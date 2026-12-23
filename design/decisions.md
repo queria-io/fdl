@@ -329,7 +329,7 @@ Commits are recorded the way Git does it, and publishing the way npm does it.
 
 | Where | Property | Content | Modeled on |
 | --- | --- | --- | --- |
-| Commit manifest | `fdl:created` | When the commit was made (UTC, ISO 8601) | Git's date |
+| Commit manifest | `created` | When the commit was made (UTC, ISO 8601); a standard Data Package property | Git's date |
 | Commit manifest | `fdl:author` | `name`, and optionally `email` | Git's author |
 | Commit manifest | `fdl:message` | What changed. It may end with trailers in Git's form, such as `Built-From: …` | Git's message |
 | Commit manifest | `fdl:gitHead` | HEAD of the source repository; left out outside Git | npm's `gitHead` |
@@ -338,7 +338,7 @@ Commits are recorded the way Git does it, and publishing the way npm does it.
 - The message is given with `fdl commit -m <message>`. Without `-m`, FDL opens an editor in a terminal and fails where there is none, such as in CI. An empty message is refused
 - The author's name comes from an environment variable, then from Git's `user.name`; without either, the commit fails. Manifests are public, so Git's `user.email` is not copied automatically: an email is written only when it is given in an environment variable
 - Nothing is committed when the tables and descriptions equal the parent's. A difference in only these properties is not a change
-- `fdl publish` copies `fdl:created`, `fdl:author` and `fdl:message` to the version list, so a reader can show the history from the list alone
+- `fdl publish` copies `created`, `fdl:author` and `fdl:message` to the version list, so a reader can show the history from the list alone
 - A commit without these properties stays valid, and readers treat them as absent
 - Reason: a commit ID gives only the time, not who changed what, and a manifest did not lead back to the code that made the data
 - Rejected: relying on the source's Git history alone. An update that changes only data leaves nothing there

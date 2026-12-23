@@ -94,7 +94,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `hash` | commit の目録のバイト列の SHA-256 |
 | `fdl:version` | semver の番号 |
 | `fdl:published` | publish した時刻 |
-| `fdl:created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
+| `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
 | `fdl:default` | 最新の印（任意） |
 | `fdl:withdrawn` | 取り下げの印（任意） |
 
