@@ -130,6 +130,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl default` | Make a published version the default |
 | `fdl deprecate` | Mark a published version as one not to use |
+| `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).
 

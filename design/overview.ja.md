@@ -130,6 +130,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl default` | 公開したバージョンを最新にする |
 | `fdl deprecate` | 公開したバージョンに、使わないよう印を付ける |
+| `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
 
 名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
 

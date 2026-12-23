@@ -387,6 +387,17 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Reason: when wrong data was published, readers can return to the previous version without waiting for a rebuild
 - Rejected: publishing the earlier content again under a new number. Two numbers would hold the same content, and it would be unclear which to use
 
+### 48. Deleting data that must not be published (2026-12-24, carries out #46)
+
+- `fdl withdraw <version>... -m <reason> --yes` deletes it. Without `--yes`, it only prints what would be deleted and what would be kept
+- It deletes the files that the named versions read and no remaining version reads: data, delete files and profiles, and the `catalog/<ID>/` and `rest/<ID>/` of the versions. A file that a remaining version also reads is listed with that version
+- A commit without a version goes too when it reads a deleted file, with the files that only it reads
+- The versions stay in the list with the reason (`fdl:withdrawn`), and their numbers are not used again
+- `commits/<ID>.json` is replaced by a record of only the reason and the paths of the deleted files (`fdl:deleted`). The manifest cannot stay, because it holds the minimum and maximum of columns. Push reads the record and refuses commits that read a deleted file, except the files of `_meta`, which hold only descriptions. A mirror can delete its copies by the same record
+- The list is written first, then the data goes, then the manifests. The manifests name the files to delete, so an interrupted run can be repeated
+- The default version cannot be withdrawn. Publish a version without the data first
+- Rejected: deleting the files of the named versions even when a remaining version reads them. The remaining version would become unreadable
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
