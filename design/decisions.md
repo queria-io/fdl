@@ -398,6 +398,29 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - The default version cannot be withdrawn. Publish a version without the data first
 - Rejected: deleting the files of the named versions even when a remaining version reads them. The remaining version would become unreadable
 
+### 49. FDL alone completes a publication (2026-12-24)
+
+- Publishing, going back, marking a version and deleting are done once FDL has changed the files on the host. The version list alone determines the default version
+- A service that lists datasets reads the published files. It checks conditions such as approval and storage limits when it serves them
+- For edits on a page, the service runs FDL on behalf of the user
+- Reason: the default is the same wherever the dataset is read, and services do not each need their own way to publish
+
+### 50. Data updates and description edits are separate (2026-12-24)
+
+- A data update carries over the descriptions of the latest version and replaces only the data, statistics and profiles. A description edit reuses the data files and replaces only the descriptions
+- Both make a new version. One version holds the data and the descriptions of that moment
+- Each dataset has one source for its descriptions: either YAML in a repository or the latest version on the host
+- Reason: a scheduled update does not overwrite descriptions edited by hand
+- Rejected: keeping descriptions outside versions. They would not match the columns of older versions
+- Rejected: layering edits over the YAML. It would be unclear which one applies
+
+### 51. No `_meta` tables (2026-12-24, replaces `_meta` in #6, #28 and #35)
+
+- Descriptions are only in `commits/<ID>.json`. SQL reads them with `read_json`
+- Schema descriptions and the mark of tables left out of listings are also written to the manifest. Both were only in `_meta`
+- Table and column descriptions are also written to the standard fields of the Iceberg metadata
+- Reason: `_meta` is a copy of the manifest that must be rewritten whenever a description changes, and it adds 16 tables to every dataset
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
