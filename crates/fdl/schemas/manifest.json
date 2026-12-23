@@ -63,6 +63,24 @@
     "fdl:ducklake": false,
     "fdl:publish": false,
     "fdl:undescribed": false,
+    "fdl:schemas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
     "resources": {
       "type": "array",
       "minItems": 1,
@@ -79,6 +97,9 @@
             "minLength": 1
           },
           "path": false,
+          "hidden": {
+            "const": true
+          },
           "fdl:profile": {
             "type": "object",
             "required": [

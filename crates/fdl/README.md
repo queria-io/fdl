@@ -165,7 +165,7 @@ Each row represents one sale.
 
 The Markdown body is the guide. For a description without a guide, use just the YAML in a `*.fdl.yml` file. FDL searches recursively, skipping hidden directories, `target`, `dbt_packages`, `node_modules` and `tables`. Moving a file does not change its subject.
 
-Tables without descriptions are visible by default. To hide them from listings, add `"fdl:undescribed": "hidden"` to the root `datapackage.json`. Omit the setting to keep them visible. Any other value is an error. This setting affects `_meta.tables.hidden` and stays out of the commit manifest. Hidden tables remain queryable.
+Tables without descriptions are visible by default. To hide them from listings, add `"fdl:undescribed": "hidden"` to the root `datapackage.json`. Omit the setting to keep them visible. Any other value is an error. The commit manifest holds the outcome: a table left out of listings has `"hidden": true`. Hidden tables remain queryable.
 
 An explicit table or schema `hidden` value overrides this default. A hidden schema hides every table in it, even one with `hidden: false`. In a schema with `hidden: false`, only tables marked `hidden: true` are hidden.
 
@@ -181,13 +181,17 @@ Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl 
 
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
 
-The commit includes translations in the manifest and queryable `_meta` tables. Push writes their Iceberg metadata alongside the data tables. For example:
+The commit manifest holds the descriptions with their translations: those of the dataset at its root, of schemas in `fdl:schemas`, of tables in `resources` and of columns in `schema.fields`. SQL can read them:
 
 ```sql
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/_meta.descriptions/metadata/v1.metadata.json');
+SELECT r.name, r.title FROM (
+  SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/commits/<commit>.json')
+);
 ```
 
-FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet, so `_meta.files` is empty.
+Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
+
+FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet.
 
 ## DuckLake catalogs
 

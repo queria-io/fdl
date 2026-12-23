@@ -829,7 +829,6 @@ fn profiles_summarize_tables_and_are_shared_between_commits() {
         (&Value::Null, &json!("a"))
     );
     assert!(head[0].get("bin").is_none());
-    assert!(resource(&m, "_meta.tables").get("fdl:profile").is_none());
 
     // Only the changed table gets a new profile. The unchanged one is not read again.
     let kept = resource(&m, "t")["fdl:profile"].clone();
