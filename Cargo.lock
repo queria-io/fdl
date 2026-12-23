@@ -1361,6 +1361,7 @@ name = "fdl"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "apache-avro",
  "chrono",
  "clap",
  "crc32fast",
@@ -1371,6 +1372,7 @@ dependencies = [
  "jsonschema",
  "language-tags",
  "opendal",
+ "parquet",
  "regex",
  "roaring",
  "semver",
