@@ -233,6 +233,10 @@ async fn write_table(
     fs::create_dir_all(local("metadata"))?;
 
     let schema = schema(resource)?;
+    let data_files = files(resource)?;
+    let geometry = crate::geometry::Geometry::resolve(&schema, resource, &host.store, &data_files)
+        .await
+        .with_context(|| format!("resolving geometry for {table}"))?;
     let spec = PartitionSpec::unpartition_spec();
     let io = FileIO::new_with_fs();
     let snapshot_id = sequence;
@@ -246,7 +250,7 @@ async fn write_table(
     .build_v3_data();
     let mut total_rows = 0u64;
     let mut total_bytes = 0u64;
-    for file in files(resource)? {
+    for file in &data_files {
         let path = file
             .get("path")
             .and_then(Value::as_str)
@@ -273,11 +277,12 @@ async fn write_table(
     }
     let mut entry = manifest.write_manifest_file().await?;
     entry.manifest_path = public("metadata/data.avro");
+    geometry.patch_manifest(&local("metadata/data.avro"), &mut entry.manifest_length)?;
     let mut manifests = vec![entry];
 
     // Deleted rows become deletion vectors in one Puffin file per table.
     // The vectors name data files by URL, so they are generated for each host.
-    let deletes: Vec<(String, Map<String, Value>)> = files(resource)?
+    let deletes: Vec<(String, Map<String, Value>)> = data_files
         .iter()
         .filter_map(|f| {
             Some((
@@ -375,6 +380,7 @@ async fn write_table(
         }
         let mut entry = manifest.write_manifest_file().await?;
         entry.manifest_path = public("metadata/deletes.avro");
+        geometry.patch_manifest(&local("metadata/deletes.avro"), &mut entry.manifest_length)?;
         manifests.push(entry);
     }
 
@@ -424,6 +430,7 @@ async fn write_table(
             additional_properties: summary,
         })
         .build();
+    let last_id = schema.highest_field_id();
     let metadata = TableMetadataBuilder::new(
         schema,
         spec,
@@ -436,6 +443,8 @@ async fn write_table(
     .set_branch_snapshot(snapshot, "main")?
     .build()?
     .metadata;
+    let mut document = serde_json::to_value(&metadata)?;
+    geometry.apply(&mut document, last_id);
     // Dependencies first. Concurrent pushes of this commit may have already
     // installed a complete object. Never overwrite it beneath a reader.
     for rel in [
@@ -461,7 +470,7 @@ async fn write_table(
     let key = format!("{table}/metadata/v1.metadata.json");
     if !host
         .store
-        .create(&key, serde_json::to_vec(&metadata)?)
+        .create(&key, serde_json::to_vec(&document)?)
         .await?
     {
         return verify_table(host, table, table_uuid, sequence).await;
@@ -563,7 +572,9 @@ fn primitive(kind: &str) -> Result<PrimitiveType> {
         "time" => PrimitiveType::Time,
         "timestamp" => PrimitiveType::Timestamp,
         "timestamptz" => PrimitiveType::Timestamptz,
-        "binary" => PrimitiveType::Binary,
+        // iceberg-rust 0.11 lacks Geometry. Restore the logical type in
+        // both serialized schemas before the catalog leaves staging.
+        "binary" | "geometry" => PrimitiveType::Binary,
         "uuid" => PrimitiveType::Uuid,
         _ if kind.starts_with("decimal(") => {
             let (p, s) = kind

@@ -16,13 +16,16 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 
+Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
+
 ## Try it
 
 ```sh
 cargo build
-fdl=target/debug/fdl
-$fdl -C shop init
-$fdl -C shop add sales.csv
+export PATH="$PWD/target/debug:$PATH"
+mkdir shop && cd shop
+fdl init
+fdl add ../sales.csv
 ```
 
 Add a host to `shop/datapackage.json`. `url` is where the files will be served and `store` is where FDL writes them:
@@ -32,10 +35,10 @@ Add a host to `shop/datapackage.json`. `url` is where the files will be served a
 ```
 
 ```sh
-$fdl -C shop commit
-$fdl -C shop push
-$fdl -C shop publish
-npx http-server site -p 8000 --cors
+fdl commit
+fdl push
+fdl publish
+npx http-server ../site -p 8000 --cors
 ```
 
 The version list is at `http://localhost:8000/datapackage.json`. Each table can be read with DuckDB:
@@ -66,8 +69,8 @@ The reader URL must serve the same files and support HTTP GET and Range requests
 Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
 
 ```sh
-fdl -C shop push --to remote
-fdl -C shop publish --to remote
+fdl push --to remote
+fdl publish --to remote
 ```
 
 Both commands accept a commit ID after the host selection. The store needs read, list and write access, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
@@ -148,9 +151,9 @@ An explicit table or schema `hidden` value overrides this default. A hidden sche
 To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to the source package. Generate the manifest before checking. FDL matches models by schema and alias and imports model and column descriptions, primary keys, semantic properties, simple metrics and supported `config.meta` properties. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ```sh
-fdl -C shop check
-fdl -C shop preview
-fdl -C shop commit
+fdl check
+fdl preview
+fdl commit
 ```
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule. Columns keep their source names, including uppercase and Japanese characters. Quote identifiers in SQL when needed.
@@ -175,7 +178,15 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 `fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. Commit manifests list data files only in `fdl:files`; resources have no `path`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
 
-JSON columns are distributed as strings and geometry columns as WKB binary, because the Iceberg library has no geometry type yet. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+JSON columns are distributed as strings. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+
+## Geometry columns
+
+FDL publishes top-level DuckLake geometry columns and geometry columns imported with `fdl add` as Iceberg v3 geometry. For example, a reader with the DuckDB `iceberg` and `spatial` extensions loaded can use `ST_Area(shape)` directly on a geometry column named `shape`. Binary columns and geometry elements inside DuckLake lists keep their binary representation.
+
+The commit records `"fdl:type": "geometry"`. On push, FDL reads the Parquet footers by field ID and writes the coordinate reference system (CRS) into the Iceberg schema, for example `geometry(EPSG:4612)`. Existing DuckLake data files stay unchanged. A Parquet GEOMETRY annotation without a CRS means `OGC:CRS84`. FDL does not reproject coordinates.
+
+Push fails if a geometry column has no annotated file, if a matching field lacks the GEOMETRY annotation, if the CRS has no usable authority and code, or if files disagree on the CRS. To migrate a previously published binary column, commit the DuckLake dataset again and publish the new commit. The change from binary to geometry triggers a major version bump.
 
 ## Run the MinIO integration test
 
