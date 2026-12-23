@@ -1456,11 +1456,13 @@ fn publish_needs_every_file_and_push_brings_them_back() {
     fdl(&root, &["push"]);
     let manifest = read_json(&site.join(format!("commits/{id}.json")));
     let table = &manifest["resources"][0];
-    let metadata = json!(format!("catalog/{id}/main.t/metadata/v1.metadata.json"));
+    let metadata = |name: &str| json!(format!("catalog/{id}/main.t/metadata/{name}"));
     for path in [
         &table["fdl:files"][0]["path"],
         &table["fdl:profile"]["path"],
-        &metadata,
+        &metadata("data.avro"),
+        &metadata("snap-1.avro"),
+        &metadata("v1.metadata.json"),
     ] {
         let path = path.as_str().unwrap();
         fs::remove_file(site.join(path)).unwrap();
@@ -1535,6 +1537,43 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     fs::remove_file(root.join(".fdl/HEAD")).unwrap();
     let (file, warned) = commit();
     assert!(file.get("hash").is_none() && warned);
+}
+
+#[test]
+fn deleted_rows_are_restored_without_local_files() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.a AS SELECT unnest([1, 2, 3]) AS x;
+               DELETE FROM l.main.a WHERE x = 2";
+    let root = ducklake(tmp.path(), 0, sql);
+    let site = tmp.path().join("site");
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let manifest = read_json(&site.join(format!("commits/{id}.json")));
+    let deletes = &resource(&manifest, "main.a")["fdl:files"][0]["deletes"];
+    assert!(deletes["hash"].as_str().unwrap().starts_with("sha256:"));
+    let path = site.join(deletes["path"].as_str().unwrap());
+    fs::remove_file(&path).unwrap();
+    assert!(!run(&root, &["publish"]).status.success());
+    fdl(&root, &["push"]);
+    assert!(path.exists());
+
+    // Descriptions change, then the first version comes back in another directory.
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Other");
+    fs::write(&source, doc.to_string()).unwrap();
+    fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let clone = tmp.path().join("clone");
+    fs::create_dir(&clone).unwrap();
+    fs::write(clone.join("datapackage.json"), doc.to_string()).unwrap();
+    let back = fdl(&clone, &["restore", "1.0.0", "-m", "Back"]);
+    fdl(&clone, &["push"]);
+    fdl(&clone, &["publish"]);
+    let metadata = site.join(format!("catalog/{}/main.a", back.trim()));
+    assert!(metadata.join("data/deletes.puffin").exists());
 }
 
 #[test]
@@ -1633,6 +1672,15 @@ fn a_withdrawn_version_loses_its_data() {
         fs::write(site.join(key), bytes).unwrap();
     }
     let complete = manifest(&draft);
+    // Until it is finished, nothing that it deletes can come back.
+    for args in [
+        &["push", &secret][..],
+        &["push", &late],
+        &["publish", &public],
+    ] {
+        assert!(refused(args).contains("withdrawing version 1.0.0 did not finish"));
+    }
+    assert!(!site.join(&data).exists());
     fdl(&root, &withdraw);
     assert_eq!(manifest(&secret), complete);
     for path in extra {

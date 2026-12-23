@@ -247,24 +247,27 @@ fn add_hashes(
 ) -> Result<usize> {
     let known = previous.map(hashes).transpose()?.unwrap_or_default();
     let mut unknown = 0;
-    let files = resources
-        .iter_mut()
-        .filter_map(|r| r["fdl:files"].as_array_mut())
-        .flatten()
-        .filter_map(Value::as_object_mut)
-        .filter(|file| !file.contains_key("hash"));
-    for file in files {
+    let mut add = |file: &mut Value| -> Result<()> {
+        if file.get("hash").is_some() {
+            return Ok(());
+        }
         let path = file["path"].as_str().context("file without path")?;
         let local = project.root.join(path);
-        let hash = if let Some(hash) = known.get(path) {
-            hash.clone()
+        if let Some(hash) = known.get(path) {
+            file["hash"] = json!(hash);
         } else if local.is_file() {
-            format!("sha256:{}", sha256_file(&local)?)
+            file["hash"] = json!(format!("sha256:{}", sha256_file(&local)?));
         } else {
             unknown += 1;
-            continue;
-        };
-        file.insert("hash".into(), json!(hash));
+        }
+        Ok(())
+    };
+    let files = resources.iter_mut().filter_map(|r| r.get_mut("fdl:files"));
+    for file in files.filter_map(Value::as_array_mut).flatten() {
+        add(file)?;
+        if let Some(deletes) = file.get_mut("deletes") {
+            add(deletes)?;
+        }
     }
     Ok(unknown)
 }
@@ -274,8 +277,10 @@ pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> 
     let mut out = HashMap::new();
     for resource in resources(manifest)? {
         let files = resource.get("fdl:files").and_then(Value::as_array);
+        let files = files.into_iter().flatten();
+        let files = files.flat_map(|file| std::iter::once(file).chain(file.get("deletes")));
         let profile = resource.get(crate::profile::PROFILE);
-        for file in files.into_iter().flatten().chain(profile) {
+        for file in files.chain(profile) {
             if let (Some(path), Some(hash)) = (file["path"].as_str(), file["hash"].as_str()) {
                 out.insert(path.to_owned(), hash.to_owned());
             }

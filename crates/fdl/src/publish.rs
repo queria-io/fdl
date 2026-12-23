@@ -45,6 +45,7 @@ pub async fn publish(
         );
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
+    crate::withdraw::check(&host.store, &manifest).await?;
     let missing = missing(host, id, &manifest).await?;
     if !missing.is_empty() {
         let shown = missing.iter().take(10).cloned().collect::<Vec<_>>();

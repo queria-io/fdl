@@ -23,6 +23,15 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+/// The Iceberg files of a table. The last one makes the table readable.
+const METADATA: [&str; 5] = [
+    "metadata/data.avro",
+    "data/deletes.puffin",
+    "metadata/deletes.avro",
+    "metadata/snap-1.avro",
+    "metadata/v1.metadata.json",
+];
+
 /// Where a host is served from (`url`) and where FDL writes its files (`store`).
 pub struct Host {
     pub name: String,
@@ -111,19 +120,19 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .context("missing fdl:id")
         .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
     let resources = package::resources(&manifest)?;
+    crate::withdraw::check(&host.store, &manifest).await?;
     // Reading every file of a large dataset on each push would take long, so
     // the contents of files that an earlier push checked are not read again.
     let checked = if existing.is_some() {
         package::hashes(&manifest)?
     } else {
-        crate::withdraw::check_push(&host.store, &manifest).await?;
         published_hashes(host).await?
     };
     // A repeated push brings back files that went missing.
     for resource in &resources {
-        for file in files(resource)? {
+        for file in with_deletes(&files(resource)?) {
             let path = file["path"].as_str().unwrap_or_default();
-            place(host, &file, &project.root.join(path), &checked).await?;
+            place(host, file, &project.root.join(path), &checked).await?;
         }
         if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
             let path = profile["path"].as_str().unwrap_or_default();
@@ -132,13 +141,11 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     }
     let remote = matches!(host.store, Store::S3(_));
     // A repeated push can fill in a catalog that an interrupted push left out.
-    let write_catalog = remote
-        && (existing.is_none()
-            || host
-                .store
-                .read(&format!("rest/{id}/v1/config"))
-                .await?
-                .is_none());
+    let write_catalog = remote && {
+        let keys = crate::rest::keys(id, &resources)?;
+        let keys = keys.into_iter().map(|key| (key, None)).collect();
+        !absent(&host.store, keys).await?.is_empty()
+    };
     let mut catalog = crate::rest::Catalog::default();
     let language = manifest
         .get("language")
@@ -152,11 +159,11 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let qualified = crate::descriptions::qualified(name);
         let uuid = uuid::Uuid::new_v5(&namespace, qualified.as_bytes());
         let table = format!("{}{qualified}", catalog_dir(id));
-        let key = format!("{table}/metadata/v1.metadata.json");
-        let metadata = if host.store.matches(&key, None, 0).await?.is_some() {
+        let keys = table_keys(&table, resource)?;
+        let metadata = if absent(&host.store, keys).await?.is_empty() {
             verify_table(host, &table, uuid, sequence).await?
         } else {
-            write_table(project, host, sequence, resource, language, &table, uuid).await?
+            write_table(host, sequence, resource, language, &table, uuid).await?
         };
         if write_catalog {
             let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
@@ -197,20 +204,40 @@ pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Re
     let mut needed = Vec::new();
     for resource in package::resources(manifest)? {
         let profile = resource.get(profile::PROFILE).and_then(Value::as_object);
-        for file in files(&resource)?.iter().chain(profile) {
+        for file in with_deletes(&files(&resource)?).chain(profile) {
             let path = file["path"].as_str().context("file entry without path")?;
             needed.push((path.to_owned(), file["bytes"].as_u64()));
         }
         let name = resource["name"].as_str().context("resource without name")?;
-        let table = crate::descriptions::qualified(name);
-        let metadata = format!("{}{table}/metadata/v1.metadata.json", catalog_dir(id));
-        needed.push((metadata, None));
+        let table = format!(
+            "{}{}",
+            catalog_dir(id),
+            crate::descriptions::qualified(name)
+        );
+        needed.extend(table_keys(&table, &resource)?);
     }
     if matches!(host.store, Store::S3(_)) {
-        needed.push((format!("rest/{id}/v1/config"), None));
+        let keys = crate::rest::keys(id, &package::resources(manifest)?)?;
+        needed.extend(keys.into_iter().map(|key| (key, None)));
     }
-    let checks = needed.into_iter().map(async |(path, bytes)| {
-        let found = host.store.matches(&path, None, bytes.unwrap_or(0)).await?;
+    absent(&host.store, needed).await
+}
+
+/// The Iceberg files of a table, in the order they are written.
+fn table_keys(table: &str, resource: &Map<String, Value>) -> Result<Vec<(String, Option<u64>)>> {
+    let deletes = files(resource)?.iter().any(|f| f.contains_key("deletes"));
+    let names = METADATA
+        .iter()
+        .filter(|name| deletes || !name.contains("deletes"));
+    Ok(names
+        .map(|name| (format!("{table}/{name}"), None))
+        .collect())
+}
+
+/// Which of these keys the store lacks or holds with another size.
+async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<String>> {
+    let checks = keys.into_iter().map(async |(path, bytes)| {
+        let found = store.matches(&path, None, bytes.unwrap_or(0)).await?;
         let ok = found.is_some_and(|same| same || bytes.is_none());
         anyhow::Ok((!ok).then_some(path))
     });
@@ -280,6 +307,14 @@ pub fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
         .collect()
 }
 
+/// Data files and the files that list their deleted rows.
+pub fn with_deletes(files: &[Map<String, Value>]) -> impl Iterator<Item = &Map<String, Value>> {
+    files.iter().flat_map(|file| {
+        let deletes = file.get("deletes").and_then(Value::as_object);
+        std::iter::once(file).chain(deletes)
+    })
+}
+
 /// Where a commit manifest is written on a host. Paths in it are relative to
 /// the dataset root.
 pub fn manifest_name(id: &str) -> String {
@@ -292,7 +327,6 @@ pub fn catalog_dir(id: &str) -> String {
 }
 
 async fn write_table(
-    project: &Project,
     host: &Host,
     sequence: i64,
     resource: &Map<String, Value>,
@@ -416,13 +450,10 @@ async fn write_table(
                 .get("rows")
                 .and_then(Value::as_u64)
                 .context("delete entry without rows")?;
-            let file = if let Some(obj) = host.store.read(path).await? {
-                let temp = staging.path().join("positions.parquet");
-                fs::write(&temp, obj.bytes)?;
-                temp
-            } else {
-                project.root.join(path)
-            };
+            let object = host.store.read(path).await?;
+            let object = object.with_context(|| format!("missing {path}"))?;
+            let file = staging.path().join("positions.parquet");
+            fs::write(&file, object.bytes)?;
             let positions = crate::ducklake::positions(&file)?;
             if positions.len() as u64 != rows {
                 bail!(
@@ -550,12 +581,7 @@ async fn write_table(
     geometry.apply(&mut document, last_id);
     // Dependencies first. Concurrent pushes of this commit may have already
     // installed a complete object. Never overwrite it beneath a reader.
-    for rel in [
-        "metadata/data.avro",
-        "data/deletes.puffin",
-        "metadata/deletes.avro",
-        "metadata/snap-1.avro",
-    ] {
+    for rel in &METADATA[..4] {
         let file = staging.path().join(rel);
         if file.try_exists()? {
             let key = format!("{table}/{rel}");
