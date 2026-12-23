@@ -1132,6 +1132,62 @@ fn inlined_rows_are_found_in_older_catalogs() {
 }
 
 #[test]
+fn the_default_moves_between_versions_and_a_version_is_deprecated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let csv = tmp.path().join("v.csv");
+    for i in 0..3 {
+        fs::write(&csv, format!("a\n{i}\n")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["commit", "-m", "Update"]);
+        fdl(&root, &["push"]);
+        // The third version waits until the default has moved.
+        if i < 2 {
+            fdl(&root, &["publish"]);
+        }
+    }
+    let list = || read_json(&site.join("datapackage.json"))["resources"].clone();
+    let defaults = || -> Vec<String> {
+        list()
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["fdl:default"] == true)
+            .map(|e| e["fdl:version"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert_eq!(defaults(), ["1.0.1"]);
+    assert!(refused(&["deprecate", "1.0.1", "-m", "Wrong"]).contains("is the default"));
+    fdl(&root, &["default", "1.0.0"]);
+    assert_eq!(defaults(), ["1.0.0"]);
+    fdl(&root, &["deprecate", "1.0.1", "-m", "Wrong"]);
+    assert_eq!(list()[1]["fdl:deprecated"], "Wrong");
+    assert!(refused(&["default", "1.0.1"]).contains("is deprecated"));
+    refused(&["deprecate", "1.0.1"]);
+    refused(&["deprecate", "1.0.1", "-m", " "]);
+    assert!(refused(&["default", "9.0.0"]).contains("no version 9.0.0"));
+
+    // The same request again writes nothing.
+    let backups = || fs::read_dir(site.join("history")).unwrap().count();
+    let before = backups();
+    fdl(&root, &["default", "1.0.0"]);
+    assert_eq!(backups(), before);
+
+    // Numbers go on from the highest version, and publishing moves the default.
+    fdl(&root, &["publish"]);
+    assert_eq!(defaults(), ["1.0.2"]);
+    fdl(&root, &["deprecate", "1.0.1", "--undo"]);
+    assert!(list()[1].get("fdl:deprecated").is_none());
+    assert_eq!(list().as_array().unwrap().len(), 3);
+}
+
+#[test]
 fn file_bounds_let_readers_skip_files() {
     use iceberg::expr::Reference;
     use iceberg::spec::{Datum, Manifest};

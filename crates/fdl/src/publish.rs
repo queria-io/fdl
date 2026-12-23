@@ -2,6 +2,7 @@
 
 use crate::package::{self, Project, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name};
+use crate::store::{Object, Store};
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde_json::{Map, Value, json};
@@ -9,6 +10,8 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 
 const MAX_RETRIES: usize = 5;
+const DEFAULT: &str = "fdl:default";
+const DEPRECATED: &str = "fdl:deprecated";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -43,25 +46,121 @@ pub async fn publish(
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
+    sync_default(host).await?;
+    Ok(version)
+}
+
+/// Send readers of the REST catalog to the default version of the list.
+async fn sync_default(host: &Host) -> Result<()> {
     retry_conflicts(|| async {
         Ok(crate::rest::sync_default(&host.store, &host.url)
             .await?
-            .then_some(version.clone()))
+            .then_some(()))
     })
     .await
-    .context("version listed but catalog update failed; retry publish")
+    .context("version list updated but catalog update failed; run the command again")
+}
+
+/// Make `version` the one that readers get by default.
+pub async fn set_default(host: &Host, version: &Version) -> Result<()> {
+    change(host, version, |entries, i| {
+        if entries[i].get(DEPRECATED).is_some() {
+            bail!("version {version} is deprecated: run `fdl deprecate {version} --undo` first");
+        }
+        make_default(entries, i);
+        Ok(())
+    })
+    .await?;
+    sync_default(host).await
+}
+
+/// Mark `version` as deprecated for `reason`, or take the mark back. Its files
+/// stay readable.
+pub async fn deprecate(host: &Host, version: &Version, reason: Option<&str>) -> Result<()> {
+    if reason.is_some_and(|r| r.trim().is_empty()) {
+        bail!("say why the version should not be used");
+    }
+    change(host, version, |entries, i| {
+        if reason.is_some() && entries[i][DEFAULT] == true {
+            bail!("version {version} is the default: run `fdl default <VERSION>` first");
+        }
+        let entry = entries[i].as_object_mut().context("invalid version")?;
+        match reason {
+            Some(reason) => entry.insert(DEPRECATED.into(), json!(reason)),
+            None => entry.shift_remove(DEPRECATED),
+        };
+        Ok(())
+    })
+    .await
+}
+
+/// Edit the entry of one version, given all entries and its position.
+async fn change(
+    host: &Host,
+    version: &Version,
+    edit: impl Fn(&mut [Value], usize) -> Result<()>,
+) -> Result<()> {
+    let _guard = host.store.lock().await?;
+    let edit = &edit;
+    retry_conflicts(|| async move {
+        let current = host
+            .store
+            .read(SOURCE)
+            .await?
+            .with_context(|| format!("nothing is published on host {}", host.name))?;
+        let mut list: Value =
+            serde_json::from_slice(&current.bytes).context("invalid version list")?;
+        let before = list.clone();
+        let position = versions(&list)?
+            .collect::<Result<Vec<_>>>()?
+            .iter()
+            .position(|v| v == version)
+            .with_context(|| format!("no version {version} on host {}", host.name))?;
+        let entries = list["resources"].as_array_mut().unwrap();
+        edit(entries, position)?;
+        if list == before {
+            return Ok(Some(()));
+        }
+        let written = write_list(&host.store, Some(current), &list).await?;
+        Ok(written.then_some(()))
+    })
+    .await
+}
+
+fn make_default(entries: &mut [Value], position: usize) {
+    for (i, entry) in entries.iter_mut().enumerate() {
+        if i == position {
+            entry[DEFAULT] = json!(true);
+        } else if let Some(entry) = entry.as_object_mut() {
+            entry.shift_remove(DEFAULT);
+        }
+    }
+}
+
+/// Replace the version list, keeping the old bytes under `history/`. False
+/// means that another writer was first.
+async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Result<bool> {
+    let mut bytes = serde_json::to_vec_pretty(list)?;
+    bytes.push(b'\n');
+    let Some(old) = current else {
+        return store.create(SOURCE, bytes).await;
+    };
+    let time = chrono::Utc::now().format("%Y%m%dT%H%M%S%.9fZ");
+    let backup = format!("history/{time}.json");
+    Ok(store.create(&backup, old.bytes).await?
+        && store.replace(SOURCE, bytes, old.etag.as_deref()).await?)
 }
 
 // Only a failed write precondition warrants rebuilding the version list.
 // Propagate transport errors and unsupported conditional writes immediately.
-async fn retry_conflicts<F, Fut>(mut attempt: F) -> Result<Version>
+async fn retry_conflicts<T, F, Fut>(mut attempt: F) -> Result<T>
 where
     F: FnMut() -> Fut,
-    Fut: Future<Output = Result<Option<Version>>>,
+    Fut: Future<Output = Result<Option<T>>>,
 {
     for _ in 0..=MAX_RETRIES {
-        if let Some(version) = attempt().await? {
-            return Ok(version);
+        if let Some(done) = attempt().await? {
+            return Ok(done);
         }
     }
     bail!("conditional write conflict after {MAX_RETRIES} retries")
@@ -127,15 +226,10 @@ async fn publish_once(
         }
     };
 
-    // Published versions stay in the list, withdrawn ones included, so the
+    // Published versions stay in the list, deprecated ones included, so the
     // live list alone keeps a number from naming a different commit.
     let used: HashSet<_> = live.into_iter().collect();
     let version = unused_version(candidate, &used);
-    for e in entries.iter_mut() {
-        if let Some(o) = e.as_object_mut() {
-            o.remove("fdl:default");
-        }
-    }
     let mut entry = json!({
         "name": version.to_string(),
         "profile": "data-package",
@@ -145,7 +239,6 @@ async fn publish_once(
         "fdl:version": version.to_string(),
         "fdl:commit": id,
         "fdl:catalog": catalog_dir(id),
-        "fdl:default": true,
         "fdl:published": package::now_rfc3339(),
     });
     // Copied so that readers can show the history from the list alone.
@@ -155,19 +248,9 @@ async fn publish_once(
         }
     }
     entries.push(entry);
-    let mut bytes = serde_json::to_vec_pretty(&list)?;
-    bytes.push(b'\n');
-    let written = match current {
-        None => store.create(SOURCE, bytes).await?,
-        Some(old) => {
-            let time = chrono::Utc::now().format("%Y%m%dT%H%M%S%.9fZ");
-            let backup = format!("history/{time}.json");
-            if !store.create(&backup, old.bytes).await? {
-                return Ok(None);
-            }
-            store.replace(SOURCE, bytes, old.etag.as_deref()).await?
-        }
-    };
+    let last = entries.len() - 1;
+    make_default(entries, last);
+    let written = write_list(store, current, &list).await?;
     Ok(written.then_some(version))
 }
 
@@ -259,10 +342,10 @@ mod tests {
 
     #[test]
     fn skip_versions_already_in_the_list() -> Result<()> {
-        // Withdrawn versions stay listed, so their numbers stay taken.
+        // Deprecated versions stay listed, so their numbers stay taken.
         let list = json!({"resources":[
             {"fdl:version":"1.0.0"},
-            {"fdl:version":"1.0.1","fdl:withdrawn":true},
+            {"fdl:version":"1.0.1","fdl:deprecated":"wrong"},
             {"fdl:version":"1.0.2"}
         ]});
         let used = versions(&list)?.collect::<Result<_>>()?;
@@ -301,7 +384,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn retries_only_precondition_conflicts() {
         let mut attempts = 0;
-        let result = retry_conflicts(|| {
+        let result: Result<()> = retry_conflicts(|| {
             attempts += 1;
             std::future::ready(Ok(None))
         })
@@ -310,7 +393,7 @@ mod tests {
         assert_eq!(attempts, MAX_RETRIES + 1);
 
         let mut attempts = 0;
-        let result = retry_conflicts(|| {
+        let result: Result<()> = retry_conflicts(|| {
             attempts += 1;
             std::future::ready(Err(anyhow::anyhow!("conditional writes unsupported")))
         })

@@ -71,6 +71,24 @@ enum Command {
         #[arg(long)]
         major: bool,
     },
+    /// Make a published version the one readers get by default.
+    Default {
+        #[arg(long)]
+        to: Option<String>,
+        version: semver::Version,
+    },
+    /// Mark a published version as one not to use. Its files stay readable.
+    Deprecate {
+        #[arg(long)]
+        to: Option<String>,
+        version: semver::Version,
+        /// Why the version should not be used.
+        #[arg(short, long, required_unless_present = "undo")]
+        message: Option<String>,
+        /// Take the mark back.
+        #[arg(long, conflicts_with = "message")]
+        undo: bool,
+    },
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -134,6 +152,28 @@ async fn run(cli: Cli) -> Result<()> {
             };
             let version = publish::publish(&project, &host, &id, level).await?;
             println!("published {id} as {version}");
+        }
+        Command::Default { to, version } => {
+            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            publish::set_default(&host, &version).await?;
+            println!("{version} is the default");
+        }
+        Command::Deprecate {
+            to,
+            version,
+            message,
+            undo,
+        } => {
+            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            publish::deprecate(&host, &version, message.as_deref()).await?;
+            println!(
+                "{version} is {}",
+                if undo {
+                    "no longer deprecated"
+                } else {
+                    "deprecated"
+                }
+            );
         }
     }
     Ok(())

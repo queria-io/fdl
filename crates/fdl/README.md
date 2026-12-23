@@ -15,6 +15,8 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl commit [-m MESSAGE]` | Freeze the dataset into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
+| `fdl default [--to HOST] VERSION` | Make a published version the default |
+| `fdl deprecate [--to HOST] VERSION -m REASON` | Mark a published version as one not to use |
 
 Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
 
@@ -79,9 +81,21 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
 
-Published versions stay in the root `datapackage.json`, so every number in it is reserved. Mark a withdrawn version with `fdl:withdrawn` instead of removing it. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+Published versions stay in the root `datapackage.json`, so every number in it is reserved. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
+
+### Go back to a version or deprecate one
+
+The latest published version is the default. To send readers back to an earlier one, name it. The next publish makes the new version the default again.
+
+```sh
+fdl default 1.2.0
+fdl deprecate 1.3.0 -m "Populations of 2025 are wrong"
+fdl deprecate 1.3.0 --undo
+```
+
+`fdl deprecate` records the reason in the version's `fdl:deprecated`, for pages and tools to show. The version keeps its number, and its data is not deleted: readers who pinned it can still read it. The default version cannot be deprecated, and a deprecated version cannot be made the default. The commands change only the version list and, for the default, the config of the REST catalog. Both take `--to`.
 
 ### Read the default or a pinned version with DuckDB
 
@@ -99,7 +113,7 @@ SELECT * FROM pinned.main.sales;
 
 Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`.
 
-After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If publication stops between the two writes, rerun `fdl publish` to synchronize the config with the version list.
+After updating the version list, publish and `fdl default` conditionally write `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If a command stops between the two writes, run the same command again to synchronize the config with the version list.
 
 Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 

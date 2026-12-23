@@ -295,6 +295,14 @@ fn minio_push_publish_and_read() -> Result<()> {
     fdl(&["publish", &first])?;
     assert_eq!(read_config()?, latest);
 
+    // Going back changes the catalog that readers are sent to.
+    fdl(&["default", "1.0.0"])?;
+    assert_eq!(read_config()?, previous);
+    fdl(&["deprecate", "1.0.1", "-m", "Wrong amount"])?;
+    fdl(&["deprecate", "1.0.1", "--undo"])?;
+    fdl(&["default", "1.0.1"])?;
+    assert_eq!(read_config()?, latest);
+
     let third = push(30)?;
     let fourth = push(40)?;
     thread::scope(|scope| -> Result<()> {
@@ -313,6 +321,14 @@ fn minio_push_publish_and_read() -> Result<()> {
         "%{http_code}",
     ]))?;
     assert_eq!(status, "412");
+    // Moving the default back and forth at once leaves both files in agreement.
+    thread::scope(|scope| -> Result<()> {
+        let a = scope.spawn(|| fdl(&["default", "1.0.0"]));
+        let b = scope.spawn(|| fdl(&["default", "1.0.3"]));
+        a.join().unwrap()?;
+        b.join().unwrap()?;
+        Ok(())
+    })?;
     let versions: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let entries = versions["resources"].as_array().context("no versions")?;
     assert_eq!(entries.len(), 4);
