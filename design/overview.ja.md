@@ -62,7 +62,7 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 - 列 ID、削除ファイル、VIEW、親 commit は `fdl:` で始まる拡張の項目に入れる
 - URL を書かない
 
-目録の内容は、SQL からは `_meta` スキーマの表として見えます。`_meta` には profile（列の統計とサンプル行）も入ります（決定6、12）。
+目録の内容は、SQL からは `_meta` スキーマの表として見えます（決定6）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
 置き場所に既にあるファイルは、送らずに参照します。`fdl commit` は、そのファイルのサイズ、Parquet のフッター、ETag だけを Range で読みます。別の置き場所のファイルは参照できません（決定16）。DuckLake で作ったデータセットでは、FDL が DuckLake のカタログから今の状態のファイル一覧を読みます（決定18）。
 
@@ -75,6 +75,7 @@ history/<時刻>.json              書き換える前のバージョン一覧の
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータと _meta
 rest/v1/config, rest/<ID>/v1/…   静的な Iceberg REST Catalog（オブジェクトストレージだけ）
 tables/…                         commit 間で共有するデータファイルと削除ファイル
+profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
 assets/…                         共有する添付ファイル（1ファイルを1つの resource として載せる）
 ```
 

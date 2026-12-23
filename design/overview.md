@@ -62,7 +62,7 @@ A commit is described by one datapackage.json in the form of Data Package 2.0, w
 - Column IDs, delete files, views and the parent commit go in extension properties prefixed with `fdl:`
 - It contains no URL
 
-The manifest is exposed to SQL as tables in the `_meta` schema, which also holds profiles: column statistics and sample rows (#6, #12).
+The manifest is exposed to SQL as tables in the `_meta` schema (#6). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
 Files that already exist on the host are referenced, not uploaded. `fdl commit` reads only their size, Parquet footer and ETag with Range requests. Files on a different host cannot be referenced (#16). For datasets built with DuckLake, FDL reads the current file lists from the DuckLake catalog (#18).
 
@@ -75,6 +75,7 @@ history/<time>.json              copy of the version list before each rewrite
 catalog/<ID>/…                   Iceberg metadata and _meta written with this host's URL
 rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
 tables/…                         data files and delete files shared across commits
+profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         shared attachments, one resource per file
 ```
 

@@ -343,10 +343,22 @@ Commits are recorded the way Git does it, and publishing the way npm does it.
 - Reason: a commit ID gives only the time, not who changed what, and a manifest did not lead back to the code that made the data
 - Rejected: relying on the source's Git history alone. An update that changes only data leaves nothing there
 
+### 44. Profiles are JSON files (2026-12-24, replaces "writes them to `_meta`" in #12)
+
+A profile is one JSON file per table. `fdl commit` makes it, stores it at `profiles/<SHA-256 of the JSON>.json`, and the table's resource in the commit manifest refers to it with `fdl:profile` (`path` and `hash`).
+
+- The content is that of v1: the row count, statistics, common values and histogram of each column, the first rows, and the extent and a sample of shapes
+- The name is the hash of the content, so commits share the files of tables that did not change. A table whose data files and columns equal the parent's is not profiled again
+- Profiles are optional, and a reader must work without them
+- Reason: a page or a search index needs only one small file, without starting a query engine
+- Rejected: tables in `_meta`. Showing a preview would need a query engine
+- Rejected: Iceberg statistics files (Puffin). No standard blob type holds first rows or common values
+- Rejected: embedding in the commit manifest. Every commit would repeat the profiles of unchanged tables
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
-- How attachments are described as resources, and the content of profiles in `_meta`
+- How attachments are described as resources
 - Inlined data and partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`
