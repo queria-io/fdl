@@ -1320,6 +1320,7 @@ fn data_and_descriptions_are_committed_apart() {
     let (version, second) = release(&editor, &descriptions);
     assert_eq!(version, "1.1.0");
     assert_eq!(second["fdl:parent"], first["fdl:commit"]);
+    assert_eq!(second["fdl:base"], first["fdl:commit"]);
     assert_eq!(second["title"], json!({"und": "Second"}));
     let (old, new) = (resource(&first, "v"), resource(&second, "v"));
     // A description that the source no longer has is gone.
@@ -1354,6 +1355,18 @@ fn data_and_descriptions_are_committed_apart() {
     let (version, fourth) = release(&root, &data);
     assert_eq!(version, "1.2.0");
     assert_eq!(resource(&fourth, "w")["title"], json!({"und": "New table"}));
+
+    // A commit of one part does not undo a version published since it was made.
+    add("w.csv", "x\n1\n2\n");
+    let stale = fdl(&root, &data).trim().to_owned();
+    fdl(&root, &["push"]);
+    describe("b", "description: Third\n");
+    release(&editor, &descriptions);
+    assert!(refused(&root, &["publish"]).contains("make the commit again"));
+    let (_, again) = release(&root, &data);
+    assert_ne!(again["fdl:commit"], json!(stale));
+    let third = json!({"und": "Third"});
+    assert_eq!(resource(&again, "v")["description"], third);
 
     // A hidden table loses its profile, which shows rows.
     describe("b", "hidden: true\n");

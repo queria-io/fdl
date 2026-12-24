@@ -149,8 +149,11 @@ pub struct Authorship {
     pub git_head: Option<String>,
 }
 
+/// The version that one part of a commit was taken from.
+pub const BASE: &str = "fdl:base";
+
 /// What a manifest says about the commit, not about its content.
-pub const CIRCUMSTANCES: [&str; 7] = [
+pub const CIRCUMSTANCES: [&str; 8] = [
     "fdl:commit",
     "fdl:parent",
     "created",
@@ -158,6 +161,7 @@ pub const CIRCUMSTANCES: [&str; 7] = [
     "fdl:message",
     "fdl:gitHead",
     crate::restore::RESTORED,
+    BASE,
 ];
 
 /// The part of the source that a commit takes. The other part stays that of the
@@ -230,6 +234,7 @@ pub fn commit(
         manifest = crate::restore::with_descriptions(manifest, published)?;
     }
     manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
+    let base = latest.as_ref().map(|(id, _)| id.clone());
     let mut parent = project.head()?;
     let previous = match latest {
         Some((id, manifest)) => {
@@ -268,6 +273,9 @@ pub fn commit(
     crate::profile::attach(project, resources, previous.as_ref(), ducklake)?;
     for key in CIRCUMSTANCES {
         manifest.remove(key);
+    }
+    if let Some(base) = base {
+        manifest.insert(BASE.into(), json!(base));
     }
     record(project, manifest, parent, authorship).map(Some)
 }

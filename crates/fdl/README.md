@@ -205,6 +205,8 @@ fdl commit --meta-only
 - With `--data-only`, tables and columns that the latest version lacks bring the metadata they have in the source. A new table in a schema that the latest version hides is hidden. For other new tables, `fdl:undescribed` of the source applies
 - With `--meta-only`, neither the data files nor the DuckLake catalog need to be there. Metadata of tables or columns that the latest version lacks is an error. What is missing from the source is removed. A table that was hidden and becomes visible gets a profile only if its data files are in the dataset directory
 
+The commit records that version as `fdl:base`. If another version is published before it, `fdl publish` refuses it, since it would undo that version: make the commit again. The same holds for `fdl restore --data-only`.
+
 If that part equals the one of the latest version, FDL prints `nothing to commit`. Use `--to` to select the host. Both options need a published version, so make the first commit without them.
 
 ### Properties of commits
@@ -215,6 +217,7 @@ If that part equals the one of the latest version, FDL prints `nothing to commit
 | `fdl:author`, `fdl:message` | Author, and message if any | Copied |
 | `fdl:gitHead` | Source commit in Git, if any | |
 | `fdl:restored` | Commit whose content was restored, if any | Copied |
+| `fdl:base` | Commit that the other part was taken from, if any | |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity

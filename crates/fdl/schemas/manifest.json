@@ -63,6 +63,10 @@
       "type": "string",
       "format": "uuid"
     },
+    "fdl:base": {
+      "type": "string",
+      "format": "uuid"
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,

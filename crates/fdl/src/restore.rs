@@ -2,7 +2,7 @@
 
 use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
-use crate::package::{self, Authorship, CIRCUMSTANCES, Project};
+use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, version_list};
 use crate::push::Host;
@@ -42,6 +42,9 @@ pub async fn restore(
         manifest.shift_remove(key);
     }
     manifest.insert(RESTORED.into(), json!(version.commit));
+    if data_only {
+        manifest.insert(BASE.into(), json!(latest.commit));
+    }
     // UUIDv7 sorts by time. The new commit must come after both.
     let parent = project.head()?.max(Some(latest.commit.clone()));
     package::record(project, manifest, parent, authorship)

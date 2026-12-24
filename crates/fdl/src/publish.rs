@@ -1,7 +1,7 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::diff::{Change, Level, compare, level};
-use crate::package::{self, Project, Published, SOURCE};
+use crate::package::{self, BASE, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
@@ -276,6 +276,17 @@ async fn publish_once(
         Version::new(1, 0, 0)
     } else {
         let latest = Listed::latest(&versions)?;
+        // One part of the commit is that of its base. Publishing it would undo
+        // what came after.
+        if manifest
+            .get(BASE)
+            .is_some_and(|base| *base != latest.commit)
+        {
+            bail!(
+                "version {} was published after commit {id} was made from an earlier one: make the commit again",
+                latest.number
+            );
+        }
         let changes = compare(&latest.manifest(host).await?, manifest)?;
         let level = level(&changes).max(at_least.unwrap_or(Level::Patch));
         bump(&latest.number, level)
