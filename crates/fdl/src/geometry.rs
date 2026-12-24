@@ -72,7 +72,8 @@ fn crs_name(crs: Option<&str>) -> Result<String> {
     Ok(name)
 }
 
-pub struct Geometry(Option<Value>);
+/// The Iceberg schema as written to the table metadata and the manifests.
+pub struct Geometry(Value);
 
 impl Geometry {
     pub async fn resolve(
@@ -91,10 +92,7 @@ impl Geometry {
             }
         }
         let mut types = BTreeMap::new();
-        if ids.is_empty() {
-            return Ok(Self(None));
-        }
-        for file in files {
+        for file in files.iter().filter(|_| !ids.is_empty()) {
             let key = file
                 .get("path")
                 .and_then(Value::as_str)
@@ -137,7 +135,8 @@ impl Geometry {
             );
         }
         // TableMetadataBuilder renumbers columns for new tables. Start from
-        // the original schema so IDs still match the files after a column drop.
+        // the original schema so IDs still match the files after a column drop
+        // and inside nested columns.
         let mut table = serde_json::to_value(schema)?;
         for field in table["fields"]
             .as_array_mut()
@@ -153,21 +152,18 @@ impl Geometry {
             types.is_empty(),
             "missing geometry fields in Iceberg schema"
         );
-        Ok(Self(Some(table)))
+        Ok(Self(table))
     }
 
     pub fn apply(self, metadata: &mut Value, last_id: i32) {
-        if let Some(schema) = self.0 {
-            metadata["schemas"][0] = schema;
-            metadata["last-column-id"] = last_id.into();
-        }
+        metadata["schemas"][0] = self.0;
+        metadata["last-column-id"] = last_id.into();
     }
 
     // The Avro object container starts with magic and a map of bytes. Only
     // change the Iceberg table schema in that map. Keep the Avro record schema,
     // sync marker, compressed blocks and all file entries intact.
     pub fn patch_manifest(&self, path: &str, length: &mut i64) -> Result<()> {
-        let Some(schema) = &self.0 else { return Ok(()) };
         let data = fs::read(path)?;
         let mut rest = data
             .strip_prefix(b"Obj\x01")
@@ -179,7 +175,7 @@ impl Geometry {
         let Some(Avro::Bytes(bytes)) = header.get_mut("schema") else {
             bail!("missing Iceberg schema in manifest")
         };
-        *bytes = serde_json::to_vec(schema)?;
+        *bytes = serde_json::to_vec(&self.0)?;
         let mut output = b"Obj\x01".to_vec();
         output.extend(to_avro_datum(&map, Avro::Map(header))?);
         output.extend_from_slice(rest);

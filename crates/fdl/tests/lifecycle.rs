@@ -35,6 +35,11 @@ fn read_json(path: &Path) -> Value {
 }
 
 fn rows(site: &Path, commit: &str, table: &str) -> usize {
+    read(site, commit, table).0
+}
+
+/// The number of rows and the values, as text.
+fn read(site: &Path, commit: &str, table: &str) -> (usize, String) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -58,7 +63,8 @@ fn rows(site: &Path, commit: &str, table: &str) -> usize {
             .try_collect()
             .await
             .unwrap();
-        batches.iter().map(|b| b.num_rows()).sum()
+        let rows = batches.iter().map(|b| b.num_rows()).sum();
+        (rows, format!("{batches:?}"))
     })
 }
 
@@ -970,6 +976,156 @@ fn profiles_keep_every_digit_and_an_unreadable_table_is_committed_without_one() 
     let out = run(&root, &["commit", "-m", "Update"]);
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("no profile for table digits"));
+}
+
+/// A dataset whose tables come from a DuckLake catalog made by `sql`, as `l`.
+fn ducklake(tmp: &Path, limit: u32, sql: &str) -> std::path::PathBuf {
+    let root = project(tmp);
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    if db.execute_batch("LOAD ducklake").is_err() {
+        db.execute_batch("INSTALL ducklake; LOAD ducklake").unwrap();
+    }
+    db.execute_batch(&format!(
+        "ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT {limit});
+         {sql}; DETACH l;",
+        root.join("metadata.db").display(),
+        root.join("tables").display()
+    ))
+    .unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    std::mem::forget(db);
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
+    fs::write(&source, doc.to_string()).unwrap();
+    root
+}
+
+#[test]
+fn nested_columns_become_iceberg_structs_maps_and_lists() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.n (id INTEGER, box STRUCT(x DOUBLE, y DOUBLE),
+             tags MAP(VARCHAR, INTEGER),
+             deep STRUCT(name VARCHAR, parts STRUCT(k VARCHAR, ns BIGINT[])[])[]);
+         INSERT INTO l.n VALUES
+             (1, {'x': 1.5, 'y': 2.5}, MAP {'a': 1, 'b': 2},
+              [{'name': 'p', 'parts': [{'k': 'q', 'ns': [7, 8]}]}]),
+             (2, NULL, NULL, NULL)",
+    );
+    let site = tmp.path().join("site");
+    fs::create_dir_all(&site).unwrap();
+    let site = site.canonicalize().unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    fs::write(&source, doc.to_string()).unwrap();
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let fields = &resource(&m, "main.n")["schema"]["fields"];
+    assert_eq!(
+        (&fields[1]["type"], &fields[1]["fdl:type"]),
+        (&json!("object"), &json!("struct"))
+    );
+    assert_eq!(
+        (&fields[2]["type"], &fields[3]["type"]),
+        (&json!("object"), &json!("array"))
+    );
+
+    // An independent reader resolves every level by field ID.
+    let (rows, shown) = read(&site, &id, "main.n");
+    assert_eq!(rows, 2);
+    for value in ["1.5", "2.5", "\"a\"", "\"b\"", "\"p\"", "\"q\"", "7", "8"] {
+        assert!(shown.contains(value), "{value}: {shown}");
+    }
+}
+
+#[test]
+fn ducklake_content_missing_from_the_files_is_refused() {
+    for (limit, sql, reason) in [
+        (10, "CREATE TABLE l.x AS SELECT 1 AS i", Some("inlined")),
+        (
+            10,
+            "CREATE TABLE l.x AS SELECT range AS i FROM range(100); DELETE FROM l.x WHERE i < 3",
+            Some("inlined"),
+        ),
+        // DuckLake registers an empty table for inlined rows here.
+        (
+            10,
+            "CREATE TABLE l.x AS SELECT range AS i FROM range(100)",
+            None,
+        ),
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1::HUGEINT AS i",
+            Some("BIGINT or DECIMAL"),
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = ducklake(tmp.path(), limit, sql);
+        let out = run(&root, &["commit", "-m", "Update"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        match reason {
+            Some(reason) => assert!(
+                !out.status.success() && err.contains(reason),
+                "{sql}: {err}"
+            ),
+            None => assert!(out.status.success(), "{sql}: {err}"),
+        }
+    }
+}
+
+#[test]
+fn readers_find_the_columns_after_a_dropped_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let csv = tmp.path().join("d.csv");
+    for text in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,77\n"] {
+        fs::write(&csv, text).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+    }
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let metadata = read_json(&site.join(format!("catalog/{id}/main.d/metadata/v1.metadata.json")));
+    let ids: Vec<_> = metadata["schemas"][0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [1, 3]);
+    assert_eq!(metadata["last-column-id"], 3);
+}
+
+#[test]
+fn inlined_rows_are_found_in_older_catalogs() {
+    for (rows, accepted) in [(100, true), (5, false)] {
+        let tmp = tempfile::tempdir().unwrap();
+        // DuckLake 1.0 named the column without the prefix.
+        let sql = format!("CREATE TABLE l.x AS SELECT range AS i FROM range({rows})");
+        let root = ducklake(tmp.path(), 10, &sql);
+        let db = duckdb::Connection::open(root.join("metadata.db")).unwrap();
+        let table: String = db
+            .query_row(
+                "SELECT table_name FROM ducklake_inlined_data_tables",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        db.execute_batch(&format!(
+            "ALTER TABLE {table} RENAME _ducklake_end_snapshot TO end_snapshot"
+        ))
+        .unwrap();
+        drop(db);
+        let out = run(&root, &["commit", "-m", "Update"]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), accepted, "{err}");
+        assert!(accepted || err.contains("inlined"), "{err}");
+    }
 }
 
 #[test]

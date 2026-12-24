@@ -201,7 +201,7 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 `fdl commit` also copies DuckLake's per-file minimum and maximum of each column into `fdl:files` as `lower` and `upper`, keyed by field ID. `fdl push` writes them to the Iceberg manifest as `lower_bounds` and `upper_bounds`, so readers such as DuckDB skip data files whose range cannot match a filter. Bounds are kept for boolean, integer, floating-point and VARCHAR columns; JSON columns get none. A floating-point column with NaN in a file, and a value that does not convert exactly to the column type, get no bound, and the file is read. A zero bound of a floating-point column covers both -0.0 and 0.0. `fdl commit` also copies the null count of each top-level column into `nulls`, and `fdl push` writes it as `null_value_counts` with the file's rows as `value_counts`, so readers skip files for `IS NULL` and `IS NOT NULL`. FDL does not sort or rewrite data files: to make the bounds narrow, sort the rows when the dataset is built.
 
-JSON columns are distributed as strings. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+JSON columns are distributed as strings. `STRUCT`, `MAP` and list columns become Iceberg structs, maps and lists, at any depth. Integers wider than 64 bits and `UBIGINT` have no Iceberg type: cast them to `BIGINT` or `DECIMAL`. Tables with rows or deletions inlined in the catalog are refused, so write with `DATA_INLINING_ROW_LIMIT 0`. Partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
 
 ## Profiles
 
@@ -232,7 +232,7 @@ A table whose data files and columns equal the previous commit's keeps its profi
 
 ## Geometry columns
 
-FDL publishes top-level DuckLake geometry columns and geometry columns imported with `fdl add` as Iceberg v3 geometry. For example, a reader with the DuckDB `iceberg` and `spatial` extensions loaded can use `ST_Area(shape)` directly on a geometry column named `shape`. Binary columns and geometry elements inside DuckLake lists keep their binary representation.
+FDL publishes top-level DuckLake geometry columns and geometry columns imported with `fdl add` as Iceberg v3 geometry. For example, a reader with the DuckDB `iceberg` and `spatial` extensions loaded can use `ST_Area(shape)` directly on a geometry column named `shape`. Binary columns and geometry inside DuckLake lists, structs and maps keep their binary representation.
 
 The commit records `"fdl:type": "geometry"`. On push, FDL reads the Parquet footers by field ID and writes the coordinate reference system (CRS) into the Iceberg schema, for example `geometry(EPSG:4612)`. Existing DuckLake data files stay unchanged. A Parquet GEOMETRY annotation without a CRS means `OGC:CRS84`. FDL does not reproject coordinates.
 
