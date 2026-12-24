@@ -94,8 +94,9 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
         [],
         |r| r.get(0),
     )?;
-    let storage = storage.filter(|v| !v.is_empty());
-    let storage = storage.context("unknown DuckDB storage version")?;
+    let Some(storage) = storage.filter(|v| !v.is_empty()) else {
+        return Ok(Some("it is not in a DuckDB database".into()));
+    };
     db.execute_batch(&format!(
         "ATTACH {} AS c (STORAGE_VERSION {}, BLOCK_SIZE 16384); COPY FROM DATABASE m TO c (SCHEMA)",
         quoted(to),
