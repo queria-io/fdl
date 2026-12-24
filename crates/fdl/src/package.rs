@@ -140,11 +140,22 @@ pub fn identifier(name: &str) -> bool {
         && bytes.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
 }
 
+/// Who made a commit, what changed and from which source.
+pub struct Authorship {
+    pub name: String,
+    pub email: Option<String>,
+    pub message: Option<String>,
+    pub git_head: Option<String>,
+}
+
+const AUTHORSHIP: [&str; 3] = ["fdl:author", "fdl:message", "fdl:gitHead"];
+
 /// `fdl commit`: freeze the source into an immutable manifest.
 /// Returns the new commit ID, or None when nothing changed since the parent.
 pub fn commit(
     project: &Project,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
+    authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
     let mut manifest = crate::descriptions::read(project)?.manifest(&project.root)?;
     if !manifest.contains_key("fdl:id") {
@@ -192,6 +203,22 @@ pub fn commit(
         }
         manifest.insert("fdl:parent".into(), json!(parent));
     }
+    // Asked for only when there is something to commit, as Git does.
+    let authorship = authorship()?;
+    for key in AUTHORSHIP {
+        manifest.remove(key);
+    }
+    let mut author = json!({ "name": authorship.name });
+    if let Some(email) = authorship.email {
+        author["email"] = json!(email);
+    }
+    manifest.insert("fdl:author".into(), author);
+    if let Some(message) = authorship.message {
+        manifest.insert("fdl:message".into(), json!(message));
+    }
+    if let Some(head) = authorship.git_head {
+        manifest.insert("fdl:gitHead".into(), json!(head));
+    }
     let id = next_commit(parent.as_deref(), uuid::Uuid::now_v7())?;
     manifest.insert("fdl:commit".into(), json!(id));
     manifest.insert("created".into(), json!(now_rfc3339()));
@@ -207,7 +234,10 @@ pub fn commit(
 /// The manifest without the properties that every commit changes.
 fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     let mut m = manifest.clone();
-    for key in ["fdl:parent", "fdl:commit", "created"] {
+    for key in ["fdl:parent", "fdl:commit", "created"]
+        .into_iter()
+        .chain(AUTHORSHIP)
+    {
         m.remove(key);
     }
     m
@@ -281,7 +311,7 @@ pub fn write_json(path: &Path, value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn now_rfc3339() -> String {
+pub fn now_rfc3339() -> String {
     // Seconds precision in UTC without pulling in a date crate.
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

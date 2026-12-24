@@ -12,6 +12,7 @@ use std::process::{Command, Output};
 
 fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fdl"))
+        .env("FDL_AUTHOR_NAME", "Tester")
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -83,8 +84,11 @@ fn lifecycle() {
         json!({"local": {"url": format!("file://{}/", site.display()), "store": site}});
     fs::write(&source, serde_json::to_string(&doc).unwrap()).unwrap();
 
-    let first = fdl(&root, &["commit"]).trim().to_string();
-    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+    let first = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
+    assert_eq!(
+        fdl(&root, &["commit", "-m", "Update"]).trim(),
+        "nothing to commit"
+    );
     let manifest = read_json(
         &root
             .join(".fdl/commits")
@@ -130,7 +134,7 @@ fn lifecycle() {
     // A new column is a minor version; the old commit stays readable.
     fs::write(&csv, "id,store,amount,staff\n1,a,1.5,x\n").unwrap();
     fdl(&root, &["add", csv.to_str().unwrap()]);
-    let second = fdl(&root, &["commit"]).trim().to_string();
+    let second = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
     let manifest = read_json(
         &root
             .join(".fdl/commits")
@@ -218,7 +222,7 @@ fn push_preserves_source_column_names_in_qualified_local_metadata() {
     fs::write(&csv, "Code,金額\n1,20\n").unwrap();
     fdl(&root, &["add", csv.to_str().unwrap()]);
     fdl(&root, &["check"]);
-    let id = fdl(&root, &["commit"]);
+    let id = fdl(&root, &["commit", "-m", "Update"]);
     fdl(&root, &["push"]);
     let catalog = tmp.path().join(format!("site/catalog/{}", id.trim()));
     assert!(!catalog.join("t").exists());
@@ -232,7 +236,7 @@ fn push_preserves_source_column_names_in_qualified_local_metadata() {
 fn publish_needs_push() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
-    fdl(&root, &["commit"]);
+    fdl(&root, &["commit", "-m", "Update"]);
     let out = run(&root, &["publish"]);
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("fdl push"));
@@ -268,7 +272,7 @@ fn mismatched_files_block_push_and_publish() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
-    let id = fdl(&root, &["commit"]).trim().to_owned();
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     let manifest = site.join(format!("commits/{id}.json"));
     let source = read_json(&root.join("datapackage.json"));
     let path = source["resources"][0]["path"][0].as_str().unwrap();
@@ -309,7 +313,7 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     let mut push = |title: &str| {
         doc["title"] = json!(title);
         fs::write(&source, serde_json::to_vec(&doc).unwrap()).unwrap();
-        let id = fdl(&root, &["commit"]).trim().to_owned();
+        let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
         fdl(&root, &["push"]);
         id
     };
@@ -382,7 +386,7 @@ fn check_reports_all_invalid_identifiers_and_blocks_commit() {
     ] {
         assert!(msg.contains(expected), "{msg}");
     }
-    assert!(!run(&root, &["commit"]).status.success());
+    assert!(!run(&root, &["commit", "-m", "Update"]).status.success());
     assert!(!root.join(".fdl/HEAD").exists());
     doc["resources"][0]["name"] = json!("_one.t2");
     fs::write(&path, doc.to_string()).unwrap();
@@ -411,7 +415,7 @@ fn data_and_delete_files_follow_the_commit_sequence() {
         "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
     }]);
     fs::write(source, doc.to_string()).unwrap();
-    let id = fdl(&root, &["commit"]);
+    let id = fdl(&root, &["commit", "-m", "Update"]);
     fdl(&root, &["push"]);
     let dir = tmp
         .path()
@@ -454,7 +458,7 @@ fn table_uuid_follows_the_dataset_id_not_its_name() {
         doc["name"] = json!(name);
         doc["fdl:id"] = json!(id);
         fs::write(&source, doc.to_string()).unwrap();
-        let commit = fdl(&root, &["commit"]);
+        let commit = fdl(&root, &["commit", "-m", "Update"]);
         fdl(&root, &["push"]);
         let metadata = tmp.path().join(format!(
             "site/catalog/{}/main.t/metadata/v1.metadata.json",
@@ -477,7 +481,7 @@ fn commit_requires_a_dataset_id() {
     assert!(doc["fdl:id"].as_str().is_some());
     doc.as_object_mut().unwrap().remove("fdl:id");
     fs::write(&source, doc.to_string()).unwrap();
-    let result = run(&root, &["commit"]);
+    let result = run(&root, &["commit", "-m", "Update"]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("fdl:id"));
 }
@@ -512,7 +516,7 @@ fn geometry_preserves_field_ids_and_manifest_schema() {
         "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
     }]);
     fs::write(source, doc.to_string()).unwrap();
-    let id = fdl(&root, &["commit"]);
+    let id = fdl(&root, &["commit", "-m", "Update"]);
     fdl(&root, &["push"]);
     let dir = tmp
         .path()
@@ -585,7 +589,7 @@ fn conflicting_geometry_files_block_push() {
         .unwrap();
     }
     fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
-    let id = fdl(&root, &["commit"]);
+    let id = fdl(&root, &["commit", "-m", "Update"]);
     let out = run(&root, &["push"]);
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -597,6 +601,129 @@ fn conflicting_geometry_files_block_push() {
             .join(format!("site/commits/{}.json", id.trim()))
             .exists()
     );
+}
+
+#[test]
+fn commits_record_author_message_and_source_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    fs::create_dir_all(&site).unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"] = json!({"local": {"url": "http://localhost/", "store": site}});
+    fs::write(&source, doc.to_string()).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    // Git's configuration of the machine must not leak into the test.
+    let command = |name: Option<&str>, email: Option<&str>, args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fdl"));
+        command
+            .env_remove("FDL_AUTHOR_NAME")
+            .env_remove("FDL_AUTHOR_EMAIL")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_CEILING_DIRECTORIES", tmp.path())
+            .stdin(std::process::Stdio::null())
+            .arg("-C")
+            .arg(&root)
+            .args(args);
+        if let Some(name) = name {
+            command.env("FDL_AUTHOR_NAME", name);
+        }
+        if let Some(email) = email {
+            command.env("FDL_AUTHOR_EMAIL", email);
+        }
+        command.output().unwrap()
+    };
+    let refused = |out: Output, reason: &str| {
+        assert!(!out.status.success());
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(reason), "{err}");
+        assert!(!root.join(".fdl/HEAD").exists());
+    };
+    refused(
+        command(None, None, &["commit", "-m", "x"]),
+        "FDL_AUTHOR_NAME",
+    );
+
+    // Outside Git there is no source commit.
+    let out = command(
+        Some("Aoi"),
+        Some("aoi@example.com"),
+        &["commit", "-m", "First tables", "-m", "Built-From: abc"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let first = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+    let manifest = |id: &str| read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+    let m = manifest(&first);
+    assert_eq!(
+        m["fdl:author"],
+        json!({"name": "Aoi", "email": "aoi@example.com"})
+    );
+    assert_eq!(m["fdl:message"], "First tables\n\nBuilt-From: abc");
+    assert!(m.get("fdl:gitHead").is_none());
+
+    // The version list shows the history by itself.
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let entry = &read_json(&site.join("datapackage.json"))["resources"][0];
+    for key in ["created", "fdl:author", "fdl:message"] {
+        assert_eq!(entry[key], m[key], "{key}");
+    }
+    assert!(entry["fdl:published"].as_str() >= entry["created"].as_str());
+
+    // A new author, message or source commit alone is not a change.
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Ren"]);
+    git(&["config", "user.email", "ren@example.com"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "source"]);
+    let out = command(None, None, &["commit"]);
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "nothing to commit"
+    );
+
+    let csv = tmp.path().join("more.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    let out = command(None, None, &["commit"]);
+    assert!(out.status.success(), "{out:?}");
+    let m = manifest(String::from_utf8(out.stdout).unwrap().trim());
+    // A message is optional.
+    assert!(m.get("fdl:message").is_none());
+    // Git's email stays private.
+    assert_eq!(m["fdl:author"], json!({"name": "Ren"}));
+    assert_eq!(m["fdl:gitHead"], json!(git(&["rev-parse", "HEAD"])));
+}
+
+#[test]
+fn commits_without_authorship_stay_valid() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    // A commit made before these properties existed.
+    let path = root.join(format!(".fdl/commits/{id}/datapackage.json"));
+    let mut old = read_json(&path);
+    for key in ["fdl:author", "fdl:message", "fdl:gitHead"] {
+        old.as_object_mut().unwrap().remove(key);
+    }
+    fs::write(&path, old.to_string()).unwrap();
+    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let entry = &read_json(&site.join("datapackage.json"))["resources"][0];
+    assert_eq!(entry["created"], old["created"]);
+    assert!(entry.get("fdl:author").is_none() && entry.get("fdl:message").is_none());
 }
 
 #[test]
@@ -644,7 +771,7 @@ fn file_bounds_let_readers_skip_files() {
     table["fdl:files"] = Value::Array(files);
     table.as_object_mut().unwrap().remove("path");
     fs::write(&source, doc.to_string()).unwrap();
-    let commit = fdl(&root, &["commit"]).trim().to_string();
+    let commit = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
     fdl(&root, &["push"]);
 
     let dir = site.join(format!("catalog/{commit}/main.t/metadata"));
@@ -758,7 +885,7 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     let mut doc = read_json(&source);
     doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
     fs::write(&source, doc.to_string()).unwrap();
-    let commit = fdl(&root, &["commit"]).trim().to_string();
+    let commit = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
     let manifest = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
     let table = manifest["resources"]
         .as_array()

@@ -127,6 +127,7 @@ fn minio_push_publish_and_read() -> Result<()> {
     let fdl = |args: &[&str]| {
         output(
             Command::new(env!("CARGO_BIN_EXE_fdl"))
+                .env("FDL_AUTHOR_NAME", "Tester")
                 .env("AWS_ENDPOINT_URL", &endpoint)
                 .env("AWS_REGION", "us-east-1")
                 .env("AWS_ACCESS_KEY_ID", USER)
@@ -158,7 +159,7 @@ fn minio_push_publish_and_read() -> Result<()> {
         fs::write(&csv, format!("Code,金額\n1,{amount}\n"))?;
         fdl(&["add", csv.to_str().unwrap()])?;
         fdl(&["check"])?;
-        let id = fdl(&["commit"])?;
+        let id = fdl(&["commit", "-m", "Update"])?;
         fdl(&["push"])?;
         Ok(id)
     };

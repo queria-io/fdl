@@ -1,4 +1,5 @@
 mod add;
+mod authorship;
 mod descriptions;
 mod ducklake;
 mod geometry;
@@ -44,7 +45,11 @@ enum Command {
     /// List tables and their descriptions before committing.
     Preview,
     /// Freeze the dataset into an immutable commit.
-    Commit,
+    Commit {
+        /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
+        #[arg(short, long)]
+        message: Vec<String>,
+    },
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
         /// Host name from "fdl:publish".
@@ -95,9 +100,10 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("descriptions checked");
             }
         }
-        Command::Commit => {
+        Command::Commit { message } => {
             let project = Project::open(&cli.dir)?;
-            match package::commit(&project, &add::file_info)? {
+            let authorship = || authorship::read(&project, &message);
+            match package::commit(&project, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }

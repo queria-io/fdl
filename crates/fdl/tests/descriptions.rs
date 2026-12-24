@@ -7,6 +7,7 @@ use std::process::{Command, Output};
 
 fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fdl"))
+        .env("FDL_AUTHOR_NAME", "Tester")
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -80,8 +81,8 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     assert!(!root.join(".fdl").exists());
     assert!(!root.join("tables/_meta").exists());
 
-    let commit = fdl(&root, &["commit"]);
-    assert_eq!(fdl(&root, &["commit"]), "nothing to commit");
+    let commit = fdl(&root, &["commit", "-m", "Update"]);
+    assert_eq!(fdl(&root, &["commit", "-m", "Update"]), "nothing to commit");
     fdl(&root, &["push"]);
     let manifest = read_json(&site.join(format!("commits/{commit}.json")));
     assert_eq!(manifest["title"], doc["title"]);

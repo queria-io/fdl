@@ -136,7 +136,7 @@ async fn publish_once(
             o.remove("fdl:default");
         }
     }
-    entries.push(json!({
+    let mut entry = json!({
         "name": version.to_string(),
         "profile": "data-package",
         "format": "json",
@@ -146,7 +146,15 @@ async fn publish_once(
         "fdl:commit": id,
         "fdl:catalog": catalog_dir(id),
         "fdl:default": true,
-    }));
+        "fdl:published": package::now_rfc3339(),
+    });
+    // Copied so that readers can show the history from the list alone.
+    for key in ["created", "fdl:author", "fdl:message"] {
+        if let Some(value) = manifest.get(key) {
+            entry[key] = value.clone();
+        }
+    }
+    entries.push(entry);
     let mut bytes = serde_json::to_vec_pretty(&list)?;
     bytes.push(b'\n');
     let written = match current {
