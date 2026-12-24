@@ -205,10 +205,11 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
         ""
     };
     // A string that starts with an absolute path, as in `read_csv('/home/me/a.csv')`.
+    // DuckDB stores `FROM '/home/me/a.csv'` with double quotes.
     let named: Option<String> = db.query_row(
         &format!(
-            r"SELECT min(name) FROM (SELECT view_name AS name, sql FROM c.ducklake_view {macros})
-              WHERE regexp_matches(sql, '''(file:)?(//)?(/[^/'']+/|~/|[A-Za-z]:[\\/])')"
+            r#"SELECT min(name) FROM (SELECT view_name AS name, sql FROM c.ducklake_view {macros})
+              WHERE regexp_matches(sql, '[''"](file:)?(//)?(/[^/''"]+/|~/|[A-Za-z]:[\\/])')"#
         ),
         [],
         |r| r.get(0),
