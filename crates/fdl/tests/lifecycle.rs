@@ -190,17 +190,9 @@ fn lifecycle() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|r| {
-            (
-                r["fdl:version"].as_str().unwrap().to_string(),
-                r.get("fdl:default").is_some(),
-            )
-        })
+        .map(|r| r["fdl:version"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        versions,
-        [("1.0.0".to_string(), false), ("1.1.0".to_string(), true)]
-    );
+    assert_eq!(versions, ["1.0.0", "1.1.0"]);
     assert_eq!(
         list["resources"][1]["fdl:catalog"],
         json!(format!("catalog/{second}/"))
@@ -346,9 +338,8 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     }
     assert_eq!(fs::read(&list).unwrap(), before);
     assert_eq!(entries[0]["fdl:version"], "1.0.0");
-    assert_eq!(entries[1]["fdl:version"], "1.0.1");
-    assert_ne!(entries[0]["fdl:default"], true);
-    assert_eq!(entries[1]["fdl:default"], true);
+    // Only the title differs.
+    assert_eq!(entries[1]["fdl:version"], "1.1.0");
 
     let mut history = fs::read_dir(site.join("history")).unwrap();
     let first = history.next().unwrap().unwrap().path();
@@ -356,9 +347,8 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     let old = read_json(&first);
     assert_eq!(old["resources"].as_array().unwrap().len(), 1);
     assert_eq!(old["resources"][0]["fdl:commit"], entries[0]["fdl:commit"]);
-    assert_eq!(old["resources"][0]["fdl:default"], true);
 
-    // Publishing C archives the exact list containing 1.0.1 and takes the
+    // Publishing C archives the exact list containing 1.1.0 and takes the
     // next number from the live list.
     let c = push("C");
     fdl(&root, &["publish", &c]);
@@ -369,7 +359,7 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     );
     let latest = read_json(&list);
     assert_eq!(latest["resources"][2]["fdl:commit"], c);
-    assert_eq!(latest["resources"][2]["fdl:version"], "1.0.2");
+    assert_eq!(latest["resources"][2]["fdl:version"], "1.2.0");
 }
 
 #[test]
@@ -1125,6 +1115,137 @@ fn inlined_rows_are_found_in_older_catalogs() {
         assert_eq!(out.status.success(), accepted, "{err}");
         assert!(accepted || err.contains("inlined"), "{err}");
     }
+}
+
+#[test]
+fn versions_are_compared_restored_and_tagged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    fs::write(&source, doc.to_string()).unwrap();
+    let csv = tmp.path().join("v.csv");
+    let list = || read_json(&site.join("datapackage.json"))["resources"].clone();
+    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let release = || {
+        fdl(&root, &["push"]);
+        let out = fdl(&root, &["publish"]);
+        out.trim().rsplit(' ').next().unwrap().to_owned()
+    };
+    let add = |content: &str| {
+        fs::write(&csv, content).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["commit"]).trim().to_owned()
+    };
+    let describe = |title: &str, column: &str| {
+        let mut doc = read_json(&source);
+        doc["title"] = json!(title);
+        for table in doc["resources"].as_array_mut().unwrap() {
+            if table["name"] == "v" {
+                table["description"] = json!(title);
+                table["columns"] = json!([{"name": column, "title": title}]);
+            }
+        }
+        fs::write(&source, doc.to_string()).unwrap();
+        fdl(&root, &["commit"]).trim().to_owned()
+    };
+
+    let good = add("a,b\n1,2\n");
+    assert_eq!(release(), "1.0.0");
+    add("a,b\n1,2\n3,4\n");
+    assert_eq!(release(), "1.0.1");
+    describe("Values", "a");
+    assert_eq!(release(), "1.1.0");
+    let bad = add("a\n9\n");
+    // A local commit can be compared before it is published.
+    assert!(
+        fdl(&root, &["diff", "latest", &bad]).contains("major  main.v.b: column removed"),
+        "{bad}"
+    );
+    assert_eq!(release(), "2.0.0");
+    assert_eq!(
+        fdl(&root, &["diff", "1.0.0", "1.0.0"]).trim(),
+        "no difference"
+    );
+    assert_eq!(
+        fdl(&root, &["diff", "1.0.0", "1.0.1"]).trim(),
+        "patch  main.v: data changed, 1 to 2 rows"
+    );
+    assert_eq!(
+        fdl(&root, &["diff", "1.0.1", "1.1.0"])
+            .lines()
+            .collect::<Vec<_>>(),
+        [
+            "minor  dataset: title changed",
+            "minor  main.v.a: title changed",
+            "minor  main.v: description changed"
+        ]
+    );
+    assert!(refused(&["diff", "1.0.0", "9.0.0"]).contains("no version 9.0.0"));
+
+    // Going back is a new version with the earlier content.
+    refused(&["restore", "1.0.0"]);
+    assert!(refused(&["restore", "1.0.0", "-m", " "]).contains("say why"));
+    assert!(refused(&["restore", "2.0.0", "-m", "x"]).contains("already the latest"));
+    let id = fdl(&root, &["restore", "1.0.0", "-m", "Rows were lost"])
+        .trim()
+        .to_owned();
+    assert!(id > bad);
+    // Files need not be in the dataset directory any more.
+    fs::remove_dir_all(root.join("tables")).unwrap();
+    fs::remove_dir_all(root.join(".fdl/profiles")).unwrap();
+    assert_eq!(release(), "2.1.0");
+    let (restored, original) = (manifest(&id), manifest(&good));
+    assert_eq!(restored["resources"], original["resources"]);
+    assert_eq!(restored["fdl:restored"], json!(good));
+    assert_eq!(restored["fdl:parent"], json!(bad));
+    assert!(restored.get("title").is_none());
+    assert_eq!(rows(&site, &id, "main.v"), 1);
+    let entry = &list()[4];
+    assert_eq!(entry["fdl:restored"], json!(good));
+    assert_eq!(entry["fdl:message"], "Rows were lost");
+
+    // The data of one version under the descriptions of the latest one.
+    let data_only = |version: &str| {
+        let args = ["restore", version, "--data-only", "-m", "Only the data"];
+        fdl(&root, &args).trim().to_owned()
+    };
+    fdl(&root, &["restore", "1.1.0", "-m", "Descriptions are back"]);
+    assert_eq!(release(), "2.2.0");
+    let id = data_only("1.0.0");
+    assert_eq!(release(), "2.2.1");
+    let m = manifest(&id);
+    assert_eq!(m["title"], json!({"und": "Values"}));
+    let table = resource(&m, "v");
+    assert_eq!(table["description"], json!({"und": "Values"}));
+    assert_eq!(
+        table["schema"]["fields"][0]["title"],
+        json!({"und": "Values"})
+    );
+    assert_eq!(table["fdl:files"], resource(&original, "v")["fdl:files"]);
+
+    // A tag stays on its version, which every command finds by it.
+    fdl(&root, &["tag", "first", "1.0.0"]);
+    fdl(&root, &["tag", "fy2025", "first"]);
+    assert_eq!(list()[0]["fdl:tags"], json!(["first", "fy2025"]));
+    let backups = || fs::read_dir(site.join("history")).unwrap().count();
+    let before = backups();
+    fdl(&root, &["tag", "first", "1.0.0"]);
+    assert_eq!(backups(), before);
+    assert!(refused(&["tag", "first", "1.0.1"]).contains("already names version 1.0.0"));
+    assert!(refused(&["tag", "latest", "1.0.1"]).contains("reads as a version"));
+    assert!(refused(&["tag", "new", "9.0.0"]).contains("no version 9.0.0"));
+    // Publishing keeps the tags.
+    fdl(&root, &["restore", "first", "-m", "Back to the first"]);
+    release();
+    assert_eq!(list()[0]["fdl:tags"], json!(["first", "fy2025"]));
 }
 
 #[test]

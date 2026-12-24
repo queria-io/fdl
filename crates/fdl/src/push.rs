@@ -201,7 +201,7 @@ async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<(
     )
 }
 
-fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+pub fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     resource
         .get("fdl:files")
         .and_then(Value::as_array)

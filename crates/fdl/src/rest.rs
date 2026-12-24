@@ -83,40 +83,40 @@ fn latest(url: &str, id: &str) -> Value {
     response
 }
 
-// Read config before the version list: a concurrent publisher that changes
-// config after this read invalidates our conditional write. Always use the
-// current default, even when the caller is republishing an older commit.
-pub async fn sync_default(store: &Store, url: &str) -> Result<bool> {
+/// Point the config at the latest version of the list. False means that a
+/// concurrent command changed either: call again.
+// Read config before the version list: a concurrent command that changes
+// config after this read invalidates our conditional write. Read the list again
+// after writing: another version may have been published in between.
+pub async fn sync_latest(store: &Store, url: &str) -> Result<bool> {
     if matches!(store, Store::Local(_)) {
         return Ok(true);
     }
     const KEY: &str = "rest/v1/config";
     let current = store.read(KEY).await?;
-    let list = store
-        .read(crate::package::SOURCE)
-        .await?
-        .context("missing version list")?;
-    let list: Value = serde_json::from_slice(&list.bytes)?;
-    let id = list["resources"]
-        .as_array()
-        .context("missing resources")?
-        .iter()
-        .find(|e| e["fdl:default"] == true)
-        .and_then(|e| e["fdl:commit"].as_str())
-        .context("missing default commit")?;
+    let id = latest_commit(store).await?;
     ensure!(
         store
             .read(&format!("rest/{id}/v1/namespaces"))
             .await?
             .is_some(),
-        "missing catalog for default commit {id}; run fdl push {id} before retrying publish"
+        "missing catalog for the latest commit {id}; run fdl push {id} and try again"
     );
-    let bytes = serde_json::to_vec(&latest(url, id))?;
-    match current {
-        Some(old) if old.bytes == bytes => Ok(true),
-        Some(old) => store.replace(KEY, bytes, old.etag.as_deref()).await,
-        None => store.create(KEY, bytes).await,
-    }
+    let bytes = serde_json::to_vec(&latest(url, &id))?;
+    let written = match current {
+        Some(old) if old.bytes == bytes => return Ok(true),
+        Some(old) => store.replace(KEY, bytes, old.etag.as_deref()).await?,
+        None => store.create(KEY, bytes).await?,
+    };
+    Ok(written && latest_commit(store).await? == id)
+}
+
+async fn latest_commit(store: &Store) -> Result<String> {
+    let list = store
+        .read(crate::package::SOURCE)
+        .await?
+        .context("missing version list")?;
+    crate::publish::latest_commit(&serde_json::from_slice(&list.bytes)?)
 }
 
 #[cfg(test)]

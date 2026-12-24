@@ -59,6 +59,10 @@
       "type": "string",
       "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
     },
+    "fdl:restored": {
+      "type": "string",
+      "format": "uuid"
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,

@@ -15,6 +15,9 @@ This crate is not released yet. The Python CLI at the repository root is the cur
 | `fdl commit [-m MESSAGE]` | Freeze the dataset into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
+| `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
+| `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
+| `fdl tag [--to HOST] NAME VERSION` | Give a published version a name |
 
 Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
 
@@ -79,13 +82,51 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 Push checks existing data against the commit's SHA-256 hashes or, for DuckLake entries without hashes, their sizes. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. Publishing a commit already in the list returns its existing version.
 
-Published versions stay in the root `datapackage.json`, so every number in it is reserved. Mark a withdrawn version with `fdl:withdrawn` instead of removing it. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+Published versions stay in the root `datapackage.json`, so every number in it is reserved. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
-### Read the default or a pinned version with DuckDB
+### Version numbers and names
 
-On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the default version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
+The commit ID identifies the content. A version number and any names are labels for it in the version list. The latest version is the one with the highest number. `fdl publish` compares the commit with the latest version and chooses the number:
+
+| Number | Goes up when | For readers |
+|---|---|---|
+| Major | A table or column was removed, or a type changed | Queries need a review |
+| Minor | A table or column was added, or a description changed | Queries keep working |
+| Patch | Only the data changed | Queries keep working |
+
+`--minor` and `--major` can only raise it. Use `--major` when values change their meaning while the columns stay the same.
+
+`fdl diff` prints the changes behind the number. It takes version numbers, names, commit IDs and `latest`. The ID of a local commit shows what publishing it would change.
+
+```console
+$ fdl diff 1.1.0 latest
+minor  main.sales.amount: description changed
+patch  main.sales: data changed, 1200 to 1350 rows
+```
+
+`fdl tag` names a version, such as one that a report cites. A name cannot move to another version, and cannot read as a version, as `latest`, `1.2` or `2025` would.
+
+```sh
+fdl tag fy2025-report 1.1.0
+```
+
+### Go back to an earlier version
+
+Versions are only added. To undo a bad one, publish the earlier content again under a new number:
+
+```sh
+fdl restore 1.2.0 -m "1.3.0 lost the rows of Hokkaido"
+fdl push
+fdl publish
+```
+
+`fdl restore` makes a commit that reuses the data files on the host. It records the restored commit as `fdl:restored` and needs a reason. Publish copies both to the version list, so that pages can tell readers of the versions in between. With `--data-only`, the descriptions stay those of the latest version. The dataset directory does not change: fix the source before the next `fdl commit`, which would otherwise bring the bad content back.
+
+### Read the latest or a pinned version with DuckDB
+
+On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the latest version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
 
 ```sql
 ATTACH 'x' AS current_data (TYPE iceberg, ENDPOINT '<url>/rest',
@@ -99,7 +140,7 @@ SELECT * FROM pinned.main.sales;
 
 Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`.
 
-After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the default commit. Readers may cache this config for 60 seconds. Reattach to pick up a new default. If publication stops between the two writes, rerun `fdl publish` to synchronize the config with the version list.
+After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.uri` sends clients to `<url>/rest/<ID>` of the latest version. Readers may cache this config for 60 seconds. Reattach to pick up a new version. If publish stops between the two writes, run it again to synchronize the config with the version list.
 
 Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
@@ -120,6 +161,7 @@ The author is what the committer states, not proof of who published. The name is
 | `created` | Time of the commit | Copied |
 | `fdl:author`, `fdl:message` | Author, and message if any | Copied |
 | `fdl:gitHead` | Source commit in Git, if any | |
+| `fdl:restored` | Commit whose content was restored, if any | Copied |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity
@@ -250,7 +292,7 @@ Start Docker and install curl with `--aws-sigv4` (tested with curl 8.7.1). DuckD
 FDL_MINIO_IMAGE=fdl-minio:local cargo test --test minio -- --nocapture
 ```
 
-The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, DuckDB reads of the default and pinned catalogs, config cache headers and recovery, concurrent publishing and rejection of a stale ETag.
+The test launches `server /data` on a random loopback port, creates a temporary bucket, grants anonymous reads only under the test prefix and removes the container on exit. It uses fixture credentials. It checks multipart upload, reuse of a shared object, direct Iceberg reads, DuckDB reads of the latest and pinned catalogs, config cache headers and recovery, concurrent publishing and rejection of a stale ETag.
 
 Without `FDL_MINIO_IMAGE`, the test looks for `quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z` locally. It prints a skip reason if Docker or that default image is unavailable. An explicitly selected image that fails to start fails the test.
 
@@ -273,4 +315,4 @@ To build the image locally with Go 1.24.8 or later and Docker:
 
 ## Not implemented yet
 
-`diff` and the registry ping.
+The registry ping.
