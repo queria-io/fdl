@@ -1,5 +1,6 @@
 //! `fdl push`: copy a commit to a host and write Iceberg metadata with the host's URL.
 
+use crate::fetch::KEPT;
 use crate::package::{self, Project, SOURCE};
 use crate::profile;
 use crate::publish::Listed;
@@ -139,6 +140,10 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             place(host, profile, &profile::local(project, path), &checked).await?;
         }
     }
+    if let Some(kept) = manifest.get(KEPT).and_then(Value::as_object) {
+        let path = kept["path"].as_str().unwrap_or_default();
+        place(host, kept, &crate::fetch::local(project, path), &checked).await?;
+    }
     let remote = matches!(host.store, Store::S3(_));
     // A repeated push can fill in a catalog that an interrupted push left out.
     let write_catalog = remote && {
@@ -215,6 +220,10 @@ pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Re
             crate::descriptions::qualified(name)
         );
         needed.extend(table_keys(&table, &resource)?);
+    }
+    if let Some(kept) = manifest.get(KEPT) {
+        let path = kept["path"].as_str().context("catalog without path")?;
+        needed.push((path.to_owned(), kept["bytes"].as_u64()));
     }
     if matches!(host.store, Store::S3(_)) {
         let keys = crate::rest::keys(id, &package::resources(manifest)?)?;

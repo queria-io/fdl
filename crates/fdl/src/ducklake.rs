@@ -12,14 +12,14 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
 /// `fdl:ducklake` in the source datapackage.json.
-struct Config {
+pub struct Config {
     /// The catalog file, relative to the dataset root.
-    catalog: String,
+    pub catalog: String,
     /// Where DuckLake's data path is on a host, relative to the host root.
-    path: String,
+    pub path: String,
 }
 
-fn config(value: &Value) -> Result<Config> {
+pub fn config(value: &Value) -> Result<Config> {
     let catalog = value
         .get("catalog")
         .and_then(Value::as_str)
@@ -451,6 +451,6 @@ pub fn positions(file: &Path) -> Result<Vec<u64>> {
     Ok(positions)
 }
 
-fn sql_string(s: &str) -> String {
+pub fn sql_string(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }

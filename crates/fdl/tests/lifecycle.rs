@@ -1720,6 +1720,156 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
 }
 
 #[test]
+fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Statistics and the catalog itself hold values of dropped tables and rows.
+    let sql = "CREATE TABLE l.main.gone AS SELECT 'dropped-value' AS v;
+               DROP TABLE l.main.gone;
+               CREATE TABLE l.main.a AS SELECT 1 AS x, 'replaced-value' AS v;
+               CREATE OR REPLACE TABLE l.main.a AS SELECT unnest([1, 2, 3]) AS x, 'kept' AS v;
+               DELETE FROM l.main.a WHERE x = 2;
+               CREATE VIEW l.main.w AS SELECT x FROM l.main.a";
+    let root = ducklake(tmp.path(), 0, sql);
+    let site = tmp.path().join("site");
+    let mut doc = read_json(&root.join("datapackage.json"));
+    doc["resources"] = json!([]);
+    fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
+    // A fresh checkout has only the source, and the data is on the host.
+    let checkout = |name: &str| {
+        let to = tmp.path().join(name);
+        fs::create_dir(&to).unwrap();
+        fs::copy(root.join("datapackage.json"), to.join("datapackage.json")).unwrap();
+        to
+    };
+    let first = checkout("first");
+    assert!(fdl(&first, &["fetch"]).contains("nothing is published"));
+    assert!(!first.join("metadata.db").exists());
+
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    // Copying the catalog again is not a change.
+    assert!(fdl(&root, &["commit"]).contains("nothing to commit"));
+    fdl(&root, &["push"]);
+    let kept = site.join(format!("commits/{id}.db"));
+    let bytes = fs::read(&kept).unwrap();
+    fs::remove_file(&kept).unwrap();
+    assert!(!run(&root, &["publish"]).status.success());
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let holds = |value: &str| bytes.windows(value.len()).any(|w| w == value.as_bytes());
+    assert!(holds("kept") && !holds("dropped-value") && !holds("replaced-value"));
+    assert!(!holds(root.to_str().unwrap()));
+
+    let next = checkout("next");
+    assert!(fdl(&next, &["fetch"]).contains("1.0.0"));
+    // An existing catalog may hold work that is not published.
+    assert!(!run(&next, &["fetch"]).status.success());
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!(
+        "LOAD ducklake;
+         ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+         INSERT INTO l.main.a VALUES (4, 'added');",
+        next.join("metadata.db").display(),
+        site.join("tables").display()
+    ))
+    .unwrap();
+    let rows: i64 = db
+        .query_row("SELECT sum(x) FROM l.main.w", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(rows, 8);
+    db.execute_batch("DETACH l").unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    std::mem::forget(db);
+    let added = fdl(&next, &["commit", "--to", "h"]).trim().to_owned();
+    fdl(&next, &["push"]);
+    assert!(fdl(&next, &["publish"]).contains("1.0.1"));
+    let files = |id: &str| {
+        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        let files = resource(&manifest, "main.a")["fdl:files"].clone();
+        files.as_array().unwrap().clone()
+    };
+    // The file of the first version is still used, deletions included.
+    assert_eq!(files(&added)[0]["path"], files(&id)[0]["path"]);
+    assert_eq!(files(&added).len(), 2);
+
+    // Descriptions alone keep the catalog, and so does going back.
+    let source = next.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Other");
+    fs::write(&source, doc.to_string()).unwrap();
+    let described = fdl(&next, &["commit", "--meta-only"]).trim().to_owned();
+    let restored = fdl(&next, &["restore", "1.0.0", "-m", "Back"]);
+    let catalog = |id: &str| {
+        let manifest = read_json(&next.join(format!(".fdl/commits/{id}/datapackage.json")));
+        manifest["fdl:ducklakeCatalog"]["path"].clone()
+    };
+    assert_eq!(catalog(&described), json!(format!("commits/{added}.db")));
+    assert_eq!(catalog(restored.trim()), json!(format!("commits/{id}.db")));
+    fdl(&next, &["push"]);
+    fdl(&next, &["publish"]);
+
+    // Its statistics hold values of the rows, so it is withdrawn with them.
+    fdl(&next, &["withdraw", "1.0.1", "--yes", "-m", "Wrong"]);
+    assert!(!site.join(format!("commits/{added}.db")).exists());
+    assert!(kept.exists());
+}
+
+#[test]
+fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
+    let kept = |sql: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let sql = sql.replace("ROOT", tmp.path().canonicalize().unwrap().to_str().unwrap());
+        let root = ducklake(tmp.path(), 0, &sql);
+        let out = run(&root, &["commit"]);
+        assert!(out.status.success(), "{out:?}");
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+        let bytes = fs::read(root.join(format!(".fdl/commits/{id}.db"))).ok();
+        assert_eq!(
+            manifest.get("fdl:ducklakeCatalog").is_some(),
+            bytes.is_some()
+        );
+        let warning = String::from_utf8_lossy(&out.stderr).into_owned();
+        // Paths appear with and without `/private` on macOS.
+        let place = tmp.path().file_name().unwrap().to_str().unwrap().to_owned();
+        let holds = |bytes: &[u8], v: &str| bytes.windows(v.len()).any(|w| w == v.as_bytes());
+        if let Some(bytes) = &bytes {
+            assert!(!holds(bytes, "zz-gone") && !holds(bytes, &place), "{sql}");
+        }
+        (bytes, warning)
+    };
+    for sql in [
+        // DuckLake keeps the bounds of a table when its rows are deleted.
+        "CREATE TABLE l.main.a AS SELECT 'zz-gone' AS v; DELETE FROM l.main.a;
+         INSERT INTO l.main.a VALUES ('kept')",
+        "CREATE TABLE l.main.a AS SELECT 'zz-gone' AS v, 1 AS x; DELETE FROM l.main.a;
+         INSERT INTO l.main.a VALUES ('kept', 1); ALTER TABLE l.main.a DROP COLUMN x",
+        "CREATE TABLE l.main.a AS SELECT 1 AS x;
+         CREATE MACRO l.main.m() AS 'zz-gone'; DROP MACRO l.main.m",
+        "CREATE TABLE l.main.a AS SELECT 1 AS x; CREATE SCHEMA l._tabledoc;
+         CREATE TABLE l._tabledoc.d AS SELECT 'zz-gone' AS v",
+        "CREATE TABLE l.main.a AS SELECT 1 AS x;
+         COPY (SELECT 2 AS x) TO 'ROOT/ds/tables/main/a/added.parquet';
+         CALL ducklake_add_data_files('l', 'a', 'ROOT/ds/tables/main/a/added.parquet')",
+    ] {
+        let (bytes, warning) = kept(sql);
+        assert!(bytes.is_some(), "{sql}: {warning}");
+    }
+    for view in [
+        "SELECT * FROM read_parquet('ROOT/ds/tables/main/a/*.parquet')",
+        "SELECT * FROM glob('/elsewhere/raw/*.csv')",
+        "FROM 'ROOT/ds/tables/main/a/*.parquet'",
+    ] {
+        let (bytes, warning) = kept(&format!(
+            "CREATE TABLE l.main.a AS SELECT 1 AS x; CREATE VIEW l.main.w AS {view}"
+        ));
+        assert!(bytes.is_none() && warning.contains("the SQL of w names a directory"));
+    }
+    let slash = "CREATE TABLE l.main.a AS SELECT 'a/b' AS x;
+                 CREATE VIEW l.main.w AS SELECT split_part(x, '/', 1) AS y FROM l.main.a";
+    assert!(kept(slash).0.is_some());
+}
+
+#[test]
 fn deleted_rows_are_restored_without_local_files() {
     let tmp = tempfile::tempdir().unwrap();
     let sql = "CREATE TABLE l.main.a AS SELECT unnest([1, 2, 3]) AS x;

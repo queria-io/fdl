@@ -3,6 +3,7 @@ mod authorship;
 mod descriptions;
 mod diff;
 mod ducklake;
+mod fetch;
 mod geometry;
 mod package;
 mod profile;
@@ -62,6 +63,14 @@ enum Command {
         /// Continue from the latest version of this host.
         #[arg(long)]
         to: Option<String>,
+    },
+    /// Fetch the DuckLake catalog of a published version, to build on it.
+    Fetch {
+        #[arg(long)]
+        to: Option<String>,
+        /// Version number, tag or commit ID.
+        #[arg(default_value = "latest")]
+        version: String,
     },
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
@@ -179,6 +188,14 @@ async fn run(cli: Cli) -> Result<()> {
             match package::commit(&project, part, latest, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
+            }
+        }
+        Command::Fetch { to, version } => {
+            let project = Project::open(&cli.dir)?;
+            let host = push::host(&project, to.as_deref())?;
+            match fetch::fetch(&project, &host, &version).await? {
+                Some(version) => println!("fetched the DuckLake catalog of {version}"),
+                None => println!("nothing is published: build from an empty catalog"),
             }
         }
         Command::Push { to, commit } => {

@@ -3,6 +3,7 @@
 //! The version list says so first. Each manifest is replaced last, because it
 //! names the files to delete: an interrupted run can be repeated.
 
+use crate::fetch::KEPT;
 use crate::package::{self, SOURCE};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, read_list, retry_conflicts, write_list};
@@ -161,7 +162,8 @@ async fn manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {
     serde_json::from_slice(&object.bytes).with_context(|| format!("invalid manifest of {id}"))
 }
 
-/// The shared files that a commit reads: data, deletions and profiles.
+/// The shared files that a commit reads: data, deletions, profiles and the
+/// DuckLake catalog, which holds bounds of columns.
 fn paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for resource in package::resources(manifest)? {
@@ -171,6 +173,9 @@ fn paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
         if let Some(path) = resource.get(PROFILE).and_then(|p| p["path"].as_str()) {
             out.insert(path.to_owned());
         }
+    }
+    if let Some(path) = manifest.get(KEPT).and_then(|kept| kept["path"].as_str()) {
+        out.insert(path.to_owned());
     }
     Ok(out)
 }

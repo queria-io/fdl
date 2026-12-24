@@ -2,6 +2,7 @@
 
 use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
+use crate::fetch::KEPT;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, version_list};
@@ -35,6 +36,7 @@ pub async fn restore(
     if manifest.get("fdl:id") != now.get("fdl:id") {
         bail!("version {} has another \"fdl:id\"", version.number);
     }
+    let kept = manifest.get(KEPT).cloned();
     if data_only {
         manifest = with_descriptions(manifest, &now)?;
     }
@@ -42,6 +44,7 @@ pub async fn restore(
         manifest.shift_remove(key);
     }
     manifest.insert(RESTORED.into(), json!(version.commit));
+    manifest.extend(kept.map(|kept| (KEPT.to_owned(), kept)));
     if data_only {
         manifest.insert(BASE.into(), json!(latest.commit));
     }
