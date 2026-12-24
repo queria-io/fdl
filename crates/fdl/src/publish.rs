@@ -13,7 +13,6 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 const MAX_RETRIES: usize = 5;
-const TAGS: &str = "fdl:tags";
 
 /// Publish commit `id` on `host`. `at_least` raises the level chosen from the
 /// changes since the latest version; it cannot lower it.
@@ -63,51 +62,6 @@ async fn sync_latest(host: &Host) -> Result<()> {
     .context("version list updated but catalog update failed; run the command again")
 }
 
-/// Give the version `name` a tag. A tag always means the same version.
-pub async fn tag(host: &Host, tag: &str, name: &str) -> Result<Version> {
-    check_tag(tag)?;
-    let _guard = host.store.lock().await?;
-    retry_conflicts(|| async move {
-        let (current, mut list) = read_list(host).await?;
-        let versions = Listed::read(&list)?;
-        let version = Listed::find(&versions, name)?;
-        match versions.iter().find(|v| v.tags.iter().any(|t| t == tag)) {
-            Some(tagged) if tagged.number == version.number => {
-                return Ok(Some(version.number.clone()));
-            }
-            Some(tagged) => bail!(
-                "{tag} already names version {}, and a tag does not move",
-                tagged.number
-            ),
-            None => {}
-        }
-        let mut tags = version.tags.clone();
-        tags.push(tag.to_owned());
-        list["resources"][version.position][TAGS] = json!(tags);
-        let written = write_list(&host.store, Some(current), &list).await?;
-        Ok(written.then(|| version.number.clone()))
-    })
-    .await
-}
-
-/// Tags must differ from every other way to name a version: numbers, ranges
-/// such as `1.2`, commit IDs and `latest`.
-fn check_tag(tag: &str) -> Result<()> {
-    let first = tag.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit());
-    let rest = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c);
-    if !first || tag.len() > 128 || !tag.chars().all(rest) {
-        bail!("invalid tag {tag:?}: use up to 128 lowercase letters, digits, '.', '_' and '-'");
-    }
-    let number = tag.strip_prefix('v').unwrap_or(tag);
-    if tag == "latest"
-        || semver::VersionReq::parse(number).is_ok()
-        || uuid::Uuid::parse_str(tag).is_ok()
-    {
-        bail!("invalid tag {tag:?}: it reads as a version");
-    }
-    Ok(())
-}
-
 /// A version in the list of a host.
 pub struct Listed {
     pub position: usize,
@@ -118,7 +72,6 @@ pub struct Listed {
     /// When the data was deleted for its age, if it was.
     pub expired: Option<String>,
     pub expiring: bool,
-    tags: Vec<String>,
     pub path: String,
     pub hash: Option<String>,
 }
@@ -133,12 +86,10 @@ impl Listed {
                 let value = entry[key].as_str().map(str::to_owned);
                 value.with_context(|| format!("version {position} of the list has no {key}"))
             };
-            let tags = entry[TAGS].as_array().into_iter().flatten();
             Ok(Self {
                 position,
                 number: Version::parse(&text("fdl:version")?).context("invalid fdl:version")?,
                 commit: text("fdl:commit")?,
-                tags: tags.filter_map(Value::as_str).map(str::to_owned).collect(),
                 path: text("path")?,
                 hash: entry["hash"].as_str().map(str::to_owned),
                 withdrawn: entry[WITHDRAWN].as_str().map(str::to_owned),
@@ -155,14 +106,12 @@ impl Listed {
         latest.context("no version is published")
     }
 
-    /// A version by its number, tag or commit ID, or `latest`.
+    /// A version by its number or commit ID, or `latest`.
     pub fn find<'a>(versions: &'a [Self], name: &str) -> Result<&'a Self> {
         if name == "latest" {
             return Self::latest(versions);
         }
-        let named = |v: &&Self| {
-            v.number.to_string() == name || v.commit == name || v.tags.iter().any(|t| t == name)
-        };
+        let named = |v: &&Self| v.number.to_string() == name || v.commit == name;
         let version = versions.iter().find(named);
         let version = version.with_context(|| format!("no version {name}"))?;
         if let Some(reason) = &version.withdrawn {
@@ -355,32 +304,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn versions_are_found_by_number_tag_and_commit() -> Result<()> {
+    fn versions_are_found_by_number_and_commit() -> Result<()> {
         let entry = |number: &str, commit: &str| json!({"fdl:version": number, "fdl:commit": commit, "path": "p", "hash": "h"});
-        let mut list = json!({"resources": [
+        let list = json!({"resources": [
             entry("1.9.0", "a"), entry("1.10.0", "b"), entry("1.2.0", "c")
         ]});
-        list["resources"][0][TAGS] = json!(["fy2025"]);
         let versions = Listed::read(&list)?;
-        for (name, commit) in [("latest", "b"), ("1.9.0", "a"), ("fy2025", "a"), ("c", "c")] {
+        for (name, commit) in [("latest", "b"), ("1.9.0", "a"), ("c", "c")] {
             assert_eq!(Listed::find(&versions, name)?.commit, commit, "{name}");
         }
         assert!(Listed::find(&versions, "1.9").is_err());
         assert_eq!(latest_commit(&list)?, "b");
         Ok(())
-    }
-
-    #[test]
-    fn tags_do_not_read_as_versions() {
-        for tag in ["fy2025", "2025-census", "stable", "v2-beta"] {
-            assert!(check_tag(tag).is_ok(), "{tag}");
-        }
-        let id = "01941d2c-7e2a-7000-8000-000000000000";
-        for tag in [
-            "", "latest", "1.0.0", "1.2", "2025", "v1", "x", "A", "-a", "a/b", id,
-        ] {
-            assert!(check_tag(tag).is_err(), "{tag}");
-        }
     }
 
     #[tokio::test(flavor = "current_thread")]

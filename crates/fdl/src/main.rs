@@ -71,7 +71,7 @@ enum Command {
     Fetch {
         #[arg(long)]
         to: Option<String>,
-        /// Version number, tag or commit ID.
+        /// Version number or commit ID.
         #[arg(default_value = "latest")]
         version: String,
     },
@@ -101,7 +101,7 @@ enum Command {
     Diff {
         #[arg(long)]
         to: Option<String>,
-        /// Version number, tag, commit ID or `latest`.
+        /// Version number, commit ID or `latest`.
         #[arg(value_name = "OLD")]
         before: String,
         #[arg(value_name = "NEW")]
@@ -111,7 +111,7 @@ enum Command {
     Restore {
         #[arg(long)]
         to: Option<String>,
-        /// Version number, tag or commit ID.
+        /// Version number or commit ID.
         version: String,
         /// Why the version is restored. Repeat for further paragraphs.
         #[arg(short, long, required = true)]
@@ -119,14 +119,6 @@ enum Command {
         /// Keep the descriptions of the latest version.
         #[arg(long)]
         data_only: bool,
-    },
-    /// Give a published version a name that always means that version.
-    Tag {
-        #[arg(long)]
-        to: Option<String>,
-        name: String,
-        /// Version number, tag, commit ID or `latest`.
-        version: String,
     },
     /// Delete the data of old versions. Their descriptions stay.
     Expire {
@@ -275,11 +267,6 @@ async fn run(cli: Cli) -> Result<()> {
             authorship.git_head = None;
             let id = restore::restore(&project, &host, &version, data_only, authorship).await?;
             println!("{id}");
-        }
-        Command::Tag { to, name, version } => {
-            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
-            let version = publish::tag(&host, &name, &version).await?;
-            println!("tagged {version} as {name}");
         }
         Command::Expire {
             to,

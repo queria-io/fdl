@@ -1238,21 +1238,7 @@ fn versions_are_compared_restored_and_tagged() {
     );
     assert_eq!(table["fdl:files"], resource(&original, "v")["fdl:files"]);
 
-    // A tag stays on its version, which every command finds by it.
-    fdl(&root, &["tag", "first", "1.0.0"]);
-    fdl(&root, &["tag", "fy2025", "first"]);
-    assert_eq!(list()[0]["fdl:tags"], json!(["first", "fy2025"]));
-    let backups = || fs::read_dir(site.join("history")).unwrap().count();
-    let before = backups();
-    fdl(&root, &["tag", "first", "1.0.0"]);
-    assert_eq!(backups(), before);
-    assert!(refused(&["tag", "first", "1.0.1"]).contains("already names version 1.0.0"));
-    assert!(refused(&["tag", "latest", "1.0.1"]).contains("reads as a version"));
-    assert!(refused(&["tag", "new", "9.0.0"]).contains("no version 9.0.0"));
-    // Publishing keeps the tags.
-    fdl(&root, &["restore", "first", "-m", "Back to the first"]);
-    release();
-    assert_eq!(list()[0]["fdl:tags"], json!(["first", "fy2025"]));
+    assert!(refused(&["diff", "9.0.0", "latest"]).contains("no version 9.0.0"));
 }
 
 #[test]
@@ -2135,7 +2121,6 @@ fn a_withdrawn_version_loses_its_data() {
     assert!(refused(&["publish", &draft]).contains("withdrawn"));
     for args in [
         &["restore", "1.0.0", "-m", "x"][..],
-        &["tag", "old", "1.0.0"],
         &["diff", "1.0.0", "latest"],
     ] {
         assert!(refused(args).contains("version 1.0.0 was withdrawn: Personal data"));
