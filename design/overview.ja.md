@@ -95,8 +95,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `path` | commit の目録への相対パス |
 | `fdl:catalog` | そのバージョンの Iceberg メタデータのディレクトリ |
 | `hash` | commit の目録のバイト列の SHA-256 |
-| `fdl:version` | semver の番号 |
-| `fdl:tags` | バージョンに付けた名前（任意、決定55） |
+| `fdl:version` | semver の番号。バージョンはこの番号だけで指す（決定61） |
 | `fdl:published` | publish した時刻 |
 | `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
 | `fdl:restored` | 内容を戻した元の commit（任意、決定52） |
@@ -134,7 +133,6 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
-| `fdl tag` | 公開したバージョンに名前を付ける |
 | `fdl fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
 | `fdl expire` | 古いバージョンのデータを消す |
 | `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |

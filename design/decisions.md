@@ -508,6 +508,13 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Rejected: looking up versions in `fdl commit`. The latest version after the build can differ from the one that was read
 - Rejected: recording columns. dbt does not know which columns a model reads, so SQL would have to be parsed
 
+### 61. Versions have numbers only (2026-12-24, replaces #55)
+
+- A version is named by its semver number. FDL has no `fdl tag`, and the version list has no `fdl:tags`
+- A published number never moves to other data, so a report that cites a number can always be checked against the same data
+- Every reader of a dataset would have to support names, and they would only make a reference easier to read
+- Rejected: keeping names in the CLI alone. A name that other readers cannot resolve is no reference
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

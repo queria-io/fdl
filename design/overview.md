@@ -95,8 +95,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `path` | Relative path to the commit manifest |
 | `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
-| `fdl:version` | Semver number |
-| `fdl:tags` | Names given to the version (optional, #55) |
+| `fdl:version` | Semver number, the only name of the version (#61) |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:restored` | Commit whose content this version brought back (optional, #52) |
@@ -134,7 +133,6 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
-| `fdl tag` | Give a published version a name |
 | `fdl fetch` | Get the DuckLake catalog of a published version |
 | `fdl expire` | Delete the data of old versions |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
