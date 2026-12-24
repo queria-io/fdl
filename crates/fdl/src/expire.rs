@@ -6,7 +6,7 @@
 use crate::package;
 use crate::publish::{Listed, read_list, retry_conflicts, write_list};
 use crate::push::Host;
-use crate::withdraw::{delete_catalog, manifest, paths};
+use crate::withdraw::{WITHDRAWN, delete_catalog, manifest, paths};
 use anyhow::{Result, bail, ensure};
 use futures::{StreamExt, TryStreamExt};
 use semver::Version;
@@ -27,13 +27,21 @@ pub struct Plan {
     pub kept: usize,
 }
 
-/// Work out the plan, and carry it out if `delete` is set.
-pub async fn expire(host: &Host, targets: &[Version], delete: bool) -> Result<Plan> {
+/// Work out the plan, and carry it out if `delete` is set. Another run may
+/// still be deleting the files of versions that are marked, and nothing tells
+/// whether it is alive, so finishing them takes `resume`.
+pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool) -> Result<Plan> {
     let _guard = host.store.lock().await?;
     let store = &host.store;
     let plan = retry_conflicts(|| async move {
         let (current, mut list) = read_list(host).await?;
         let versions = Listed::read(&list)?;
+        if let Some(version) = versions.iter().find(|v| v.expiring && !resume) {
+            bail!(
+                "the data of version {} is being deleted: wait, or add --resume if you are sure that no other `fdl expire` is running",
+                version.number
+            );
+        }
         let plan = plan(host, &versions, targets).await?;
         if !delete || plan.versions.is_empty() {
             return Ok(Some(plan));
@@ -65,7 +73,10 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool) -> Result<Pl
         .try_collect::<()>()
         .await?;
     for (_, id) in &plan.versions {
-        delete_catalog(store, id).await?;
+        // A withdrawal that ran meanwhile deleted it.
+        if !manifest(store, id).await?.contains_key(WITHDRAWN) {
+            delete_catalog(store, id).await?;
+        }
     }
     let done = &plan.versions;
     retry_conflicts(|| async move {
@@ -128,7 +139,7 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
         let read = ids.into_iter().map(async |id| {
             let manifest = manifest(store, id).await?;
             // Nothing is left of a withdrawn commit.
-            if manifest.contains_key(crate::withdraw::WITHDRAWN) {
+            if manifest.contains_key(WITHDRAWN) {
                 return Ok(BTreeSet::new());
             }
             paths(&manifest)
@@ -154,7 +165,7 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
 pub fn check(versions: &[Listed], commit: Option<&Value>) -> Result<()> {
     if let Some(version) = versions.iter().find(|v| v.expiring) {
         bail!(
-            "the data of version {0} is being deleted: try again later, or run `fdl expire {0} --yes` if that was interrupted",
+            "the data of version {0} is being deleted: try again later, or run `fdl expire {0} --resume --yes` if that was interrupted",
             version.number
         );
     }

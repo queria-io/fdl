@@ -29,6 +29,8 @@ pub struct Plan {
     pub delete: BTreeSet<String>,
     /// Files that a remaining version reads, and that version.
     pub keep: BTreeMap<String, Version>,
+    /// Expired versions that read a file to delete. Their manifests stay.
+    pub expired: Vec<Version>,
     /// The host also has versions of the Python CLI, which are not looked at.
     pub python: bool,
 }
@@ -56,6 +58,7 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
                 // Neither is true once the files are gone.
                 entry.shift_remove("hash");
                 entry.shift_remove("fdl:catalog");
+                entry.shift_remove(crate::expire::EXPIRING);
             }
         }
         let done = list == before || write_list(store, Some(current), &list).await?;
@@ -119,6 +122,17 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     let (keep, delete) = plan.delete.into_iter().partition(|p| read.contains_key(p));
     plan.delete = delete;
     let keep: BTreeSet<String> = keep;
+    for entry in versions {
+        if entry.expired.is_some()
+            && entry.withdrawn.is_none()
+            && !targets.contains(&entry.number)
+            && !plan
+                .delete
+                .is_disjoint(&paths(&manifest(store, &entry.commit).await?)?)
+        {
+            plan.expired.push(entry.number.clone());
+        }
+    }
     // What a commit without a version adds to a deleted file goes with it: its
     // profile sums up the same rows, and no manifest would name it any more.
     let mut added = BTreeSet::new();

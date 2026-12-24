@@ -133,6 +133,9 @@ enum Command {
         /// Delete. Without it, the command only prints what it would delete.
         #[arg(long)]
         yes: bool,
+        /// Also finish what an interrupted run left.
+        #[arg(long)]
+        resume: bool,
     },
     /// Delete the data of versions that must not stay public.
     Withdraw {
@@ -265,9 +268,14 @@ async fn run(cli: Cli) -> Result<()> {
             let version = publish::tag(&host, &name, &version).await?;
             println!("tagged {version} as {name}");
         }
-        Command::Expire { to, versions, yes } => {
+        Command::Expire {
+            to,
+            versions,
+            yes,
+            resume,
+        } => {
             let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
-            let plan = expire::expire(&host, &versions, yes).await?;
+            let plan = expire::expire(&host, &versions, yes, resume).await?;
             for path in &plan.delete {
                 println!("delete {path}");
             }
@@ -307,6 +315,11 @@ async fn run(cli: Cli) -> Result<()> {
             }
             for (path, version) in &plan.keep {
                 println!("keep     {path}, which {version} reads");
+            }
+            for version in &plan.expired {
+                println!(
+                    "warning: expired version {version} read a deleted file, and its manifest still holds bounds of the columns: withdraw it too"
+                );
             }
             if plan.python && !plan.delete.is_empty() {
                 println!(

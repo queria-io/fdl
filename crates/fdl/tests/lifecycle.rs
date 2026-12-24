@@ -1972,14 +1972,27 @@ fn an_expired_version_keeps_its_description_and_loses_its_data() {
     fs::write(site.join("datapackage.json"), stopped.to_string()).unwrap();
     assert!(refused(&["push"]).contains("is being deleted"));
     assert!(refused(&["publish"]).contains("is being deleted"));
-    fdl(&root, &["expire", "1.0.1", "--yes"]);
+    assert!(refused(&["expire", "1.0.1", "--yes"]).contains("--resume"));
+    fdl(&root, &["expire", "1.0.1", "--yes", "--resume"]);
     assert!(list()["resources"][0].get("fdl:expiring").is_none());
     assert!(fdl(&root, &["publish"]).contains("1.0.3"));
     assert!(file(&ids[2], "daily").exists());
 
     // An expired version can still be withdrawn: its manifest holds bounds.
+    // Withdrawing also ends an interrupted expiry.
+    let mut stopped = list();
+    stopped["resources"][0]["fdl:expiring"] = json!(true);
+    fs::write(site.join("datapackage.json"), stopped.to_string()).unwrap();
     fdl(&root, &["withdraw", "1.0.0", "--yes", "-m", "Wrong"]);
     assert!(manifest(&ids[0]).get("resources").is_none());
+    assert!(list()["resources"][0].get("fdl:expiring").is_none());
+    // 1.0.1 is expired and read the same file as 1.0.3.
+    release("four");
+    let shown = fdl(&root, &["withdraw", "1.0.3"]);
+    assert!(
+        shown.contains("expired version 1.0.1 read a deleted file"),
+        "{shown}"
+    );
 }
 
 #[test]
