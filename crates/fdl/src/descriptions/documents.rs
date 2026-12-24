@@ -1,16 +1,35 @@
-//! Check document placement and follow links without copying attachments.
+//! The documents of a dataset: guides, listed files and what they link to.
 use super::Report;
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
 
+/// A file to distribute.
+#[derive(Clone)]
+pub struct Document {
+    /// Relative to the dataset. Links between documents resolve against it.
+    pub path: PathBuf,
+    /// The schemas and tables that it was given for, and "" for the dataset.
+    /// None if it is only linked from another document.
+    pub about: Vec<String>,
+    pub role: Option<&'static str>,
+    /// What to distribute if not the file as it is.
+    pub body: Option<String>,
+}
+
+#[derive(Default)]
+struct Named {
+    about: Vec<String>,
+    role: Option<&'static str>,
+}
+
 #[derive(Default)]
 pub(super) struct Documents {
-    named: BTreeMap<PathBuf, (PathBuf, String)>,
+    named: BTreeMap<PathBuf, Named>,
     pending: VecDeque<(PathBuf, String)>,
     guides: BTreeMap<String, String>,
     bodies: BTreeMap<PathBuf, String>,
@@ -34,7 +53,14 @@ impl Documents {
         self.guides.contains_key(subject)
     }
 
-    fn name(&mut self, path: &Path, dest: &Path, origin: &str, report: &mut Report) {
+    fn name(
+        &mut self,
+        path: &Path,
+        subject: &str,
+        role: Option<&'static str>,
+        origin: &str,
+        report: &mut Report,
+    ) {
         let Some(local) = relative(path) else {
             report.errors.push(format!(
                 "{origin}: hidden path or outside dataset: {}",
@@ -42,18 +68,11 @@ impl Documents {
             ));
             return;
         };
-        if let Some((prev, first)) = self.named.get(&local) {
-            if prev != dest {
-                report.errors.push(format!(
-                    "{origin}: {} already placed at {} by {first}",
-                    local.display(),
-                    prev.display()
-                ));
-            }
-            return;
+        let named = self.named.entry(local.clone()).or_default();
+        if !named.about.iter().any(|s| s == subject) {
+            named.about.push(subject.into());
         }
-        self.named
-            .insert(local.clone(), (dest.to_owned(), origin.into()));
+        named.role = named.role.or(role);
         self.pending.push_back((local, origin.into()));
     }
 
@@ -75,23 +94,13 @@ impl Documents {
         if let Some(text) = body {
             self.bodies.insert(path.to_owned(), text.to_owned());
         }
-        self.name(
-            path,
-            &Path::new(&subject.replace('.', "/")).join("README.md"),
-            origin,
-            report,
-        );
+        self.name(path, subject, Some("guide"), origin, report);
     }
 
     pub fn list(&mut self, subject: &str, record: &Value, origin: &str, report: &mut Report) {
         if let Some(image) = record["image"].as_str() {
-            let path = Path::new(image);
-            self.name(
-                path,
-                &relative(path).unwrap_or_default(),
-                &format!("{origin}.image"),
-                report,
-            );
+            let origin = format!("{origin}.image");
+            self.name(Path::new(image), subject, Some("image"), &origin, report);
         }
         for (i, value) in record["documents"]
             .as_array()
@@ -106,26 +115,24 @@ impl Documents {
             if path.file_name().is_some_and(|s| s == "README.md") {
                 self.guide(subject, path, None, &label, report);
             } else {
-                let dest = Path::new(&subject.replace('.', "/"))
-                    .join(path.file_name().unwrap_or_default());
-                self.name(path, &dest, &label, report);
+                self.name(path, subject, None, &label, report);
             }
         }
     }
 
+    /// Follow the links and return every file to distribute.
     pub fn check(
         mut self,
         root: &Path,
         subjects: impl Iterator<Item = String>,
         report: &mut Report,
-    ) {
+    ) -> Vec<Document> {
         static LINK: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r#"\]\(\s*<([^>\n]+)|\]\(\s*([^)\s<>]+)|\bsrc\s*=\s*["']([^"']+)"#).unwrap()
         });
         static SCHEME: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:").unwrap());
-        let mut seen = BTreeSet::new();
-        let mut placed = BTreeMap::new();
+        let mut found: BTreeMap<PathBuf, Document> = BTreeMap::new();
         for subject in subjects {
             let candidate = Path::new(&subject.replace('.', "/")).join("README.md");
             if !self.named.contains_key(&candidate) && root.join(&candidate).is_file() {
@@ -136,7 +143,7 @@ impl Documents {
             }
         }
         while let Some((path, origin)) = self.pending.pop_front() {
-            if !seen.insert(path.clone()) {
+            if found.contains_key(&path) {
                 continue;
             }
             let file = root.join(&path);
@@ -161,27 +168,23 @@ impl Documents {
                 }
                 continue;
             }
-            let dest = self.named.get(&path).map_or(&path, |(dest, _)| dest);
-            if let Some(old) = placed.insert(dest.clone(), path.clone()) {
-                report.errors.push(format!(
-                    "{origin}: {} and {} both map to {}",
-                    old.display(),
-                    path.display(),
-                    dest.display()
-                ));
-            }
+            let named = self.named.remove(&path).unwrap_or_default();
+            let body = self.bodies.remove(&path);
+            let document = Document {
+                path: path.clone(),
+                about: named.about,
+                role: named.role,
+                // The front matter was replaced by empty lines.
+                body: body.as_deref().map(|b| b.trim_start().to_owned()),
+            };
+            found.insert(path.clone(), document);
             if !path
                 .extension()
                 .is_some_and(|s| s.eq_ignore_ascii_case("md"))
             {
                 continue;
             }
-            let text = match self
-                .bodies
-                .remove(&path)
-                .map(Ok)
-                .unwrap_or_else(|| fs::read_to_string(&file))
-            {
+            let text = match body.map(Ok).unwrap_or_else(|| fs::read_to_string(&file)) {
                 Ok(text) => text,
                 Err(e) => {
                     report.errors.push(format!("{}: {e}", path.display()));
@@ -216,20 +219,31 @@ impl Documents {
                 }
             }
         }
-        for batch in placed.values().collect::<Vec<_>>().chunks(128) {
-            if let Ok(out) = Command::new("git")
+        let paths: Vec<_> = found.keys().cloned().collect();
+        for batch in paths.chunks(128) {
+            let Ok(out) = Command::new("git")
                 .current_dir(root)
                 .args(["check-ignore", "-z", "--"])
                 .args(batch)
                 .output()
-            {
-                for file in out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+            else {
+                break;
+            };
+            for file in out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
+                let file = String::from_utf8_lossy(file);
+                let path = Path::new(file.as_ref());
+                // What nobody listed may not be meant for others.
+                if found.get(path).is_some_and(|d| d.about.is_empty()) {
+                    found.remove(path);
                     report
                         .warnings
-                        .push(format!("{}: ignored by Git", String::from_utf8_lossy(file)));
+                        .push(format!("{file}: ignored by Git, so it is not distributed"));
+                } else {
+                    report.warnings.push(format!("{file}: ignored by Git"));
                 }
             }
         }
+        found.into_values().collect()
     }
 }
 
@@ -256,21 +270,28 @@ mod tests {
             "t",
             &mut report,
         );
-        docs.check(&root, std::iter::empty(), &mut report);
+        // One file can be about several things.
+        docs.list("", &json!({"documents":["docs/g.md"]}), "d", &mut report);
+        let found = docs.check(&root, std::iter::empty(), &mut report);
         assert!(report.errors.is_empty());
         assert_eq!(report.warnings.len(), 1);
+        let found: Vec<_> = found
+            .iter()
+            .map(|d| (d.path.to_str().unwrap(), d.about.join(",")))
+            .collect();
+        assert_eq!(
+            found,
+            [("a.md", "".into()), ("docs/g.md", "main.t,".into())]
+        );
         fs::write(root.join("a.md"), "![img](.env) <img src='../out'>").unwrap();
         let mut docs = Documents::default();
         docs.list("main.t",&json!({"documents":["a.md","docs/a.md","missing",".env","README.md","docs/README.md"],"image":"../a"}),"t",&mut report);
         fs::write(root.join("docs/a.md"), "").unwrap();
-        docs.list("main.u", &json!({"documents":["a.md"]}), "u", &mut report);
         docs.check(&root, std::iter::empty(), &mut report);
         for msg in [
             "hidden path",
             "duplicate guide",
             "missing document",
-            "both map",
-            "already placed",
             "hidden link",
             "../out",
         ] {

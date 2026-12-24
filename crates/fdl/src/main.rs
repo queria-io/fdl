@@ -2,6 +2,7 @@ mod add;
 mod authorship;
 mod descriptions;
 mod diff;
+mod documents;
 mod ducklake;
 mod expire;
 mod fetch;
@@ -177,6 +178,9 @@ async fn run(cli: Cli) -> Result<()> {
             if matches!(cli.command, Command::Preview) {
                 checked.preview();
             } else {
+                for document in &checked.documents {
+                    println!("document {}", document.path.display());
+                }
                 println!("descriptions checked");
             }
         }

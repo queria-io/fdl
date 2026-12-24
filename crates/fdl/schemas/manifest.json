@@ -104,6 +104,27 @@
       "minItems": 1,
       "items": {
         "type": "object",
+        "if": { "required": ["path"] },
+        "then": {
+          "required": ["name", "path", "bytes", "hash"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "path": { "type": "string", "pattern": "^assets/[0-9a-f]{64}$" },
+            "bytes": { "type": "integer", "minimum": 0 },
+            "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+            "mediatype": { "type": "string" },
+            "fdl:about": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string" }
+            },
+            "fdl:role": { "enum": ["guide", "image"] },
+            "fdl:files": false,
+            "schema": false
+          }
+        },
+        "else": {
         "required": [
           "name",
           "schema",
@@ -114,7 +135,6 @@
             "type": "string",
             "minLength": 1
           },
-          "path": false,
           "hidden": {
             "const": true
           },
@@ -225,6 +245,7 @@
               }
             }
           }
+        }
         }
       }
     }

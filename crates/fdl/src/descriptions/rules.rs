@@ -25,12 +25,10 @@ static MANIFEST: LazyLock<Validator> =
     LazyLock::new(|| compile(include_str!("../../schemas/manifest.json")));
 static RESOURCE: LazyLock<Validator> = LazyLock::new(|| {
     let schema: Value = serde_json::from_str(include_str!("../../schemas/manifest.json")).unwrap();
-    let mut item = schema["properties"]["resources"]["items"].clone();
+    let mut item = schema["properties"]["resources"]["items"]["else"].clone();
     item["required"] = json!(["name", "schema"]);
-    // The author can write `path`, and `hidden: false`.
-    for key in ["path", "hidden"] {
-        item["properties"].as_object_mut().unwrap().remove(key);
-    }
+    // The author can write `hidden: false`.
+    item["properties"].as_object_mut().unwrap().remove("hidden");
     compile(&item.to_string())
 });
 static ROOT: LazyLock<Validator> = LazyLock::new(|| compile(DATASET));

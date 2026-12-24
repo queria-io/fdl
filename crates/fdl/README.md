@@ -153,7 +153,7 @@ fdl expire 1.2.0 1.2.1 --yes
 
 The first command only prints what would be deleted. Deletion cannot be undone.
 
-- The data files, delete files, profiles, DuckLake catalog and Iceberg metadata of the versions are deleted, except files that a remaining version or a pushed commit without a version reads. The latest version cannot expire
+- The data files, delete files, profiles, documents, DuckLake catalog and Iceberg metadata of the versions are deleted, except files that a remaining version or a pushed commit without a version reads. The latest version cannot expire
 - The versions stay in the list with the time in `fdl:expired`, and their manifests stay too, so `fdl diff` still works. `fdl restore`, `fdl fetch` and `fdl push` refuse them
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops half way, make sure that it no longer runs and add `--resume`: it finishes the versions marked `fdl:expiring`
 - The command refuses a host that also has versions of the Python CLI (`versions/`), since they may read the same files
@@ -320,7 +320,39 @@ SELECT r.name, r.title FROM (
 
 Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
 
-FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet.
+FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
+
+### Documents
+
+FDL distributes these files with the data:
+
+- `README.md` in the dataset directory, the guide to the dataset
+- the Markdown body of a `*.fdl.md` file, the guide to its schema or table
+- the files listed in `documents` of the dataset, a schema or a table. A file named `README.md` is its guide
+- the `image` of the dataset
+- the files in the dataset directory that these Markdown files link to, and so on
+
+Links to hidden files or to files outside the dataset directory are errors. A linked file that Git ignores is left out with a warning unless `documents` lists it. `fdl check` prints every document that the next commit would distribute: look through the list before you publish.
+
+Each document is a resource of the commit manifest. `name` is its path in the dataset directory, so a link in a Markdown document resolves against the `name` of that document and leads to the resource with the resulting name. `path` is where the content is on the host:
+
+```json
+{
+  "name": "docs/sales.fdl.md",
+  "path": "assets/<SHA-256 of the content>",
+  "bytes": 34,
+  "hash": "sha256:<SHA-256 of the content>",
+  "mediatype": "text/markdown",
+  "fdl:about": ["main.sales"],
+  "fdl:role": "guide"
+}
+```
+
+`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. A file that is only linked has no `fdl:about`. `fdl:role` is `guide` or `image`, and other documents have none. Resources with a `path` are documents. Tables have `fdl:files` instead.
+
+FDL does not render documents. Readers choose how to show them, and a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
+
+A changed document makes a minor version. Documents belong to the descriptions, so `--meta-only` commits them and `--data-only` keeps those of the latest version. Versions share the files whose content is the same.
 
 ## DuckLake catalogs
 

@@ -176,11 +176,19 @@ pub async fn manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {
     serde_json::from_slice(&object.bytes).with_context(|| format!("invalid manifest of {id}"))
 }
 
-/// The shared files that a commit reads: data, deletions, profiles and the
-/// DuckLake catalog, which holds bounds of columns.
+/// The shared files that a commit reads: data, deletions, profiles, documents
+/// and the DuckLake catalog, which holds bounds of columns.
 pub fn paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
-    for resource in package::resources(manifest)? {
+    for document in package::documents(manifest)? {
+        out.insert(
+            document["path"]
+                .as_str()
+                .context("missing path")?
+                .to_owned(),
+        );
+    }
+    for resource in package::tables(manifest)? {
         for file in with_deletes(&files(&resource)?) {
             out.insert(file["path"].as_str().context("missing path")?.to_owned());
         }
@@ -200,7 +208,7 @@ pub async fn delete_catalog(store: &Store, id: &str) -> Result<()> {
     // Name the responses: `tables` is an object and also the prefix of others,
     // and some stores leave such objects out of a listing.
     let manifest = manifest(store, id).await?;
-    for key in crate::rest::keys(id, &package::resources(&manifest)?)? {
+    for key in crate::rest::keys(id, &package::tables(&manifest)?)? {
         store.delete(&key).await?;
     }
     Ok(())

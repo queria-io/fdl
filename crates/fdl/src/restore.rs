@@ -2,6 +2,7 @@
 
 use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
+use crate::documents::ABOUT;
 use crate::fetch::KEPT;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
@@ -9,6 +10,7 @@ use crate::publish::{Listed, version_list};
 use crate::push::Host;
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 
 /// The commit whose content was restored.
 pub const RESTORED: &str = "fdl:restored";
@@ -60,7 +62,7 @@ pub fn use_tables(source: &mut Map<String, Value>, published: &Map<String, Value
     let given = source.get("resources").and_then(Value::as_array);
     let given: Vec<_> = given.into_iter().flatten().cloned().collect();
     let none = json!({});
-    let mut tables = package::resources(published)?;
+    let mut tables = package::tables(published)?;
     for table in &mut tables {
         let name = |v: &Value| v.as_str().map(qualified);
         let from = given
@@ -96,8 +98,8 @@ pub fn with_descriptions(
     old: Map<String, Value>,
     new: &Map<String, Value>,
 ) -> Result<Map<String, Value>> {
-    let described = package::resources(new)?;
-    let mut resources = package::resources(&old)?;
+    let described = package::tables(new)?;
+    let mut resources = package::tables(&old)?;
     for table in &mut resources {
         // `t` and `main.t` are the same table.
         let name = |r: &Map<String, Value>| r["name"].as_str().map(qualified);
@@ -173,8 +175,57 @@ pub fn with_descriptions(
     if !schemas.is_empty() {
         manifest.insert(SCHEMAS.into(), json!(schemas));
     }
+    resources.extend(merged_documents(&old, new, &resources, &schemas)?);
     manifest.insert("resources".into(), json!(resources));
     Ok(manifest)
+}
+
+/// The documents of `new`. Schemas and tables that it lacks keep those of `old`,
+/// with the files that these link to.
+fn merged_documents(
+    old: &Map<String, Value>,
+    new: &Map<String, Value>,
+    tables: &[Map<String, Value>],
+    schemas: &[Value],
+) -> Result<Vec<Map<String, Value>>> {
+    let names = |tables: &[Map<String, Value>], schemas: &[Value]| -> BTreeSet<String> {
+        let tables = tables.iter().filter_map(|t| t["name"].as_str());
+        let tables: Vec<_> = tables.map(qualified).collect();
+        let schemas = schemas.iter().filter_map(|s| s["name"].as_str());
+        let mut names: BTreeSet<_> = schemas.map(str::to_owned).collect();
+        names.extend(
+            tables
+                .iter()
+                .filter_map(|t| Some(t.split_once('.')?.0.into())),
+        );
+        names.extend(tables);
+        names.insert(String::new());
+        names
+    };
+    let described = new.get(SCHEMAS).and_then(Value::as_array);
+    let described = names(&package::tables(new)?, described.map_or(&[], Vec::as_slice));
+    let present = names(tables, schemas);
+    // Keep only the subjects that count. A linked file has none.
+    let about = |document: &mut Map<String, Value>, counts: &dyn Fn(&str) -> bool| match document
+        .get_mut(ABOUT)
+        .and_then(Value::as_array_mut)
+    {
+        Some(about) => {
+            about.retain(|s| s.as_str().is_some_and(counts));
+            !about.is_empty()
+        }
+        None => true,
+    };
+    let mut documents = package::documents(new)?;
+    documents.retain_mut(|d| about(d, &|s| present.contains(s)));
+    let mut own = package::documents(old)?;
+    own.retain_mut(|d| about(d, &|s| present.contains(s) && !described.contains(s)));
+    if own.iter().any(|d| d.contains_key(ABOUT)) {
+        own.retain(|d| !documents.iter().any(|o| o["name"] == d["name"]));
+        documents.extend(own);
+    }
+    documents.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(documents)
 }
 
 /// Take all properties but `physical` ones from `from`.
@@ -210,6 +261,60 @@ mod tests {
         assert_eq!(
             merged[SCHEMAS],
             json!([{"name": "aa", "title": "Own"}, {"name": "main", "title": "New"}])
+        );
+    }
+
+    #[test]
+    fn documents_follow_what_they_are_about() {
+        let package = |tables: &[&str], documents: &[(&str, Option<&[&str]>)]| {
+            let tables = { tables.iter() }.map(|t| json!({"name": t, "schema": {"fields": []}}));
+            let documents = documents.iter().map(|(name, about)| {
+                let mut document = json!({"name": name, "path": "assets/x"});
+                if let Some(about) = about {
+                    document[ABOUT] = json!(about);
+                }
+                document
+            });
+            let resources: Vec<_> = tables.chain(documents).collect();
+            json!({ "resources": resources })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let old = package(
+            &["main.a", "old.b"],
+            &[
+                ("a.md", Some(&["main.a"])),
+                ("b.md", Some(&["old.b", "main.a"])),
+                ("b.png", None),
+                ("README.md", Some(&[""])),
+            ],
+        );
+        let new = package(
+            &["main.a", "main.c"],
+            &[
+                ("c.md", Some(&["main.c"])),
+                ("ac.md", Some(&["main.a", "main.c"])),
+                ("README.md", Some(&[""])),
+                ("new.png", None),
+            ],
+        );
+        let merged = with_descriptions(old, &new).unwrap();
+        let merged: Vec<_> = package::documents(&merged)
+            .unwrap()
+            .iter()
+            .map(|d| json!([d["name"], d.get(ABOUT)]))
+            .collect();
+        // The dropped a.md stays dropped, and c.md is about a table that is gone.
+        assert_eq!(
+            json!(merged),
+            json!([
+                ["README.md", [""]],
+                ["ac.md", ["main.a"]],
+                ["b.md", ["old.b"]],
+                ["b.png", null],
+                ["new.png", null]
+            ])
         );
     }
 

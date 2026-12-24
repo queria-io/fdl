@@ -195,7 +195,9 @@ pub fn commit(
     }
     let published = latest.as_ref().map(|(_, manifest)| manifest);
     let tables = published.filter(|_| part == Some(Part::Meta));
-    let mut manifest = crate::descriptions::read(project, tables)?.manifest()?;
+    let checked = crate::descriptions::read(project, tables)?;
+    let documents = crate::documents::store(project, &checked.documents)?;
+    let mut manifest = checked.manifest()?;
     if !manifest.contains_key("fdl:id") {
         bail!(
             "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",
@@ -235,6 +237,7 @@ pub fn commit(
     for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
         resource.remove("path");
     }
+    resources.extend(documents);
     if part == Some(Part::Data)
         && let Some(published) = published
     {
@@ -331,7 +334,12 @@ fn add_hashes(
 /// The hashes of the files that a commit refers to, by path.
 pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
-    for resource in resources(manifest)? {
+    for document in documents(manifest)? {
+        if let (Some(path), Some(hash)) = (document["path"].as_str(), document["hash"].as_str()) {
+            out.insert(path.to_owned(), hash.to_owned());
+        }
+    }
+    for resource in tables(manifest)? {
         let files = resource.get("fdl:files").and_then(Value::as_array);
         let files = files.into_iter().flatten();
         let files = files.flat_map(|file| std::iter::once(file).chain(file.get("deletes")));
@@ -434,7 +442,26 @@ pub fn paths(resource: &Map<String, Value>) -> Result<Vec<String>> {
     Ok(list)
 }
 
-pub fn resources(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+/// The resources with data.
+pub fn tables(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+    let mut resources = resources(manifest)?;
+    resources.retain(|r| !is_document(r));
+    Ok(resources)
+}
+
+/// The resources that are files for people to read.
+pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
+    let mut resources = resources(manifest)?;
+    resources.retain(is_document);
+    Ok(resources)
+}
+
+/// Tables list their files in `fdl:files`.
+pub fn is_document(resource: &Map<String, Value>) -> bool {
+    resource.contains_key("path")
+}
+
+fn resources(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     manifest
         .get("resources")
         .and_then(Value::as_array)

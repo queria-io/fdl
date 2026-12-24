@@ -92,8 +92,25 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.descriptions(&format!("schema {name}"), a, b, &["name"]);
     }
 
+    let documents = |manifest: &Map<String, Value>| -> Result<Named> {
+        let documents = package::documents(manifest)?.into_iter();
+        let name = |d: &Map<String, Value>| d["name"].as_str().unwrap_or_default().to_owned();
+        Ok(documents.map(|d| (name(&d), d)).collect())
+    };
+    let (old, new) = (documents(before)?, documents(after)?);
+    let names: BTreeSet<_> = old.iter().chain(&new).map(|(name, _)| name).collect();
+    for name in names {
+        let what = match (find(&old, name), find(&new, name)) {
+            (Some(a), Some(b)) if a == b => continue,
+            (Some(_), Some(_)) => "changed",
+            (None, _) => "added",
+            _ => "removed",
+        };
+        changes.add(Level::Minor, &format!("document {name}"), what);
+    }
+
     let tables = |manifest: &Map<String, Value>| -> Result<Vec<(String, Map<String, Value>)>> {
-        let resources = package::resources(manifest)?.into_iter();
+        let resources = package::tables(manifest)?.into_iter();
         Ok(resources
             .map(|r| (qualified(r["name"].as_str().unwrap_or_default()), r))
             .collect())
