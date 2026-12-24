@@ -1814,6 +1814,54 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
 }
 
 #[test]
+fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
+    let kept = |sql: &str| {
+        let tmp = tempfile::tempdir().unwrap();
+        let sql = sql.replace("ROOT", tmp.path().canonicalize().unwrap().to_str().unwrap());
+        let root = ducklake(tmp.path(), 0, &sql);
+        let out = run(&root, &["commit"]);
+        assert!(out.status.success(), "{out:?}");
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+        let bytes = fs::read(root.join(format!(".fdl/commits/{id}.db"))).ok();
+        assert_eq!(
+            manifest.get("fdl:ducklakeCatalog").is_some(),
+            bytes.is_some()
+        );
+        let warning = String::from_utf8_lossy(&out.stderr).into_owned();
+        // Paths appear with and without `/private` on macOS.
+        let place = tmp.path().file_name().unwrap().to_str().unwrap().to_owned();
+        let holds = |bytes: &[u8], v: &str| bytes.windows(v.len()).any(|w| w == v.as_bytes());
+        if let Some(bytes) = &bytes {
+            assert!(!holds(bytes, "zz-gone") && !holds(bytes, &place), "{sql}");
+        }
+        (bytes, warning)
+    };
+    for sql in [
+        // DuckLake keeps the bounds of a table when its rows are deleted.
+        "CREATE TABLE l.main.a AS SELECT 'zz-gone' AS v; DELETE FROM l.main.a;
+         INSERT INTO l.main.a VALUES ('kept')",
+        "CREATE TABLE l.main.a AS SELECT 'zz-gone' AS v, 1 AS x; DELETE FROM l.main.a;
+         INSERT INTO l.main.a VALUES ('kept', 1); ALTER TABLE l.main.a DROP COLUMN x",
+        "CREATE TABLE l.main.a AS SELECT 1 AS x;
+         CREATE MACRO l.main.m() AS 'zz-gone'; DROP MACRO l.main.m",
+        "CREATE TABLE l.main.a AS SELECT 1 AS x; CREATE SCHEMA l._tabledoc;
+         CREATE TABLE l._tabledoc.d AS SELECT 'zz-gone' AS v",
+        "CREATE TABLE l.main.a AS SELECT 1 AS x;
+         COPY (SELECT 2 AS x) TO 'ROOT/ds/tables/main/a/added.parquet';
+         CALL ducklake_add_data_files('l', 'a', 'ROOT/ds/tables/main/a/added.parquet')",
+    ] {
+        let (bytes, warning) = kept(sql);
+        assert!(bytes.is_some(), "{sql}: {warning}");
+    }
+    let (bytes, warning) = kept(
+        "CREATE TABLE l.main.a AS SELECT 1 AS x;
+         CREATE VIEW l.main.w AS SELECT * FROM read_parquet('ROOT/ds/tables/main/a/*.parquet')",
+    );
+    assert!(bytes.is_none() && warning.contains("the SQL of w names a directory"));
+}
+
+#[test]
 fn deleted_rows_are_restored_without_local_files() {
     let tmp = tempfile::tempdir().unwrap();
     let sql = "CREATE TABLE l.main.a AS SELECT unnest([1, 2, 3]) AS x;
