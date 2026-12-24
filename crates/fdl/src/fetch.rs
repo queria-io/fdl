@@ -44,8 +44,8 @@ pub fn keep(project: &Project) -> Result<Option<Value>> {
         fs::remove_file(&to)?;
     }
     let from = project.root.join(&config.catalog);
-    let reason = copy_latest(&from, &to, &config.path, &project.root)
-        .context("cannot copy the DuckLake catalog")?;
+    let reason =
+        copy_latest(&from, &to, &config.path).context("cannot copy the DuckLake catalog")?;
     if let Some(reason) = reason {
         eprintln!(
             "warning: the DuckLake catalog is not kept, so `fdl fetch` cannot get it: {reason}"
@@ -74,7 +74,7 @@ pub fn settle(project: &Project, manifest: &mut Map<String, Value>, id: &str) ->
 /// that later versions no longer have, and name files that may be deleted.
 /// They go into a new file, since DuckDB leaves deleted rows in the old one.
 /// Returns why the catalog must not be public, if so.
-fn copy_latest(from: &Path, to: &Path, data_path: &str, root: &Path) -> Result<Option<String>> {
+fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>> {
     let db = Connection::open_in_memory()?;
     let quoted = |path: &Path| sql_string(&path.display().to_string());
     db.execute_batch(&format!("ATTACH {} AS m (READ_ONLY)", quoted(from)))?;
@@ -120,6 +120,7 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str, root: &Path) -> Result<O
          WHERE end_snapshot IS NULL AND table_id IN ({tables_kept})"
     );
     const LATEST: &str = "SELECT max(snapshot_id) FROM m.ducklake_snapshot";
+    let has_macros = tables.iter().any(|(name, _)| name == "ducklake_macro_impl");
     for (table, columns) in tables {
         let columns: Vec<String> = serde_json::from_str(columns.as_deref().unwrap_or("[]"))?;
         let has = |name: &str| columns.iter().any(|c| c == name);
@@ -197,13 +198,19 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str, root: &Path) -> Result<O
     if outside > 0 {
         return Ok(Some(format!("{outside} of its paths are absolute")));
     }
-    let root = fs::canonicalize(root)?.display().to_string();
+    // DuckLake 0.3, of DuckDB 1.4, has no macros.
+    let macros = if has_macros {
+        "UNION ALL SELECT macro_name, sql FROM c.ducklake_macro JOIN c.ducklake_macro_impl USING (macro_id)"
+    } else {
+        ""
+    };
+    // A string that starts with an absolute path, as in `read_csv('/home/me/a.csv')`.
     let named: Option<String> = db.query_row(
-        "SELECT min(name) FROM (
-             SELECT view_name AS name, sql FROM c.ducklake_view
-             UNION ALL SELECT macro_name, sql FROM c.ducklake_macro JOIN c.ducklake_macro_impl USING (macro_id))
-         WHERE contains(sql, ?) OR contains(sql, ?)",
-        [&root, &data],
+        &format!(
+            r"SELECT min(name) FROM (SELECT view_name AS name, sql FROM c.ducklake_view {macros})
+              WHERE regexp_matches(sql, '''(file:)?(//)?(/[^/'']+/|~/|[A-Za-z]:[\\/])')"
+        ),
+        [],
         |r| r.get(0),
     )?;
     if let Some(name) = named {
