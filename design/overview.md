@@ -95,7 +95,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `path` | Relative path to the commit manifest |
 | `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
-| `fdl:version` | Semver number, the only name of the version (#61) |
+| `fdl:version` | Semver number. Versions have no other names (#61) |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:restored` | Commit whose content this version brought back (optional, #52) |
