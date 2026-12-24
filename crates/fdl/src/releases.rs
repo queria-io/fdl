@@ -64,8 +64,8 @@ fn key(number: &Version, mark: Option<&str>) -> String {
     format!("{DIR}{number}{}.json", suffix.map_or("", |(_, s)| s))
 }
 
-/// The version list, unless it lost its newest versions: a number that comes
-/// next has a record then. Unlike the check above, this does not list files,
+/// The version list, unless it lost its newest versions or a withdrawal. A
+/// number that comes next has a record then, or a listed one a mark. Unlike the check above, this does not list files,
 /// which those who only publish may not be allowed to.
 pub async fn current(store: &Store) -> Result<Option<Object>> {
     retry_conflicts(|| async move {
@@ -74,17 +74,24 @@ pub async fn current(store: &Store) -> Result<Option<Object>> {
             Some(list) => Listed::read(&parse_list(&list.bytes)?)?,
             None => Vec::new(),
         };
-        for number in next(&versions)? {
-            if store.read(&key(&number, None)).await?.is_none() {
-                continue;
-            }
-            // Another run may have published it in the meantime.
+        let kept = versions.iter().filter(|v| v.withdrawn.is_none());
+        let marks = kept.map(|v| (v.number.clone(), Some(WITHDRAWN)));
+        let lost = next(&versions)?.into_iter().map(|number| (number, None));
+        let mut found = futures::stream::iter(lost.chain(marks))
+            .map(async |(number, mark)| {
+                let record = store.read(&key(&number, mark)).await?;
+                anyhow::Ok(record.map(|_| number))
+            })
+            .buffered(16);
+        while let Some(number) = found.try_next().await? {
+            let Some(number) = number else { continue };
+            // Another run may have changed the list in the meantime.
             let bytes = |list: &Option<Object>| list.as_ref().map(|list| list.bytes.clone());
             if bytes(&store.read(SOURCE).await?) != bytes(&current) {
                 return Ok(None);
             }
             bail!(
-                "the version list lost version {number}, which `releases/` records: run `fdl repair` first"
+                "the version list lost what `releases/` records about version {number}: run `fdl repair` first"
             );
         }
         Ok(Some(current))

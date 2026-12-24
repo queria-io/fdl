@@ -425,6 +425,14 @@ fn the_version_list_is_made_again_from_the_records() {
     assert!(repair().contains("4 versions"));
     assert_eq!(list(), whole);
 
+    // The same if only the mark is lost.
+    let mut damaged = whole.clone();
+    let entry = damaged["resources"][2].as_object_mut().unwrap();
+    entry.remove("fdl:withdrawn");
+    fs::write(&path, damaged.to_string()).unwrap();
+    refused(&["push"]);
+    refused(&["publish"]);
+
     // An entry that is not one of a version does not cost the title.
     let mut damaged = whole.clone();
     let entry = damaged["resources"][0].as_object_mut().unwrap();
