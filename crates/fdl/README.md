@@ -356,7 +356,7 @@ ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVE
 
 `fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
 
-The copy is as public as the data, including the SQL of views and macros. If an encrypted catalog, an absolute path or SQL that names a directory of your machine stands in the way, `fdl commit` warns and keeps no copy. A change of views or macros alone is not a change to commit: it goes out with the next change of tables or descriptions.
+The copy is as public as the data, including the SQL of views and macros. If a catalog in a database other than DuckDB, an encrypted catalog, an absolute path or SQL that names a directory of your machine stands in the way, `fdl commit` warns and keeps no copy. A change of views or macros alone is not a change to commit: it goes out with the next change of tables or descriptions.
 
 ## Profiles
 
