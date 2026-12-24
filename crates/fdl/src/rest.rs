@@ -1,7 +1,7 @@
 //! Static responses for the read-only, single-level Iceberg REST catalog.
-use crate::{package::identifier, store::Store};
+use crate::{descriptions::qualified, package::identifier, store::Store};
 use anyhow::{Context, Result, ensure};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -46,12 +46,6 @@ impl Catalog {
         objects
     }
 
-    /// The keys that `write` creates.
-    pub fn keys(self, id: &str) -> Vec<String> {
-        let responses = self.responses().into_iter();
-        responses.map(|(path, _)| key(id, &path)).collect()
-    }
-
     pub async fn write(self, store: &Store, id: &str) -> Result<()> {
         for (path, value) in self.responses() {
             let key = key(id, &path);
@@ -68,6 +62,17 @@ impl Catalog {
         }
         Ok(())
     }
+}
+
+/// The keys that `Catalog::write` creates for a commit.
+pub fn keys(id: &str, resources: &[Map<String, Value>]) -> Result<Vec<String>> {
+    let mut catalog = Catalog::default();
+    for resource in resources {
+        let name = resource["name"].as_str().context("resource without name")?;
+        catalog.add(&qualified(name), String::new(), Value::Null)?;
+    }
+    let responses = catalog.responses().into_iter();
+    Ok(responses.map(|(path, _)| key(id, &path)).collect())
 }
 
 fn config() -> Value {

@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -211,10 +212,20 @@ pub fn commit(
         .as_ref()
         .map(|id| project.commit_manifest(id))
         .transpose()?;
+    let unknown = add_hashes(
+        project,
+        manifest["resources"].as_array_mut().unwrap(),
+        previous.as_ref(),
+    )?;
     if let Some(previous) = &previous
         && content(previous) == content(&manifest)
     {
         return Ok(None);
+    }
+    if unknown > 0 {
+        eprintln!(
+            "warning: {unknown} data files are not in the dataset directory: committed without a hash"
+        );
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
@@ -225,6 +236,57 @@ pub fn commit(
         manifest.remove(key);
     }
     record(project, manifest, parent, authorship).map(Some)
+}
+
+/// Data files never change, so a file of the previous commit keeps its hash.
+/// Returns how many files are neither there nor in the dataset directory.
+fn add_hashes(
+    project: &Project,
+    resources: &mut [Value],
+    previous: Option<&Map<String, Value>>,
+) -> Result<usize> {
+    let known = previous.map(hashes).transpose()?.unwrap_or_default();
+    let mut unknown = 0;
+    let mut add = |file: &mut Value| -> Result<()> {
+        if file.get("hash").is_some() {
+            return Ok(());
+        }
+        let path = file["path"].as_str().context("file without path")?;
+        let local = project.root.join(path);
+        if let Some(hash) = known.get(path) {
+            file["hash"] = json!(hash);
+        } else if local.is_file() {
+            file["hash"] = json!(format!("sha256:{}", sha256_file(&local)?));
+        } else {
+            unknown += 1;
+        }
+        Ok(())
+    };
+    let files = resources.iter_mut().filter_map(|r| r.get_mut("fdl:files"));
+    for file in files.filter_map(Value::as_array_mut).flatten() {
+        add(file)?;
+        if let Some(deletes) = file.get_mut("deletes") {
+            add(deletes)?;
+        }
+    }
+    Ok(unknown)
+}
+
+/// The hashes of the data files and profiles of a commit, by path.
+pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> {
+    let mut out = HashMap::new();
+    for resource in resources(manifest)? {
+        let files = resource.get("fdl:files").and_then(Value::as_array);
+        let files = files.into_iter().flatten();
+        let files = files.flat_map(|file| std::iter::once(file).chain(file.get("deletes")));
+        let profile = resource.get(crate::profile::PROFILE);
+        for file in files.chain(profile) {
+            if let (Some(path), Some(hash)) = (file["path"].as_str(), file["hash"].as_str()) {
+                out.insert(path.to_owned(), hash.to_owned());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Write a commit with the content of `manifest` and make it the latest one.

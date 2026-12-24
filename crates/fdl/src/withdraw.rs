@@ -3,12 +3,10 @@
 //! The version list says so first. Each manifest is replaced last, because it
 //! names the files to delete: an interrupted run can be repeated.
 
-use crate::descriptions::qualified;
 use crate::package::{self, SOURCE};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, read_list, retry_conflicts, write_list};
-use crate::push::{Host, catalog_dir, files, manifest_name};
-use crate::rest::Catalog;
+use crate::push::{Host, catalog_dir, files, manifest_name, with_deletes};
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
@@ -167,11 +165,8 @@ async fn manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {
 fn paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for resource in package::resources(manifest)? {
-        for file in files(&resource)? {
+        for file in with_deletes(&files(&resource)?) {
             out.insert(file["path"].as_str().context("missing path")?.to_owned());
-            if let Some(path) = file.get("deletes").and_then(|d| d["path"].as_str()) {
-                out.insert(path.to_owned());
-            }
         }
         if let Some(path) = resource.get(PROFILE).and_then(|p| p["path"].as_str()) {
             out.insert(path.to_owned());
@@ -186,12 +181,7 @@ async fn delete_catalog(store: &Store, id: &str) -> Result<()> {
     // Name the responses: `tables` is an object and also the prefix of others,
     // and some stores leave such objects out of a listing.
     let manifest = manifest(store, id).await?;
-    let mut catalog = Catalog::default();
-    for resource in package::resources(&manifest)? {
-        let name = resource["name"].as_str().context("missing name")?;
-        catalog.add(&qualified(name), String::new(), Value::Null)?;
-    }
-    for key in catalog.keys(id) {
+    for key in crate::rest::keys(id, &package::resources(&manifest)?)? {
         store.delete(&key).await?;
     }
     Ok(())
@@ -221,8 +211,9 @@ async fn replace_manifest(
     Ok(())
 }
 
-/// Refuse to bring back what was withdrawn from a host.
-pub async fn check_push(store: &Store, manifest: &Map<String, Value>) -> Result<()> {
+/// Refuse to bring back what was withdrawn from a host. While a withdrawal is
+/// unfinished, nothing says which files it deletes, so everything is refused.
+pub async fn check(store: &Store, manifest: &Map<String, Value>) -> Result<()> {
     let Some(list) = store.read(SOURCE).await? else {
         return Ok(());
     };
@@ -233,6 +224,12 @@ pub async fn check_push(store: &Store, manifest: &Map<String, Value>) -> Result<
             continue;
         };
         let record = self::manifest(store, &version.commit).await?;
+        ensure!(
+            record.contains_key(WITHDRAWN),
+            "withdrawing version {} did not finish: run `fdl withdraw {} --yes -m <reason>` again",
+            version.number,
+            version.number
+        );
         for path in record
             .get(DELETED)
             .and_then(Value::as_array)

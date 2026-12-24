@@ -2,9 +2,11 @@
 
 use crate::package::{self, Project, SOURCE};
 use crate::profile;
+use crate::publish::Listed;
 use crate::store::{Store, check_key};
 use crate::withdraw::WITHDRAWN;
 use anyhow::{Context, Result, bail};
+use futures::{StreamExt, TryStreamExt};
 use iceberg::io::FileIO;
 use iceberg::puffin::{
     Blob, CREATED_BY_PROPERTY, CompressionCodec, DELETION_VECTOR_V1, PuffinWriter,
@@ -20,6 +22,15 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+
+/// The Iceberg files of a table. The last one makes the table readable.
+const METADATA: [&str; 5] = [
+    "metadata/data.avro",
+    "data/deletes.puffin",
+    "metadata/deletes.avro",
+    "metadata/snap-1.avro",
+    "metadata/v1.metadata.json",
+];
 
 /// Where a host is served from (`url`) and where FDL writes its files (`store`).
 pub struct Host {
@@ -109,28 +120,32 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .context("missing fdl:id")
         .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
     let resources = package::resources(&manifest)?;
-    if existing.is_none() {
-        crate::withdraw::check_push(&host.store, &manifest).await?;
-        for resource in &resources {
-            for file in files(resource)? {
-                let path = file["path"].as_str().unwrap_or_default();
-                place(host, &file, &project.root.join(path)).await?;
-            }
-            if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
-                let path = profile["path"].as_str().unwrap_or_default();
-                place(host, profile, &profile::local(project, path)).await?;
-            }
+    crate::withdraw::check(&host.store, &manifest).await?;
+    // Reading every file of a large dataset on each push would take long, so
+    // the contents of files that an earlier push checked are not read again.
+    let checked = if existing.is_some() {
+        package::hashes(&manifest)?
+    } else {
+        published_hashes(host).await?
+    };
+    // A repeated push brings back files that went missing.
+    for resource in &resources {
+        for file in with_deletes(&files(resource)?) {
+            let path = file["path"].as_str().unwrap_or_default();
+            place(host, file, &project.root.join(path), &checked).await?;
+        }
+        if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
+            let path = profile["path"].as_str().unwrap_or_default();
+            place(host, profile, &profile::local(project, path), &checked).await?;
         }
     }
     let remote = matches!(host.store, Store::S3(_));
     // A repeated push can fill in a catalog that an interrupted push left out.
-    let write_catalog = remote
-        && (existing.is_none()
-            || host
-                .store
-                .read(&format!("rest/{id}/v1/config"))
-                .await?
-                .is_none());
+    let write_catalog = remote && {
+        let keys = crate::rest::keys(id, &resources)?;
+        let keys = keys.into_iter().map(|key| (key, None)).collect();
+        !absent(&host.store, keys).await?.is_empty()
+    };
     let mut catalog = crate::rest::Catalog::default();
     let language = manifest
         .get("language")
@@ -144,10 +159,11 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let qualified = crate::descriptions::qualified(name);
         let uuid = uuid::Uuid::new_v5(&namespace, qualified.as_bytes());
         let table = format!("{}{qualified}", catalog_dir(id));
-        let metadata = if existing.is_some() {
+        let keys = table_keys(&table, resource)?;
+        let metadata = if absent(&host.store, keys).await?.is_empty() {
             verify_table(host, &table, uuid, sequence).await?
         } else {
-            write_table(project, host, sequence, resource, language, &table, uuid).await?
+            write_table(host, sequence, resource, language, &table, uuid).await?
         };
         if write_catalog {
             let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
@@ -172,8 +188,74 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Reuse existing objects only if they agree with the frozen file entry.
-async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<()> {
+/// The hashes of the files of the latest version.
+async fn published_hashes(host: &Host) -> Result<HashMap<String, String>> {
+    let Some(list) = host.store.read(SOURCE).await? else {
+        return Ok(HashMap::new());
+    };
+    let list = serde_json::from_slice(&list.bytes).context("invalid version list")?;
+    let versions = Listed::read(&list)?;
+    package::hashes(&Listed::latest(&versions)?.manifest(host).await?)
+}
+
+/// The files that readers of a commit need and the host lacks.
+pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Result<Vec<String>> {
+    // Path, and size if the manifest says.
+    let mut needed = Vec::new();
+    for resource in package::resources(manifest)? {
+        let profile = resource.get(profile::PROFILE).and_then(Value::as_object);
+        for file in with_deletes(&files(&resource)?).chain(profile) {
+            let path = file["path"].as_str().context("file entry without path")?;
+            needed.push((path.to_owned(), file["bytes"].as_u64()));
+        }
+        let name = resource["name"].as_str().context("resource without name")?;
+        let table = format!(
+            "{}{}",
+            catalog_dir(id),
+            crate::descriptions::qualified(name)
+        );
+        needed.extend(table_keys(&table, &resource)?);
+    }
+    if matches!(host.store, Store::S3(_)) {
+        let keys = crate::rest::keys(id, &package::resources(manifest)?)?;
+        needed.extend(keys.into_iter().map(|key| (key, None)));
+    }
+    absent(&host.store, needed).await
+}
+
+/// The Iceberg files of a table, in the order they are written.
+fn table_keys(table: &str, resource: &Map<String, Value>) -> Result<Vec<(String, Option<u64>)>> {
+    let deletes = files(resource)?.iter().any(|f| f.contains_key("deletes"));
+    let names = METADATA
+        .iter()
+        .filter(|name| deletes || !name.contains("deletes"));
+    Ok(names
+        .map(|name| (format!("{table}/{name}"), None))
+        .collect())
+}
+
+/// Which of these keys the store lacks or holds with another size.
+async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<String>> {
+    let checks = keys.into_iter().map(async |(path, bytes)| {
+        let found = store.matches(&path, None, bytes.unwrap_or(0)).await?;
+        let ok = found.is_some_and(|same| same || bytes.is_none());
+        anyhow::Ok((!ok).then_some(path))
+    });
+    let checked: Vec<_> = futures::stream::iter(checks)
+        .buffered(16)
+        .try_collect()
+        .await?;
+    Ok(checked.into_iter().flatten().collect())
+}
+
+/// Reuse existing objects only if they agree with the frozen file entry. For
+/// files whose hash is in `checked`, the size is enough.
+async fn place(
+    host: &Host,
+    file: &Map<String, Value>,
+    local: &Path,
+    checked: &HashMap<String, String>,
+) -> Result<()> {
     let path = file
         .get("path")
         .and_then(Value::as_str)
@@ -183,7 +265,8 @@ async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<(
         .and_then(Value::as_u64)
         .context("file entry without bytes")?;
     let hash = file.get("hash").and_then(Value::as_str);
-    let mut existing = host.store.matches(path, hash, bytes).await?;
+    let unread = hash.filter(|h| checked.get(path).is_none_or(|known| known != h));
+    let mut existing = host.store.matches(path, unread, bytes).await?;
     if existing.is_none() {
         if !local.try_exists()? {
             bail!("{path} is neither on host {} nor in the dataset", host.name);
@@ -224,6 +307,14 @@ pub fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
         .collect()
 }
 
+/// Data files and the files that list their deleted rows.
+pub fn with_deletes(files: &[Map<String, Value>]) -> impl Iterator<Item = &Map<String, Value>> {
+    files.iter().flat_map(|file| {
+        let deletes = file.get("deletes").and_then(Value::as_object);
+        std::iter::once(file).chain(deletes)
+    })
+}
+
 /// Where a commit manifest is written on a host. Paths in it are relative to
 /// the dataset root.
 pub fn manifest_name(id: &str) -> String {
@@ -236,7 +327,6 @@ pub fn catalog_dir(id: &str) -> String {
 }
 
 async fn write_table(
-    project: &Project,
     host: &Host,
     sequence: i64,
     resource: &Map<String, Value>,
@@ -360,13 +450,10 @@ async fn write_table(
                 .get("rows")
                 .and_then(Value::as_u64)
                 .context("delete entry without rows")?;
-            let file = if let Some(obj) = host.store.read(path).await? {
-                let temp = staging.path().join("positions.parquet");
-                fs::write(&temp, obj.bytes)?;
-                temp
-            } else {
-                project.root.join(path)
-            };
+            let object = host.store.read(path).await?;
+            let object = object.with_context(|| format!("missing {path}"))?;
+            let file = staging.path().join("positions.parquet");
+            fs::write(&file, object.bytes)?;
             let positions = crate::ducklake::positions(&file)?;
             if positions.len() as u64 != rows {
                 bail!(
@@ -494,12 +581,7 @@ async fn write_table(
     geometry.apply(&mut document, last_id);
     // Dependencies first. Concurrent pushes of this commit may have already
     // installed a complete object. Never overwrite it beneath a reader.
-    for rel in [
-        "metadata/data.avro",
-        "data/deletes.puffin",
-        "metadata/deletes.avro",
-        "metadata/snap-1.avro",
-    ] {
+    for rel in &METADATA[..4] {
         let file = staging.path().join(rel);
         if file.try_exists()? {
             let key = format!("{table}/{rel}");
