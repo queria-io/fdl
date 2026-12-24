@@ -2,7 +2,20 @@
 
 A Rust implementation of FDL v2. It distributes a dataset from any place that serves static files, and standard Apache Iceberg readers can query it over HTTP.
 
-This crate is not released yet. The Python CLI at the repository root is the current FDL.
+Releases of this crate are previews. The Python CLI at the repository root is the current FDL.
+
+## Install
+
+Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` has a binary for Linux (x86_64, glibc 2.35 or later) and macOS (Apple silicon):
+
+```sh
+gh release download cli-v2.0.0-alpha.1 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
+shasum -a 256 --ignore-missing -c SHA256SUMS
+tar -xzf fdl-aarch64-apple-darwin.tar.gz
+./fdl --version
+```
+
+To make a release, set the version in `Cargo.toml`, merge the change, then push the tag `cli-v<version>`.
 
 ## Commands
 

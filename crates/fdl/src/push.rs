@@ -432,8 +432,9 @@ async fn write_table(
         let mut writer = PuffinWriter::new(
             &output,
             HashMap::from([(
+                // Without the version: pushing a commit again has to write the same bytes.
                 CREATED_BY_PROPERTY.to_string(),
-                format!("fdl {}", env!("CARGO_PKG_VERSION")),
+                "fdl".to_string(),
             )]),
             false,
         )

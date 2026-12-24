@@ -1573,7 +1573,8 @@ fn deleted_rows_are_restored_without_local_files() {
     fdl(&clone, &["push"]);
     fdl(&clone, &["publish"]);
     let metadata = site.join(format!("catalog/{}/main.a", back.trim()));
-    assert!(metadata.join("data/deletes.puffin").exists());
+    let puffin = fs::read(metadata.join("data/deletes.puffin")).unwrap();
+    assert!(String::from_utf8_lossy(&puffin).contains(r#""created-by":"fdl""#));
 }
 
 #[test]

@@ -1,0 +1,61 @@
+name: CLI release
+
+# Pushing the tag cli-v<version>, with the version in crates/fdl/Cargo.toml, builds the
+# command line tool and attaches it to a GitHub release. The tag comes first because
+# GITHUB_TOKEN cannot create a release at a commit whose workflows differ from main.
+on:
+  push:
+    tags: ["cli-v*"]
+  pull_request:
+    paths:
+      - ".github/workflows/cli-release.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            # The oldest runner: the binary needs its glibc or a newer one.
+            os: ubuntu-22.04
+          - target: aarch64-apple-darwin
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check that the tag names the version
+        if: github.event_name == 'push'
+        run: grep -qxF "version = \"${GITHUB_REF_NAME#cli-v}\"" crates/fdl/Cargo.toml
+      - run: rustup show
+      - run: cargo build --release --locked --bin fdl
+      - run: target/release/fdl --version
+      - run: tar -czf "fdl-${{ matrix.target }}.tar.gz" -C target/release fdl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fdl-${{ matrix.target }}
+          path: fdl-${{ matrix.target }}.tar.gz
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: sha256sum fdl-*.tar.gz | tee SHA256SUMS
+      - run: >-
+          gh release create "$GITHUB_REF_NAME" fdl-*.tar.gz SHA256SUMS
+          --verify-tag --prerelease --title "FDL ${GITHUB_REF_NAME#cli-v}" --notes ""
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
