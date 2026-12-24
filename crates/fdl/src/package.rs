@@ -165,7 +165,7 @@ pub const CIRCUMSTANCES: [&str; 7] = [
 #[derive(Clone, Copy, PartialEq)]
 pub enum Part {
     Data,
-    Descriptions,
+    Meta,
 }
 
 /// The commit ID and manifest of a version.
@@ -183,7 +183,7 @@ pub fn commit(
 ) -> Result<Option<String>> {
     let (part, latest) = base.unzip();
     let published = latest.as_ref().map(|(_, manifest)| manifest);
-    let tables = published.filter(|_| part == Some(Part::Descriptions));
+    let tables = published.filter(|_| part == Some(Part::Meta));
     let mut manifest = crate::descriptions::read(project, tables)?.manifest()?;
     if !manifest.contains_key("fdl:id") {
         bail!(
@@ -261,7 +261,7 @@ pub fn commit(
     let authorship = authorship()?;
     // The catalog may hold other rows than the published files.
     let ducklake = match part {
-        Some(Part::Descriptions) => None,
+        Some(Part::Meta) => None,
         _ => crate::ducklake::catalog(project)?,
     };
     let resources = manifest["resources"].as_array_mut().unwrap();

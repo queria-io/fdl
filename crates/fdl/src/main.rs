@@ -53,12 +53,12 @@ enum Command {
         /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
         #[arg(short, long)]
         message: Vec<String>,
-        /// Commit the data and keep the descriptions of the latest version.
-        #[arg(long, conflicts_with = "descriptions_only")]
+        /// Commit the data and keep the metadata of the latest version.
+        #[arg(long, conflicts_with = "meta_only")]
         data_only: bool,
-        /// Commit the descriptions and keep the data of the latest version.
+        /// Commit the metadata and keep the data of the latest version.
         #[arg(long)]
-        descriptions_only: bool,
+        meta_only: bool,
         /// Host of the latest version, with one of the two options above.
         #[arg(long)]
         to: Option<String>,
@@ -160,19 +160,17 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Commit {
             message,
             data_only,
-            descriptions_only,
+            meta_only,
             to,
         } => {
             let project = Project::open(&cli.dir)?;
-            let part = match (data_only, descriptions_only) {
+            let part = match (data_only, meta_only) {
                 (false, false) => None,
                 (true, _) => Some(package::Part::Data),
-                (_, true) => Some(package::Part::Descriptions),
+                (_, true) => Some(package::Part::Meta),
             };
             if part.is_none() && to.is_some() {
-                anyhow::bail!(
-                    "--to needs --data-only or --descriptions-only: other commits read no host"
-                );
+                anyhow::bail!("--to needs --data-only or --meta-only: other commits read no host");
             }
             let base = match part {
                 Some(part) => {

@@ -1312,7 +1312,7 @@ fn data_and_descriptions_are_committed_apart() {
         );
         fs::write(editor.join("docs/v.fdl.yml"), text).unwrap();
     };
-    let descriptions = ["commit", "--descriptions-only"];
+    let descriptions = ["commit", "--meta-only"];
     describe("c", "");
     assert!(refused(&editor, &descriptions).contains("unknown column main.v.c"));
     describe("b", "");
@@ -1389,7 +1389,7 @@ fn data_and_descriptions_are_committed_apart() {
     assert_eq!(fdl(&editor, &descriptions).trim(), "nothing to commit");
 
     assert!(refused(&root, &["commit", "--to", "h"]).contains("--data-only"));
-    refused(&root, &["commit", "--data-only", "--descriptions-only"]);
+    refused(&root, &["commit", "--data-only", "--meta-only"]);
     set(&root, &|doc| {
         doc["fdl:id"] = json!("019b76da-a800-7000-8000-000000000001");
     });
