@@ -4,7 +4,7 @@ use crate::diff::{Change, Level, compare, level};
 use crate::expire::{EXPIRED, EXPIRING};
 use crate::package::{self, BASE, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
-use crate::releases::{self, Recorded};
+use crate::releases;
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
 use crate::withdraw::WITHDRAWN;
@@ -48,7 +48,7 @@ pub async fn publish(
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
     crate::withdraw::check(&host.store, &manifest).await?;
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
-    releases::record(host).await?;
+    releases::append(host).await?;
     sync_latest(host).await?;
     Ok(version)
 }
@@ -223,8 +223,7 @@ async fn publish_once(
     at_least: Option<Level>,
 ) -> Result<Option<Version>> {
     let store = &host.store;
-    let recorded = Recorded::read(store).await?;
-    let current = store.read(SOURCE).await?;
+    let current = releases::current(store).await?;
     let mut list: Value = match &current {
         Some(object) => parse_list(&object.bytes)?,
         None => json!({
@@ -235,7 +234,6 @@ async fn publish_once(
     };
     let path = manifest_name(id);
     let versions = Listed::read(&list)?;
-    recorded.check(&versions)?;
     // Files can only be deleted after the list changed, so what is there now
     // stays if this list is replaced.
     crate::expire::check(&versions, manifest.get("fdl:commit"))?;
@@ -253,7 +251,7 @@ async fn publish_once(
         return Ok(Some(published.number.clone()));
     }
     let version = if versions.is_empty() {
-        Version::new(1, 0, 0)
+        FIRST
     } else {
         let latest = Listed::latest(&versions)?;
         // One part of the commit is that of its base. Publishing it would undo
@@ -293,6 +291,18 @@ async fn publish_once(
     entries.push(entry);
     let written = write_list(store, current, &list).await?;
     Ok(written.then_some(version))
+}
+
+const FIRST: Version = Version::new(1, 0, 0);
+
+/// The numbers that the next version can get.
+pub fn next(versions: &[Listed]) -> Result<Vec<Version>> {
+    if versions.is_empty() {
+        return Ok(vec![FIRST]);
+    }
+    let latest = &Listed::latest(versions)?.number;
+    let levels = [Level::Patch, Level::Minor, Level::Major];
+    Ok(levels.map(|level| bump(latest, level)).into())
 }
 
 fn bump(v: &Version, level: Level) -> Version {

@@ -4,7 +4,7 @@
 //! names the files to delete: an interrupted run can be repeated.
 
 use crate::fetch::KEPT;
-use crate::package::{self, SOURCE};
+use crate::package;
 use crate::profile::PROFILE;
 use crate::publish::{Listed, read_list, retry_conflicts, write_list};
 use crate::push::{Host, catalog_dir, files, manifest_name, with_deletes};
@@ -245,13 +245,11 @@ async fn replace_manifest(
 /// Refuse to bring back what was withdrawn from a host. While a withdrawal is
 /// unfinished, nothing says which files it deletes, so everything is refused.
 pub async fn check(store: &Store, manifest: &Map<String, Value>) -> Result<()> {
-    let recorded = Recorded::read(store).await?;
-    let Some(list) = store.read(SOURCE).await? else {
-        return recorded.check(&[]);
+    let Some(list) = releases::current(store).await? else {
+        return Ok(());
     };
     let list = crate::publish::parse_list(&list.bytes)?;
     let versions = Listed::read(&list)?;
-    recorded.check(&versions)?;
     crate::expire::check(&versions, manifest.get("fdl:commit"))?;
     let wanted = paths(manifest)?;
     for version in versions {

@@ -93,7 +93,7 @@ fdl push --to remote
 fdl publish --to remote
 ```
 
-Both commands accept a commit ID after the host selection. The store needs read, list and write access, and delete access for `fdl withdraw` and `fdl expire`, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+Both commands accept a commit ID after the host selection. The store needs read and write access, and also list and delete access for `fdl withdraw` and `fdl expire`, and list access for `fdl repair`, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
 
 ### Integrity and concurrent publishing
 
@@ -117,7 +117,7 @@ fdl repair
 
 It keeps the other properties of the list if the file is still JSON. It deletes nothing. If versions had expired, it prints the `fdl expire --resume` command that deletes what may be left of their data, and nothing can be published before that.
 
-`fdl push`, `fdl publish`, `fdl expire` and `fdl withdraw` stop if the list lacks something that is recorded, so that no number is given twice and no file of a lost version is deleted. A host with versions older than these records gets them with the next `fdl publish` or `fdl repair`.
+`fdl expire` and `fdl withdraw` stop if the list lacks anything that is recorded, so that no file of a lost version is deleted. `fdl push` and `fdl publish` stop if the list lacks its newest versions, so that no number is given twice. They look only for the numbers that can come next, and need no permission to list files. A host with versions older than these records gets them with the next `fdl publish` or `fdl repair`.
 
 ### Version numbers
 

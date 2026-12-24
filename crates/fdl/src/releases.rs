@@ -6,9 +6,11 @@
 
 use crate::expire::{EXPIRED, EXPIRING};
 use crate::package::SOURCE;
-use crate::publish::{Listed, read_list, retry_conflicts, sync_latest, write_list};
+use crate::publish::{
+    Listed, next, parse_list, read_list, retry_conflicts, sync_latest, write_list,
+};
 use crate::push::Host;
-use crate::store::Store;
+use crate::store::{Object, Store};
 use crate::withdraw::{WITHDRAWN, manifest};
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
@@ -62,18 +64,73 @@ fn key(number: &Version, mark: Option<&str>) -> String {
     format!("{DIR}{number}{}.json", suffix.map_or("", |(_, s)| s))
 }
 
+/// The version list, unless it lost its newest versions: a number that comes
+/// next has a record then. Unlike the check above, this does not list files,
+/// which those who only publish may not be allowed to.
+pub async fn current(store: &Store) -> Result<Option<Object>> {
+    retry_conflicts(|| async move {
+        let current = store.read(SOURCE).await?;
+        let versions = match &current {
+            Some(list) => Listed::read(&parse_list(&list.bytes)?)?,
+            None => Vec::new(),
+        };
+        for number in next(&versions)? {
+            if store.read(&key(&number, None)).await?.is_none() {
+                continue;
+            }
+            // Another run may have published it in the meantime.
+            let bytes = |list: &Option<Object>| list.as_ref().map(|list| list.bytes.clone());
+            if bytes(&store.read(SOURCE).await?) != bytes(&current) {
+                return Ok(None);
+            }
+            bail!(
+                "the version list lost version {number}, which `releases/` records: run `fdl repair` first"
+            );
+        }
+        Ok(Some(current))
+    })
+    .await
+}
+
+/// Record the newest versions of the list, back to one that has a record.
+/// Does not list files either.
+pub async fn append(host: &Host) -> Result<()> {
+    let store = &host.store;
+    let (_, list) = read_list(host).await?;
+    let write = async {
+        let mut entries = Vec::new();
+        for version in Listed::read(&list)?.iter().rev() {
+            if store.read(&key(&version.number, None)).await?.is_some() {
+                break;
+            }
+            entries.push(&list["resources"][version.position]);
+        }
+        // The oldest first, so that an interrupted run leaves no gap.
+        entries.reverse();
+        write(
+            store,
+            &json!({ "resources": entries }),
+            &Recorded(Vec::new()),
+        )
+        .await
+    };
+    write
+        .await
+        .context("version published but not recorded; run the command again")
+}
+
 /// Record what the version list says and no record does yet, which includes
 /// what an interrupted run left out.
 pub async fn record(host: &Host) -> Result<()> {
     let (_, list) = read_list(host).await?;
-    write(&host.store, &list)
+    let recorded = Recorded::read(&host.store).await?;
+    write(&host.store, &list, &recorded)
         .await
         .context("version list updated but not recorded; run the command again")
 }
 
 /// Entries that are not those of a version are left out.
-async fn write(store: &Store, list: &Value) -> Result<()> {
-    let recorded = Recorded::read(store).await?.0;
+async fn write(store: &Store, list: &Value, recorded: &Recorded) -> Result<()> {
     for entry in list["resources"].as_array().into_iter().flatten() {
         let Ok(versions) = Listed::read(&json!({ "resources": [entry] })) else {
             continue;
@@ -92,7 +149,7 @@ async fn write(store: &Store, list: &Value) -> Result<()> {
         records.insert(0, (None, entry));
         for version in versions {
             for (mark, record) in &records {
-                if !recorded.contains(&(version.number.clone(), *mark)) {
+                if !recorded.0.contains(&(version.number.clone(), *mark)) {
                     // False means that another run recorded the same.
                     let record = serde_json::to_vec(record)?;
                     store.create(&key(&version.number, *mark), record).await?;
@@ -115,7 +172,7 @@ pub async fn repair(host: &Host) -> Result<(Vec<Listed>, bool)> {
             .and_then(|old| serde_json::from_slice::<Value>(&old.bytes).ok())
             .filter(Value::is_object);
         if let Some(old) = &old {
-            write(store, old).await?;
+            write(store, old, &Recorded::read(store).await?).await?;
         }
         let list = rebuild(host, old.as_ref()).await?;
         if old.as_ref() == Some(&list) {

@@ -436,8 +436,10 @@ fn the_version_list_is_made_again_from_the_records() {
     fdl(&root, &["expire", "1.0.0", "--yes", "--resume"]);
     assert_eq!(list(), whole);
 
-    // The next publication adds a record that an interrupted one left out.
-    fs::remove_file(site.join("releases/1.0.3.json")).unwrap();
+    // The next publication adds the records that interrupted ones left out.
+    for number in ["1.0.2", "1.0.3"] {
+        fs::remove_file(site.join(format!("releases/{number}.json"))).unwrap();
+    }
     fdl(&root, &["publish"]);
     assert_eq!(names(), recorded);
 
