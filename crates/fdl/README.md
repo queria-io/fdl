@@ -98,7 +98,7 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 `fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and not in the dataset directory gets none, with a warning.
 
-Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
+Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
 Published versions stay in the root `datapackage.json`, so every number in it is reserved. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
@@ -153,7 +153,7 @@ fdl expire 1.2.0 1.2.1 --yes
 
 The first command only prints what would be deleted. Deletion cannot be undone.
 
-- The data files, delete files, profiles, DuckLake catalog and Iceberg metadata of the versions are deleted, except files that a remaining version or a pushed commit without a version reads. The latest version cannot expire
+- The data files, delete files, profiles, documents, DuckLake catalog and Iceberg metadata of the versions are deleted, except files that a remaining version or a pushed commit without a version reads. The latest version cannot expire
 - The versions stay in the list with the time in `fdl:expired`, and their manifests stay too, so `fdl diff` still works. `fdl restore`, `fdl fetch` and `fdl push` refuse them
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops half way, make sure that it no longer runs and add `--resume`: it finishes the versions marked `fdl:expiring`
 - The command refuses a host that also has versions of the Python CLI (`versions/`), since they may read the same files
@@ -171,7 +171,7 @@ fdl withdraw 1.2.0 1.3.0 -m "Personal data published by mistake" --yes
 
 The first command only prints what would be deleted. Files that a remaining version reads are kept and listed with that version: if they hold the data, withdraw that version too. Deletion cannot be undone.
 
-- The data files, delete files, profiles and Iceberg metadata of the versions are deleted. Commits that were pushed but have no version go too if they read a deleted file, with the files that only they read
+- The data files, delete files, profiles, documents, DuckLake catalog and Iceberg metadata of the versions are deleted. Commits that were pushed but have no version go too if they read a deleted file, with the files that only they read
 - The versions stay in the list with the reason in `fdl:withdrawn`, and their numbers are not used again. Their messages and authors also stay, as does the reason, so leave the data out of them
 - `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths. Mirrors can use the record to delete their copies
 - If the command stops half way, run it again. Until it has finished, `fdl push` and `fdl publish` refuse to write to the host
@@ -315,12 +315,44 @@ The commit manifest holds the descriptions with their translations: those of the
 ```sql
 SELECT r.name, r.title FROM (
   SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/commits/<commit>.json')
-);
+) WHERE r."fdl:files" IS NOT NULL;
 ```
 
 Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
 
-FDL skips the legacy `_tabledoc` schema in DuckLake catalogs. It checks guides and documents locally. Their contents are not distributed yet.
+FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
+
+### Documents
+
+FDL distributes these files with the data:
+
+- `README.md` in the dataset directory, the guide to the dataset
+- the Markdown body of a `*.fdl.md` file, the guide to its schema or table
+- the files listed in `documents` of the dataset, a schema or a table. A file named `README.md` is its guide
+- the `image` of the dataset
+- the files in the dataset directory that these Markdown files link to, and so on
+
+Links to hidden files or to files outside the dataset directory are errors. A linked file that Git ignores is left out with a warning unless `documents` lists it, together with the files that only it links to. If Git cannot tell, nothing is committed. `fdl check` prints every document that the next commit would distribute: look through the list before you publish.
+
+Each document is a resource of the commit manifest. `name` is its path in the dataset directory, so a link in a Markdown document resolves against the `name` of that document and leads to the resource with the resulting name. `path` is where the content is on the host:
+
+```json
+{
+  "name": "docs/sales.fdl.md",
+  "path": "assets/<SHA-256 of the content>",
+  "bytes": 34,
+  "hash": "sha256:<SHA-256 of the content>",
+  "mediatype": "text/markdown",
+  "fdl:about": ["main.sales"],
+  "fdl:role": "guide"
+}
+```
+
+`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. A file that is only linked has no `fdl:about`. `fdl:role` is `guide` or `image`, and other documents have none. `fdl:links` lists the names of the documents that a Markdown document links to. Resources with a `path` are documents. Tables have `fdl:files` instead.
+
+FDL does not render documents. Readers choose how to show them, and a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
+
+A changed document makes a minor version. Documents belong to the descriptions, so `--meta-only` commits them and `--data-only` keeps those of the latest version. Versions share the files whose content is the same.
 
 ## DuckLake catalogs
 

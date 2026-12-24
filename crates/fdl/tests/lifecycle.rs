@@ -1738,7 +1738,9 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     let checkout = |name: &str| {
         let to = tmp.path().join(name);
         fs::create_dir(&to).unwrap();
-        fs::copy(root.join("datapackage.json"), to.join("datapackage.json")).unwrap();
+        for file in ["datapackage.json", "README.md"] {
+            fs::copy(root.join(file), to.join(file)).unwrap();
+        }
         to
     };
     let first = checkout("first");
@@ -2155,4 +2157,120 @@ fn a_withdrawn_version_loses_its_data() {
     // The first one added the table `extra`.
     assert_eq!(list["resources"][2]["fdl:version"], "1.2.0");
     assert_eq!(list["resources"][3]["fdl:version"], "1.2.1");
+}
+
+#[test]
+fn documents_are_distributed_and_versioned() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    doc["image"] = json!("cover.png");
+    fs::write(&source, doc.to_string()).unwrap();
+    let write = |name: &str, text: &str| {
+        let file = root.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    let table = doc["resources"][0]["name"].as_str().unwrap().to_owned();
+    write("cover.png", "cover");
+    write("README.md", "![plan](img/plan.svg)\n");
+    write("img/plan.svg", "<svg/>");
+    let guide =
+        format!("---\ntable: main.{table}\ndocuments: [a.pdf, a/b.txt]\n---\n# How to read it\n");
+    write("docs/t.fdl.md", &guide);
+    write("a.pdf", "%PDF");
+    write("a/b.txt", "b");
+    let release = |args: &[&str]| {
+        let id = fdl(&root, args).trim().to_owned();
+        fdl(&root, &["push"]);
+        let version = fdl(&root, &["publish"]);
+        let version = version.trim().rsplit(' ').next().unwrap().to_owned();
+        (version, read_json(&site.join(format!("commits/{id}.json"))))
+    };
+    let text = |manifest: &Value, name: &str| {
+        let path = resource(manifest, name)["path"].as_str().unwrap();
+        fs::read_to_string(site.join(path)).unwrap()
+    };
+
+    let (_, first) = release(&["commit"]);
+    let subject = json!([format!("main.{table}")]);
+    for (name, about, role, mediatype) in [
+        ("README.md", json!([""]), json!("guide"), "text/markdown"),
+        ("cover.png", json!([""]), json!("image"), "image/png"),
+        ("img/plan.svg", Value::Null, Value::Null, "image/svg+xml"),
+        (
+            "docs/t.fdl.md",
+            subject.clone(),
+            json!("guide"),
+            "text/markdown",
+        ),
+        ("a.pdf", subject, Value::Null, "application/pdf"),
+    ] {
+        let document = resource(&first, name);
+        assert_eq!(document["fdl:about"], about, "{name}");
+        assert_eq!(document["fdl:role"], role, "{name}");
+        assert_eq!(document["mediatype"], mediatype, "{name}");
+    }
+    // Without the front matter.
+    assert_eq!(text(&first, "docs/t.fdl.md"), "# How to read it\n");
+    assert!(first.get("image").is_none());
+
+    // Nothing changed, then one document did.
+    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+    write("README.md", "New\n");
+    let (version, second) = release(&["commit", "--meta-only"]);
+    assert_eq!(version, "1.1.0");
+    assert_eq!(text(&second, "README.md"), "New\n");
+    assert_eq!(
+        resource(&first, "a.pdf")["path"],
+        resource(&second, "a.pdf")["path"]
+    );
+    let changes = fdl(&root, &["diff", "1.0.0", "1.1.0"]);
+    assert!(changes.contains("document README.md: changed"), "{changes}");
+    assert!(
+        changes.contains("document img/plan.svg: removed"),
+        "{changes}"
+    );
+    assert!(!changes.contains("a.pdf"), "{changes}");
+
+    // Neither part changed, whatever the order of the files.
+    assert_eq!(
+        fdl(&root, &["commit", "--data-only"]).trim(),
+        "nothing to commit"
+    );
+    // A commit of the data keeps the published documents.
+    write("README.md", "Draft\n");
+    let csv = tmp.path().join("more.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    let (_, third) = release(&["commit", "--data-only"]);
+    assert_eq!(text(&third, "README.md"), "New\n");
+    // The data of an earlier version keeps them too, and a full restore does not.
+    let restore = |more: &[&str]| {
+        let args = ["restore", "1.0.0", "-m", "back"];
+        release(&[&args[..], more].concat()).1
+    };
+    assert_eq!(text(&restore(&["--data-only"]), "README.md"), "New\n");
+    assert!(text(&restore(&[]), "README.md").contains("plan"));
+
+    // The host has to hold them, and a push brings them back.
+    let asset = site.join(resource(&first, "a.pdf")["path"].as_str().unwrap());
+    fs::remove_file(&asset).unwrap();
+    assert!(!run(&root, &["publish"]).status.success());
+    fdl(&root, &["push"]);
+    assert!(asset.exists());
+
+    // Those that only a withdrawn version had go with it.
+    let only = site.join(resource(&second, "README.md")["path"].as_str().unwrap());
+    fdl(
+        &root,
+        &[
+            "withdraw", "1.1.0", "1.2.0", "2.0.0", "--yes", "-m", "wrong",
+        ],
+    );
+    assert!(!only.exists());
+    assert!(asset.exists());
 }

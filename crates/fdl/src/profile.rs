@@ -40,7 +40,7 @@ pub fn local(project: &Project, path: &str) -> PathBuf {
     project.root.join(STATE_DIR).join(path)
 }
 
-/// Add `fdl:profile` to the resources that are not hidden. A table whose files
+/// Add `fdl:profile` to the tables that are not hidden. A table whose files
 /// and columns equal the parent's keeps the parent's profile unread. A table
 /// that cannot be read is committed without a profile.
 pub fn attach(
@@ -56,7 +56,7 @@ pub fn attach(
     let mut source = None;
     for resource in resources.iter_mut() {
         let name = resource["name"].as_str().unwrap_or_default().to_owned();
-        if resource.get("hidden").is_some() {
+        if resource.get("hidden").is_some() || resource.get("fdl:files").is_none() {
             continue;
         }
         let kept = previous

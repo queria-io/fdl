@@ -110,6 +110,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
 
     let tables: Vec<_> = resources
         .iter()
+        .filter(|r| r.get("fdl:files").is_some())
         .map(|r| (r["name"].as_str().unwrap(), r.get("hidden")))
         .collect();
     assert_eq!(
@@ -119,6 +120,19 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
             ("plain", Some(&json!(true))),
             ("guided", None),
             ("shown", None)
+        ]
+    );
+    let documents: Vec<_> = resources
+        .iter()
+        .filter(|r| r.get("path").is_some())
+        .map(|r| (r["name"].as_str().unwrap(), &r["fdl:about"]))
+        .collect();
+    assert_eq!(
+        documents,
+        [
+            ("README.md", &json!([""])),
+            ("docs/guide.fdl.md", &json!(["main.sales"])),
+            ("guided.fdl.md", &json!(["main.guided"]))
         ]
     );
     assert_eq!(

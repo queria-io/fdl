@@ -5,6 +5,7 @@ mod rules;
 
 use crate::package::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
+pub use documents::Document;
 use documents::Documents;
 use serde_json::{Map, Value, json};
 use std::{
@@ -47,6 +48,7 @@ pub struct Checked {
     schemas: Records,
     tables: Records,
     guides: BTreeSet<String>,
+    pub documents: Vec<Document>,
 }
 
 pub(crate) fn qualified(name: &str) -> String {
@@ -105,7 +107,10 @@ impl Checked {
         let mut dataset = self.dataset;
         let tables = self.tables;
         let root = dataset.as_object_mut().unwrap();
-        root.remove("fdl:undescribed");
+        // Documents are resources of the manifest, which say what they are about.
+        for key in ["fdl:undescribed", "image", "documents"] {
+            root.remove(key);
+        }
         let schemas: Vec<_> = self.schemas.into_iter().map(described_schema).collect();
         if !schemas.is_empty() {
             root.insert(SCHEMAS.into(), json!(schemas));
@@ -117,6 +122,7 @@ impl Checked {
             let name = qualified(r["name"].as_str().unwrap());
             let mut description = tables[&name].as_object().unwrap().clone();
             description.remove("table");
+            description.remove("documents");
             r.as_object_mut().unwrap().remove("columns");
             if let Some(columns) = description.remove("columns") {
                 let fields = r["schema"]["fields"]
@@ -150,6 +156,7 @@ pub const SCHEMAS: &str = "fdl:schemas";
 fn described_schema((name, mut record): (String, Value)) -> Value {
     let record = record.as_object_mut().unwrap();
     record.remove("schema");
+    record.remove("documents");
     let mut schema = json!({ "name": name });
     schema.as_object_mut().unwrap().append(record);
     schema
@@ -692,7 +699,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         .filter(|key| documents.has_guide(key))
         .cloned()
         .collect();
-    documents.check(
+    let documents = documents.check(
         &root,
         schemas.keys().chain(tables.keys()).cloned(),
         &mut report,
@@ -727,6 +734,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         schemas,
         tables,
         guides,
+        documents,
     })
 }
 

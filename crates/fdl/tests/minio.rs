@@ -146,6 +146,7 @@ fn minio_push_publish_and_read() -> Result<()> {
     let mut doc: Value = serde_json::from_slice(&fs::read(&source)?)?;
     doc["fdl:publish"] = json!({"test":{"url":url,"store":"s3://fdl-test/datasets/test/"}});
     fs::write(&source, serde_json::to_vec(&doc)?)?;
+    fs::write(root.join("README.md"), "# Read me\n")?;
     // Later pushes must verify this shared multipart object.
     let db = duckdb::Connection::open_in_memory()?;
     let large = tmp.path().join("samples.parquet");
@@ -180,6 +181,11 @@ fn minio_push_publish_and_read() -> Result<()> {
             .unwrap()
             > 16 * 1024 * 1024
     );
+    let mut documents = frozen["resources"].as_array().unwrap().iter();
+    let readme = documents.find(|r| r["name"] == "README.md");
+    let readme = format!("{url}{}", readme.unwrap()["path"].as_str().unwrap());
+    let headers = output(curl(&readme).args(["-fI"]))?.to_ascii_lowercase();
+    assert!(headers.contains("content-type: text/markdown"), "{headers}");
     for ext in ["httpfs", "iceberg"] {
         if db.execute_batch(&format!("LOAD {ext}")).is_err() {
             db.execute_batch(&format!("INSTALL {ext}; LOAD {ext}"))?;

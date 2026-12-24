@@ -120,7 +120,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .and_then(Value::as_str)
         .context("missing fdl:id")
         .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
-    let resources = package::resources(&manifest)?;
+    let resources = package::tables(&manifest)?;
     crate::withdraw::check(&host.store, &manifest).await?;
     // Reading every file of a large dataset on each push would take long, so
     // the contents of files that an earlier push checked are not read again.
@@ -139,6 +139,11 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             let path = profile["path"].as_str().unwrap_or_default();
             place(host, profile, &profile::local(project, path), &checked).await?;
         }
+    }
+    for document in package::documents(&manifest)? {
+        let path = document["path"].as_str().unwrap_or_default();
+        let local = crate::documents::local(project, path);
+        place(host, &document, &local, &checked).await?;
     }
     if let Some(kept) = manifest.get(KEPT).and_then(Value::as_object) {
         let path = kept["path"].as_str().unwrap_or_default();
@@ -207,7 +212,7 @@ async fn published_hashes(host: &Host) -> Result<HashMap<String, String>> {
 pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Result<Vec<String>> {
     // Path, and size if the manifest says.
     let mut needed = Vec::new();
-    for resource in package::resources(manifest)? {
+    for resource in package::tables(manifest)? {
         let profile = resource.get(profile::PROFILE).and_then(Value::as_object);
         for file in with_deletes(&files(&resource)?).chain(profile) {
             let path = file["path"].as_str().context("file entry without path")?;
@@ -221,12 +226,16 @@ pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Re
         );
         needed.extend(table_keys(&table, &resource)?);
     }
+    for document in package::documents(manifest)? {
+        let path = document["path"].as_str().context("document without path")?;
+        needed.push((path.to_owned(), document["bytes"].as_u64()));
+    }
     if let Some(kept) = manifest.get(KEPT) {
         let path = kept["path"].as_str().context("catalog without path")?;
         needed.push((path.to_owned(), kept["bytes"].as_u64()));
     }
     if matches!(host.store, Store::S3(_)) {
-        let keys = crate::rest::keys(id, &package::resources(manifest)?)?;
+        let keys = crate::rest::keys(id, &package::tables(manifest)?)?;
         needed.extend(keys.into_iter().map(|key| (key, None)));
     }
     absent(&host.store, needed).await
@@ -287,7 +296,8 @@ async fn place(
         if !valid {
             bail!("{path} in the dataset differs from the commit");
         }
-        if host.store.upload(path, local).await? {
+        let mediatype = file.get("mediatype").and_then(Value::as_str);
+        if host.store.upload(path, local, mediatype).await? {
             return Ok(());
         }
         // Another writer created the key after our initial existence check.
@@ -595,7 +605,7 @@ async fn write_table(
         let file = staging.path().join(rel);
         if file.try_exists()? {
             let key = format!("{table}/{rel}");
-            if !host.store.upload(&key, &file).await?
+            if !host.store.upload(&key, &file, None).await?
                 && host
                     .store
                     .matches(&key, None, file.metadata()?.len())
