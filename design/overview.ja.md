@@ -1,0 +1,139 @@
+# FDL v2 の設計
+
+[English](overview.md) · [設計判断の記録](decisions.ja.md)
+
+FDL v2 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
+
+## 目的と目標
+
+1. データセットを Apache Iceberg の表として配り、Iceberg を読める多くのツールから読めるようにする
+2. FDL 独自の形式（tables.json、version.json、metadata.db）をやめ、標準に置き換える。表は Iceberg v3、目録は Data Package 2.0 で、npm の package.json のように使う
+3. FDL をシンプルに保つ。データを作る処理、ブランチと merge、通知を持たない
+4. npm のようなパッケージのライフサイクルにする。commit・push・publish、semver の番号、使う側が固定・互換の範囲・最新から選べること。使う側は、使っている版をロックファイルに残せる
+5. 静的ファイルを置ける場所ならどこからでも、誰でも配れるようにする。最初の利用者は Queria のデータセット
+6. 標準の変更に備える。読み手は `fdl:catalog` をたどるので、たとえば Iceberg v4 の相対パスに合わせて、目録とデータを変えずに Iceberg のメタデータだけを作り直せる
+
+## 採用する標準とツール
+
+| 採用するもの | 使い道 |
+| --- | --- |
+| Apache Iceberg v3（Puffin の削除ベクトルを含む） | 読み手が SQL を実行する表 |
+| Data Package 2.0 | commit の目録（`datapackage.json`） |
+| Data Package の Data Catalog（`profile: data-package-catalog`） | バージョン一覧とレジストリの一覧 |
+| Parquet | データファイル |
+| Semantic Versioning | 版の番号と範囲の指定 |
+| SHA-256（`sha256:` を前に付ける） | ファイルと目録の `hash` |
+| UUIDv7 | commit ID |
+| HTTP の GET、Range、ETag | 置き場所からの読み取りと更新の検出 |
+| Rust、iceberg クレート、DuckDB 2.x | 実装（決定22） |
+| DuckDB と Icebird | 検証に使う読み手 |
+
+採らないもの: DCAT 3 と CKAN との互換、ResourceSync、配布形式としての DuckLake（入力として読むだけ。決定18）、当面の Iceberg REST Catalog。
+
+## 全体の流れ
+
+![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
+
+1. 更新: データを `fdl add` か外部の道具（dbt と DuckLake など）で作ります。FDL はデータを作る処理を持ちません（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
+2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18）
+3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
+4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
+
+公開前の確認は、push した commit を ID で読んで行います。承認の手続きは置き場所やレジストリの側の機能で、FDL は持ちません（決定18）。毎日の自動更新では、CI が commit・push・publish を続けて実行します。
+
+## 履歴
+
+履歴は、commit が親をたどる一本道です。古い版を直すために、古い commit を親にした commit を作れます。名前付きのブランチ、merge、clone、pull は持ちません（決定13）。commit はその時点の全体を表すので、新しい commit を公開せずに、古い commit だけを公開できます。
+
+commit は git と同じく、時刻・作者・メッセージを持ちます。ソースのリポジトリの HEAD も `fdl:gitHead` に残します（決定43）。
+
+## ソース
+
+データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の意味（`entity`・`dimension`・`granularity`）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
+
+置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に URL は残りません（決定17）。
+
+## commit の目録
+
+commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで、`$schema` には FDL のプロファイルを書きます（決定5、25）。
+
+- 表ごとに resource を1つ立てる
+- `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
+- 列 ID、削除ファイル、VIEW、親 commit は `fdl:` で始まる拡張の項目に入れる
+- URL を書かない
+
+説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+
+置き場所に既にあるファイルは、送らずに参照します。`fdl commit` は、そのファイルのサイズ、Parquet のフッター、ETag だけを Range で読みます。別の置き場所のファイルは参照できません（決定16）。DuckLake で作ったデータセットでは、FDL が DuckLake のカタログから今の状態のファイル一覧を読みます（決定18）。
+
+## 置き場所の配置
+
+```text
+datapackage.json                 バージョン一覧
+commits/<ID>.json                commit の目録（URL を含まない。どの置き場所でも同じバイト列）
+history/<時刻>.json              書き換える前のバージョン一覧の写し
+catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
+rest/v1/config, rest/<ID>/v1/…   静的な Iceberg REST Catalog（オブジェクトストレージだけ）
+tables/…                         commit 間で共有するデータファイルと削除ファイル
+profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
+assets/…                         共有する添付ファイル（1ファイルを1つの resource として載せる）
+```
+
+目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`commits/<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.uri` で最新の commit のカタログへクライアントを案内します（決定41、42）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
+
+Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧に各版の Iceberg メタデータの場所（`fdl:catalog`）を書くので、新しい URL に移るときは、別の場所にメタデータを書いてからバージョン一覧を書き換えます。コピーしたフォルダを別の場所で配る場合も、FDL が URL を書き換えます（決定2、21）。
+
+## バージョン
+
+ルートの datapackage.json がバージョン一覧です。Data Package の Data Catalog 形式（`profile: data-package-catalog`）で、1つの resource が公開した1つのバージョンです（決定19）。
+
+| 項目 | 内容 |
+| --- | --- |
+| `path` | commit の目録への相対パス |
+| `fdl:catalog` | その版の Iceberg メタデータのディレクトリ |
+| `hash` | commit の目録のバイト列の SHA-256 |
+| `fdl:version` | semver の番号 |
+| `fdl:tags` | バージョンに付けた名前（任意、決定55） |
+| `fdl:published` | publish した時刻 |
+| `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
+| `fdl:restored` | 内容を戻した元の commit（任意、決定52） |
+| `fdl:withdrawn` | ファイルを消したバージョンの印（任意） |
+
+番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15、54）。
+
+- 行だけが変わったら patch
+- 表や列を足したり説明を変えたりしたら minor
+- 表や列を消したり型を変えたりしたら major
+
+作る人は、上げ幅を大きくすることだけができます。使う側は、固定（`@1.4.27`）、互換の範囲（`@^1`）、最新（`@latest`）から選びます。
+
+## フェデレーション
+
+レジストリは、データセットをバージョン一覧の URL で載せ、データを複製しません。レジストリとカタログは同じもので、載るデータセットはすべて静的なデータベースとして読めるものに限ります（決定20）。
+
+- 更新の検出: 読む側がバージョン一覧を ETag 付きで読み、`hash` を比べる。FDL は通知の機能を持たない
+- ping（任意）: レジストリは `POST <レジストリ>/ping` でバージョン一覧の URL を受け付けてよい。登録済みの URL だけを受け付け、自分で読み直す。`fdl:publish` に `registries` を書くと、`fdl publish` が ping を送る。失敗しても publish は成功のまま
+- Harvesting: FDL 互換のレジストリ同士に限る
+- 識別子: `handle/dataset@version` はレジストリを経由し、`./`、`../`、`/`、URL のスキームで始まるものはパスとして読む
+
+## コマンド
+
+| コマンド | 役割 |
+| --- | --- |
+| `fdl init` | datapackage.json、README.md、.gitignore を作る |
+| `fdl add` | 単一のファイルを表として取り込む |
+| `fdl check` | commit せずに説明を読んで検査する |
+| `fdl preview` | commit 前の表と説明を表示する |
+| `fdl commit` | 内容を確定させ、commit の目録を書く |
+| `fdl diff` | 2つの commit の差を表示する |
+| `fdl push` | commit を置き場所に送る |
+| `fdl publish` | push 済みの commit に番号を付けて公開する |
+| `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
+| `fdl tag` | 公開したバージョンに名前を付ける |
+| `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
+
+名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
+
+## まだ決まっていないこと
+
+[設計判断の記録の未決事項](decisions.ja.md#未決事項)にあります。
