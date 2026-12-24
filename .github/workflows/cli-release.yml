@@ -20,7 +20,8 @@ jobs:
       matrix:
         include:
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            # The oldest runner: the binary needs its glibc or a newer one.
+            os: ubuntu-22.04
           - target: aarch64-apple-darwin
             os: macos-latest
     runs-on: ${{ matrix.os }}
