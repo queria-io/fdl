@@ -249,7 +249,7 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Manifest: dataset descriptions at the top level, table descriptions on each resource, column descriptions in `schema.fields`, normalized to language maps. The manifest is validated against the FDL profile (#25)
 - `_meta`: `fdl commit` writes Parquet with DuckDB and lists each table as an ordinary resource named `_meta.<table>`. Push and Iceberg generation treat them like any other table
 - Vocabulary: tabledoc v1 minus `title_reading`, `issued`, `distributions`, `sql` and `depends_on`, which no dataset uses (0 of 1,283 files)
-- Documents (guides and `documents`) are read and checked; how they are distributed is left to the open question about attachments as resources
+- Documents (guides and `documents`) are read and checked; they are distributed as decided in #59
 
 ### 36. Details of reading descriptions (2026-12-22)
 
@@ -488,10 +488,19 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - While files are being deleted, the list has `fdl:expiring` and other pushes and publications are refused. Otherwise a version could be published that uses files about to go
 - FDL has no rule for when versions expire. The caller decides how long to keep them
 
+### 59. FDL carries documents, and readers decide how to show them (2026-12-24)
+
+- READMEs, guides, images, PDFs and other documents are distributed in the same version as the data. FDL collects, checks and carries them. Showing and searching them, and telling them from posts by users, is up to the site
+- They are the dataset's `README.md` and `image`, the bodies of `.fdl.md` files, the files listed in `documents`, and what these Markdown files link to. A file that Git ignores is distributed only if `documents` lists it. `fdl check` prints every file that would be distributed
+- Each file is one resource of the manifest, stored at `assets/<SHA-256>`. Versions share files with the same content. A resource with a `path` is a document, and one with `fdl:files` is a table
+- `name` is the path in the dataset directory, so relative links in Markdown resolve against it without being rewritten
+- `fdl:about` says what a document is about: names of schemas and tables, with an empty string for the dataset. One document can be about several tables. A file that is only linked has no `fdl:about`. `fdl:role` marks guides (`guide`) and the cover (`image`)
+- Documents are part of the descriptions. A change is minor, `--meta-only` commits it, and `--data-only` keeps the documents of the latest version
+- Rejected: keeping documents outside FDL. The data of an old version would come with today's explanation
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
-- How attachments are described as resources
 - Partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`

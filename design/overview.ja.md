@@ -77,7 +77,7 @@ catalog/<ID>/…                   その置き場所の URL で書いた Iceber
 rest/v1/config, rest/<ID>/v1/…   静的な Iceberg REST Catalog（オブジェクトストレージだけ）
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
-assets/…                         共有する添付ファイル（1ファイルを1つの resource として載せる）
+assets/…                         共有する文書（1ファイルを1つの resource として載せる。決定59）
 ```
 
 目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`commits/<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.uri` で最新の commit のカタログへクライアントを案内します（決定41、42）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
