@@ -168,6 +168,7 @@ pub async fn fetch(project: &Project, host: &Host, version: &str) -> Result<Opti
     }
     let versions = version_list(host).await?;
     let version = Listed::find(&versions, version)?;
+    version.has_data()?;
     let manifest = version.manifest(host).await?;
     if manifest.get("fdl:id") != source.get("fdl:id") {
         bail!("version {} has another \"fdl:id\"", version.number);

@@ -1852,6 +1852,82 @@ fn deleted_rows_are_restored_without_local_files() {
 }
 
 #[test]
+fn an_expired_version_keeps_its_description_and_loses_its_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let csv = tmp.path().join("daily.csv");
+    let release = |value: &str| -> String {
+        fs::write(&csv, format!("day\n{value}\n")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        let id = fdl(&root, &["commit", "-m", value]).trim().to_owned();
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        id
+    };
+    let ids = ["one", "two", "three"].map(release);
+    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let file = |id: &str, table: &str| {
+        let manifest = manifest(id);
+        let file = &resource(&manifest, table)["fdl:files"][0]["path"];
+        site.join(file.as_str().unwrap())
+    };
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    // Pushed, and not published yet: it reads the file of 1.0.1 again.
+    fdl(&root, &["restore", "1.0.1", "-m", "Back"]);
+    fdl(&root, &["push"]);
+    let list = || read_json(&site.join("datapackage.json"));
+
+    assert!(refused(&["expire", "1.0.2", "--yes"]).contains("is the latest"));
+    assert!(refused(&["expire", "9.0.0", "--yes"]).contains("no version"));
+    let before = list();
+    let shown = fdl(&root, &["expire", "1.0.0", "1.0.1"]);
+    assert!(shown.contains("nothing is deleted yet"), "{shown}");
+    assert_eq!(list(), before);
+    // The files that the Python CLI may read are not known here.
+    fs::create_dir(site.join("versions")).unwrap();
+    fs::write(site.join("versions/x"), "").unwrap();
+    assert!(refused(&["expire", "1.0.0"]).contains("Python CLI"));
+    fs::remove_dir_all(site.join("versions")).unwrap();
+
+    fdl(&root, &["expire", "1.0.0", "1.0.1", "--yes"]);
+    assert!(!file(&ids[0], "daily").exists());
+    assert!(!site.join(format!("catalog/{}", ids[0])).exists());
+    // Read by the waiting commit, and by the latest version.
+    assert!(file(&ids[1], "daily").exists());
+    assert!(file(&ids[0], "t").exists());
+    let entry = &list()["resources"][0];
+    assert!(entry["fdl:expired"].is_string());
+    assert!(entry.get("fdl:expiring").is_none() && entry.get("fdl:catalog").is_none());
+    assert!(fdl(&root, &["expire", "1.0.0", "--yes"]).contains("nothing left to delete"));
+
+    // What changed can still be told. The data cannot come back.
+    assert!(fdl(&root, &["diff", "1.0.0", "1.0.2"]).contains("daily"));
+    assert!(refused(&["restore", "1.0.0", "-m", "x"]).contains("was deleted"));
+    assert!(refused(&["push", &ids[0]]).contains("was deleted"));
+    assert!(refused(&["publish", &ids[0]]).contains("was deleted"));
+
+    // An interrupted run keeps others from relying on files that go away.
+    let mut stopped = list();
+    stopped["resources"][0]["fdl:expiring"] = json!(true);
+    fs::write(site.join("datapackage.json"), stopped.to_string()).unwrap();
+    assert!(refused(&["push"]).contains("is being deleted"));
+    assert!(refused(&["publish"]).contains("is being deleted"));
+    fdl(&root, &["expire", "1.0.1", "--yes"]);
+    assert!(list()["resources"][0].get("fdl:expiring").is_none());
+    assert!(fdl(&root, &["publish"]).contains("1.0.3"));
+    assert_eq!(rows(&site, &ids[2], "main.daily"), 1);
+
+    // An expired version can still be withdrawn: its manifest holds bounds.
+    fdl(&root, &["withdraw", "1.0.0", "--yes", "-m", "Wrong"]);
+    assert!(manifest(&ids[0]).get("resources").is_none());
+}
+
+#[test]
 fn a_withdrawn_version_loses_its_data() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());

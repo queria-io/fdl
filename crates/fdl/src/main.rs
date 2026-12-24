@@ -3,6 +3,7 @@ mod authorship;
 mod descriptions;
 mod diff;
 mod ducklake;
+mod expire;
 mod fetch;
 mod geometry;
 mod package;
@@ -122,6 +123,16 @@ enum Command {
         name: String,
         /// Version number, tag, commit ID or `latest`.
         version: String,
+    },
+    /// Delete the data of old versions. Their descriptions stay.
+    Expire {
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(required = true)]
+        versions: Vec<semver::Version>,
+        /// Delete. Without it, the command only prints what it would delete.
+        #[arg(long)]
+        yes: bool,
     },
     /// Delete the data of versions that must not stay public.
     Withdraw {
@@ -253,6 +264,28 @@ async fn run(cli: Cli) -> Result<()> {
             let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
             let version = publish::tag(&host, &name, &version).await?;
             println!("tagged {version} as {name}");
+        }
+        Command::Expire { to, versions, yes } => {
+            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            let plan = expire::expire(&host, &versions, yes).await?;
+            for path in &plan.delete {
+                println!("delete {path}");
+            }
+            for (version, id) in &plan.versions {
+                println!("expire {version} (commit {id})");
+            }
+            if plan.versions.is_empty() {
+                println!("nothing left to delete");
+            } else {
+                println!(
+                    "{} files to delete, {} kept because other versions or commits read them",
+                    plan.delete.len(),
+                    plan.kept
+                );
+                if !yes {
+                    println!("nothing is deleted yet: add --yes to delete");
+                }
+            }
         }
         Command::Withdraw {
             to,

@@ -28,6 +28,7 @@ pub async fn restore(
     let versions = version_list(host).await?;
     let latest = Listed::latest(&versions)?;
     let version = Listed::find(&versions, name)?;
+    version.has_data()?;
     if version.commit == latest.commit {
         bail!("{} is already the latest version", version.number);
     }
