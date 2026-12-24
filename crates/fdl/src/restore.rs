@@ -288,6 +288,7 @@ mod tests {
                 let mut document = json!({"name": name, "path": "assets/x", LINKS: links});
                 if !about.is_empty() {
                     document[ABOUT] = json!(about);
+                    document[ROLE] = json!("guide");
                 }
                 document
             });
@@ -313,8 +314,9 @@ mod tests {
             &["main.a", "main.c"],
             &[
                 ("c.md", &["main.c"], &["c.png"]),
+                ("d.md", &["main.c"], &[]),
                 ("c.png", &[], &[]),
-                ("ac.md", &["main.a", "main.c"], &[]),
+                ("ac.md", &["main.a", "main.c"], &["d.md"]),
                 ("README.md", &[""], &["new.png"]),
                 ("new.png", &[], &[]),
             ],
@@ -323,7 +325,10 @@ mod tests {
         let merged: Vec<_> = package::documents(&merged)
             .unwrap()
             .iter()
-            .map(|d| json!([d["name"], d.get(ABOUT)]))
+            .map(|d| {
+                assert_eq!(d.contains_key(ABOUT), d.contains_key(ROLE));
+                json!([d["name"], d.get(ABOUT)])
+            })
             .collect();
         // The dropped a.md stays dropped, c.md is about a table that is gone, and
         // nothing that is kept links to draft.png.
@@ -336,6 +341,7 @@ mod tests {
                 ["b.png", null],
                 ["b2.md", null],
                 ["b3.png", null],
+                ["d.md", null],
                 ["new.png", null]
             ])
         );

@@ -252,6 +252,16 @@ impl Documents {
         for document in found.values_mut() {
             document.links.retain(|path| present.contains(path));
         }
+        // What only a file that is left out links to is left out too.
+        let listed = found.iter().filter(|(_, d)| !d.about.is_empty());
+        let mut pending: Vec<_> = listed.map(|(path, _)| path.clone()).collect();
+        let mut reached = BTreeSet::new();
+        while let Some(path) = pending.pop() {
+            if reached.insert(path.clone()) {
+                pending.extend(found[&path].links.iter().cloned());
+            }
+        }
+        found.retain(|path, _| reached.contains(path));
         found.into_values().collect()
     }
 }
@@ -259,29 +269,51 @@ impl Documents {
 /// Which of these files Git ignores. Fails if there is a repository that cannot
 /// be asked, since the files would be public.
 fn ignored<'a>(root: &Path, paths: impl Iterator<Item = &'a PathBuf>) -> Result<Vec<PathBuf>> {
-    if !root.ancestors().any(|dir| dir.join(".git").exists()) {
-        return Ok(Vec::new());
-    }
     // Git takes no path beyond a symbolic link, and a link to an ignored file
-    // is not ignored itself, so ask for the link and for what it leads to.
-    let mut asked: BTreeMap<PathBuf, BTreeSet<&PathBuf>> = BTreeMap::new();
+    // is not ignored itself, so ask for the link and for what it leads to. It
+    // takes no path in a submodule either, so ask each repository for what is
+    // in it, and the repository around it for its directory.
+    let mut asked: BTreeMap<PathBuf, BTreeMap<PathBuf, BTreeSet<&PathBuf>>> = BTreeMap::new();
     for path in paths {
         let file = root.join(path);
         let parent = file.parent().context("no directory")?.canonicalize()?;
         let name = file.file_name().context("no file name")?;
-        for real in [parent.join(name), file.canonicalize()?] {
-            let real = real.strip_prefix(root)?.to_owned();
-            asked.entry(real).or_default().insert(path);
+        for mut real in [parent.join(name), file.canonicalize()?] {
+            while let Some(repository) = { real.ancestors().skip(1) }
+                .find(|dir| {
+                    let git = dir.join(".git");
+                    git.is_file() || git.join("HEAD").exists()
+                })
+                .map(Path::to_owned)
+            {
+                let inside = real.strip_prefix(&repository)?.to_owned();
+                let asked = asked.entry(repository.clone()).or_default();
+                asked.entry(inside).or_default().insert(path);
+                real = repository;
+            }
         }
     }
+    let mut found = BTreeSet::new();
+    for (repository, asked) in asked {
+        for path in check_ignore(&repository, asked.keys())? {
+            found.extend(asked.get(&path).into_iter().flatten().copied().cloned());
+        }
+    }
+    Ok(found.into_iter().collect())
+}
+
+fn check_ignore<'a>(
+    repository: &Path,
+    paths: impl Iterator<Item = &'a PathBuf>,
+) -> Result<Vec<PathBuf>> {
     let mut input = tempfile::tempfile()?;
-    for path in asked.keys() {
+    for path in paths {
         input.write_all(path.to_str().context("path is not UTF-8")?.as_bytes())?;
         input.write_all(b"\0")?;
     }
     input.rewind()?;
     let out = Command::new("git")
-        .current_dir(root)
+        .current_dir(repository)
         .args(["check-ignore", "-z", "--stdin"])
         .stdin(input)
         .output()?;
@@ -289,10 +321,8 @@ fn ignored<'a>(root: &Path, paths: impl Iterator<Item = &'a PathBuf>) -> Result<
     if !matches!(out.status.code(), Some(0 | 1)) {
         bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    let names = std::str::from_utf8(&out.stdout)?.split('\0');
-    let found = names.filter_map(|name| asked.get(Path::new(name)));
-    let found: BTreeSet<_> = found.flatten().copied().cloned().collect();
-    Ok(found.into_iter().collect())
+    let names = std::str::from_utf8(&out.stdout)?.split_terminator('\0');
+    Ok(names.map(PathBuf::from).collect())
 }
 
 #[cfg(test)]
@@ -356,9 +386,17 @@ mod tests {
             assert!(out.unwrap().status.success());
         };
         git(&["init", "-q"]);
-        fs::create_dir(root.join("real")).unwrap();
+        for dir in ["real", "sub", "hidden"] {
+            fs::create_dir(root.join(dir)).unwrap();
+        }
         for (name, text) in [
-            (".gitignore", "secret.txt\nlisted.txt\n"),
+            (".gitignore", "secret.txt\nlisted.txt\nmemo.md\nhidden\n"),
+            ("memo.md", "[draft](draft.png)"),
+            ("draft.png", ""),
+            ("sub/s.txt", ""),
+            ("sub/secret.md", ""),
+            ("sub/.gitignore", "secret.md"),
+            ("hidden/h.txt", ""),
             ("secret.txt", ""),
             ("listed.txt", ""),
             ("real/x.txt", ""),
@@ -366,13 +404,26 @@ mod tests {
             ("z.txt", ""),
             (
                 "a.md",
-                "[1](secret.txt) [2](alias.txt) [3](link/x.txt) [4](link/secret.txt) [5](z.txt)",
+                "[1](secret.txt) [2](alias.txt) [3](link/x.txt) [4](link/secret.txt) [5](z.txt) [6](memo.md) [7](sub/s.txt) [8](sub/secret.md) [9](hidden/h.txt)",
             ),
         ] {
             fs::write(root.join(name), text).unwrap();
         }
         std::os::unix::fs::symlink("secret.txt", root.join("alias.txt")).unwrap();
         std::os::unix::fs::symlink("real", root.join("link")).unwrap();
+        // A submodule, and a repository that is not part of this one.
+        for dir in ["sub", "hidden"] {
+            let dir = root.join(dir);
+            let git = |args: &[&str]| {
+                let mut git = Command::new("git");
+                git.current_dir(&dir)
+                    .args(["-c", "user.name=t", "-c", "user.email=t@example.com"]);
+                assert!(git.args(args).output().unwrap().status.success());
+            };
+            git(&["init", "-q"]);
+            git(&["commit", "-q", "--allow-empty", "-m", "x"]);
+        }
+        git(&["add", "sub"]);
         let find = |report: &mut Report| {
             let mut docs = Documents::default();
             let record = json!({"documents":["a.md","listed.txt"]});
@@ -383,10 +434,13 @@ mod tests {
         let found = find(&mut report);
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         let names: Vec<_> = found.iter().map(|d| d.path.to_str().unwrap()).collect();
-        assert_eq!(names, ["a.md", "link/x.txt", "listed.txt", "z.txt"]);
-        let links = ["link/x.txt", "z.txt"].map(PathBuf::from);
+        assert_eq!(
+            names,
+            ["a.md", "link/x.txt", "listed.txt", "sub/s.txt", "z.txt"]
+        );
+        let links = ["link/x.txt", "sub/s.txt", "z.txt"].map(PathBuf::from);
         assert_eq!(found[0].links, BTreeSet::from(links));
-        assert_eq!(report.warnings.len(), 4);
+        assert_eq!(report.warnings.len(), 7);
         // A repository that cannot be asked stops the commit.
         fs::write(root.join(".git/config"), "[").unwrap();
         find(&mut report);
