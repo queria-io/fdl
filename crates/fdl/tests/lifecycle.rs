@@ -1738,7 +1738,9 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     let checkout = |name: &str| {
         let to = tmp.path().join(name);
         fs::create_dir(&to).unwrap();
-        fs::copy(root.join("datapackage.json"), to.join("datapackage.json")).unwrap();
+        for file in ["datapackage.json", "README.md"] {
+            fs::copy(root.join(file), to.join(file)).unwrap();
+        }
         to
     };
     let first = checkout("first");

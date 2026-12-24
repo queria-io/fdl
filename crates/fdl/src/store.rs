@@ -322,7 +322,8 @@ impl Store {
         }
     }
 
-    pub async fn upload(&self, key: &str, path: &Path) -> Result<bool> {
+    /// Create an object from a file. The media type is for readers over HTTP.
+    pub async fn upload(&self, key: &str, path: &Path, mediatype: Option<&str>) -> Result<bool> {
         check_key(key)?;
         if key.ends_with(".json") {
             return self.create(key, fs::read(path)?).await;
@@ -335,16 +336,19 @@ impl Store {
             Self::S3(op) => {
                 let mut file = fs::File::open(path)?;
                 let len = file.metadata()?.len();
+                let mediatype = mediatype.unwrap_or("application/octet-stream");
                 if len <= CHUNK as u64 {
                     return conditional(
                         op.write_with(key, fs::read(path)?)
+                            .content_type(mediatype)
                             .if_not_exists(true)
                             .await,
                         key,
                     );
                 }
                 let chunk = CHUNK.max(len.div_ceil(10_000) as usize);
-                let mut writer = op.writer_with(key).chunk(chunk).if_not_exists(true).await?;
+                let writer = op.writer_with(key).chunk(chunk).if_not_exists(true);
+                let mut writer = writer.content_type(mediatype).await?;
                 let result = async {
                     let mut remaining = len;
                     while remaining > 0 {

@@ -296,7 +296,8 @@ async fn place(
         if !valid {
             bail!("{path} in the dataset differs from the commit");
         }
-        if host.store.upload(path, local).await? {
+        let mediatype = file.get("mediatype").and_then(Value::as_str);
+        if host.store.upload(path, local, mediatype).await? {
             return Ok(());
         }
         // Another writer created the key after our initial existence check.
@@ -604,7 +605,7 @@ async fn write_table(
         let file = staging.path().join(rel);
         if file.try_exists()? {
             let key = format!("{table}/{rel}");
-            if !host.store.upload(&key, &file).await?
+            if !host.store.upload(&key, &file, None).await?
                 && host
                     .store
                     .matches(&key, None, file.metadata()?.len())
