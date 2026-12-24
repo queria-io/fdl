@@ -74,7 +74,7 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 datapackage.json                 バージョン一覧
 commits/<ID>.json                commit の目録（どの置き場所でも同じバイト列）
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
-history/<時刻>.json              書き換える前のバージョン一覧の写し
+releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
 rest/v1/config, rest/<ID>/v1/…   静的な Iceberg REST Catalog（オブジェクトストレージだけ）
 tables/…                         commit 間で共有するデータファイルと削除ファイル
@@ -134,6 +134,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
 | `fdl fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
+| `fdl repair` | 記録からバージョン一覧を作り直す |
 | `fdl expire` | 古いバージョンのデータを消す |
 | `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
 

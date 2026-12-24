@@ -74,7 +74,7 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 datapackage.json                 version list
 commits/<ID>.json                commit manifest (the same bytes on every host)
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
-history/<time>.json              copy of the version list before each rewrite
+releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
 rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
 tables/…                         data files and delete files shared across commits
@@ -134,6 +134,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
 | `fdl fetch` | Get the DuckLake catalog of a published version |
+| `fdl repair` | Make the version list again from the records |
 | `fdl expire` | Delete the data of old versions |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
