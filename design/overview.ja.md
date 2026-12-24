@@ -62,7 +62,7 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 - 表ごとに resource を1つ立てる
 - `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
 - 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
-- 置き場所の URL を書かない。URL を持つのは `fdl:upstreams` の上流だけ（決定60）
+- 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
 
 説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 

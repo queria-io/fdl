@@ -498,11 +498,11 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Documents are part of the descriptions. A change is minor, `--meta-only` commits it, and `--data-only` keeps the documents of the latest version
 - Rejected: keeping documents outside FDL. The data of an old version would come with today's explanation
 
-### 60. A commit records the versions of the datasets it was built from (2026-12-24)
+### 60. A commit records the versions of the datasets it was built from (2026-12-24, extends #17, #42 and #54)
 
-- Datasets built from others are named with their URLs in `fdl:upstreams` of the source datapackage.json. `fdl pin` looks up the latest version of each before the build and prints the URL of that version's Iceberg catalog
+- A dataset built from others lists these upstreams, each with its name and URL, in `fdl:upstreams` of its source datapackage.json. `fdl pin` looks up the latest version of each upstream before the build and prints the URL of that version's Iceberg catalog
 - The build reads the upstreams from those URLs. The recorded version is then the one that was read, even if a new version is published during the build
-- `fdl commit` writes the name, URL, dataset ID, version, commit ID and hash of each upstream to the manifest. The hash allows a later check that the upstream has not been replaced
+- `fdl commit` writes the name, URL, dataset ID, version, commit ID and hash of each upstream to the manifest. The hash allows a later check that the upstream has not been replaced. The manifest still does not contain the URL of its own host
 - Each table records the upstream tables it reads. They come from `source()` in the dbt manifest, followed through other models. FDL does not parse SQL
 - Upstreams belong to the data. A newer upstream version alone is nothing to commit, and it is recorded as a patch with the next change. Adding, removing or replacing an upstream, or reading other tables, is minor
 - Rejected: looking up versions in `fdl commit`. The latest version after the build can differ from the one that was read

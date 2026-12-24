@@ -53,7 +53,7 @@ The whole dataset is described in the source datapackage.json (#30). Each table 
 
 Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
 
-Datasets built from others name them in `fdl:upstreams`. `fdl pin` fixes the version of each before the build (#60).
+A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` fixes the version of each before the build (#60).
 
 ## Commit manifest
 
@@ -62,7 +62,7 @@ A commit is described by one datapackage.json in the form of Data Package 2.0, w
 - Each table is one resource
 - `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
 - Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
-- It does not contain the URL of the host. Only the upstreams in `fdl:upstreams` have URLs (#60)
+- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
 
 Descriptions are only in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
