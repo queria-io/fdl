@@ -315,7 +315,7 @@ The commit manifest holds the descriptions with their translations: those of the
 ```sql
 SELECT r.name, r.title FROM (
   SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/commits/<commit>.json')
-);
+) WHERE r."fdl:files" IS NOT NULL;
 ```
 
 Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
