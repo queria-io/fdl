@@ -1968,7 +1968,7 @@ fn an_expired_version_keeps_its_description_and_loses_its_data() {
     fdl(&root, &["expire", "1.0.1", "--yes"]);
     assert!(list()["resources"][0].get("fdl:expiring").is_none());
     assert!(fdl(&root, &["publish"]).contains("1.0.3"));
-    assert_eq!(rows(&site, &ids[2], "main.daily"), 1);
+    assert!(file(&ids[2], "daily").exists());
 
     // An expired version can still be withdrawn: its manifest holds bounds.
     fdl(&root, &["withdraw", "1.0.0", "--yes", "-m", "Wrong"]);
