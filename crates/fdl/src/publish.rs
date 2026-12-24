@@ -287,8 +287,9 @@ async fn publish_once(
             .is_some_and(|base| *base != latest.commit)
         {
             bail!(
-                "version {} was published after commit {id} was made from an earlier one: make the commit again",
-                latest.number
+                "commit {id} was not made from version {}, the latest one of host {}: make the commit again from that host",
+                latest.number,
+                host.name
             );
         }
         let changes = compare(&latest.manifest(host).await?, manifest)?;

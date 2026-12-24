@@ -1218,11 +1218,17 @@ fn versions_are_compared_restored_and_tagged() {
         let args = ["restore", version, "--data-only", "-m", "Only the data"];
         fdl(&root, &args).trim().to_owned()
     };
-    fdl(&root, &["restore", "1.1.0", "-m", "Descriptions are back"]);
+    let stale = data_only("1.0.0");
+    let latest = fdl(&root, &["restore", "1.1.0", "-m", "Descriptions are back"]);
     assert_eq!(release(), "2.2.0");
+    fdl(&root, &["push", &stale]);
+    assert!(refused(&["publish", &stale]).contains("make the commit again"));
     let id = data_only("1.0.0");
     assert_eq!(release(), "2.2.1");
+    // Publishing it again repairs what an interrupted run left.
+    assert_eq!(release(), "2.2.1");
     let m = manifest(&id);
+    assert_eq!(m["fdl:base"], json!(latest.trim()));
     assert_eq!(m["title"], json!({"und": "Values"}));
     let table = resource(&m, "v");
     assert_eq!(table["description"], json!({"und": "Values"}));
@@ -1377,7 +1383,7 @@ fn data_and_descriptions_are_committed_apart() {
     fdl(&root, &["push"]);
     describe("b", "description: Third\n");
     release(&editor, &descriptions);
-    assert!(refused(&root, &["publish"]).contains("make the commit again"));
+    assert!(refused(&root, &["publish"]).contains("make the commit again from that host"));
     let (_, again) = release(&root, &data);
     assert_ne!(again["fdl:commit"], json!(stale));
     let third = json!({"und": "Third"});
