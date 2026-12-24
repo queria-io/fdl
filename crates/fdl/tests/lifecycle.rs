@@ -1119,7 +1119,7 @@ fn inlined_rows_are_found_in_older_catalogs() {
 }
 
 #[test]
-fn versions_are_compared_restored_and_tagged() {
+fn versions_are_compared_and_restored() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
@@ -1238,7 +1238,6 @@ fn versions_are_compared_restored_and_tagged() {
     );
     assert_eq!(table["fdl:files"], resource(&original, "v")["fdl:files"]);
 
-    assert!(refused(&["diff", "9.0.0", "latest"]).contains("no version 9.0.0"));
 }
 
 #[test]

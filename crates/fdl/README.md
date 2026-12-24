@@ -104,9 +104,9 @@ Published versions stay in the root `datapackage.json`, so every number in it is
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
-### Version numbers and names
+### Version numbers
 
-The commit ID identifies the content. A version number and any names are labels for it in the version list. The latest version is the one with the highest number. `fdl publish` compares the commit with the latest version and chooses the number:
+The commit ID identifies the content. A version number is its label in the version list. The latest version is the one with the highest number. `fdl publish` compares the commit with the latest version and chooses the number:
 
 | Number | Goes up when | For readers |
 |---|---|---|
