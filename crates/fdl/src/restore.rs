@@ -1,5 +1,6 @@
 //! `fdl restore`: commit the content of an earlier version again.
 
+use crate::descriptions::qualified;
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
 use crate::package::{self, Authorship, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
@@ -55,7 +56,9 @@ fn with_descriptions(
     let described = package::resources(new)?;
     let mut resources = package::resources(&old)?;
     for table in &mut resources {
-        let Some(from) = described.iter().find(|r| r["name"] == table["name"]) else {
+        // `t` and `main.t` are the same table.
+        let name = |r: &Map<String, Value>| r["name"].as_str().map(qualified);
+        let Some(from) = described.iter().find(|r| name(r) == name(table)) else {
             continue;
         };
         for field in table["schema"]["fields"]
@@ -116,6 +119,10 @@ mod tests {
             &["x"],
             json!({"primary_key": ["x"], "title": "Old", "fdl:lastColumnId": 1, PROFILE: {}}),
         );
+        let mut renamed = package(&["x"], json!({"title": "New"}));
+        renamed["resources"][0]["name"] = json!("main.t");
+        let restored = with_descriptions(old.clone(), &renamed).unwrap();
+        assert_eq!(restored["resources"][0]["title"], "New");
         for (columns, latest, expected) in [
             // Dropped descriptions stay dropped, and a hidden table has no profile.
             (
