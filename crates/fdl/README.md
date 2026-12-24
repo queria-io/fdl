@@ -115,7 +115,9 @@ If the list is lost or damaged, make it again from the records:
 fdl repair
 ```
 
-It keeps the other properties of the list if they can still be read, and deletes again the data of expired versions. FDL does not publish a number that has a record but is missing from the list, so no number is given twice. A host with versions older than these records gets them with the next `fdl publish` or `fdl repair`.
+It keeps the other properties of the list if the file is still JSON. It deletes nothing. If versions had expired, it prints the `fdl expire --resume` command that deletes what may be left of their data, and nothing can be published before that.
+
+`fdl push`, `fdl publish`, `fdl expire` and `fdl withdraw` stop if the list lacks something that is recorded, so that no number is given twice and no file of a lost version is deleted. A host with versions older than these records gets them with the next `fdl publish` or `fdl repair`.
 
 ### Version numbers
 

@@ -404,14 +404,42 @@ fn the_version_list_is_made_again_from_the_records() {
     assert!(repair().contains("is complete"));
     assert_eq!(names(), recorded);
 
+    // Nothing goes on from a list that lost a version or a mark: the files of
+    // that version could be deleted, or come back.
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        let error = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(error.contains("fdl repair"), "{args:?}: {error}");
+    };
     // Versions and marks come back, and the rest of the list stays.
     let mut damaged = whole.clone();
     let entries = damaged["resources"].as_array_mut().unwrap();
     entries.pop();
     entries[1].as_object_mut().unwrap().remove("fdl:withdrawn");
     fs::write(&path, damaged.to_string()).unwrap();
+    refused(&["publish"]);
+    refused(&["push"]);
+    refused(&["expire", "1.0.2", "--yes"]);
+    refused(&["withdraw", "1.0.2", "--yes", "-m", "x"]);
     assert!(repair().contains("4 versions"));
     assert_eq!(list(), whole);
+
+    // An entry that is not one of a version does not cost the title.
+    let mut damaged = whole.clone();
+    let entry = damaged["resources"][0].as_object_mut().unwrap();
+    entry.remove("fdl:commit");
+    fs::write(&path, damaged.to_string()).unwrap();
+    let shown = repair();
+    assert!(shown.contains("fdl expire 1.0.0 --resume"), "{shown}");
+    assert_eq!(list()["title"], "Written by hand");
+    fdl(&root, &["expire", "1.0.0", "--yes", "--resume"]);
+    assert_eq!(list(), whole);
+
+    // The next publication adds a record that an interrupted one left out.
+    fs::remove_file(site.join("releases/1.0.3.json")).unwrap();
+    fdl(&root, &["publish"]);
+    assert_eq!(names(), recorded);
 
     // Without the list, a number is not given twice. An expiry may have been
     // interrupted, so what it left is deleted.
@@ -422,11 +450,13 @@ fn the_version_list_is_made_again_from_the_records() {
             None => fs::remove_file(&path).unwrap(),
             Some(text) => fs::write(&path, text).unwrap(),
         }
-        let out = run(&root, &["publish"]);
-        assert!(!out.status.success());
-        assert!(String::from_utf8_lossy(&out.stderr).contains("fdl repair"));
+        refused(&["publish"]);
         fs::write(&data, "left").unwrap();
         assert!(repair().contains("4 versions"));
+        assert!(data.exists());
+        // Saying so again until it is done.
+        assert!(repair().contains("--resume"));
+        fdl(&root, &["expire", "1.0.0", "--yes", "--resume"]);
         assert_eq!(list(), whole);
         assert!(!data.exists());
     }

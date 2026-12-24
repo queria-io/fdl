@@ -276,9 +276,17 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Repair { to } => {
             let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
-            match releases::repair(&host).await? {
-                Some(versions) => println!("made the list of {versions} versions again"),
-                None => println!("the version list is complete"),
+            let (versions, changed) = releases::repair(&host).await?;
+            if changed {
+                println!("made the list of {} versions again", versions.len());
+            } else {
+                println!("the version list is complete");
+            }
+            if let Some(version) = versions.iter().find(|v| v.expiring) {
+                println!(
+                    "the data of version {0} may not be deleted completely: run `fdl expire {0} --resume --yes` if no other `fdl expire` is running",
+                    version.number
+                );
             }
         }
         Command::Expire {

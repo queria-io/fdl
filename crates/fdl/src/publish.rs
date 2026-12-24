@@ -4,7 +4,7 @@ use crate::diff::{Change, Level, compare, level};
 use crate::expire::{EXPIRED, EXPIRING};
 use crate::package::{self, BASE, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
-use crate::releases;
+use crate::releases::{self, Recorded};
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
 use crate::withdraw::WITHDRAWN;
@@ -223,6 +223,7 @@ async fn publish_once(
     at_least: Option<Level>,
 ) -> Result<Option<Version>> {
     let store = &host.store;
+    let recorded = Recorded::read(store).await?;
     let current = store.read(SOURCE).await?;
     let mut list: Value = match &current {
         Some(object) => parse_list(&object.bytes)?,
@@ -234,6 +235,7 @@ async fn publish_once(
     };
     let path = manifest_name(id);
     let versions = Listed::read(&list)?;
+    recorded.check(&versions)?;
     // Files can only be deleted after the list changed, so what is there now
     // stays if this list is replaced.
     crate::expire::check(&versions, manifest.get("fdl:commit"))?;
@@ -270,16 +272,6 @@ async fn publish_once(
         let level = level(&changes).max(at_least.unwrap_or(Level::Patch));
         bump(&latest.number, level)
     };
-    if store.read(&releases::key(&version)).await?.is_some() {
-        let bytes = |list: Option<Object>| list.map(|list| list.bytes);
-        if bytes(store.read(SOURCE).await?) != bytes(current) {
-            return Ok(None);
-        }
-        bail!(
-            "version {version} was published on host {}, and its version list lost it: run `fdl repair` first",
-            host.name
-        );
-    }
     let entries = list["resources"].as_array_mut().unwrap();
     let mut entry = json!({
         "name": version.to_string(),

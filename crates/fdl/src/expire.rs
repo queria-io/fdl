@@ -6,6 +6,7 @@
 use crate::package;
 use crate::publish::{Listed, read_list, retry_conflicts, write_list};
 use crate::push::Host;
+use crate::releases::{self, Recorded};
 use crate::withdraw::{WITHDRAWN, delete_catalog, manifest, paths};
 use anyhow::{Result, bail, ensure};
 use futures::{StreamExt, TryStreamExt};
@@ -34,8 +35,10 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
     let _guard = host.store.lock().await?;
     let store = &host.store;
     let plan = retry_conflicts(|| async move {
+        let recorded = Recorded::read(store).await?;
         let (current, mut list) = read_list(host).await?;
         let versions = Listed::read(&list)?;
+        recorded.check(&versions)?;
         if let Some(version) = versions.iter().find(|v| v.expiring && !resume) {
             bail!(
                 "the data of version {} is being deleted: wait, or add --resume if you are sure that no other `fdl expire` is running",
@@ -67,7 +70,7 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
     if !delete || plan.versions.is_empty() {
         return Ok(plan);
     }
-    crate::releases::record(host).await?;
+    releases::record(host).await?;
     futures::stream::iter(&plan.delete)
         .map(|path| store.delete(path))
         .buffered(16)
