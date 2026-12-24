@@ -249,7 +249,7 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Manifest: dataset descriptions at the top level, table descriptions on each resource, column descriptions in `schema.fields`, normalized to language maps. The manifest is validated against the FDL profile (#25)
 - `_meta`: `fdl commit` writes Parquet with DuckDB and lists each table as an ordinary resource named `_meta.<table>`. Push and Iceberg generation treat them like any other table
 - Vocabulary: tabledoc v1 minus `title_reading`, `issued`, `distributions`, `sql` and `depends_on`, which no dataset uses (0 of 1,283 files)
-- Documents (guides and `documents`) are read and checked; how they are distributed is left to the open question about attachments as resources
+- Documents (guides and `documents`) are read and checked; they are distributed as decided in #59
 
 ### 36. Details of reading descriptions (2026-12-22)
 
@@ -395,7 +395,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - The versions stay in the list with the reason (`fdl:withdrawn`), and their numbers are not used again
 - `commits/<ID>.json` is replaced by a record of only the reason and the paths of the deleted files (`fdl:deleted`). The manifest cannot stay, because it holds the minimum and maximum of columns. Push reads the record and refuses commits that read a deleted file, except the files of `_meta`, which hold only descriptions. A mirror can delete its copies by the same record
 - The list is written first, then the data goes, then the manifests. The manifests name the files to delete, so an interrupted run can be repeated
-- The default version cannot be withdrawn. Publish a version without the data first
+- The latest version cannot be withdrawn. Publish a version without the data first
 - Rejected: deleting the files of the named versions even when a remaining version reads them. The remaining version would become unreadable
 
 ### 49. FDL alone completes a publication (2026-12-24)
@@ -470,10 +470,37 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
 
+### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
+
+- A build that writes only the rows that changed needs the DuckLake catalog that the last build left. `fdl commit` copies the catalog and `fdl push` puts the copy at `commits/<ID>.db`. The manifest records its path, size and hash as `fdl:ducklakeCatalog`
+- `fdl fetch [version]` gets the copy and puts it where `fdl:ducklake` points. It never overwrites a catalog
+- The copy holds the latest snapshot only. Values of earlier snapshots, the minimum and maximum per table, and dropped tables and macros are left out, so that it shows no value that the distributed files no longer have
+- The copy is as public as the data. It includes the SQL of views and macros, which the next build uses. Views are still not distributed to readers (#37). If there are encryption keys, absolute paths or SQL that names a local directory, FDL warns and keeps no copy
+- `fdl withdraw` deletes the copy with the data, since it holds the minimum and maximum of columns per file
+- Datasets are still distributed as Iceberg. The copy is for those who build the dataset; readers do not use it
+
+### 58. Owners can delete the data of old versions (2026-12-24, extends #46)
+
+- Every version is still kept by default. A dataset that is rebuilt as a whole grows by its full size with each update, so owners can delete old data
+- `fdl expire <version>...` deletes data files, profiles, the copy of the catalog and Iceberg metadata. Files that a remaining version or an unpublished commit reads are kept. The latest version cannot expire
+- The version list keeps the number, with the time of deletion in `fdl:expired`. Manifests stay too, so the descriptions and the changes between versions can still be told
+- `fdl withdraw` stays separate, for data that must not be public. Manifests hold the minimum and maximum of columns, so `fdl withdraw` replaces them with a record of the reason and the deleted files (#48)
+- While files are being deleted, the list has `fdl:expiring` and other pushes and publications are refused. Otherwise a version could be published that uses files about to go
+- FDL has no rule for when versions expire. The caller decides how long to keep them
+
+### 59. FDL carries documents, and readers decide how to show them (2026-12-24)
+
+- READMEs, guides, images, PDFs and other documents are distributed in the same version as the data. FDL collects, checks and carries them. Showing and searching them, and telling them from posts by users, is up to the site
+- They are the dataset's `README.md` and `image`, the bodies of `.fdl.md` files, the files listed in `documents`, and what these Markdown files link to. A file that Git ignores is distributed only if `documents` lists it. `fdl check` prints every file that would be distributed
+- Each file is one resource of the manifest, stored at `assets/<SHA-256>`. Versions share files with the same content. A resource with a `path` is a document, and one with `fdl:files` is a table
+- `name` is the path in the dataset directory, so relative links in Markdown resolve against it without being rewritten
+- `fdl:about` says what a document is about: names of schemas and tables, with an empty string for the dataset. One document can be about several tables. A file that is only linked has no `fdl:about`. `fdl:role` marks guides (`guide`) and the cover (`image`)
+- Documents are part of the descriptions. A change is minor, `--meta-only` commits it, and `--data-only` keeps the documents of the latest version
+- Rejected: keeping documents outside FDL. The data of an old version would come with today's explanation
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
-- How attachments are described as resources
 - Partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`
