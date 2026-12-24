@@ -1218,11 +1218,17 @@ fn versions_are_compared_restored_and_tagged() {
         let args = ["restore", version, "--data-only", "-m", "Only the data"];
         fdl(&root, &args).trim().to_owned()
     };
-    fdl(&root, &["restore", "1.1.0", "-m", "Descriptions are back"]);
+    let stale = data_only("1.0.0");
+    let latest = fdl(&root, &["restore", "1.1.0", "-m", "Descriptions are back"]);
     assert_eq!(release(), "2.2.0");
+    fdl(&root, &["push", &stale]);
+    assert!(refused(&["publish", &stale]).contains("make the commit again"));
     let id = data_only("1.0.0");
     assert_eq!(release(), "2.2.1");
+    // Publishing it again repairs what an interrupted run left.
+    assert_eq!(release(), "2.2.1");
     let m = manifest(&id);
+    assert_eq!(m["fdl:base"], json!(latest.trim()));
     assert_eq!(m["title"], json!({"und": "Values"}));
     let table = resource(&m, "v");
     assert_eq!(table["description"], json!({"und": "Values"}));
@@ -1247,6 +1253,180 @@ fn versions_are_compared_restored_and_tagged() {
     fdl(&root, &["restore", "first", "-m", "Back to the first"]);
     release();
     assert_eq!(list()[0]["fdl:tags"], json!(["first", "fy2025"]));
+}
+
+#[test]
+fn data_and_descriptions_are_committed_apart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let set = |root: &Path, change: &dyn Fn(&mut Value)| {
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        change(&mut doc);
+        fs::write(&source, doc.to_string()).unwrap();
+    };
+    set(&root, &|doc| {
+        doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    });
+    let refused = |root: &Path, args: &[&str]| {
+        let out = run(root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let add = |name: &str, content: &str| {
+        let csv = tmp.path().join(name);
+        fs::write(&csv, content).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+    };
+    let release = |root: &Path, args: &[&str]| {
+        let id = fdl(root, args).trim().to_owned();
+        fdl(root, &["push"]);
+        let version = fdl(root, &["publish"]);
+        let version = version.trim().rsplit(' ').next().unwrap().to_owned();
+        (version, read_json(&site.join(format!("commits/{id}.json"))))
+    };
+
+    assert!(refused(&root, &["commit", "--data-only"]).contains("nothing is published"));
+    add("v.csv", "a,b\n1,2\n");
+    set(&root, &|doc| {
+        doc["title"] = json!("First");
+        doc["resources"][1]["description"] = json!("First");
+    });
+    // Nothing is published yet, so there is no version to follow.
+    let (version, first) = release(&root, &["commit", "--to", "h"]);
+    assert_eq!(version, "1.0.0");
+    assert!(first.get("fdl:parent").is_none());
+
+    // A checkout without local commits follows the latest version.
+    fs::rename(root.join(".fdl"), tmp.path().join("state")).unwrap();
+    let whole = ["commit", "--to", "h"];
+    assert_eq!(fdl(&root, &whole).trim(), "nothing to commit");
+    set(&root, &|doc| doc["title"] = json!("Retitled"));
+    let id = fdl(&root, &whole).trim().to_owned();
+    let next = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+    assert_eq!(next["fdl:parent"], first["fdl:commit"]);
+    assert!(next.get("fdl:base").is_none());
+    set(&root, &|doc| doc["title"] = json!("First"));
+    fs::rename(root.join(".fdl"), tmp.path().join("fresh")).unwrap();
+    fs::rename(tmp.path().join("state"), root.join(".fdl")).unwrap();
+
+    // A checkout with neither data nor local commits edits the descriptions.
+    let editor = tmp.path().join("editor");
+    fs::create_dir_all(editor.join("docs")).unwrap();
+    fs::write(editor.join("README.md"), "# ds\n").unwrap();
+    fs::copy(
+        root.join("datapackage.json"),
+        editor.join("datapackage.json"),
+    )
+    .unwrap();
+    set(&editor, &|doc| {
+        doc["title"] = json!("Second");
+        doc["resources"] = json!([]);
+        // It is not read.
+        doc["fdl:ducklake"] = json!({"catalog": "missing.db", "path": "tables/"});
+    });
+    let describe = |column: &str, more: &str| {
+        let text = format!(
+            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.v\n\
+             columns:\n  - name: {column}\n    title: Second\n{more}"
+        );
+        fs::write(editor.join("docs/v.fdl.yml"), text).unwrap();
+    };
+    let descriptions = ["commit", "--meta-only"];
+    describe("c", "");
+    assert!(refused(&editor, &descriptions).contains("unknown column main.v.c"));
+    describe("b", "");
+    assert!(refused(&editor, &["commit"]).contains("missing.db"));
+    let (version, second) = release(&editor, &descriptions);
+    assert_eq!(version, "1.1.0");
+    assert_eq!(second["fdl:parent"], first["fdl:commit"]);
+    assert_eq!(second["fdl:base"], first["fdl:commit"]);
+    assert_eq!(second["title"], json!({"und": "Second"}));
+    let (old, new) = (resource(&first, "v"), resource(&second, "v"));
+    // A description that the source no longer has is gone.
+    assert!(new.get("description").is_none());
+    assert_eq!(
+        new["schema"]["fields"][1]["title"],
+        json!({"und": "Second"})
+    );
+    for key in ["fdl:files", "fdl:profile", "fdl:lastColumnId"] {
+        assert_eq!(old[key], new[key], "{key}");
+    }
+    assert_eq!(fdl(&editor, &descriptions).trim(), "nothing to commit");
+
+    // The data moves on under the descriptions of that version, which this
+    // checkout does not have. What is new brings its own.
+    let data = ["commit", "--data-only"];
+    assert_eq!(fdl(&root, &data).trim(), "nothing to commit");
+    add("v.csv", "a,b\n1,2\n3,4\n");
+    let (version, third) = release(&root, &data);
+    assert_eq!(version, "1.1.1");
+    assert_eq!(third["title"], json!({"und": "Second"}));
+    let v = resource(&third, "v");
+    assert!(v.get("description").is_none());
+    assert_eq!(v["schema"]["fields"][1]["title"], json!({"und": "Second"}));
+    assert_ne!(v["fdl:profile"], new["fdl:profile"]);
+    let commit = third["fdl:commit"].as_str().unwrap();
+    assert_eq!(rows(&site, commit, "main.v"), 2);
+    add("w.csv", "x\n1\n");
+    set(&root, &|doc| {
+        doc["resources"][2]["title"] = json!("New table");
+    });
+    let (version, fourth) = release(&root, &data);
+    assert_eq!(version, "1.2.0");
+    assert_eq!(resource(&fourth, "w")["title"], json!({"und": "New table"}));
+
+    // A commit of one part does not undo a version published since it was made.
+    add("w.csv", "x\n1\n2\n");
+    let stale = fdl(&root, &data).trim().to_owned();
+    fdl(&root, &["push"]);
+    describe("b", "description: Third\n");
+    release(&editor, &descriptions);
+    assert!(refused(&root, &["publish"]).contains("make the commit again from that host"));
+    let (_, again) = release(&root, &data);
+    assert_ne!(again["fdl:commit"], json!(stale));
+    let third = json!({"und": "Third"});
+    assert_eq!(resource(&again, "v")["description"], third);
+
+    // A hidden table loses its profile, which shows rows.
+    describe("b", "hidden: true\n");
+    let (_, fifth) = release(&editor, &descriptions);
+    let v = resource(&fifth, "v");
+    assert_eq!(v["hidden"], json!(true));
+    assert!(v.get("fdl:profile").is_none());
+    assert!(resource(&fifth, "w").get("title").is_none());
+
+    // So does a new table in a hidden schema, whose description only the editor has.
+    describe("b", "primary_key: [b]\n");
+    let schema = |hidden: &str| {
+        let text = format!(
+            "$schema: https://fdl.queria.io/schemas/schema/v1.json\nschema: main\ntitle: All\n{hidden}"
+        );
+        fs::write(editor.join("docs/main.fdl.yml"), text).unwrap();
+    };
+    schema("hidden: true\n");
+    release(&editor, &descriptions);
+    add("x.csv", "x\n1\n");
+    // The latest version decides on the key.
+    set(&root, &|doc| {
+        doc["resources"][1]["schema"]["primaryKey"] = json!(["a"]);
+    });
+    let (_, sixth) = release(&root, &data);
+    let x = resource(&sixth, "x");
+    assert_eq!(x["hidden"], json!(true));
+    assert!(x.get("fdl:profile").is_none());
+    let v = resource(&sixth, "v");
+    assert_eq!(v["primary_key"], json!(["b"]));
+    assert!(v["schema"].get("primaryKey").is_none());
+    assert_eq!(fdl(&root, &data).trim(), "nothing to commit");
+    assert_eq!(fdl(&editor, &descriptions).trim(), "nothing to commit");
+
+    refused(&root, &["commit", "--data-only", "--meta-only"]);
+    set(&root, &|doc| {
+        doc["fdl:id"] = json!("019b76da-a800-7000-8000-000000000001");
+    });
+    assert!(refused(&root, &data).contains("another \"fdl:id\""));
 }
 
 #[test]

@@ -149,8 +149,11 @@ pub struct Authorship {
     pub git_head: Option<String>,
 }
 
+/// The version that one part of a commit was taken from.
+pub const BASE: &str = "fdl:base";
+
 /// What a manifest says about the commit, not about its content.
-pub const CIRCUMSTANCES: [&str; 7] = [
+pub const CIRCUMSTANCES: [&str; 8] = [
     "fdl:commit",
     "fdl:parent",
     "created",
@@ -158,23 +161,46 @@ pub const CIRCUMSTANCES: [&str; 7] = [
     "fdl:message",
     "fdl:gitHead",
     crate::restore::RESTORED,
+    BASE,
 ];
 
-/// `fdl commit`: freeze the source into an immutable manifest.
-/// Returns the new commit ID, or None when nothing changed since the parent.
+/// The part of the source that a commit takes. The other part stays that of the
+/// latest version.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Part {
+    Data,
+    Meta,
+}
+
+/// The commit ID and manifest of a version.
+pub type Published = (String, Map<String, Value>);
+
+/// `fdl commit`: freeze the source into an immutable manifest. `latest` is the
+/// latest version, which a commit of one part needs. Without it, the commit
+/// follows the last one made here.
+/// Returns the new commit ID, or None when nothing changed since the
+/// parent or that version.
 pub fn commit(
     project: &Project,
+    part: Option<Part>,
+    latest: Option<Published>,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
-    let checked = crate::descriptions::read(project)?;
-    let visible = checked.visible();
-    let mut manifest = checked.manifest()?;
+    if part.is_some() && latest.is_none() {
+        bail!("nothing is published: make the first commit without --data-only or --meta-only");
+    }
+    let published = latest.as_ref().map(|(_, manifest)| manifest);
+    let tables = published.filter(|_| part == Some(Part::Meta));
+    let mut manifest = crate::descriptions::read(project, tables)?.manifest()?;
     if !manifest.contains_key("fdl:id") {
         bail!(
             "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",
             uuid::Uuid::now_v7()
         );
+    }
+    if published.is_some_and(|published| published.get("fdl:id") != manifest.get("fdl:id")) {
+        bail!("the latest version has another \"fdl:id\" than {SOURCE}");
     }
     let resources = manifest
         .get_mut("resources")
@@ -206,12 +232,26 @@ pub fn commit(
     for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
         resource.remove("path");
     }
+    if part == Some(Part::Data)
+        && let Some(published) = published
+    {
+        manifest = crate::restore::with_descriptions(manifest, published)?;
+    }
     manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
-    let parent = project.head()?;
-    let previous = parent
-        .as_ref()
-        .map(|id| project.commit_manifest(id))
-        .transpose()?;
+    let base = latest.as_ref().filter(|_| part.is_some());
+    let base = base.map(|(id, _)| id.clone());
+    let mut parent = project.head()?;
+    let previous = match latest {
+        Some((id, manifest)) => {
+            // UUIDv7 sorts by time. The new commit must come after both.
+            parent = parent.max(Some(id));
+            Some(manifest)
+        }
+        None => parent
+            .as_ref()
+            .map(|id| project.commit_manifest(id))
+            .transpose()?,
+    };
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),
@@ -229,11 +269,18 @@ pub fn commit(
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
-    let ducklake = crate::ducklake::catalog(project)?;
+    // The catalog may hold other rows than the published files.
+    let ducklake = match part {
+        Some(Part::Meta) => None,
+        _ => crate::ducklake::catalog(project)?,
+    };
     let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::profile::attach(project, resources, previous.as_ref(), &visible, ducklake)?;
+    crate::profile::attach(project, resources, previous.as_ref(), ducklake)?;
     for key in CIRCUMSTANCES {
         manifest.remove(key);
+    }
+    if let Some(base) = base {
+        manifest.insert(BASE.into(), json!(base));
     }
     record(project, manifest, parent, authorship).map(Some)
 }

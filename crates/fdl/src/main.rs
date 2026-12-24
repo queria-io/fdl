@@ -53,6 +53,15 @@ enum Command {
         /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
         #[arg(short, long)]
         message: Vec<String>,
+        /// Commit the data and keep the metadata of the latest version.
+        #[arg(long, conflicts_with = "meta_only")]
+        data_only: bool,
+        /// Commit the metadata and keep the data of the latest version.
+        #[arg(long)]
+        meta_only: bool,
+        /// Continue from the latest version of this host.
+        #[arg(long)]
+        to: Option<String>,
     },
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
@@ -141,17 +150,33 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Check | Command::Preview => {
             let project = Project::open(&cli.dir)?;
-            let checked = descriptions::read(&project)?;
+            let checked = descriptions::read(&project, None)?;
             if matches!(cli.command, Command::Preview) {
                 checked.preview();
             } else {
                 println!("descriptions checked");
             }
         }
-        Command::Commit { message } => {
+        Command::Commit {
+            message,
+            data_only,
+            meta_only,
+            to,
+        } => {
             let project = Project::open(&cli.dir)?;
+            let part = match (data_only, meta_only) {
+                (false, false) => None,
+                (true, _) => Some(package::Part::Data),
+                (_, true) => Some(package::Part::Meta),
+            };
+            let latest = if part.is_some() || to.is_some() {
+                let host = push::host(&project, to.as_deref())?;
+                publish::latest(&host).await?
+            } else {
+                None
+            };
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, &add::file_info, &authorship)? {
+            match package::commit(&project, part, latest, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }

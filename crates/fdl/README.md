@@ -25,7 +25,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
-| `fdl commit [-m MESSAGE]` | Freeze the dataset into an immutable commit |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -191,12 +191,43 @@ The message is optional. Use it for what the manifests do not show, such as the 
 
 The author is what the committer states, not proof of who published. The name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
 
+### Commit from a fresh checkout
+
+`fdl commit` follows the last commit made in the dataset directory, which it finds in `.fdl/`. A checkout made for a scheduled job has none. Name the host there, so that the commit follows its latest version:
+
+```sh
+fdl commit --to production
+```
+
+The parent is then that version, files and tables that did not change keep their hashes and profiles, and FDL prints `nothing to commit` if nothing changed. Before the first publication, this is the same as `fdl commit`. `fdl commit` without `--to` reads no host.
+
+### Commit only the data or only the metadata
+
+A scheduled job that updates the data should not undo descriptions edited elsewhere, and an edit of a description should not need the data. Each of these commits takes one part from the dataset directory and the other from the latest version on the host.
+
+The metadata is what authors write: titles, descriptions, licenses, keys, semantic properties, metrics and which tables are hidden. Columns with their types and profiles belong to the data, since FDL reads them from it.
+
+```sh
+fdl commit --data-only
+fdl commit --meta-only
+```
+
+- With `--data-only`, tables and columns that the latest version lacks bring the metadata they have in the source. A new table in a schema that the latest version hides is hidden. For other new tables, `fdl:undescribed` of the source applies
+- With `--meta-only`, neither the data files nor the DuckLake catalog need to be there. Metadata of tables or columns that the latest version lacks is an error. What is missing from the source is removed. A table that was hidden and becomes visible gets a profile only if its data files are in the dataset directory
+
+The commit records that version as `fdl:base`. `fdl publish` refuses the commit on a host whose latest version is another one, since it could undo that version: make the commit again, with `--to` if there are several hosts. The same holds for `fdl restore --data-only`.
+
+If that part equals the one of the latest version, FDL prints `nothing to commit`. Use `--to` to select the host. Both options need a published version, so make the first commit without them.
+
+### Properties of commits
+
 | Property | Commit manifest | Version list |
 |---|---|---|
 | `created` | Time of the commit | Copied |
 | `fdl:author`, `fdl:message` | Author, and message if any | Copied |
 | `fdl:gitHead` | Source commit in Git, if any | |
 | `fdl:restored` | Commit whose content was restored, if any | Copied |
+| `fdl:base` | Commit that the other part was taken from, if any | |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity

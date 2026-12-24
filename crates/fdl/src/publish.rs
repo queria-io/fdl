@@ -1,7 +1,7 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::diff::{Change, Level, compare, level};
-use crate::package::{self, Project, SOURCE};
+use crate::package::{self, BASE, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
@@ -198,6 +198,16 @@ pub async fn version_list(host: &Host) -> Result<Vec<Listed>> {
     Listed::read(&read_list(host).await?.1)
 }
 
+/// The latest version, or None if nothing is published.
+pub async fn latest(host: &Host) -> Result<Option<Published>> {
+    if host.store.read(SOURCE).await?.is_none() {
+        return Ok(None);
+    }
+    let versions = version_list(host).await?;
+    let latest = Listed::latest(&versions)?;
+    Ok(Some((latest.commit.clone(), latest.manifest(host).await?)))
+}
+
 /// The commit with the highest version number in a list.
 pub fn latest_commit(list: &Value) -> Result<String> {
     Ok(Listed::latest(&Listed::read(list)?)?.commit.clone())
@@ -270,6 +280,18 @@ async fn publish_once(
         Version::new(1, 0, 0)
     } else {
         let latest = Listed::latest(&versions)?;
+        // One part of the commit is that of its base. Publishing it would undo
+        // what came after.
+        if manifest
+            .get(BASE)
+            .is_some_and(|base| *base != latest.commit)
+        {
+            bail!(
+                "commit {id} was not made from version {}, the latest one of host {}: make the commit again from that host",
+                latest.number,
+                host.name
+            );
+        }
         let changes = compare(&latest.manifest(host).await?, manifest)?;
         let level = level(&changes).max(at_least.unwrap_or(Level::Patch));
         bump(&latest.number, level)

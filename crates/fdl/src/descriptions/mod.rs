@@ -88,7 +88,7 @@ impl Checked {
     }
 
     /// Qualified names of the tables that listings show.
-    pub fn visible(&self) -> BTreeSet<String> {
+    fn visible(&self) -> BTreeSet<String> {
         let shown = |(name, table): &(&String, &Value)| {
             let schema = name.split_once('.').and_then(|(s, _)| self.schemas.get(s));
             !hidden(&self.dataset, schema, table, self.guides.contains(*name))
@@ -145,7 +145,7 @@ impl Checked {
 
 /// Descriptions of schemas in the manifest. Those of tables and columns are in
 /// the resources.
-const SCHEMAS: &str = "fdl:schemas";
+pub const SCHEMAS: &str = "fdl:schemas";
 
 fn described_schema((name, mut record): (String, Value)) -> Value {
     let record = record.as_object_mut().unwrap();
@@ -614,7 +614,8 @@ pub fn check_manifest(manifest: &Value) -> Result<()> {
     report.finish()
 }
 
-pub fn read(project: &Project) -> Result<Checked> {
+/// With `published`, the tables are those of that manifest, not of the source.
+pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     let root = project.root.canonicalize()?;
     let mut sources = Sources::default();
     let mut dataset = match project.source() {
@@ -640,7 +641,10 @@ pub fn read(project: &Project) -> Result<Checked> {
     let source = dataset.clone();
     let obj = dataset.as_object_mut().unwrap();
     obj.remove("fdl:publish");
-    if let Some(config) = obj.remove("fdl:ducklake")
+    let ducklake = obj.remove("fdl:ducklake");
+    if let Some(published) = published {
+        crate::restore::use_tables(obj, published)?;
+    } else if let Some(config) = ducklake
         && let Err(e) = crate::ducklake::merge(&root, &config, obj)
     {
         sources
@@ -740,7 +744,7 @@ mod tests {
         (dir, project)
     }
     fn errors(project: &Project) -> String {
-        let err = read(project).err().expect("invalid descriptions");
+        let err = read(project, None).err().expect("invalid descriptions");
         assert!(!project.root.join(".fdl").exists());
         format!("{err:#}")
     }
@@ -789,7 +793,7 @@ mod tests {
         )
         .unwrap();
         fs::write(p.root.join("b.fdl.yml"), "schema: main\ntitle: Example").unwrap();
-        let checked = read(&p).unwrap();
+        let checked = read(&p, None).unwrap();
         assert!(checked.guides.contains("main.t"));
         assert_eq!(checked.schemas["main"]["title"]["und"], "Example");
         for bad in ["---\ntable: main.t", "no front matter"] {
@@ -803,7 +807,7 @@ mod tests {
         let (_tmp, p) = fixture();
         let path = p.root.join("t.fdl.yml");
         fs::write(&path,"table: main.t\nprimary_key: [ID]\ncolumns: [{name: ID, title: Code}, {name: file, asset: true}]").unwrap();
-        let checked = read(&p).unwrap();
+        let checked = read(&p, None).unwrap();
         assert_eq!(checked.tables["main.t"]["primary_key"][0], "id");
         assert_eq!(checked.tables["main.t"]["columns"][0]["name"], "id");
         fs::write(
@@ -885,7 +889,7 @@ mod tests {
             json!([{"id":"missing","title":"Resolved"}]),
         );
         p.write_source(&doc).unwrap();
-        let checked = read(&p).unwrap();
+        let checked = read(&p, None).unwrap();
         assert_eq!(checked.tables["main.t"]["sources"][0]["title"], "Resolved");
         let c = &checked.tables["main.t"]["columns"][0];
         assert_eq!(c["title"]["und"], "Code");
@@ -924,6 +928,6 @@ mod tests {
             "---\ntable: main.t\n---\n[x](README.md)",
         )
         .unwrap();
-        read(&p).unwrap();
+        read(&p, None).unwrap();
     }
 }

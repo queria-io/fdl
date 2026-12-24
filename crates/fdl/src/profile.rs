@@ -11,7 +11,6 @@ use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
 
@@ -41,14 +40,13 @@ pub fn local(project: &Project, path: &str) -> PathBuf {
     project.root.join(STATE_DIR).join(path)
 }
 
-/// Add `fdl:profile` to the resources named in `visible`. A table whose files
+/// Add `fdl:profile` to the resources that are not hidden. A table whose files
 /// and columns equal the parent's keeps the parent's profile unread. A table
 /// that cannot be read is committed without a profile.
 pub fn attach(
     project: &Project,
     resources: &mut [Value],
     parent: Option<&Object>,
-    visible: &BTreeSet<String>,
     ducklake: Option<Catalog>,
 ) -> Result<()> {
     let previous = parent
@@ -58,7 +56,7 @@ pub fn attach(
     let mut source = None;
     for resource in resources.iter_mut() {
         let name = resource["name"].as_str().unwrap_or_default().to_owned();
-        if !visible.contains(&crate::descriptions::qualified(&name)) {
+        if resource.get("hidden").is_some() {
             continue;
         }
         let kept = previous
