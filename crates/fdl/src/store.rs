@@ -114,6 +114,13 @@ fn atomic(
     }
 }
 
+fn absent(result: std::io::Result<()>) -> Result<()> {
+    match result {
+        Err(e) if e.kind() != IoKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
 impl Store {
     pub fn open(root: &Path, value: &str) -> Result<Self> {
         let Some(s3) = value.strip_prefix("s3://") else {
@@ -225,6 +232,50 @@ impl Store {
                 key,
             ),
         }
+    }
+
+    /// Delete an object. One that is not there counts as deleted.
+    pub async fn delete(&self, key: &str) -> Result<()> {
+        check_key(key)?;
+        match self {
+            Self::Local(root) => absent(fs::remove_file(root.join(key))),
+            Self::S3(op) => Ok(op.delete(key).await?),
+        }
+    }
+
+    /// Delete everything under a directory, whose key ends with a slash.
+    pub async fn delete_dir(&self, dir: &str) -> Result<()> {
+        check_key(dir.strip_suffix('/').context("directory without a slash")?)?;
+        match self {
+            Self::Local(root) => absent(fs::remove_dir_all(root.join(dir))),
+            Self::S3(op) => Ok(op.delete_with(dir).recursive(true).await?),
+        }
+    }
+
+    /// Names directly under a directory, whose key ends with a slash.
+    pub async fn list(&self, dir: &str) -> Result<Vec<String>> {
+        check_key(dir.strip_suffix('/').context("directory without a slash")?)?;
+        let mut names = Vec::new();
+        match self {
+            Self::Local(root) => match fs::read_dir(root.join(dir)) {
+                Ok(entries) => {
+                    for entry in entries {
+                        names.push(entry?.file_name().to_string_lossy().into_owned());
+                    }
+                }
+                Err(e) if e.kind() == IoKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            },
+            Self::S3(op) => {
+                for entry in op.list(dir).await? {
+                    if entry.path() != dir {
+                        names.push(entry.name().to_owned());
+                    }
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
     }
 
     /// None means absent. For DuckLake files a HEAD alone is sufficient.

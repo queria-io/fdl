@@ -11,6 +11,7 @@ mod push;
 mod rest;
 mod restore;
 mod store;
+mod withdraw;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -103,6 +104,19 @@ enum Command {
         name: String,
         /// Version number, tag, commit ID or `latest`.
         version: String,
+    },
+    /// Delete the data of versions that must not stay public.
+    Withdraw {
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(required = true)]
+        versions: Vec<semver::Version>,
+        /// Why they are withdrawn. Readers see it, so leave the data out of it.
+        #[arg(short, long, required_if_eq("yes", "true"))]
+        message: Option<String>,
+        /// Delete. Without it, only print what would be deleted.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -197,6 +211,38 @@ async fn run(cli: Cli) -> Result<()> {
             let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
             let version = publish::tag(&host, &name, &version).await?;
             println!("tagged {version} as {name}");
+        }
+        Command::Withdraw {
+            to,
+            versions,
+            message,
+            yes,
+        } => {
+            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            let reason = if yes { message.as_deref() } else { None };
+            let plan = withdraw::withdraw(&host, &versions, reason).await?;
+            for (version, id) in &plan.versions {
+                println!("withdraw {version} (commit {id})");
+            }
+            for id in &plan.commits {
+                println!("withdraw commit {id}, which has no version");
+            }
+            for path in &plan.delete {
+                println!("delete   {path}");
+            }
+            for (path, version) in &plan.keep {
+                println!("keep     {path}, which {version} reads");
+            }
+            if plan.python && !plan.delete.is_empty() {
+                println!(
+                    "warning: versions/ on this host was written by the Python CLI. Its versions are not checked, and those that read a deleted file stop working: withdraw them with that CLI"
+                );
+            }
+            if plan.versions.is_empty() {
+                println!("nothing left to delete");
+            } else if !yes {
+                println!("nothing is deleted yet: add --yes to delete");
+            }
         }
     }
     Ok(())

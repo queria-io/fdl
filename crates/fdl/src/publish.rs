@@ -5,6 +5,7 @@ use crate::package::{self, Project, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name};
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
+use crate::withdraw::WITHDRAWN;
 use anyhow::{Context, Result, bail};
 use semver::Version;
 use serde_json::{Map, Value, json};
@@ -30,6 +31,12 @@ pub async fn publish(
             host.name
         )
     })?;
+    if serde_json::from_slice::<Value>(&remote.bytes)?
+        .get(WITHDRAWN)
+        .is_some()
+    {
+        bail!("commit {id} was withdrawn from host {}", host.name);
+    }
     let hash = package::sha256_file(&project.commit_dir(id).join(SOURCE))?;
     if hash != hex::encode(Sha256::digest(&remote.bytes)) {
         bail!(
@@ -101,16 +108,18 @@ fn check_tag(tag: &str) -> Result<()> {
 
 /// A version in the list of a host.
 pub struct Listed {
-    position: usize,
+    pub position: usize,
     pub number: Version,
     pub commit: String,
+    /// Why the files were deleted, if they were.
+    pub withdrawn: Option<String>,
     tags: Vec<String>,
     path: String,
-    hash: String,
+    hash: Option<String>,
 }
 
 impl Listed {
-    fn read(list: &Value) -> Result<Vec<Self>> {
+    pub fn read(list: &Value) -> Result<Vec<Self>> {
         let entries = list["resources"]
             .as_array()
             .context("version list has no resources")?;
@@ -126,7 +135,8 @@ impl Listed {
                 commit: text("fdl:commit")?,
                 tags: tags.filter_map(Value::as_str).map(str::to_owned).collect(),
                 path: text("path")?,
-                hash: text("hash")?,
+                hash: entry["hash"].as_str().map(str::to_owned),
+                withdrawn: entry[WITHDRAWN].as_str().map(str::to_owned),
             })
         };
         entries.iter().enumerate().map(read).collect()
@@ -147,21 +157,26 @@ impl Listed {
             v.number.to_string() == name || v.commit == name || v.tags.iter().any(|t| t == name)
         };
         let version = versions.iter().find(named);
-        version.with_context(|| format!("no version {name}"))
+        let version = version.with_context(|| format!("no version {name}"))?;
+        if let Some(reason) = &version.withdrawn {
+            bail!("version {} was withdrawn: {reason}", version.number);
+        }
+        Ok(version)
     }
 
     pub async fn manifest(&self, host: &Host) -> Result<Map<String, Value>> {
         let path = &self.path;
         let object = host.store.read(path).await?;
         let object = object.with_context(|| format!("missing published manifest {path}"))?;
-        if format!("sha256:{}", hex::encode(Sha256::digest(&object.bytes))) != self.hash {
+        let hash = format!("sha256:{}", hex::encode(Sha256::digest(&object.bytes)));
+        if Some(hash) != self.hash {
             bail!("{path} differs from what was published (SHA-256 mismatch)");
         }
         serde_json::from_slice(&object.bytes).with_context(|| format!("invalid {path}"))
     }
 }
 
-async fn read_list(host: &Host) -> Result<(Object, Value)> {
+pub async fn read_list(host: &Host) -> Result<(Object, Value)> {
     let current = host.store.read(SOURCE).await?;
     let current = current.with_context(|| format!("nothing is published on host {}", host.name))?;
     let list = serde_json::from_slice(&current.bytes).context("invalid version list")?;
@@ -191,7 +206,7 @@ pub async fn diff(project: &Project, host: &Host, from: &str, to: &str) -> Resul
 
 /// Replace the version list, keeping the old bytes under `history/`. False
 /// means that another writer was first.
-async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Result<bool> {
+pub async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Result<bool> {
     let mut bytes = serde_json::to_vec_pretty(list)?;
     bytes.push(b'\n');
     let Some(old) = current else {
@@ -205,7 +220,7 @@ async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Res
 
 // Only a failed write precondition warrants rebuilding the version list.
 // Propagate transport errors and unsupported conditional writes immediately.
-async fn retry_conflicts<T, F, Fut>(mut attempt: F) -> Result<T>
+pub async fn retry_conflicts<T, F, Fut>(mut attempt: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<Option<T>>>,

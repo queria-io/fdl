@@ -46,9 +46,15 @@ impl Catalog {
         objects
     }
 
+    /// The keys that `write` creates.
+    pub fn keys(self, id: &str) -> Vec<String> {
+        let responses = self.responses().into_iter();
+        responses.map(|(path, _)| key(id, &path)).collect()
+    }
+
     pub async fn write(self, store: &Store, id: &str) -> Result<()> {
         for (path, value) in self.responses() {
-            let key = format!("rest/{id}/v1/{path}");
+            let key = key(id, &path);
             if !store.create(&key, serde_json::to_vec(&value)?).await? {
                 let existing = store
                     .read(&key)
@@ -81,6 +87,10 @@ fn latest(url: &str, id: &str) -> Value {
     let mut response = config();
     response["overrides"]["uri"] = json!(format!("{url}rest/{id}"));
     response
+}
+
+fn key(id: &str, path: &str) -> String {
+    format!("rest/{id}/v1/{path}")
 }
 
 /// Point the config at the latest version of the list. False means that a
