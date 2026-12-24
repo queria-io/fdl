@@ -32,6 +32,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
 | `fdl tag [--to HOST] NAME VERSION` | Give a published version a name |
+| `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete the data of old versions |
 | `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
 Run the commands in the dataset directory. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
@@ -91,7 +92,7 @@ fdl push --to remote
 fdl publish --to remote
 ```
 
-Both commands accept a commit ID after the host selection. The store needs read, list and write access, and delete access for `fdl withdraw`, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+Both commands accept a commit ID after the host selection. The store needs read, list and write access, and delete access for `fdl withdraw` and `fdl expire`, including multipart uploads for large files. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
 
 ### Integrity and concurrent publishing
 
@@ -140,6 +141,24 @@ fdl publish
 ```
 
 `fdl restore` makes a commit that reuses the data files on the host. It records the restored commit as `fdl:restored` and needs a reason. Publish copies both to the version list, so that pages can tell readers of the versions in between. With `--data-only`, the descriptions stay those of the latest version. The dataset directory does not change: fix the source before the next `fdl commit`, which would otherwise bring the bad content back.
+
+### Delete the data of old versions
+
+A host keeps every version until you decide otherwise. To save storage, `fdl expire` deletes the data of versions that nobody needs any more:
+
+```sh
+fdl expire 1.2.0 1.2.1
+fdl expire 1.2.0 1.2.1 --yes
+```
+
+The first command only prints what would be deleted. Deletion cannot be undone.
+
+- The data files, delete files, profiles, DuckLake catalog and Iceberg metadata of the versions are deleted, except files that a remaining version or a pushed commit without a version reads. The latest version cannot expire
+- The versions stay in the list with the time in `fdl:expired`, and their manifests stay too, so `fdl diff` still works. `fdl restore`, `fdl fetch` and `fdl push` refuse them
+- While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops half way, make sure that it no longer runs and add `--resume`: it finishes the versions marked `fdl:expiring`
+- The command refuses a host that also has versions of the Python CLI (`versions/`), since they may read the same files
+
+Use `fdl withdraw` instead if the data must not stay public: manifests hold the minimum and maximum of columns.
 
 ### Delete data that must not stay public
 

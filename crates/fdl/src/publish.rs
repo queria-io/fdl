@@ -1,6 +1,7 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::diff::{Change, Level, compare, level};
+use crate::expire::{EXPIRED, EXPIRING};
 use crate::package::{self, BASE, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
 use crate::restore::RESTORED;
@@ -46,16 +47,6 @@ pub async fn publish(
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
     crate::withdraw::check(&host.store, &manifest).await?;
-    let missing = missing(host, id, &manifest).await?;
-    if !missing.is_empty() {
-        let shown = missing.iter().take(10).cloned().collect::<Vec<_>>();
-        bail!(
-            "{} files of commit {id} are missing or incomplete on host {}: run `fdl push {id}` again\n  {}",
-            missing.len(),
-            host.name,
-            shown.join("\n  ")
-        );
-    }
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
     sync_latest(host).await?;
     Ok(version)
@@ -124,6 +115,9 @@ pub struct Listed {
     pub commit: String,
     /// Why the files were deleted, if they were.
     pub withdrawn: Option<String>,
+    /// When the data was deleted for its age, if it was.
+    pub expired: Option<String>,
+    pub expiring: bool,
     tags: Vec<String>,
     path: String,
     hash: Option<String>,
@@ -148,6 +142,8 @@ impl Listed {
                 path: text("path")?,
                 hash: entry["hash"].as_str().map(str::to_owned),
                 withdrawn: entry[WITHDRAWN].as_str().map(str::to_owned),
+                expired: entry[EXPIRED].as_str().map(str::to_owned),
+                expiring: entry[EXPIRING] == true,
             })
         };
         entries.iter().enumerate().map(read).collect()
@@ -173,6 +169,14 @@ impl Listed {
             bail!("version {} was withdrawn: {reason}", version.number);
         }
         Ok(version)
+    }
+
+    /// An expired version can be described, but not read or built on.
+    pub fn has_data(&self) -> Result<()> {
+        if let Some(time) = &self.expired {
+            bail!("the data of version {} was deleted at {time}", self.number);
+        }
+        Ok(())
     }
 
     pub async fn manifest(&self, host: &Host) -> Result<Map<String, Value>> {
@@ -273,6 +277,19 @@ async fn publish_once(
     };
     let path = manifest_name(id);
     let versions = Listed::read(&list)?;
+    // Files can only be deleted after the list changed, so what is there now
+    // stays if this list is replaced.
+    crate::expire::check(&versions, manifest.get("fdl:commit"))?;
+    let missing = missing(host, id, manifest).await?;
+    if !missing.is_empty() {
+        let shown = missing.iter().take(10).cloned().collect::<Vec<_>>();
+        bail!(
+            "{} files of commit {id} are missing or incomplete on host {}: run `fdl push {id}` again\n  {}",
+            missing.len(),
+            host.name,
+            shown.join("\n  ")
+        );
+    }
     if let Some(published) = versions.iter().find(|v| v.path == path) {
         return Ok(Some(published.number.clone()));
     }
