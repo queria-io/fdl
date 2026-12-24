@@ -43,8 +43,15 @@ pub fn keep(project: &Project) -> Result<Option<Value>> {
     if to.exists() {
         fs::remove_file(&to)?;
     }
-    copy_latest(&project.root.join(&config.catalog), &to, &config.path)
+    let from = project.root.join(&config.catalog);
+    let reason = copy_latest(&from, &to, &config.path, &project.root)
         .context("cannot copy the DuckLake catalog")?;
+    if let Some(reason) = reason {
+        eprintln!(
+            "warning: the DuckLake catalog is not kept, so `fdl fetch` cannot get it: {reason}"
+        );
+        return Ok(None);
+    }
     Ok(Some(json!({
         "bytes": fs::metadata(&to)?.len(),
         "hash": format!("sha256:{}", sha256_file(&to)?),
@@ -66,10 +73,19 @@ pub fn settle(project: &Project, manifest: &mut Map<String, Value>, id: &str) ->
 /// Copy a catalog without its history. Earlier snapshots hold values of rows
 /// that later versions no longer have, and name files that may be deleted.
 /// They go into a new file, since DuckDB leaves deleted rows in the old one.
-fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<()> {
+/// Returns why the catalog must not be public, if so.
+fn copy_latest(from: &Path, to: &Path, data_path: &str, root: &Path) -> Result<Option<String>> {
     let db = Connection::open_in_memory()?;
     let quoted = |path: &Path| sql_string(&path.display().to_string());
     db.execute_batch(&format!("ATTACH {} AS m (READ_ONLY)", quoted(from)))?;
+    let encrypted: bool = db.query_row(
+        "SELECT count(*) > 0 FROM m.ducklake_metadata WHERE key = 'encrypted' AND value = 'true'",
+        [],
+        |r| r.get(0),
+    )?;
+    if encrypted {
+        return Ok(Some("it holds the keys of encrypted files".into()));
+    }
     // The version of DuckDB that builds the dataset has to open the copy. Its
     // many small tables would take several megabytes with the default block size.
     let storage: Option<String> = db.query_row(
@@ -87,16 +103,21 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<()> {
     ))?;
     let mut query = db.prepare(
         "SELECT table_name, list(column_name ORDER BY column_index)
-             FILTER (column_name IN ('table_id', 'data_file_id', 'file_id', 'end_snapshot', '_ducklake_end_snapshot'))::VARCHAR[]::JSON::VARCHAR
+             FILTER (column_name IN ('table_id', 'data_file_id', 'file_id', 'macro_id', 'mapping_id', 'end_snapshot', '_ducklake_end_snapshot'))::VARCHAR[]::JSON::VARCHAR
          FROM duckdb_columns() WHERE database_name = 'm' GROUP BY table_name ORDER BY table_name",
     )?;
     let tables: Vec<(String, Option<String>)> = query
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
-    const TABLES: &str = "SELECT table_id FROM m.ducklake_table WHERE end_snapshot IS NULL";
+    // The legacy schema is not distributed, so the next build has no files of it.
+    const LEGACY: &str = "SELECT schema_id FROM m.ducklake_schema WHERE schema_name = '_tabledoc'";
+    let tables_kept = format!(
+        "SELECT table_id FROM m.ducklake_table
+         WHERE end_snapshot IS NULL AND schema_id NOT IN ({LEGACY})"
+    );
     let files = format!(
         "SELECT data_file_id FROM m.ducklake_data_file
-         WHERE end_snapshot IS NULL AND table_id IN ({TABLES})"
+         WHERE end_snapshot IS NULL AND table_id IN ({tables_kept})"
     );
     const LATEST: &str = "SELECT max(snapshot_id) FROM m.ducklake_snapshot";
     for (table, columns) in tables {
@@ -115,13 +136,23 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<()> {
             t if t.starts_with("ducklake_inlined_data_") && t != "ducklake_inlined_data_tables" => {
                 format!(
                     "{live} AND {} IN (SELECT table_name FROM m.ducklake_inlined_data_tables
-                         WHERE table_id IN ({TABLES}))",
+                         WHERE table_id IN ({tables_kept}))",
                     sql_string(t)
                 )
             }
+            "ducklake_schema" | "ducklake_view" => {
+                format!("{live} AND schema_id NOT IN ({LEGACY})")
+            }
+            "ducklake_name_mapping" => format!(
+                "mapping_id IN (SELECT mapping_id FROM m.ducklake_column_mapping
+                     WHERE table_id IN ({tables_kept}))"
+            ),
+            _ if has("macro_id") => format!(
+                "{live} AND macro_id IN (SELECT macro_id FROM m.ducklake_macro WHERE end_snapshot IS NULL)"
+            ),
             _ if has("data_file_id") => format!("{live} AND data_file_id IN ({files})"),
             _ if has("table_id") => {
-                format!("{live} AND (table_id IS NULL OR table_id IN ({TABLES}))")
+                format!("{live} AND (table_id IS NULL OR table_id IN ({tables_kept}))")
             }
             _ => live,
         };
@@ -130,9 +161,32 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<()> {
             "INSERT INTO c.{table} SELECT * FROM m.{table} WHERE {keep}"
         ))?;
     }
-    // Where the build wrote is of no use to others. Paths under it are
-    // relative, unless files were added by their full path.
-    let absolute: i64 = db.query_row(
+    // DuckLake does not narrow these when rows are deleted, so they may be
+    // values that are gone. Without them it reads the statistics of the files.
+    db.execute_batch(
+        "UPDATE c.ducklake_table_column_stats
+         SET min_value = NULL, max_value = NULL, extra_stats = NULL",
+    )?;
+    // Where the build wrote is of no use to others. Files that were added by
+    // their full path become relative to their table, as the others are.
+    let data: String = db.query_row(
+        "SELECT value FROM c.ducklake_metadata WHERE key = 'data_path' AND scope IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    for files in ["ducklake_data_file", "ducklake_delete_file"] {
+        db.execute(
+            &format!(
+                "UPDATE c.{files} f SET path = substr(f.path, length(d.dir) + 1), path_is_relative = true
+                 FROM (SELECT t.table_id, ? || s.path || t.path AS dir
+                       FROM c.ducklake_table t JOIN c.ducklake_schema s USING (schema_id)
+                       WHERE t.path_is_relative AND s.path_is_relative) d
+                 WHERE f.table_id = d.table_id AND NOT f.path_is_relative AND starts_with(f.path, d.dir)"
+            ),
+            [&data],
+        )?;
+    }
+    let outside: i64 = db.query_row(
         "SELECT (SELECT count(*) FROM c.ducklake_data_file WHERE NOT path_is_relative)
               + (SELECT count(*) FROM c.ducklake_delete_file WHERE NOT path_is_relative)
               + (SELECT count(*) FROM c.ducklake_table WHERE NOT path_is_relative)
@@ -140,14 +194,29 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<()> {
         [],
         |r| r.get(0),
     )?;
-    if absolute == 0 {
-        db.execute(
-            "UPDATE c.ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
-            [data_path],
-        )?;
+    if outside > 0 {
+        return Ok(Some(format!("{outside} of its paths are absolute")));
     }
+    let root = fs::canonicalize(root)?.display().to_string();
+    let named: Option<String> = db.query_row(
+        "SELECT min(name) FROM (
+             SELECT view_name AS name, sql FROM c.ducklake_view
+             UNION ALL SELECT macro_name, sql FROM c.ducklake_macro JOIN c.ducklake_macro_impl USING (macro_id))
+         WHERE contains(sql, ?) OR contains(sql, ?)",
+        [&root, &data],
+        |r| r.get(0),
+    )?;
+    if let Some(name) = named {
+        return Ok(Some(format!(
+            "the SQL of {name} names a directory of this machine"
+        )));
+    }
+    db.execute(
+        "UPDATE c.ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
+        [data_path],
+    )?;
     db.execute_batch("DETACH c")?;
-    Ok(())
+    Ok(None)
 }
 
 /// `fdl fetch`: put the catalog of a version where `fdl:ducklake` names it.
