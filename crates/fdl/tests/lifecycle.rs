@@ -1237,7 +1237,6 @@ fn versions_are_compared_and_restored() {
         json!({"und": "Values"})
     );
     assert_eq!(table["fdl:files"], resource(&original, "v")["fdl:files"]);
-
 }
 
 #[test]
