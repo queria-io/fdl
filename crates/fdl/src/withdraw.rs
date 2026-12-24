@@ -4,10 +4,11 @@
 //! names the files to delete: an interrupted run can be repeated.
 
 use crate::fetch::KEPT;
-use crate::package::{self, SOURCE};
+use crate::package;
 use crate::profile::PROFILE;
 use crate::publish::{Listed, read_list, retry_conflicts, write_list};
 use crate::push::{Host, catalog_dir, files, manifest_name, with_deletes};
+use crate::releases::{self, Recorded};
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
@@ -43,8 +44,10 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
     let _guard = host.store.lock().await?;
     let store = &host.store;
     let plan = retry_conflicts(|| async move {
+        let recorded = Recorded::read(store).await?;
         let (current, mut list) = read_list(host).await?;
         let versions = Listed::read(&list)?;
+        recorded.check(&versions)?;
         let plan = plan(host, &versions, targets).await?;
         let Some(reason) = reason else {
             return Ok(Some(plan));
@@ -68,6 +71,7 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
     let Some(reason) = reason else {
         return Ok(plan);
     };
+    releases::record(host).await?;
     for path in &plan.delete {
         store.delete(path).await?;
     }
@@ -241,10 +245,10 @@ async fn replace_manifest(
 /// Refuse to bring back what was withdrawn from a host. While a withdrawal is
 /// unfinished, nothing says which files it deletes, so everything is refused.
 pub async fn check(store: &Store, manifest: &Map<String, Value>) -> Result<()> {
-    let Some(list) = store.read(SOURCE).await? else {
+    let Some(list) = releases::current(store).await? else {
         return Ok(());
     };
-    let list: Value = serde_json::from_slice(&list.bytes).context("invalid version list")?;
+    let list = crate::publish::parse_list(&list.bytes)?;
     let versions = Listed::read(&list)?;
     crate::expire::check(&versions, manifest.get("fdl:commit"))?;
     let wanted = paths(manifest)?;

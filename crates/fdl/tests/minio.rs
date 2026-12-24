@@ -376,5 +376,22 @@ fn minio_push_publish_and_read() -> Result<()> {
         curl(&format!("{url}commits/{}.json", commit(1))).arg("-f"),
     )?)?;
     assert_eq!(record["fdl:withdrawn"], "Personal data");
+
+    for name in ["1.0.0", "1.0.1", "1.0.1.withdrawn"] {
+        output(curl(&format!("{url}releases/{name}.json")).args(["-f", "-o", "/dev/null"]))?;
+    }
+    assert!(fdl(&["repair"])?.contains("is complete"));
+
+    // Made again after the list lost a version, and the default catalog with it.
+    let config = || output(curl(&format!("{url}rest/v1/config")).arg("-f"));
+    let (whole, latest) = (output(curl(&list).arg("-f"))?, config()?);
+    let mut lost: Value = serde_json::from_str(&whole)?;
+    lost["resources"].as_array_mut().unwrap().pop();
+    output(put(&list, &lost.to_string()).arg("-f"))?;
+    output(put(&format!("{url}rest/v1/config"), "{}").arg("-f"))?;
+    fdl(&["repair"])?;
+    let list: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
+    assert_eq!(list, serde_json::from_str::<Value>(&whole)?);
+    assert_eq!(config()?, latest);
     Ok(())
 }

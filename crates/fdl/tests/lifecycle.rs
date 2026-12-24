@@ -302,7 +302,7 @@ fn mismatched_files_block_push_and_publish() {
 }
 
 #[test]
-fn concurrent_publish_preserves_both_versions_and_history() {
+fn concurrent_publish_lists_and_records_both_versions() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
@@ -342,25 +342,136 @@ fn concurrent_publish_preserves_both_versions_and_history() {
     // Only the title differs.
     assert_eq!(entries[1]["fdl:version"], "1.1.0");
 
-    let mut history = fs::read_dir(site.join("history")).unwrap();
-    let first = history.next().unwrap().unwrap().path();
-    assert!(history.next().is_none());
-    let old = read_json(&first);
-    assert_eq!(old["resources"].as_array().unwrap().len(), 1);
-    assert_eq!(old["resources"][0]["fdl:commit"], entries[0]["fdl:commit"]);
-
-    // Publishing C archives the exact list containing 1.1.0 and takes the
-    // next number from the live list.
+    // Each publication is recorded as it is listed, and the record stays.
+    for entry in entries {
+        let number = entry["fdl:version"].as_str().unwrap();
+        let record = read_json(&site.join(format!("releases/{number}.json")));
+        assert_eq!(record, *entry);
+    }
     let c = push("C");
     fdl(&root, &["publish", &c]);
-    assert!(
-        fs::read_dir(site.join("history"))
-            .unwrap()
-            .any(|entry| { fs::read(entry.unwrap().path()).unwrap() == before })
-    );
     let latest = read_json(&list);
     assert_eq!(latest["resources"][2]["fdl:commit"], c);
     assert_eq!(latest["resources"][2]["fdl:version"], "1.2.0");
+}
+
+#[test]
+fn the_version_list_is_made_again_from_the_records() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let path = site.join("datapackage.json");
+    let csv = tmp.path().join("daily.csv");
+    let commit = |value: &str| {
+        fs::write(&csv, format!("day\n{value}\n")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["commit", "-m", value]);
+        fdl(&root, &["push"]);
+    };
+    for value in ["one", "two", "three", "four"] {
+        commit(value);
+        fdl(&root, &["publish"]);
+    }
+    let list = || read_json(&path);
+    let id = list()["resources"][0]["fdl:commit"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let manifest = read_json(&site.join(format!("commits/{id}.json")));
+    let data = &resource(&manifest, "daily")["fdl:files"][0]["path"];
+    let data = site.join(data.as_str().unwrap());
+    fdl(&root, &["expire", "1.0.0", "1.0.1", "--yes"]);
+    fdl(&root, &["withdraw", "1.0.1", "--yes", "-m", "Wrong"]);
+    fdl(
+        &root,
+        &["withdraw", "1.0.2", "--yes", "-m", "Personal data"],
+    );
+    let mut whole = list();
+    whole["title"] = json!("Written by hand");
+    fs::write(&path, whole.to_string()).unwrap();
+    let repair = || fdl(&root, &["repair"]);
+    assert!(repair().contains("is complete"));
+
+    // Hosts whose versions are older than the records get them.
+    let names = || {
+        let names = fs::read_dir(site.join("releases")).unwrap();
+        let names = names.map(|name| name.unwrap().file_name().into_string().unwrap());
+        names.collect::<std::collections::BTreeSet<_>>()
+    };
+    let recorded = names();
+    assert_eq!(recorded.len(), 8, "{recorded:?}");
+    fs::remove_dir_all(site.join("releases")).unwrap();
+    assert!(repair().contains("is complete"));
+    assert_eq!(names(), recorded);
+
+    // Nothing goes on from a list that lost a version or a mark: the files of
+    // that version could be deleted, or come back.
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        let error = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(error.contains("fdl repair"), "{args:?}: {error}");
+    };
+    // Versions and marks come back, and the rest of the list stays.
+    let mut damaged = whole.clone();
+    let entries = damaged["resources"].as_array_mut().unwrap();
+    entries.pop();
+    entries[1].as_object_mut().unwrap().remove("fdl:withdrawn");
+    fs::write(&path, damaged.to_string()).unwrap();
+    refused(&["publish"]);
+    refused(&["push"]);
+    refused(&["expire", "1.0.2", "--yes"]);
+    refused(&["withdraw", "1.0.2", "--yes", "-m", "x"]);
+    assert!(repair().contains("4 versions"));
+    assert_eq!(list(), whole);
+
+    // The same if only the mark is lost.
+    let mut damaged = whole.clone();
+    let entry = damaged["resources"][2].as_object_mut().unwrap();
+    entry.remove("fdl:withdrawn");
+    fs::write(&path, damaged.to_string()).unwrap();
+    refused(&["push"]);
+    refused(&["publish"]);
+
+    // An entry that is not one of a version does not cost the title.
+    let mut damaged = whole.clone();
+    let entry = damaged["resources"][0].as_object_mut().unwrap();
+    entry.remove("fdl:commit");
+    fs::write(&path, damaged.to_string()).unwrap();
+    let shown = repair();
+    assert!(shown.contains("fdl expire 1.0.0 --resume"), "{shown}");
+    assert_eq!(list()["title"], "Written by hand");
+    fdl(&root, &["expire", "1.0.0", "--yes", "--resume"]);
+    assert_eq!(list(), whole);
+
+    // The next publication adds the records that interrupted ones left out.
+    for number in ["1.0.2", "1.0.3"] {
+        fs::remove_file(site.join(format!("releases/{number}.json"))).unwrap();
+    }
+    fdl(&root, &["publish"]);
+    assert_eq!(names(), recorded);
+
+    // Without the list, a number is not given twice. An expiry may have been
+    // interrupted, so what it left is deleted.
+    whole.as_object_mut().unwrap().remove("title");
+    for broken in [None, Some("{")] {
+        commit(if broken.is_none() { "five" } else { "six" });
+        match broken {
+            None => fs::remove_file(&path).unwrap(),
+            Some(text) => fs::write(&path, text).unwrap(),
+        }
+        refused(&["publish"]);
+        fs::write(&data, "left").unwrap();
+        assert!(repair().contains("4 versions"));
+        assert!(data.exists());
+        // Saying so again until it is done.
+        assert!(repair().contains("--resume"));
+        fdl(&root, &["expire", "1.0.0", "--yes", "--resume"]);
+        assert_eq!(list(), whole);
+        assert!(!data.exists());
+    }
+    commit("seven");
+    assert!(fdl(&root, &["publish"]).contains("1.0.4"));
 }
 
 #[test]
