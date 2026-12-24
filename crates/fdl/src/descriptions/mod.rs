@@ -1,7 +1,6 @@
 //! Collect and validate the same inputs for check, preview and commit.
 mod dbt;
 mod documents;
-mod meta;
 mod rules;
 
 use crate::package::{Project, SOURCE};
@@ -92,7 +91,7 @@ impl Checked {
     pub fn visible(&self) -> BTreeSet<String> {
         let shown = |(name, table): &(&String, &Value)| {
             let schema = name.split_once('.').and_then(|(s, _)| self.schemas.get(s));
-            !meta::hidden(&self.dataset, schema, table)
+            !hidden(&self.dataset, schema, table, self.guides.contains(*name))
         };
         self.tables
             .iter()
@@ -101,16 +100,16 @@ impl Checked {
             .collect()
     }
 
-    pub fn manifest(self, root: &Path) -> Result<Object> {
+    pub fn manifest(self) -> Result<Object> {
+        let visible = self.visible();
         let mut dataset = self.dataset;
-        let mut tables = self.tables;
-        for name in self.guides {
-            if let Some(record) = tables.get_mut(&name) {
-                record["guide"] = json!(true);
-            }
+        let tables = self.tables;
+        let root = dataset.as_object_mut().unwrap();
+        root.remove("fdl:undescribed");
+        let schemas: Vec<_> = self.schemas.into_iter().map(described_schema).collect();
+        if !schemas.is_empty() {
+            root.insert(SCHEMAS.into(), json!(schemas));
         }
-        let generated = meta::write(root, &dataset, &self.schemas, &tables)?;
-        dataset.as_object_mut().unwrap().remove("fdl:undescribed");
         let resources = dataset["resources"]
             .as_array_mut()
             .context("missing resources")?;
@@ -118,7 +117,6 @@ impl Checked {
             let name = qualified(r["name"].as_str().unwrap());
             let mut description = tables[&name].as_object().unwrap().clone();
             description.remove("table");
-            description.remove("guide");
             r.as_object_mut().unwrap().remove("columns");
             if let Some(columns) = description.remove("columns") {
                 let fields = r["schema"]["fields"]
@@ -133,11 +131,45 @@ impl Checked {
                     }
                 }
             }
-            r.as_object_mut().unwrap().extend(description);
+            let r = r.as_object_mut().unwrap();
+            r.extend(description);
+            // Settled here, so that readers need not know the rules.
+            r.shift_remove("hidden");
+            if !visible.contains(&name) {
+                r.insert("hidden".into(), json!(true));
+            }
         }
-        resources.extend(generated);
         Ok(dataset.as_object().unwrap().clone())
     }
+}
+
+/// Descriptions of schemas in the manifest. Those of tables and columns are in
+/// the resources.
+const SCHEMAS: &str = "fdl:schemas";
+
+fn described_schema((name, mut record): (String, Value)) -> Value {
+    let record = record.as_object_mut().unwrap();
+    record.remove("schema");
+    let mut schema = json!({ "name": name });
+    schema.as_object_mut().unwrap().append(record);
+    schema
+}
+
+/// Whether listings leave a table out. Hidden tables stay queryable.
+fn hidden(dataset: &Value, schema: Option<&Value>, table: &Value, guide: bool) -> bool {
+    let schema_hidden = schema.and_then(|schema| schema["hidden"].as_bool());
+    // Physical relations without an author description stay queryable.
+    let described = guide
+        || table.as_object().is_some_and(|o| {
+            o.keys()
+                .any(|k| !matches!(k.as_str(), "table" | "materialized" | "source_path"))
+        });
+    // A hidden schema hides every table, even an explicitly visible one.
+    schema_hidden == Some(true)
+        || table["hidden"]
+            .as_bool()
+            .or(schema_hidden)
+            .unwrap_or(dataset["fdl:undescribed"] == "hidden" && !described)
 }
 
 fn walk(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
@@ -502,10 +534,10 @@ impl Sources {
                     ));
                 }
             }
-            if schema == "_meta" || !names.insert(name.clone()) {
+            if !names.insert(name.clone()) {
                 self.report
                     .errors
-                    .push(format!("{label}: reserved or duplicate table {name}"));
+                    .push(format!("{label}: duplicate table {name}"));
             }
             schemas.insert(schema.to_owned());
             if r.get("fdl:files").is_none() {
@@ -711,6 +743,29 @@ mod tests {
         let err = read(project).err().expect("invalid descriptions");
         assert!(!project.root.join(".fdl").exists());
         format!("{err:#}")
+    }
+    #[test]
+    fn explicit_visibility_takes_precedence() {
+        let undescribed = json!({"materialized":"table","source_path":"t.sql"});
+        let visible = json!({"hidden":false});
+        let private = json!({"hidden":true});
+        let by_default = json!({"fdl:undescribed":"hidden"});
+        for (dataset, schema, table, guide, expected) in [
+            (&json!({}), None, undescribed.clone(), false, false),
+            (&by_default, None, undescribed.clone(), false, true),
+            (&by_default, None, undescribed.clone(), true, false),
+            (&by_default, None, json!({"hidden":false}), false, false),
+            (&by_default, None, json!({"title":{"en":"T"}}), false, false),
+            (&by_default, Some(&private), visible.clone(), false, true),
+            (&by_default, Some(&visible), undescribed, false, false),
+            (&by_default, Some(&visible), private.clone(), false, true),
+        ] {
+            assert_eq!(
+                hidden(dataset, schema, &table, guide),
+                expected,
+                "{dataset} {schema:?} {table} {guide}"
+            );
+        }
     }
     #[test]
     fn discovers_by_suffix_and_target_only() {

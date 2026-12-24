@@ -159,7 +159,7 @@ pub fn commit(
 ) -> Result<Option<String>> {
     let checked = crate::descriptions::read(project)?;
     let visible = checked.visible();
-    let mut manifest = checked.manifest(&project.root)?;
+    let mut manifest = checked.manifest()?;
     if !manifest.contains_key("fdl:id") {
         bail!(
             "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",

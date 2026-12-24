@@ -1,4 +1,4 @@
-//! Commit descriptions from three sources and read the published metadata tables.
+//! Commit descriptions from three sources and read them from the published files.
 use duckdb::Connection;
 use serde_json::{Value, json};
 use std::fs;
@@ -50,7 +50,20 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     doc["title"] = json!({"en":"Shop","ja":"店舗"});
     doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"store":site}});
     doc["fdl:dbt"] = json!({"manifest":"target/manifest.json"});
+    // Without a description, with only a guide, and visible against the default.
+    for name in ["plain", "guided", "shown"] {
+        let mut table = doc["resources"][0].clone();
+        table["name"] = json!(name);
+        if name == "shown" {
+            table["hidden"] = json!(false);
+        }
+        doc["resources"].as_array_mut().unwrap().push(table);
+    }
     fs::write(&source, serde_json::to_vec(&doc)?)?;
+    fs::write(
+        root.join("guided.fdl.md"),
+        "---\ntable: main.guided\n---\n# How to read it\n",
+    )?;
     fs::create_dir_all(root.join("target"))?;
     fs::write(root.join("target/ignored.fdl.yml"), "invalid")?;
     let dbt = json!({"nodes":{"model.shop.orders":{
@@ -79,7 +92,6 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
         "{preview}"
     );
     assert!(!root.join(".fdl").exists());
-    assert!(!root.join("tables/_meta").exists());
 
     let commit = fdl(&root, &["commit", "-m", "Update"]);
     assert_eq!(fdl(&root, &["commit", "-m", "Update"]), "nothing to commit");
@@ -96,73 +108,45 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     assert_eq!(amount["title"], json!({"en":"Price"}));
     assert_eq!(amount["description"], json!({"en":"Total price"}));
 
+    let tables: Vec<_> = resources
+        .iter()
+        .map(|r| (r["name"].as_str().unwrap(), r.get("hidden")))
+        .collect();
+    assert_eq!(
+        tables,
+        [
+            ("sales", None),
+            ("plain", Some(&json!(true))),
+            ("guided", None),
+            ("shown", None)
+        ]
+    );
+    assert_eq!(
+        manifest["fdl:schemas"],
+        json!([{"name":"main","title":{"en":"Store records"}}])
+    );
+
+    // Iceberg readers get the title and description in the dataset's language.
+    let table = |name: &str| {
+        read_json(&site.join(format!(
+            "catalog/{commit}/main.{name}/metadata/v1.metadata.json"
+        )))
+    };
+    let sales = table("sales");
+    assert_eq!(sales["properties"]["comment"], "Sales\nOne row per sale");
+    let fields = &sales["schemas"][0]["fields"];
+    assert!(fields[0].get("doc").is_none());
+    assert_eq!(fields[1]["doc"], "Price\nTotal price");
+    assert!(table("plain")["properties"].get("comment").is_none());
+
+    // SQL reads the rest from the manifest.
     let db = Connection::open_in_memory()?;
-    if db.execute_batch("LOAD iceberg").is_err() {
-        db.execute_batch("INSTALL iceberg; LOAD iceberg")?;
-    }
-    let catalog = site.join("catalog").join(&commit);
-    let metadata = |name: &str| {
-        catalog
-            .join(format!("_meta.{name}/metadata/v1.metadata.json"))
-            .display()
-            .to_string()
-    };
-    let count = |name: &str, condition: &str| {
-        db.query_row(
-            &format!("SELECT count(*) FROM iceberg_scan(?) WHERE {condition}"),
-            [metadata(name)],
-            |row| row.get::<_, i64>(0),
-        )
-    };
-    let mut seen = 0;
-    for r in resources {
-        if let Some(name) = r["name"].as_str().unwrap().strip_prefix("_meta.") {
-            assert!(r.get("path").is_none());
-            assert_eq!(
-                count(name, "true")?,
-                r["fdl:files"][0]["rows"].as_i64().unwrap(),
-                "{name}"
-            );
-            seen += 1;
-        }
-    }
-    assert_eq!(seen, 16);
-    assert_eq!(count("files", "true")?, 0);
-    assert_eq!(
-        count(
-            "descriptions",
-            "schema_name='' AND language='ja' AND title='店舗'"
-        )?,
-        1
-    );
-    assert_eq!(
-        count(
-            "descriptions",
-            "schema_name='main' AND table_name='' AND title='Store records'"
-        )?,
-        1
-    );
-    assert_eq!(
-        count(
-            "descriptions",
-            "table_name='sales' AND column_name='' AND title='Sales' AND description='One row per sale'"
-        )?,
-        1
-    );
-    assert_eq!(
-        count(
-            "descriptions",
-            "table_name='sales' AND column_name='amount' AND title='Price' AND description='Total price'"
-        )?,
-        1
-    );
-    assert_eq!(
-        count(
-            "columns",
-            "table_name='sales' AND column_name='id' AND key_position=0"
-        )?,
-        1
-    );
+    let title: String = db.query_row(
+        "SELECT r.title->>'en' FROM (SELECT unnest(resources) AS r FROM read_json(?)) WHERE r.name = 'sales'",
+        [site.join(format!("commits/{commit}.json")).display().to_string()],
+        |row| row.get(0),
+    )?;
+    assert_eq!(title, "Sales");
     Ok(())
 }
 
@@ -193,6 +177,5 @@ fn errors_from_multiple_files_prevent_commit() {
             assert!(err.contains(name), "{err}");
         }
         assert!(!root.join(".fdl").exists());
-        assert!(!root.join("tables/_meta").exists());
     }
 }
