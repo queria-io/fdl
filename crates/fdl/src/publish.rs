@@ -1,7 +1,7 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::diff::{Change, Level, compare, level};
-use crate::package::{self, Project, SOURCE};
+use crate::package::{self, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
@@ -196,6 +196,12 @@ pub async fn read_list(host: &Host) -> Result<(Object, Value)> {
 
 pub async fn version_list(host: &Host) -> Result<Vec<Listed>> {
     Listed::read(&read_list(host).await?.1)
+}
+
+pub async fn latest(host: &Host) -> Result<Published> {
+    let versions = version_list(host).await?;
+    let latest = Listed::latest(&versions)?;
+    Ok((latest.commit.clone(), latest.manifest(host).await?))
 }
 
 /// The commit with the highest version number in a list.

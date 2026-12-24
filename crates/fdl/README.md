@@ -25,7 +25,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
-| `fdl commit [-m MESSAGE]` | Freeze the dataset into an immutable commit |
+| `fdl commit [[--data-only \| --descriptions-only] [--to HOST]] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -190,6 +190,22 @@ fdl commit -m "Add the December sales" -m "Built-From: 1a2b3c4"
 The message is optional. Use it for what the manifests do not show, such as the reason for a correction: which tables, columns and row counts changed follows from comparing two manifests. Repeat `-m` to add paragraphs; the last one can hold trailers. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`.
 
 The author is what the committer states, not proof of who published. The name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
+
+### Commit only the data or only the descriptions
+
+A scheduled job that updates the data should not undo descriptions edited elsewhere, and an edit of a description should not need the data. Each of these commits takes one part from the dataset directory and the other from the latest version on the host:
+
+```sh
+fdl commit --data-only
+fdl commit --descriptions-only
+```
+
+- With `--data-only`, tables and columns that the latest version lacks bring the descriptions they have in the source. A new table in a schema that the latest version hides is hidden. For other new tables, `fdl:undescribed` of the source applies
+- With `--descriptions-only`, neither the data files nor the DuckLake catalog need to be there. Descriptions of tables or columns that the latest version lacks are errors. A description missing from the source is removed. A table that was hidden and becomes visible gets a profile only if its data files are in the dataset directory
+
+If that part equals the one of the latest version, FDL prints `nothing to commit`. Use `--to` to select the host. Both options need a published version, so make the first commit without them.
+
+### Properties of commits
 
 | Property | Commit manifest | Version list |
 |---|---|---|

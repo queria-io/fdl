@@ -53,6 +53,15 @@ enum Command {
         /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
         #[arg(short, long)]
         message: Vec<String>,
+        /// Commit the data and keep the descriptions of the latest version.
+        #[arg(long, conflicts_with = "descriptions_only")]
+        data_only: bool,
+        /// Commit the descriptions and keep the data of the latest version.
+        #[arg(long)]
+        descriptions_only: bool,
+        /// Host of the latest version, with one of the two options above.
+        #[arg(long)]
+        to: Option<String>,
     },
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
@@ -141,17 +150,39 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Check | Command::Preview => {
             let project = Project::open(&cli.dir)?;
-            let checked = descriptions::read(&project)?;
+            let checked = descriptions::read(&project, None)?;
             if matches!(cli.command, Command::Preview) {
                 checked.preview();
             } else {
                 println!("descriptions checked");
             }
         }
-        Command::Commit { message } => {
+        Command::Commit {
+            message,
+            data_only,
+            descriptions_only,
+            to,
+        } => {
             let project = Project::open(&cli.dir)?;
+            let part = match (data_only, descriptions_only) {
+                (false, false) => None,
+                (true, _) => Some(package::Part::Data),
+                (_, true) => Some(package::Part::Descriptions),
+            };
+            if part.is_none() && to.is_some() {
+                anyhow::bail!(
+                    "--to needs --data-only or --descriptions-only: other commits read no host"
+                );
+            }
+            let base = match part {
+                Some(part) => {
+                    let host = push::host(&project, to.as_deref())?;
+                    Some((part, publish::latest(&host).await?))
+                }
+                None => None,
+            };
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, &add::file_info, &authorship)? {
+            match package::commit(&project, base, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }
