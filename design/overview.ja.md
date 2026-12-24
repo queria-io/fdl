@@ -51,7 +51,9 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の意味（`entity`・`dimension`・`granularity`）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
 
-置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に URL は残りません（決定17）。
+置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に置き場所の URL は残りません（決定17）。
+
+ほかのデータセットから作るときは、上流を `fdl:upstreams` に書きます。`fdl pin` が、ビルドの前に上流のバージョンを固定します（決定60）。
 
 ## commit の目録
 
@@ -60,7 +62,7 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 - 表ごとに resource を1つ立てる
 - `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
 - 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
-- URL を書かない
+- 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
 
 説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
@@ -70,9 +72,9 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 
 ```text
 datapackage.json                 バージョン一覧
-commits/<ID>.json                commit の目録（URL を含まない。どの置き場所でも同じバイト列）
+commits/<ID>.json                commit の目録（どの置き場所でも同じバイト列）
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
-history/<時刻>.json              書き換える前のバージョン一覧の写し
+releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
 rest/v1/config, rest/<ID>/v1/…   静的な Iceberg REST Catalog（オブジェクトストレージだけ）
 tables/…                         commit 間で共有するデータファイルと削除ファイル
@@ -93,8 +95,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `path` | commit の目録への相対パス |
 | `fdl:catalog` | そのバージョンの Iceberg メタデータのディレクトリ |
 | `hash` | commit の目録のバイト列の SHA-256 |
-| `fdl:version` | semver の番号 |
-| `fdl:tags` | バージョンに付けた名前（任意、決定55） |
+| `fdl:version` | semver の番号。番号のほかに名前は付けない（決定61） |
 | `fdl:published` | publish した時刻 |
 | `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
 | `fdl:restored` | 内容を戻した元の commit（任意、決定52） |
@@ -103,8 +104,8 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 
 番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15、54）。
 
-- 行だけが変わったら patch
-- 表や列を足したり説明を変えたりしたら minor
+- 行か、上流のバージョンだけが変わったら patch
+- 表や列を足したり、説明や上流を変えたりしたら minor
 - 表や列を消したり型を変えたりしたら major
 
 作る人は、上げ幅を大きくすることだけができます。使う側は、固定（`@1.4.27`）、互換の範囲（`@^1`）、最新（`@latest`）から選びます。
@@ -126,13 +127,14 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl add` | 単一のファイルを表として取り込む |
 | `fdl check` | commit せずに説明を読んで検査する |
 | `fdl preview` | commit 前の表と説明を表示する |
+| `fdl pin` | ビルドの前に、上流のデータセットの最新のバージョンを調べる |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
-| `fdl tag` | 公開したバージョンに名前を付ける |
 | `fdl fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
+| `fdl repair` | 記録からバージョン一覧を作り直す |
 | `fdl expire` | 古いバージョンのデータを消す |
 | `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
 

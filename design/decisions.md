@@ -237,7 +237,7 @@ With `fdl:dbt: {"manifest": "target/manifest.json"}` in the source datapackage.j
 - Rejected: reading the manifest without configuration when `dbt_project.yml` exists. A missing manifest would then be skipped silently
 - Other tools are added when needed. The next candidate is DuckLake comments set with `COMMENT ON`
 
-### 34. Writing the version list (2026-12-22; history reads replaced by #42)
+### 34. Writing the version list (2026-12-22; history reads replaced by #42, and `history/` by #62)
 
 `fdl publish` remembers the ETag of the version list it read and writes it conditionally (`If-Match` on object storage, `If-None-Match: *` when there is no list yet, a lock file in a local folder). On a mismatch it reads the list again, adds its version again and retries. Before writing, it copies the old list to `history/<time>.datapackage.json`.
 
@@ -497,6 +497,34 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `fdl:about` says what a document is about: names of schemas and tables, with an empty string for the dataset. One document can be about several tables. A file that is only linked has no `fdl:about`. `fdl:role` marks guides (`guide`) and the cover (`image`)
 - Documents are part of the descriptions. A change is minor, `--meta-only` commits it, and `--data-only` keeps the documents of the latest version
 - Rejected: keeping documents outside FDL. The data of an old version would come with today's explanation
+
+### 60. A commit records the versions of the datasets it was built from (2026-12-24, extends #17, #42 and #54)
+
+- A dataset built from others lists these upstreams, each with its name and URL, in `fdl:upstreams` of its source datapackage.json. `fdl pin` looks up the latest version of each upstream before the build and prints the URL of that version's Iceberg catalog
+- The build reads the upstreams from those URLs. The recorded version is then the one that was read, even if a new version is published during the build
+- `fdl commit` writes the name, URL, dataset ID, version, commit ID and hash of each upstream to the manifest. The hash allows a later check that the upstream has not been replaced. The manifest still does not contain the URL of its own host
+- Each table records the upstream tables it reads. They come from `source()` in the dbt manifest, followed through other models. FDL does not parse SQL
+- Upstreams belong to the data. A newer upstream version alone is nothing to commit, and it is recorded as a patch with the next change. Adding, removing or replacing an upstream, or reading other tables, is minor
+- Rejected: looking up versions in `fdl commit`. The latest version after the build can differ from the one that was read
+- Rejected: recording columns. dbt does not know which columns a model reads, so SQL would have to be parsed
+
+### 61. Versions have numbers only (2026-12-24, replaces #55)
+
+- A version is named by its semver number. FDL has no `fdl tag`, and the version list has no `fdl:tags`
+- A published number never moves to other data, so a report that cites a number can always be checked against the same data
+- Every reader of a dataset would have to support names, and they would only make a reference easier to read
+- Rejected: keeping names in the CLI alone. A name that other readers cannot resolve is no reference
+
+### 62. One record for each publication instead of copies of the list (2026-12-24, replaces `history/` in #34 and #42)
+
+- `fdl publish` writes `releases/<version>.json` once and never changes it. It holds the entry of the version list, with the number, the commit ID, the time and the hash of the manifest. This is how Git keeps tags: one file for each name, and a combined file for speed
+- Withdrawing and expiring add `releases/<version>.withdrawn.json` and `releases/<version>.expired.json`, which never change either
+- The version list stays the only thing that decides which versions exist. The records are written after it, and the next run adds those that an interrupted run left out
+- `fdl repair` makes the list again from the records. It lists the folder, so only writers can run it. Readers use the list as before
+- `fdl expire` and `withdraw` stop if the list lacks anything that is recorded, so that no file of a lost version is deleted. `fdl push` and `publish` stop if a number that can come next has a record already, or if the list lost a withdrawal, so that no number is given twice and nothing withdrawn comes back. They do not list files: credentials that can only publish are not allowed to
+- `fdl repair` deletes nothing. If versions had expired, it tells which command deletes what may be left of their data
+- `history/` goes away
+- Rejected: copies of the whole list. Someone has to choose which copy is right, and versions published after the copy are missing from it
 
 ## Open questions
 

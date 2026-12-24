@@ -51,7 +51,9 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, column semantics (`entity`, `dimension`, `granularity`), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
 
-Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest contains no URL (#17).
+Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
+
+A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` fixes the version of each before the build (#60).
 
 ## Commit manifest
 
@@ -60,7 +62,7 @@ A commit is described by one datapackage.json in the form of Data Package 2.0, w
 - Each table is one resource
 - `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
 - Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
-- It contains no URL
+- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
 
 Descriptions are only in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
@@ -70,9 +72,9 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 
 ```text
 datapackage.json                 version list
-commits/<ID>.json                commit manifest (no URL, the same bytes on every host)
+commits/<ID>.json                commit manifest (the same bytes on every host)
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
-history/<time>.json              copy of the version list before each rewrite
+releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
 rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
 tables/…                         data files and delete files shared across commits
@@ -93,8 +95,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `path` | Relative path to the commit manifest |
 | `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
-| `fdl:version` | Semver number |
-| `fdl:tags` | Names given to the version (optional, #55) |
+| `fdl:version` | Semver number. Versions have no other names (#61) |
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:restored` | Commit whose content this version brought back (optional, #52) |
@@ -103,8 +104,8 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 
 `fdl publish` chooses the number from the difference to the previously published version (#15, #54):
 
-- patch when only rows change
-- minor when tables or columns are added or descriptions change
+- patch when only rows or the versions of upstreams change
+- minor when tables or columns are added, or descriptions or upstreams change
 - major when tables or columns are removed or their types change
 
 Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
@@ -126,13 +127,14 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl add` | Import a single file as a table |
 | `fdl check` | Read and check descriptions without committing |
 | `fdl preview` | Show tables and descriptions before committing |
+| `fdl pin` | Look up the latest versions of upstream datasets before a build |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
-| `fdl tag` | Give a published version a name |
 | `fdl fetch` | Get the DuckLake catalog of a published version |
+| `fdl repair` | Make the version list again from the records |
 | `fdl expire` | Delete the data of old versions |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
