@@ -1854,11 +1854,18 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
         let (bytes, warning) = kept(sql);
         assert!(bytes.is_some(), "{sql}: {warning}");
     }
-    let (bytes, warning) = kept(
-        "CREATE TABLE l.main.a AS SELECT 1 AS x;
-         CREATE VIEW l.main.w AS SELECT * FROM read_parquet('ROOT/ds/tables/main/a/*.parquet')",
-    );
-    assert!(bytes.is_none() && warning.contains("the SQL of w names a directory"));
+    for view in [
+        "SELECT * FROM read_parquet('ROOT/ds/tables/main/a/*.parquet')",
+        "SELECT * FROM glob('/elsewhere/raw/*.csv')",
+    ] {
+        let (bytes, warning) = kept(&format!(
+            "CREATE TABLE l.main.a AS SELECT 1 AS x; CREATE VIEW l.main.w AS {view}"
+        ));
+        assert!(bytes.is_none() && warning.contains("the SQL of w names a directory"));
+    }
+    let slash = "CREATE TABLE l.main.a AS SELECT 'a/b' AS x;
+                 CREATE VIEW l.main.w AS SELECT split_part(x, '/', 1) AS y FROM l.main.a";
+    assert!(kept(slash).0.is_some());
 }
 
 #[test]
