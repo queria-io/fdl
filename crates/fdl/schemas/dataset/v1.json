@@ -93,6 +93,12 @@
     "fdl:ducklake": {
       "type": "object"
     },
+    "fdl:upstreams": {
+      "type": "object",
+      "description": "Published datasets that this one is built from: the name of each in the build, and its URL.",
+      "propertyNames": { "pattern": "^[a-z_][a-z0-9_]*$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
     "fdl:dbt": {
       "type": "object",
       "additionalProperties": false,

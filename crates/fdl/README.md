@@ -27,6 +27,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl fetch [--to HOST] [VERSION]` | Fetch the DuckLake catalog of a published version, to build on it |
+| `fdl pin` | Note the latest version of each upstream dataset for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -249,6 +250,7 @@ If that part equals the one of the latest version, FDL prints `nothing to commit
 | `fdl:restored` | Commit whose content was restored, if any | Copied |
 | `fdl:base` | Commit that the other part was taken from, if any | |
 | `fdl:ducklakeCatalog` | Copy of the DuckLake catalog, if the dataset has one | |
+| `fdl:upstreams` | Versions of the datasets that the data was built from, if any | |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity
@@ -389,6 +391,70 @@ ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVE
 `fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
 
 The copy is as public as the data, including the SQL of views and macros. If a catalog in a database other than DuckDB, an encrypted catalog, an absolute path or SQL that names a directory of your machine stands in the way, `fdl commit` warns and keeps no copy. A change of views or macros alone is not a change to commit: it goes out with the next change of tables or descriptions.
+
+## Build on other datasets
+
+A dataset built from other published ones can record which versions it read. Name them in the root `datapackage.json`, each with its URL:
+
+```json
+"fdl:upstreams": { "places": "https://example.com/places" }
+```
+
+Run `fdl pin` before the build. It looks up the latest version of each and prints the URL of its Iceberg catalog, one line per upstream:
+
+```
+FDL_UPSTREAM_PLACES=https://example.com/places/rest/<commit>
+```
+
+Read the upstream from that URL, so that the version recorded is the one that was read, and a version published during the build changes nothing:
+
+```sh
+export $(fdl pin)          # In GitHub Actions: fdl pin >> "$GITHUB_ENV"
+dbt build
+fdl commit -m "Update the tables"
+```
+
+```yaml
+# profiles.yml of dbt-duckdb
+attach:
+  - path: places
+    alias: places
+    type: iceberg
+    read_only: true
+    options:
+      ENDPOINT: "{{ env_var('FDL_UPSTREAM_PLACES') }}"
+      AUTHORIZATION_TYPE: "none"
+      ACCESS_DELEGATION_MODE: "none"
+```
+
+`fdl commit` copies the versions to `fdl:upstreams` of the commit manifest:
+
+```json
+"fdl:upstreams": [{
+  "name": "places",
+  "url": "https://example.com/places/",
+  "fdl:id": "<dataset ID>",
+  "fdl:version": "2.0.1",
+  "fdl:commit": "<commit ID>",
+  "hash": "sha256:<SHA-256 of the commit manifest>"
+}]
+```
+
+With `fdl:dbt`, each table also gets `fdl:upstreams`: the upstream tables that its model reads, itself or through other models, such as `["places.search.places"]`. FDL takes them from the dbt manifest and does not parse SQL, so refer to them with `source()` and give the source the name of the upstream as its `database`:
+
+```yaml
+sources:
+  - name: places
+    database: places
+    schema: search
+    tables: [{ name: places }]
+```
+
+- `fdl commit` stops if `fdl pin` has not run for an upstream. FDL cannot tell which version a build read, only which one was pinned
+- A newer version of an upstream alone is nothing to commit. It is recorded with the next change of the data or the descriptions, and by itself it makes a patch version. Adding, removing or replacing an upstream, or reading other tables of it, makes a minor version
+- The upstreams belong to the data: `--meta-only` keeps those of the latest version, and `fdl restore` brings back those of the restored data
+- The names and URLs are public with the manifest. A URL must not include a user, a query or a fragment
+- Upstreams must be published with this CLI and readable without credentials
 
 ## Profiles
 

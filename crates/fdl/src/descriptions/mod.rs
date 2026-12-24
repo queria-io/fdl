@@ -108,7 +108,12 @@ impl Checked {
         let tables = self.tables;
         let root = dataset.as_object_mut().unwrap();
         // Documents are resources of the manifest, which say what they are about.
-        for key in ["fdl:undescribed", "image", "documents"] {
+        for key in [
+            "fdl:undescribed",
+            "image",
+            "documents",
+            crate::upstream::UPSTREAMS,
+        ] {
             root.remove(key);
         }
         let schemas: Vec<_> = self.schemas.into_iter().map(described_schema).collect();

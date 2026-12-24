@@ -77,6 +77,23 @@
       },
       "additionalProperties": false
     },
+    "fdl:upstreams": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "url", "fdl:id", "fdl:version", "fdl:commit", "hash"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "minLength": 1 },
+          "fdl:id": { "type": "string", "format": "uuid" },
+          "fdl:version": { "type": "string", "minLength": 1 },
+          "fdl:commit": { "type": "string", "format": "uuid" },
+          "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        },
+        "additionalProperties": false
+      }
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,
@@ -143,6 +160,12 @@
           },
           "hidden": {
             "const": true
+          },
+          "fdl:upstreams": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
           },
           "fdl:profile": {
             "type": "object",

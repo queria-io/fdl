@@ -119,8 +119,8 @@ pub struct Listed {
     pub expired: Option<String>,
     pub expiring: bool,
     tags: Vec<String>,
-    path: String,
-    hash: Option<String>,
+    pub path: String,
+    pub hash: Option<String>,
 }
 
 impl Listed {
@@ -183,11 +183,17 @@ impl Listed {
         let path = &self.path;
         let object = host.store.read(path).await?;
         let object = object.with_context(|| format!("missing published manifest {path}"))?;
-        let hash = format!("sha256:{}", hex::encode(Sha256::digest(&object.bytes)));
+        self.verified(&object.bytes)
+    }
+
+    /// Read the manifest if it is the one that was published.
+    pub fn verified(&self, bytes: &[u8]) -> Result<Map<String, Value>> {
+        let path = &self.path;
+        let hash = format!("sha256:{}", hex::encode(Sha256::digest(bytes)));
         if Some(hash) != self.hash {
             bail!("{path} differs from what was published (SHA-256 mismatch)");
         }
-        serde_json::from_slice(&object.bytes).with_context(|| format!("invalid {path}"))
+        serde_json::from_slice(bytes).with_context(|| format!("invalid {path}"))
     }
 }
 
