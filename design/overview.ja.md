@@ -28,7 +28,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 | Rust、iceberg クレート、DuckDB 2.x | 実装（決定22） |
 | DuckDB と Icebird | 検証に使う読み手 |
 
-採らないもの: DCAT 3 と CKAN との互換、ResourceSync、配布形式としての DuckLake（入力として読むだけ。決定18）、サーバーで動かす Iceberg REST Catalog（応答を静的なファイルとして置く）。
+採らないもの: DCAT 3 と CKAN との互換、ResourceSync、配布形式としての DuckLake（入力と、次のビルドのための写しに使う。決定18、57）、サーバーで動かす Iceberg REST Catalog（応答を静的なファイルとして置く）。
 
 ## 全体の流れ
 

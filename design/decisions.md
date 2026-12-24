@@ -395,7 +395,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - The versions stay in the list with the reason (`fdl:withdrawn`), and their numbers are not used again
 - `commits/<ID>.json` is replaced by a record of only the reason and the paths of the deleted files (`fdl:deleted`). The manifest cannot stay, because it holds the minimum and maximum of columns. Push reads the record and refuses commits that read a deleted file, except the files of `_meta`, which hold only descriptions. A mirror can delete its copies by the same record
 - The list is written first, then the data goes, then the manifests. The manifests name the files to delete, so an interrupted run can be repeated
-- The default version cannot be withdrawn. Publish a version without the data first
+- The latest version cannot be withdrawn. Publish a version without the data first
 - Rejected: deleting the files of the named versions even when a remaining version reads them. The remaining version would become unreadable
 
 ### 49. FDL alone completes a publication (2026-12-24)
@@ -474,8 +474,9 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 
 - A build that writes only the rows that changed needs the DuckLake catalog that the last build left. `fdl commit` copies the catalog and `fdl push` puts the copy at `commits/<ID>.db`. The manifest records its path, size and hash as `fdl:ducklakeCatalog`
 - `fdl fetch [version]` gets the copy and puts it where `fdl:ducklake` points. It never overwrites a catalog
-- The copy holds the latest snapshot only. Values of earlier snapshots, the minimum and maximum per table, and dropped tables and macros are left out, so that values of deleted rows cannot be read from it
-- The copy is as public as the data. If there are encryption keys, absolute paths or SQL that names a local directory, FDL warns and keeps no copy
+- The copy holds the latest snapshot only. Values of earlier snapshots, the minimum and maximum per table, and dropped tables and macros are left out, so that it shows no value that the distributed files no longer have
+- The copy is as public as the data. It includes the SQL of views and macros, which the next build uses. Views are still not distributed to readers (#37). If there are encryption keys, absolute paths or SQL that names a local directory, FDL warns and keeps no copy
+- `fdl withdraw` deletes the copy with the data, since it holds the minimum and maximum of columns per file
 - Datasets are still distributed as Iceberg. The copy is for those who build the dataset; readers do not use it
 
 ### 58. Owners can delete the data of old versions (2026-12-24, extends #46)
@@ -483,7 +484,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Every version is still kept by default. A dataset that is rebuilt as a whole grows by its full size with each update, so owners can delete old data
 - `fdl expire <version>...` deletes data files, profiles, the copy of the catalog and Iceberg metadata. Files that a remaining version or an unpublished commit reads are kept. The latest version cannot expire
 - The version list keeps the number, with the time of deletion in `fdl:expired`. Manifests stay too, so the descriptions and the changes between versions can still be told
-- `fdl withdraw` stays separate, for data that must not be public. Manifests hold the minimum and maximum of columns, so `fdl withdraw` deletes them as well
+- `fdl withdraw` stays separate, for data that must not be public. Manifests hold the minimum and maximum of columns, so `fdl withdraw` replaces them with a record of the reason and the deleted files (#48)
 - While files are being deleted, the list has `fdl:expiring` and other pushes and publications are refused. Otherwise a version could be published that uses files about to go
 - FDL has no rule for when versions expire. The caller decides how long to keep them
 

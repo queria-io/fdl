@@ -28,7 +28,7 @@ FDL v2 is a CLI for distributing datasets from any place that serves static file
 | Rust, the iceberg crate, DuckDB 2.x | Implementation (#22) |
 | DuckDB and Icebird | Reference readers used for verification |
 
-Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribution format (it is read only as input, #18), and a running Iceberg REST Catalog server (its responses are static files).
+Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribution format (it is read as input, and a copy is kept for the next build, #18, #57), and a running Iceberg REST Catalog server (its responses are static files).
 
 ## Overview
 
@@ -80,7 +80,7 @@ profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         shared attachments, one resource per file
 ```
 
-Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `commits/<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the default commit's catalog with `overrides.uri` (#41, #42). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `commits/<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.uri` (#41, #42). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
 Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records where each version's Iceberg metadata is (`fdl:catalog`), so a host moves to a new URL by writing new metadata elsewhere and then rewriting the version list. When a copied folder is served from another place, FDL rewrites the URLs (#2, #21).
 
