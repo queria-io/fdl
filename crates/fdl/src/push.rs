@@ -203,7 +203,7 @@ async fn published_hashes(host: &Host) -> Result<HashMap<String, String>> {
     let Some(list) = host.store.read(SOURCE).await? else {
         return Ok(HashMap::new());
     };
-    let list = serde_json::from_slice(&list.bytes).context("invalid version list")?;
+    let list = crate::publish::parse_list(&list.bytes)?;
     let versions = Listed::read(&list)?;
     package::hashes(&Listed::latest(&versions)?.manifest(host).await?)
 }

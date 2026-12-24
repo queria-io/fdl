@@ -11,6 +11,7 @@ mod package;
 mod profile;
 mod publish;
 mod push;
+mod releases;
 mod rest;
 mod restore;
 mod store;
@@ -119,6 +120,11 @@ enum Command {
         /// Keep the descriptions of the latest version.
         #[arg(long)]
         data_only: bool,
+    },
+    /// Make the version list of a host again from the records of its versions.
+    Repair {
+        #[arg(long)]
+        to: Option<String>,
     },
     /// Delete the data of old versions. Their descriptions stay.
     Expire {
@@ -267,6 +273,13 @@ async fn run(cli: Cli) -> Result<()> {
             authorship.git_head = None;
             let id = restore::restore(&project, &host, &version, data_only, authorship).await?;
             println!("{id}");
+        }
+        Command::Repair { to } => {
+            let host = push::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            match releases::repair(&host).await? {
+                Some(versions) => println!("made the list of {versions} versions again"),
+                None => println!("the version list is complete"),
+            }
         }
         Command::Expire {
             to,

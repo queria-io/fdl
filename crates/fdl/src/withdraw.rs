@@ -68,6 +68,7 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
     let Some(reason) = reason else {
         return Ok(plan);
     };
+    crate::releases::record(host).await?;
     for path in &plan.delete {
         store.delete(path).await?;
     }
@@ -244,7 +245,7 @@ pub async fn check(store: &Store, manifest: &Map<String, Value>) -> Result<()> {
     let Some(list) = store.read(SOURCE).await? else {
         return Ok(());
     };
-    let list: Value = serde_json::from_slice(&list.bytes).context("invalid version list")?;
+    let list = crate::publish::parse_list(&list.bytes)?;
     let versions = Listed::read(&list)?;
     crate::expire::check(&versions, manifest.get("fdl:commit"))?;
     let wanted = paths(manifest)?;

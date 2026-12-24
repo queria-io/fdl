@@ -4,6 +4,7 @@ use crate::diff::{Change, Level, compare, level};
 use crate::expire::{EXPIRED, EXPIRING};
 use crate::package::{self, BASE, Project, Published, SOURCE};
 use crate::push::{Host, catalog_dir, manifest_name, missing};
+use crate::releases;
 use crate::restore::RESTORED;
 use crate::store::{Object, Store};
 use crate::withdraw::WITHDRAWN;
@@ -47,12 +48,13 @@ pub async fn publish(
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
     crate::withdraw::check(&host.store, &manifest).await?;
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
+    releases::record(host).await?;
     sync_latest(host).await?;
     Ok(version)
 }
 
 /// Send readers of the REST catalog to the latest version of the list.
-async fn sync_latest(host: &Host) -> Result<()> {
+pub async fn sync_latest(host: &Host) -> Result<()> {
     retry_conflicts(|| async {
         Ok(crate::rest::sync_latest(&host.store, &host.url)
             .await?
@@ -146,10 +148,14 @@ impl Listed {
     }
 }
 
+pub fn parse_list(bytes: &[u8]) -> Result<Value> {
+    serde_json::from_slice(bytes).context("invalid version list: `fdl repair` makes it again")
+}
+
 pub async fn read_list(host: &Host) -> Result<(Object, Value)> {
     let current = host.store.read(SOURCE).await?;
     let current = current.with_context(|| format!("nothing is published on host {}", host.name))?;
-    let list = serde_json::from_slice(&current.bytes).context("invalid version list")?;
+    let list = parse_list(&current.bytes)?;
     Ok((current, list))
 }
 
@@ -184,18 +190,14 @@ pub async fn diff(project: &Project, host: &Host, from: &str, to: &str) -> Resul
     compare(&read(from).await?, &read(to).await?)
 }
 
-/// Replace the version list, keeping the old bytes under `history/`. False
-/// means that another writer was first.
+/// Replace the version list. False means that another writer was first.
 pub async fn write_list(store: &Store, current: Option<Object>, list: &Value) -> Result<bool> {
     let mut bytes = serde_json::to_vec_pretty(list)?;
     bytes.push(b'\n');
-    let Some(old) = current else {
-        return store.create(SOURCE, bytes).await;
-    };
-    let time = chrono::Utc::now().format("%Y%m%dT%H%M%S%.9fZ");
-    let backup = format!("history/{time}.json");
-    Ok(store.create(&backup, old.bytes).await?
-        && store.replace(SOURCE, bytes, old.etag.as_deref()).await?)
+    match current {
+        None => store.create(SOURCE, bytes).await,
+        Some(old) => store.replace(SOURCE, bytes, old.etag.as_deref()).await,
+    }
 }
 
 // Only a failed write precondition warrants rebuilding the version list.
@@ -223,7 +225,7 @@ async fn publish_once(
     let store = &host.store;
     let current = store.read(SOURCE).await?;
     let mut list: Value = match &current {
-        Some(object) => serde_json::from_slice(&object.bytes).context("invalid version list")?,
+        Some(object) => parse_list(&object.bytes)?,
         None => json!({
             "name":manifest.get("name").cloned().unwrap_or(json!("dataset")),
             "profile":"data-package-catalog",
@@ -268,6 +270,16 @@ async fn publish_once(
         let level = level(&changes).max(at_least.unwrap_or(Level::Patch));
         bump(&latest.number, level)
     };
+    if store.read(&releases::key(&version)).await?.is_some() {
+        let bytes = |list: Option<Object>| list.map(|list| list.bytes);
+        if bytes(store.read(SOURCE).await?) != bytes(current) {
+            return Ok(None);
+        }
+        bail!(
+            "version {version} was published on host {}, and its version list lost it: run `fdl repair` first",
+            host.name
+        );
+    }
     let entries = list["resources"].as_array_mut().unwrap();
     let mut entry = json!({
         "name": version.to_string(),

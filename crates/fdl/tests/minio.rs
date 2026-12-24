@@ -376,5 +376,10 @@ fn minio_push_publish_and_read() -> Result<()> {
         curl(&format!("{url}commits/{}.json", commit(1))).arg("-f"),
     )?)?;
     assert_eq!(record["fdl:withdrawn"], "Personal data");
+
+    for name in ["1.0.0", "1.0.1", "1.0.1.withdrawn"] {
+        output(curl(&format!("{url}releases/{name}.json")).args(["-f", "-o", "/dev/null"]))?;
+    }
+    assert!(fdl(&["repair"])?.contains("is complete"));
     Ok(())
 }

@@ -67,6 +67,7 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
     if !delete || plan.versions.is_empty() {
         return Ok(plan);
     }
+    crate::releases::record(host).await?;
     futures::stream::iter(&plan.delete)
         .map(|path| store.delete(path))
         .buffered(16)

@@ -32,6 +32,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
+| `fdl repair [--to HOST]` | Make a lost or damaged version list again |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete the data of old versions |
 | `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
@@ -100,9 +101,21 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
-Published versions stay in the root `datapackage.json`, so every number in it is reserved. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+Published versions stay in the root `datapackage.json`, so every number in it is reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
+
+### Repair the version list
+
+Every publication is also recorded in `releases/<version>.json`: the entry of the version list, with the number, the commit ID, the time and the hash of the manifest. A record never changes. `fdl expire` and `fdl withdraw` add what happened later as `releases/<version>.expired.json` and `releases/<version>.withdrawn.json`. Readers need only the list.
+
+If the list is lost or damaged, make it again from the records:
+
+```sh
+fdl repair
+```
+
+It keeps the other properties of the list if they can still be read, and deletes again the data of expired versions. FDL does not publish a number that has a record but is missing from the list, so no number is given twice. A host with versions older than these records gets them with the next `fdl publish` or `fdl repair`.
 
 ### Version numbers
 
