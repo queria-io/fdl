@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 /// The schemas and tables that a document is about, and "" for the dataset.
 pub const ABOUT: &str = "fdl:about";
 /// `guide` or `image`.
-const ROLE: &str = "fdl:role";
+pub const ROLE: &str = "fdl:role";
+/// The names of the documents that a document links to.
+pub const LINKS: &str = "fdl:links";
 
 /// Where a document is kept on the author's machine until it is pushed.
 pub fn local(project: &Project, path: &str) -> PathBuf {
@@ -23,7 +25,19 @@ pub fn local(project: &Project, path: &str) -> PathBuf {
 
 /// Copy the documents and return their resources.
 pub fn store(project: &Project, documents: &[Document]) -> Result<Vec<Value>> {
-    documents.iter().map(|d| store_one(project, d)).collect()
+    let resources = documents.iter().map(|d| store_one(project, d));
+    let mut resources = resources.collect::<Result<Vec<_>>>()?;
+    // As `restore` orders them.
+    resources.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    Ok(resources)
+}
+
+/// The path in the dataset, with slashes.
+fn name(path: &Path) -> Result<String> {
+    let parts = path.iter().map(|part| part.to_str());
+    let parts = parts.collect::<Option<Vec<_>>>();
+    let parts = parts.with_context(|| format!("{} is not UTF-8", path.display()))?;
+    Ok(parts.join("/"))
 }
 
 fn store_one(project: &Project, document: &Document) -> Result<Value> {
@@ -37,11 +51,8 @@ fn store_one(project: &Project, document: &Document) -> Result<Value> {
     let copy = local(project, &path);
     fs::create_dir_all(copy.parent().unwrap())?;
     fs::write(&copy, &bytes)?;
-    let parts = document.path.iter().map(|part| part.to_str());
-    let name = parts.collect::<Option<Vec<_>>>();
-    let name = name.with_context(|| format!("{} is not UTF-8", file.display()))?;
     let mut resource = json!({
-        "name": name.join("/"),
+        "name": name(&document.path)?,
         "path": path,
         "bytes": bytes.len(),
         "hash": format!("sha256:{hash}"),
@@ -54,6 +65,10 @@ fn store_one(project: &Project, document: &Document) -> Result<Value> {
     }
     if let Some(role) = document.role {
         resource[ROLE] = json!(role);
+    }
+    if !document.links.is_empty() {
+        let links = document.links.iter().map(|path| name(path));
+        resource[LINKS] = json!(links.collect::<Result<Vec<_>>>()?);
     }
     Ok(resource)
 }

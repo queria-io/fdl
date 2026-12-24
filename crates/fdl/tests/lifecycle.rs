@@ -2176,9 +2176,11 @@ fn documents_are_distributed_and_versioned() {
     write("cover.png", "cover");
     write("README.md", "![plan](img/plan.svg)\n");
     write("img/plan.svg", "<svg/>");
-    let guide = format!("---\ntable: main.{table}\ndocuments: [a.pdf]\n---\n# How to read it\n");
+    let guide =
+        format!("---\ntable: main.{table}\ndocuments: [a.pdf, a/b.txt]\n---\n# How to read it\n");
     write("docs/t.fdl.md", &guide);
     write("a.pdf", "%PDF");
+    write("a/b.txt", "b");
     let release = |args: &[&str]| {
         let id = fdl(&root, args).trim().to_owned();
         fdl(&root, &["push"]);
@@ -2232,6 +2234,11 @@ fn documents_are_distributed_and_versioned() {
     );
     assert!(!changes.contains("a.pdf"), "{changes}");
 
+    // Neither part changed, whatever the order of the files.
+    assert_eq!(
+        fdl(&root, &["commit", "--data-only"]).trim(),
+        "nothing to commit"
+    );
     // A commit of the data keeps the published documents.
     write("README.md", "Draft\n");
     let csv = tmp.path().join("more.csv");

@@ -1,9 +1,11 @@
 //! The documents of a dataset: guides, listed files and what they link to.
 use super::Report;
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::Value;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
+use std::io::{Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
@@ -17,6 +19,8 @@ pub struct Document {
     /// None if it is only linked from another document.
     pub about: Vec<String>,
     pub role: Option<&'static str>,
+    /// The documents that it links to.
+    pub links: BTreeSet<PathBuf>,
     /// What to distribute if not the file as it is.
     pub body: Option<String>,
 }
@@ -174,6 +178,7 @@ impl Documents {
                 path: path.clone(),
                 about: named.about,
                 role: named.role,
+                links: BTreeSet::new(),
                 // The front matter was replaced by empty lines.
                 body: body.as_deref().map(|b| b.trim_start().to_owned()),
             };
@@ -191,6 +196,7 @@ impl Documents {
                     continue;
                 }
             };
+            let mut links = BTreeSet::new();
             let mut offset = 0;
             let mut line = 1;
             for m in LINK.captures_iter(&text) {
@@ -212,39 +218,81 @@ impl Documents {
                 }
                 let at = format!("{}:{}", path.display(), line);
                 match relative(&path.parent().unwrap_or(Path::new("")).join(target)) {
-                    Some(next) => self.pending.push_back((next, at)),
+                    Some(next) => {
+                        links.insert(next.clone());
+                        self.pending.push_back((next, at));
+                    }
                     None => report
                         .errors
                         .push(format!("{at}: hidden link or outside dataset: {target}")),
                 }
             }
-        }
-        let paths: Vec<_> = found.keys().cloned().collect();
-        for batch in paths.chunks(128) {
-            let Ok(out) = Command::new("git")
-                .current_dir(root)
-                .args(["check-ignore", "-z", "--"])
-                .args(batch)
-                .output()
-            else {
-                break;
-            };
-            for file in out.stdout.split(|b| *b == 0).filter(|s| !s.is_empty()) {
-                let file = String::from_utf8_lossy(file);
-                let path = Path::new(file.as_ref());
-                // What nobody listed may not be meant for others.
-                if found.get(path).is_some_and(|d| d.about.is_empty()) {
-                    found.remove(path);
-                    report
-                        .warnings
-                        .push(format!("{file}: ignored by Git, so it is not distributed"));
-                } else {
-                    report.warnings.push(format!("{file}: ignored by Git"));
-                }
+            if let Some(document) = found.get_mut(&path) {
+                document.links = links;
             }
+        }
+        let ignored = ignored(root, found.keys()).unwrap_or_else(|e| {
+            let e = format!("cannot tell which documents Git ignores: {e:#}");
+            report.errors.push(e);
+            Vec::new()
+        });
+        for path in ignored {
+            let file = path.display();
+            // What nobody listed may not be meant for others.
+            if found[&path].about.is_empty() {
+                report
+                    .warnings
+                    .push(format!("{file}: ignored by Git, so it is not distributed"));
+                found.remove(&path);
+            } else {
+                report.warnings.push(format!("{file}: ignored by Git"));
+            }
+        }
+        let present: BTreeSet<_> = found.keys().cloned().collect();
+        for document in found.values_mut() {
+            document.links.retain(|path| present.contains(path));
         }
         found.into_values().collect()
     }
+}
+
+/// Which of these files Git ignores. Fails if there is a repository that cannot
+/// be asked, since the files would be public.
+fn ignored<'a>(root: &Path, paths: impl Iterator<Item = &'a PathBuf>) -> Result<Vec<PathBuf>> {
+    if !root.ancestors().any(|dir| dir.join(".git").exists()) {
+        return Ok(Vec::new());
+    }
+    // Git takes no path beyond a symbolic link, and a link to an ignored file
+    // is not ignored itself, so ask for the link and for what it leads to.
+    let mut asked: BTreeMap<PathBuf, BTreeSet<&PathBuf>> = BTreeMap::new();
+    for path in paths {
+        let file = root.join(path);
+        let parent = file.parent().context("no directory")?.canonicalize()?;
+        let name = file.file_name().context("no file name")?;
+        for real in [parent.join(name), file.canonicalize()?] {
+            let real = real.strip_prefix(root)?.to_owned();
+            asked.entry(real).or_default().insert(path);
+        }
+    }
+    let mut input = tempfile::tempfile()?;
+    for path in asked.keys() {
+        input.write_all(path.to_str().context("path is not UTF-8")?.as_bytes())?;
+        input.write_all(b"\0")?;
+    }
+    input.rewind()?;
+    let out = Command::new("git")
+        .current_dir(root)
+        .args(["check-ignore", "-z", "--stdin"])
+        .stdin(input)
+        .output()?;
+    // 1 means that none is ignored.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    let names = std::str::from_utf8(&out.stdout)?.split('\0');
+    let found = names.filter_map(|name| asked.get(Path::new(name)));
+    let found: BTreeSet<_> = found.flatten().copied().cloned().collect();
+    Ok(found.into_iter().collect())
 }
 
 #[cfg(test)]
@@ -297,5 +345,51 @@ mod tests {
         ] {
             assert!(report.errors.iter().any(|e| e.contains(msg)), "{msg}");
         }
+    }
+
+    #[test]
+    fn unlisted_files_that_git_ignores_are_left_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git").current_dir(&root).args(args).output();
+            assert!(out.unwrap().status.success());
+        };
+        git(&["init", "-q"]);
+        fs::create_dir(root.join("real")).unwrap();
+        for (name, text) in [
+            (".gitignore", "secret.txt\nlisted.txt\n"),
+            ("secret.txt", ""),
+            ("listed.txt", ""),
+            ("real/x.txt", ""),
+            ("real/secret.txt", ""),
+            ("z.txt", ""),
+            (
+                "a.md",
+                "[1](secret.txt) [2](alias.txt) [3](link/x.txt) [4](link/secret.txt) [5](z.txt)",
+            ),
+        ] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        std::os::unix::fs::symlink("secret.txt", root.join("alias.txt")).unwrap();
+        std::os::unix::fs::symlink("real", root.join("link")).unwrap();
+        let find = |report: &mut Report| {
+            let mut docs = Documents::default();
+            let record = json!({"documents":["a.md","listed.txt"]});
+            docs.list("", &record, "d", report);
+            docs.check(&root, std::iter::empty(), report)
+        };
+        let mut report = Report::default();
+        let found = find(&mut report);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        let names: Vec<_> = found.iter().map(|d| d.path.to_str().unwrap()).collect();
+        assert_eq!(names, ["a.md", "link/x.txt", "listed.txt", "z.txt"]);
+        let links = ["link/x.txt", "z.txt"].map(PathBuf::from);
+        assert_eq!(found[0].links, BTreeSet::from(links));
+        assert_eq!(report.warnings.len(), 4);
+        // A repository that cannot be asked stops the commit.
+        fs::write(root.join(".git/config"), "[").unwrap();
+        find(&mut report);
+        assert!(report.errors.iter().any(|e| e.contains("Git ignores")));
     }
 }

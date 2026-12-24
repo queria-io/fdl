@@ -2,7 +2,7 @@
 
 use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
-use crate::documents::ABOUT;
+use crate::documents::{ABOUT, LINKS, ROLE};
 use crate::fetch::KEPT;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
@@ -205,24 +205,40 @@ fn merged_documents(
     let described = new.get(SCHEMAS).and_then(Value::as_array);
     let described = names(&package::tables(new)?, described.map_or(&[], Vec::as_slice));
     let present = names(tables, schemas);
-    // Keep only the subjects that count. A linked file has none.
-    let about = |document: &mut Map<String, Value>, counts: &dyn Fn(&str) -> bool| match document
-        .get_mut(ABOUT)
-        .and_then(Value::as_array_mut)
-    {
-        Some(about) => {
-            about.retain(|s| s.as_str().is_some_and(counts));
-            !about.is_empty()
-        }
-        None => true,
+    // Keep only the subjects that count.
+    let about = |documents: Vec<Map<String, Value>>, counts: &dyn Fn(&str) -> bool| {
+        let documents = documents.into_iter().map(|mut document| {
+            if let Some(about) = document.get_mut(ABOUT).and_then(Value::as_array_mut) {
+                about.retain(|s| s.as_str().is_some_and(counts));
+                if about.is_empty() {
+                    document.shift_remove(ABOUT);
+                    document.shift_remove(ROLE);
+                }
+            }
+            document
+        });
+        documents.collect::<Vec<_>>()
     };
-    let mut documents = package::documents(new)?;
-    documents.retain_mut(|d| about(d, &|s| present.contains(s)));
-    let mut own = package::documents(old)?;
-    own.retain_mut(|d| about(d, &|s| present.contains(s) && !described.contains(s)));
-    if own.iter().any(|d| d.contains_key(ABOUT)) {
-        own.retain(|d| !documents.iter().any(|o| o["name"] == d["name"]));
-        documents.extend(own);
+    let latest = about(package::documents(new)?, &|s| present.contains(s));
+    let own = about(package::documents(old)?, &|s| {
+        present.contains(s) && !described.contains(s)
+    });
+    // Start from the documents that are about something, and follow the links.
+    let all: Vec<_> = latest.iter().chain(&own).collect();
+    let mut pending: Vec<_> = { all.iter() }
+        .filter(|d| d.contains_key(ABOUT))
+        .filter_map(|d| d["name"].as_str())
+        .collect();
+    let mut documents: Vec<Map<String, Value>> = Vec::new();
+    while let Some(name) = pending.pop() {
+        if documents.iter().any(|d| d["name"] == name) {
+            continue;
+        }
+        if let Some(document) = all.iter().find(|d| d["name"] == name) {
+            let links = document.get(LINKS).and_then(Value::as_array);
+            pending.extend(links.into_iter().flatten().filter_map(Value::as_str));
+            documents.push((*document).clone());
+        }
     }
     documents.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Ok(documents)
@@ -266,11 +282,11 @@ mod tests {
 
     #[test]
     fn documents_follow_what_they_are_about() {
-        let package = |tables: &[&str], documents: &[(&str, Option<&[&str]>)]| {
+        let package = |tables: &[&str], documents: &[(&str, &[&str], &[&str])]| {
             let tables = { tables.iter() }.map(|t| json!({"name": t, "schema": {"fields": []}}));
-            let documents = documents.iter().map(|(name, about)| {
-                let mut document = json!({"name": name, "path": "assets/x"});
-                if let Some(about) = about {
+            let documents = documents.iter().map(|(name, about, links)| {
+                let mut document = json!({"name": name, "path": "assets/x", LINKS: links});
+                if !about.is_empty() {
                     document[ABOUT] = json!(about);
                 }
                 document
@@ -284,19 +300,23 @@ mod tests {
         let old = package(
             &["main.a", "old.b"],
             &[
-                ("a.md", Some(&["main.a"])),
-                ("b.md", Some(&["old.b", "main.a"])),
-                ("b.png", None),
-                ("README.md", Some(&[""])),
+                ("a.md", &["main.a"], &["draft.png"]),
+                ("b.md", &["old.b", "main.a"], &["b.png", "b2.md"]),
+                ("b.png", &[], &[]),
+                ("b2.md", &[], &["b3.png"]),
+                ("b3.png", &[], &[]),
+                ("draft.png", &[], &[]),
+                ("README.md", &[""], &["draft.png"]),
             ],
         );
         let new = package(
             &["main.a", "main.c"],
             &[
-                ("c.md", Some(&["main.c"])),
-                ("ac.md", Some(&["main.a", "main.c"])),
-                ("README.md", Some(&[""])),
-                ("new.png", None),
+                ("c.md", &["main.c"], &["c.png"]),
+                ("c.png", &[], &[]),
+                ("ac.md", &["main.a", "main.c"], &[]),
+                ("README.md", &[""], &["new.png"]),
+                ("new.png", &[], &[]),
             ],
         );
         let merged = with_descriptions(old, &new).unwrap();
@@ -305,7 +325,8 @@ mod tests {
             .iter()
             .map(|d| json!([d["name"], d.get(ABOUT)]))
             .collect();
-        // The dropped a.md stays dropped, and c.md is about a table that is gone.
+        // The dropped a.md stays dropped, c.md is about a table that is gone, and
+        // nothing that is kept links to draft.png.
         assert_eq!(
             json!(merged),
             json!([
@@ -313,6 +334,8 @@ mod tests {
                 ["ac.md", ["main.a"]],
                 ["b.md", ["old.b"]],
                 ["b.png", null],
+                ["b2.md", null],
+                ["b3.png", null],
                 ["new.png", null]
             ])
         );
