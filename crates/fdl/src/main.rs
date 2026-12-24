@@ -14,6 +14,7 @@ mod push;
 mod rest;
 mod restore;
 mod store;
+mod upstream;
 mod withdraw;
 
 use anyhow::{Context, Result};
@@ -74,6 +75,8 @@ enum Command {
         #[arg(default_value = "latest")]
         version: String,
     },
+    /// Note the latest version of each upstream dataset for the next commit.
+    Pin,
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
         /// Host name from "fdl:publish".
@@ -214,6 +217,12 @@ async fn run(cli: Cli) -> Result<()> {
             match fetch::fetch(&project, &host, &version).await? {
                 Some(version) => println!("fetched the DuckLake catalog of {version}"),
                 None => println!("nothing is published: build from an empty catalog"),
+            }
+        }
+        Command::Pin => {
+            // Lines for the environment of the build, such as `$GITHUB_ENV`.
+            for (name, catalog) in upstream::pin(&Project::open(&cli.dir)?).await? {
+                println!("FDL_UPSTREAM_{}={catalog}", name.to_uppercase());
             }
         }
         Command::Push { to, commit } => {

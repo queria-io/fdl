@@ -2274,3 +2274,158 @@ fn documents_are_distributed_and_versioned() {
     assert!(!only.exists());
     assert!(asset.exists());
 }
+
+#[test]
+fn versions_of_upstreams_are_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let release = |root: &Path, args: &[&str]| {
+        let id = fdl(root, args).trim().to_owned();
+        fdl(root, &["push"]);
+        let version = fdl(root, &["publish"]);
+        let version = version.trim().rsplit(' ').next().unwrap().to_owned();
+        let site = root.parent().unwrap().join("site");
+        (version, read_json(&site.join(format!("commits/{id}.json"))))
+    };
+    let set = |root: &Path, change: &dyn Fn(&mut Value)| {
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        change(&mut doc);
+        fs::write(&source, doc.to_string()).unwrap();
+    };
+    let add = |root: &Path, name: &str, content: &str| {
+        let csv = tmp.path().join(name);
+        fs::write(&csv, content).unwrap();
+        fdl(root, &["add", csv.to_str().unwrap()]);
+    };
+    let [up, down] = ["up", "down"].map(|name| {
+        fs::create_dir(tmp.path().join(name)).unwrap();
+        project(&tmp.path().join(name))
+    });
+    let (_, first) = release(&up, &["commit"]);
+    let (version, before) = release(&down, &["commit"]);
+    assert_eq!(version, "1.0.0");
+    assert!(before.get("fdl:upstreams").is_none());
+
+    let url = format!("file://{}/up/site", tmp.path().display());
+    let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
+    let model = json!({"resource_type": "model", "name": "t", "schema": "main",
+        "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
+    let dbt = json!({"nodes": {"model.t": model}, "sources": {"source.up.t": source}});
+    fs::write(down.join("dbt.json"), dbt.to_string()).unwrap();
+    set(&down, &|doc| {
+        doc["fdl:upstreams"] = json!({ "shop": url });
+        doc["fdl:dbt"] = json!({"manifest": "dbt.json"});
+    });
+    let out = run(&down, &["commit"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("run `fdl pin` before the build"));
+
+    let line = |upstream: &Value| {
+        let commit = upstream["fdl:commit"].as_str().unwrap();
+        format!("FDL_UPSTREAM_SHOP={url}/rest/{commit}\n")
+    };
+    assert_eq!(fdl(&down, &["pin"]), line(&first));
+    let (version, one) = release(&down, &["commit"]);
+    assert_eq!(version, "1.1.0");
+    let entry = &one["fdl:upstreams"][0];
+    assert_eq!(entry["name"], "shop");
+    assert_eq!(entry["url"], json!(format!("{url}/")));
+    assert_eq!(entry["fdl:id"], first["fdl:id"]);
+    assert_eq!(entry["fdl:version"], "1.0.0");
+    assert_eq!(entry["fdl:commit"], first["fdl:commit"]);
+    assert_eq!(resource(&one, "t")["fdl:upstreams"], json!(["shop.main.t"]));
+
+    // A new version of the upstream alone is nothing to commit.
+    add(&up, "t.csv", "a\n1\n2\n");
+    let (_, second) = release(&up, &["commit"]);
+    assert_eq!(fdl(&down, &["pin"]), line(&second));
+    assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
+
+    // The upstreams belong to the data.
+    set(&down, &|doc| doc["title"] = json!("Down"));
+    let (version, meta) = release(&down, &["commit", "--meta-only"]);
+    assert_eq!(version, "1.2.0");
+    assert_eq!(meta["fdl:upstreams"], one["fdl:upstreams"]);
+    assert_eq!(
+        resource(&meta, "t")["fdl:upstreams"],
+        json!(["shop.main.t"])
+    );
+    add(&down, "t.csv", "a\n1\n2\n3\n");
+    let (version, data) = release(&down, &["commit", "--data-only"]);
+    assert_eq!(version, "1.2.1");
+    assert_eq!(data["fdl:upstreams"][0]["fdl:version"], "1.0.1");
+    assert_eq!(
+        resource(&data, "t")["fdl:upstreams"],
+        json!(["shop.main.t"])
+    );
+    let diff = fdl(&down, &["diff", "1.2.0", "1.2.1"]);
+    assert!(diff.contains("patch  upstream shop: version 1.0.0 to 1.0.1"));
+    let restored = ["restore", "1.1.0", "--data-only", "-m", "Wrong rows"];
+    let (_, restored) = release(&down, &restored);
+    assert_eq!(restored["title"]["und"], "Down");
+    assert_eq!(restored["fdl:upstreams"], one["fdl:upstreams"]);
+
+    // A list must not add lines to the environment of the build.
+    let list = tmp.path().join("up/site/datapackage.json");
+    let published = fs::read_to_string(&list).unwrap();
+    let mut forged: Value = serde_json::from_str(&published).unwrap();
+    forged["resources"][1]["fdl:commit"] = json!("x\nPATH=/tmp");
+    fs::write(&list, forged.to_string()).unwrap();
+    let out = run(&down, &["pin"]);
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid commit ID"));
+    fs::write(&list, published).unwrap();
+
+    // Whoever changes what was published is found out.
+    let commit = second["fdl:commit"].as_str().unwrap();
+    let manifest = tmp.path().join(format!("up/site/commits/{commit}.json"));
+    fs::write(&manifest, "{}").unwrap();
+    let out = run(&down, &["pin"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("SHA-256 mismatch"));
+}
+
+#[test]
+fn upstreams_are_read_over_http() {
+    use std::io::{BufRead, BufReader, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let site = tmp.path().to_owned();
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let request = lines.next().unwrap().unwrap();
+            while !lines.next().unwrap().unwrap().is_empty() {}
+            let path = request.split(' ').nth(1).unwrap().trim_start_matches('/');
+            let (status, body) = match fs::read(site.join(path)) {
+                Ok(body) => ("200 OK", body),
+                Err(_) => ("404 Not Found", Vec::new()),
+            };
+            let length = body.len();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:upstreams"] = json!({"shop": format!("{url}/site")});
+    fs::write(&source, doc.to_string()).unwrap();
+    let line = format!("FDL_UPSTREAM_SHOP={url}/site/rest/{}\n", id.trim());
+    assert_eq!(fdl(&root, &["pin"]), line);
+    doc["fdl:upstreams"] = json!({"shop": format!("{url}/gone")});
+    fs::write(&source, doc.to_string()).unwrap();
+    let out = run(&root, &["pin"]);
+    let error = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        error.contains("/gone/datapackage.json not found"),
+        "{error}"
+    );
+}

@@ -138,6 +138,7 @@ pub fn with_descriptions(
         }
     }
     let mut manifest = new.clone();
+    crate::upstream::copy(Some(&old), &mut manifest);
     let list = |m: &Map<String, Value>| {
         let schemas = m.get(SCHEMAS).and_then(Value::as_array);
         schemas.cloned().unwrap_or_default()

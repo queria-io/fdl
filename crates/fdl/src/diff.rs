@@ -5,6 +5,7 @@ use crate::descriptions::qualified;
 use crate::package::{self, CIRCUMSTANCES};
 use crate::profile::PROFILE;
 use crate::push::files;
+use crate::upstream::UPSTREAMS;
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -46,7 +47,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 11] = [
+pub const PHYSICAL_TABLE: [&str; 12] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -58,6 +59,7 @@ pub const PHYSICAL_TABLE: [&str; 11] = [
     "source_path",
     "fdl:files",
     PROFILE,
+    UPSTREAMS,
 ];
 /// Properties of a column that do not describe it.
 pub const PHYSICAL_FIELD: [&str; 8] = [
@@ -80,7 +82,7 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
     let mut changes = Changes::default();
     let skip: Vec<_> = CIRCUMSTANCES
         .into_iter()
-        .chain(["$schema", "resources", "fdl:schemas"])
+        .chain(["$schema", "resources", "fdl:schemas", UPSTREAMS])
         .collect();
     changes.descriptions("", before, after, &skip);
     let schemas = |manifest: &Map<String, Value>| named(manifest.get("fdl:schemas"));
@@ -90,6 +92,25 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
     for name in names {
         let [a, b] = [&old, &new].map(|list| find(list, name).unwrap_or(&nothing));
         changes.descriptions(&format!("schema {name}"), a, b, &["name"]);
+    }
+
+    let (old, new) = (named(before.get(UPSTREAMS)), named(after.get(UPSTREAMS)));
+    let names: BTreeSet<_> = old.iter().chain(&new).map(|(name, _)| name).collect();
+    for name in names {
+        let at = format!("upstream {name}");
+        let version = |u: &Map<String, Value>| u["fdl:version"].as_str().map(str::to_owned);
+        match (find(&old, name), find(&new, name)) {
+            (Some(a), Some(b)) if a["fdl:id"] != b["fdl:id"] => {
+                changes.add(Level::Minor, &at, "another dataset")
+            }
+            (Some(a), Some(b)) if a["fdl:commit"] != b["fdl:commit"] => {
+                let [a, b] = [a, b].map(|u| version(u).unwrap_or_default());
+                changes.add(Level::Patch, &at, format!("version {a} to {b}"));
+            }
+            (Some(_), Some(_)) => {}
+            (None, _) => changes.add(Level::Minor, &at, "added"),
+            _ => changes.add(Level::Minor, &at, "removed"),
+        }
     }
 
     let documents = |manifest: &Map<String, Value>| -> Result<Named> {
@@ -123,6 +144,9 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         };
         changes.fields(name, &a["schema"]["fields"], &b["schema"]["fields"]);
         changes.descriptions(name, a, b, &PHYSICAL_TABLE);
+        if a.get(UPSTREAMS) != b.get(UPSTREAMS) {
+            changes.add(Level::Minor, name, "upstream tables changed");
+        }
         let (a, b) = (Data::read(a)?, Data::read(b)?);
         if a.paths != b.paths {
             let rows = if a.rows == b.rows {

@@ -243,6 +243,7 @@ pub fn commit(
     {
         manifest = crate::restore::with_descriptions(manifest, published)?;
     }
+    crate::upstream::attach(project, &mut manifest, part, published)?;
     manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
     let base = latest.as_ref().filter(|_| part.is_some());
     let base = base.map(|(id, _)| id.clone());
@@ -397,6 +398,8 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     for key in CIRCUMSTANCES {
         m.remove(key);
     }
+    let upstreams = crate::upstream::identities(manifest);
+    m.insert(crate::upstream::UPSTREAMS.into(), json!(upstreams));
     // Profiles follow from the data.
     if let Some(resources) = m.get_mut("resources").and_then(Value::as_array_mut) {
         for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
