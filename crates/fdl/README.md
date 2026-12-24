@@ -178,6 +178,8 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 `fdl commit` reads the latest snapshot of the catalog and makes one resource per table, named `<schema>.<table>`. Commit manifests list data files only in `fdl:files`; resources have no `path`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory. `fdl push` turns DuckLake delete files into Iceberg deletion vectors in one Puffin file per table.
 
+`fdl commit` also copies DuckLake's per-file minimum and maximum of each column into `fdl:files` as `lower` and `upper`, keyed by field ID. `fdl push` writes them to the Iceberg manifest as `lower_bounds` and `upper_bounds`, so readers such as DuckDB skip data files whose range cannot match a filter. Bounds are kept for boolean, integer, floating-point and VARCHAR columns; JSON columns get none. A floating-point column with NaN in a file, and a value that does not convert exactly to the column type, get no bound, and the file is read. A zero bound of a floating-point column covers both -0.0 and 0.0. `fdl commit` also copies the null count of each top-level column into `nulls`, and `fdl push` writes it as `null_value_counts` with the file's rows as `value_counts`, so readers skip files for `IS NULL` and `IS NOT NULL`. FDL does not sort or rewrite data files: to make the bounds narrow, sort the rows when the dataset is built.
+
 JSON columns are distributed as strings. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
 
 ## Geometry columns
