@@ -470,6 +470,23 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
 
+### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
+
+- A build that writes only the rows that changed needs the DuckLake catalog that the last build left. `fdl commit` copies the catalog and `fdl push` puts the copy at `commits/<ID>.db`. The manifest records its path, size and hash as `fdl:ducklakeCatalog`
+- `fdl fetch [version]` gets the copy and puts it where `fdl:ducklake` points. It never overwrites a catalog
+- The copy holds the latest snapshot only. Values of earlier snapshots, the minimum and maximum per table, and dropped tables and macros are left out, so that values of deleted rows cannot be read from it
+- The copy is as public as the data. If there are encryption keys, absolute paths or SQL that names a local directory, FDL warns and keeps no copy
+- Datasets are still distributed as Iceberg. The copy is for those who build the dataset; readers do not use it
+
+### 58. Owners can delete the data of old versions (2026-12-24, extends #46)
+
+- Every version is still kept by default. A dataset that is rebuilt as a whole grows by its full size with each update, so owners can delete old data
+- `fdl expire <version>...` deletes data files, profiles, the copy of the catalog and Iceberg metadata. Files that a remaining version or an unpublished commit reads are kept. The latest version cannot expire
+- The version list keeps the number, with the time of deletion in `fdl:expired`. Manifests stay too, so the descriptions and the changes between versions can still be told
+- `fdl withdraw` stays separate, for data that must not be public. Manifests hold the minimum and maximum of columns, so `fdl withdraw` deletes them as well
+- While files are being deleted, the list has `fdl:expiring` and other pushes and publications are refused. Otherwise a version could be published that uses files about to go
+- FDL has no rule for when versions expire. The caller decides how long to keep them
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

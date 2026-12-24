@@ -28,7 +28,7 @@ FDL v2 is a CLI for distributing datasets from any place that serves static file
 | Rust, the iceberg crate, DuckDB 2.x | Implementation (#22) |
 | DuckDB and Icebird | Reference readers used for verification |
 
-Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribution format (it is read only as input, #18), and Iceberg REST Catalog for now.
+Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribution format (it is read only as input, #18), and a running Iceberg REST Catalog server (its responses are static files).
 
 ## Overview
 
@@ -59,7 +59,7 @@ A commit is described by one datapackage.json in the form of Data Package 2.0, w
 
 - Each table is one resource
 - `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
-- Column IDs, delete files, views and the parent commit go in extension properties prefixed with `fdl:`
+- Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
 - It contains no URL
 
 Descriptions are only in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
@@ -71,6 +71,7 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 ```text
 datapackage.json                 version list
 commits/<ID>.json                commit manifest (no URL, the same bytes on every host)
+commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 history/<time>.json              copy of the version list before each rewrite
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
 rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
@@ -97,7 +98,8 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | `fdl:published` | When the version was published |
 | `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
 | `fdl:restored` | Commit whose content this version brought back (optional, #52) |
-| `fdl:withdrawn` | Marks a version whose files were deleted (optional) |
+| `fdl:withdrawn` | Marks a version whose files were deleted because they must not be public (optional) |
+| `fdl:expired` | When the data of an old version was deleted (optional) |
 
 `fdl publish` chooses the number from the difference to the previously published version (#15, #54):
 
@@ -130,6 +132,8 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
 | `fdl tag` | Give a published version a name |
+| `fdl fetch` | Get the DuckLake catalog of a published version |
+| `fdl expire` | Delete the data of old versions |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).
