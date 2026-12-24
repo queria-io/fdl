@@ -1857,6 +1857,7 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
     for view in [
         "SELECT * FROM read_parquet('ROOT/ds/tables/main/a/*.parquet')",
         "SELECT * FROM glob('/elsewhere/raw/*.csv')",
+        "FROM 'ROOT/ds/tables/main/a/*.parquet'",
     ] {
         let (bytes, warning) = kept(&format!(
             "CREATE TABLE l.main.a AS SELECT 1 AS x; CREATE VIEW l.main.w AS {view}"
