@@ -203,6 +203,33 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 JSON columns are distributed as strings. Lists of primitive values become Iceberg lists. Inlined data, other nested columns and partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
 
+## Profiles
+
+`fdl commit` summarizes each table in a JSON file, so that a page can show the table and a search index can cover its values without a query engine. The table's resource refers to the file, and push copies it to the host.
+
+```json
+"fdl:profile": { "path": "profiles/<SHA-256>.json", "bytes": 5120, "hash": "sha256:<SHA-256>" }
+```
+
+| Key | Content |
+|---|---|
+| `rows` | Row count |
+| `columns` | `name`, `type` (the field's `fdl:type`) and statistics of each column |
+| `head` | The first 10 rows, without geometry, JSON, binary and nested columns |
+| `geometry` | For the first geometry column: `column`, `count`, `bbox` (`[xmin, ymin, xmax, ymax]`), `types` and `sample`, a GeoJSON FeatureCollection of up to 500 simplified shapes |
+
+| Columns | Statistics |
+|---|---|
+| All but geometry | `null_count` |
+| Numbers, text, dates and times | `distinct_count` and `values`, each value as text with its `count`, most common first |
+| Numbers | `min`, `max`, `mean`, `std`, `q1`, `median`, `q3` and `histogram`, over the finite values |
+| Dates and times | `min` and `max` as text, and `span_days` except for times |
+| Booleans | `true_count` and `false_count` |
+
+A column with at most 2,000 distinct values lists them all, and its `distinct_count` equals the length of `values`. Otherwise `values` holds the 10 most common, and `distinct_count` is an estimate in tables of more than a million rows.
+
+A table whose data files and columns equal the previous commit's keeps its profile, and its data is not read. The kept file must be on the host that you push to or in `.fdl/profiles`, like any data file. Hidden tables get none. For a DuckLake dataset, FDL reads the data through the catalog's data path. FDL uses the DuckDB extensions `ducklake` and `spatial` and installs them on first use. A table that cannot be read is committed with a warning and without a profile, so readers must work without one; the next commit with a change tries again.
+
 ## Geometry columns
 
 FDL publishes top-level DuckLake geometry columns and geometry columns imported with `fdl add` as Iceberg v3 geometry. For example, a reader with the DuckDB `iceberg` and `spatial` extensions loaded can use `ST_Area(shape)` directly on a geometry column named `shape`. Binary columns and geometry elements inside DuckLake lists keep their binary representation.
@@ -242,4 +269,4 @@ To build the image locally with Go 1.24.8 or later and Docker:
 
 ## Not implemented yet
 
-Data profiles, `diff` and the registry ping.
+`diff` and the registry ping.

@@ -4,10 +4,11 @@
 //! DuckLake specification defines, so no DuckLake extension is involved.
 //! Data files are referenced where DuckLake wrote them; nothing is copied.
 
+use crate::package::Project;
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// `fdl:ducklake` in the source datapackage.json.
 struct Config {
@@ -35,6 +36,37 @@ fn config(value: &Value) -> Result<Config> {
         bail!("\"fdl:ducklake\".path must be relative to the host root");
     }
     Ok(Config { catalog, path })
+}
+
+pub struct Catalog {
+    pub path: PathBuf,
+    /// Where the data is, if the catalog gives a relative data path.
+    pub relative_data: Option<PathBuf>,
+}
+
+/// The DuckLake catalog that the source names, if any.
+pub fn catalog(project: &Project) -> Result<Option<Catalog>> {
+    let source = project.source()?;
+    let Some(value) = source.get("fdl:ducklake") else {
+        return Ok(None);
+    };
+    let config = config(value)?;
+    let path = project.root.join(config.catalog);
+    let db = Connection::open_in_memory()?;
+    db.execute_batch(&format!(
+        "ATTACH {} AS m (READ_ONLY)",
+        sql_string(&path.display().to_string())
+    ))?;
+    let data: String = db.query_row(
+        "SELECT value FROM m.ducklake_metadata WHERE key = 'data_path' AND scope IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let relative = !data.contains("://") && Path::new(&data).is_relative();
+    Ok(Some(Catalog {
+        path,
+        relative_data: relative.then(|| project.root.join(config.path)),
+    }))
 }
 
 /// Replace the resources of `manifest` with the tables of the DuckLake catalog.

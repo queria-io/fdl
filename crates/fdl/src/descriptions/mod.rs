@@ -88,6 +88,19 @@ impl Checked {
         }
     }
 
+    /// Qualified names of the tables that listings show.
+    pub fn visible(&self) -> BTreeSet<String> {
+        let shown = |(name, table): &(&String, &Value)| {
+            let schema = name.split_once('.').and_then(|(s, _)| self.schemas.get(s));
+            !meta::hidden(&self.dataset, schema, table)
+        };
+        self.tables
+            .iter()
+            .filter(shown)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     pub fn manifest(self, root: &Path) -> Result<Object> {
         let mut dataset = self.dataset;
         let mut tables = self.tables;

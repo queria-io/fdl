@@ -1,6 +1,7 @@
 //! `fdl push`: copy a commit to a host and write Iceberg metadata with the host's URL.
 
 use crate::package::{self, Project, SOURCE};
+use crate::profile;
 use crate::store::{Store, check_key};
 use anyhow::{Context, Result, bail};
 use iceberg::io::FileIO;
@@ -16,6 +17,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 /// Where a host is served from (`url`) and where FDL writes its files (`store`).
@@ -102,7 +104,12 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     if existing.is_none() {
         for resource in &resources {
             for file in files(resource)? {
-                place(project, host, &file).await?;
+                let path = file["path"].as_str().unwrap_or_default();
+                place(host, &file, &project.root.join(path)).await?;
+            }
+            if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
+                let path = profile["path"].as_str().unwrap_or_default();
+                place(host, profile, &profile::local(project, path)).await?;
             }
         }
     }
@@ -153,7 +160,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
 }
 
 /// Reuse existing objects only if they agree with the frozen file entry.
-async fn place(project: &Project, host: &Host, file: &Map<String, Value>) -> Result<()> {
+async fn place(host: &Host, file: &Map<String, Value>, local: &Path) -> Result<()> {
     let path = file
         .get("path")
         .and_then(Value::as_str)
@@ -165,18 +172,17 @@ async fn place(project: &Project, host: &Host, file: &Map<String, Value>) -> Res
     let hash = file.get("hash").and_then(Value::as_str);
     let mut existing = host.store.matches(path, hash, bytes).await?;
     if existing.is_none() {
-        let local = project.root.join(path);
         if !local.try_exists()? {
             bail!("{path} is neither on host {} nor in the dataset", host.name);
         }
         let valid = match hash {
-            Some(h) => format!("sha256:{}", package::sha256_file(&local)?) == h,
-            None => fs::metadata(&local)?.len() == bytes,
+            Some(h) => format!("sha256:{}", package::sha256_file(local)?) == h,
+            None => fs::metadata(local)?.len() == bytes,
         };
         if !valid {
             bail!("{path} in the dataset differs from the commit");
         }
-        if host.store.upload(path, &local).await? {
+        if host.store.upload(path, local).await? {
             return Ok(());
         }
         // Another writer created the key after our initial existence check.
