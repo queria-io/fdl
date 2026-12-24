@@ -25,7 +25,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
-| `fdl commit [[--data-only \| --meta-only] [--to HOST]] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -190,6 +190,16 @@ fdl commit -m "Add the December sales" -m "Built-From: 1a2b3c4"
 The message is optional. Use it for what the manifests do not show, such as the reason for a correction: which tables, columns and row counts changed follows from comparing two manifests. Repeat `-m` to add paragraphs; the last one can hold trailers. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`.
 
 The author is what the committer states, not proof of who published. The name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
+
+### Commit from a fresh checkout
+
+`fdl commit` follows the last commit made in the dataset directory, which it finds in `.fdl/`. A checkout made for a scheduled job has none. Name the host there, so that the commit follows its latest version:
+
+```sh
+fdl commit --to production
+```
+
+The parent is then that version, files and tables that did not change keep their hashes and profiles, and FDL prints `nothing to commit` if nothing changed. Before the first publication, this is the same as `fdl commit`. `fdl commit` without `--to` reads no host.
 
 ### Commit only the data or only the metadata
 

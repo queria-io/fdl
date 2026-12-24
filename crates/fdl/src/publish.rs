@@ -198,10 +198,14 @@ pub async fn version_list(host: &Host) -> Result<Vec<Listed>> {
     Listed::read(&read_list(host).await?.1)
 }
 
-pub async fn latest(host: &Host) -> Result<Published> {
+/// The latest version, or None if nothing is published.
+pub async fn latest(host: &Host) -> Result<Option<Published>> {
+    if host.store.read(SOURCE).await?.is_none() {
+        return Ok(None);
+    }
     let versions = version_list(host).await?;
     let latest = Listed::latest(&versions)?;
-    Ok((latest.commit.clone(), latest.manifest(host).await?))
+    Ok(Some((latest.commit.clone(), latest.manifest(host).await?)))
 }
 
 /// The commit with the highest version number in a list.

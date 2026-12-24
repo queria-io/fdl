@@ -1287,8 +1287,23 @@ fn data_and_descriptions_are_committed_apart() {
         doc["title"] = json!("First");
         doc["resources"][1]["description"] = json!("First");
     });
-    let (version, first) = release(&root, &["commit"]);
+    // Nothing is published yet, so there is no version to follow.
+    let (version, first) = release(&root, &["commit", "--to", "h"]);
     assert_eq!(version, "1.0.0");
+    assert!(first.get("fdl:parent").is_none());
+
+    // A checkout without local commits follows the latest version.
+    fs::rename(root.join(".fdl"), tmp.path().join("state")).unwrap();
+    let whole = ["commit", "--to", "h"];
+    assert_eq!(fdl(&root, &whole).trim(), "nothing to commit");
+    set(&root, &|doc| doc["title"] = json!("Retitled"));
+    let id = fdl(&root, &whole).trim().to_owned();
+    let next = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+    assert_eq!(next["fdl:parent"], first["fdl:commit"]);
+    assert!(next.get("fdl:base").is_none());
+    set(&root, &|doc| doc["title"] = json!("First"));
+    fs::rename(root.join(".fdl"), tmp.path().join("fresh")).unwrap();
+    fs::rename(tmp.path().join("state"), root.join(".fdl")).unwrap();
 
     // A checkout with neither data nor local commits edits the descriptions.
     let editor = tmp.path().join("editor");
@@ -1401,7 +1416,6 @@ fn data_and_descriptions_are_committed_apart() {
     assert_eq!(fdl(&root, &data).trim(), "nothing to commit");
     assert_eq!(fdl(&editor, &descriptions).trim(), "nothing to commit");
 
-    assert!(refused(&root, &["commit", "--to", "h"]).contains("--data-only"));
     refused(&root, &["commit", "--data-only", "--meta-only"]);
     set(&root, &|doc| {
         doc["fdl:id"] = json!("019b76da-a800-7000-8000-000000000001");

@@ -175,17 +175,21 @@ pub enum Part {
 /// The commit ID and manifest of a version.
 pub type Published = (String, Map<String, Value>);
 
-/// `fdl commit`: freeze the source into an immutable manifest. `base` is for a
-/// commit of one part, with the latest version.
+/// `fdl commit`: freeze the source into an immutable manifest. `latest` is the
+/// latest version, which a commit of one part needs. Without it, the commit
+/// follows the last one made here.
 /// Returns the new commit ID, or None when nothing changed since the
 /// parent or that version.
 pub fn commit(
     project: &Project,
-    base: Option<(Part, Published)>,
+    part: Option<Part>,
+    latest: Option<Published>,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
-    let (part, latest) = base.unzip();
+    if part.is_some() && latest.is_none() {
+        bail!("nothing is published: make the first commit without --data-only or --meta-only");
+    }
     let published = latest.as_ref().map(|(_, manifest)| manifest);
     let tables = published.filter(|_| part == Some(Part::Meta));
     let mut manifest = crate::descriptions::read(project, tables)?.manifest()?;
@@ -234,7 +238,8 @@ pub fn commit(
         manifest = crate::restore::with_descriptions(manifest, published)?;
     }
     manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
-    let base = latest.as_ref().map(|(id, _)| id.clone());
+    let base = latest.as_ref().filter(|_| part.is_some());
+    let base = base.map(|(id, _)| id.clone());
     let mut parent = project.head()?;
     let previous = match latest {
         Some((id, manifest)) => {

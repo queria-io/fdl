@@ -59,7 +59,7 @@ enum Command {
         /// Commit the metadata and keep the data of the latest version.
         #[arg(long)]
         meta_only: bool,
-        /// Host of the latest version, with one of the two options above.
+        /// Continue from the latest version of this host.
         #[arg(long)]
         to: Option<String>,
     },
@@ -169,18 +169,14 @@ async fn run(cli: Cli) -> Result<()> {
                 (true, _) => Some(package::Part::Data),
                 (_, true) => Some(package::Part::Meta),
             };
-            if part.is_none() && to.is_some() {
-                anyhow::bail!("--to needs --data-only or --meta-only: other commits read no host");
-            }
-            let base = match part {
-                Some(part) => {
-                    let host = push::host(&project, to.as_deref())?;
-                    Some((part, publish::latest(&host).await?))
-                }
-                None => None,
+            let latest = if part.is_some() || to.is_some() {
+                let host = push::host(&project, to.as_deref())?;
+                publish::latest(&host).await?
+            } else {
+                None
             };
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, base, &add::file_info, &authorship)? {
+            match package::commit(&project, part, latest, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }
