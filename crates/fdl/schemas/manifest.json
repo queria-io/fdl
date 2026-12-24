@@ -67,6 +67,16 @@
       "type": "string",
       "format": "uuid"
     },
+    "fdl:ducklakeCatalog": {
+      "type": "object",
+      "required": ["path", "bytes", "hash"],
+      "properties": {
+        "path": { "type": "string", "pattern": "^commits/[0-9a-f-]{36}\\.db$" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+      },
+      "additionalProperties": false
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,

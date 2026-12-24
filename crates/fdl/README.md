@@ -26,6 +26,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
+| `fdl fetch [--to HOST] [VERSION]` | Fetch the DuckLake catalog of a published version, to build on it |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -96,7 +97,7 @@ Both commands accept a commit ID after the host selection. The store needs read,
 
 `fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and not in the dataset directory gets none, with a warning.
 
-Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows and profile at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
+Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
 Published versions stay in the root `datapackage.json`, so every number in it is reserved. Before replacing the list, FDL saves its exact bytes as `history/<UTC timestamp>.json` as a backup for repairs; publish never reads it. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
@@ -228,6 +229,7 @@ If that part equals the one of the latest version, FDL prints `nothing to commit
 | `fdl:gitHead` | Source commit in Git, if any | |
 | `fdl:restored` | Commit whose content was restored, if any | Copied |
 | `fdl:base` | Commit that the other part was taken from, if any | |
+| `fdl:ducklakeCatalog` | Copy of the DuckLake catalog, if the dataset has one | |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity
@@ -314,6 +316,26 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 `fdl commit` also copies DuckLake's per-file minimum and maximum of each column into `fdl:files` as `lower` and `upper`, keyed by field ID. `fdl push` writes them to the Iceberg manifest as `lower_bounds` and `upper_bounds`, so readers such as DuckDB skip data files whose range cannot match a filter. Bounds are kept for boolean, integer, floating-point and VARCHAR columns; JSON columns get none. A floating-point column with NaN in a file, and a value that does not convert exactly to the column type, get no bound, and the file is read. A zero bound of a floating-point column covers both -0.0 and 0.0. `fdl commit` also copies the null count of each top-level column into `nulls`, and `fdl push` writes it as `null_value_counts` with the file's rows as `value_counts`, so readers skip files for `IS NULL` and `IS NOT NULL`. FDL does not sort or rewrite data files: to make the bounds narrow, sort the rows when the dataset is built.
 
 JSON columns are distributed as strings. `STRUCT`, `MAP` and list columns become Iceberg structs, maps and lists, at any depth. Integers wider than 64 bits and `UBIGINT` have no Iceberg type: cast them to `BIGINT` or `DECIMAL`. Tables with rows or deletions inlined in the catalog are refused, so write with `DATA_INLINING_ROW_LIMIT 0`. Partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+
+### Build on the published version
+
+A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit keeps a copy of it, which `fdl push` writes to `commits/<commit>.db`. `fdl fetch` puts it where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can write on:
+
+```sh
+fdl fetch
+# Build with DuckLake here.
+id=$(fdl commit --to production)
+fdl push "$id"
+fdl publish "$id"
+```
+
+The data files stay on the host. The catalog gives their place relative to the dataset root, so attach it with the URL of the host's data path:
+
+```sql
+ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
+```
+
+`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only: earlier snapshots could hold values of rows that were removed since, and name files that the host no longer has. `fdl withdraw` deletes the copy with the data of the version.
 
 ## Profiles
 

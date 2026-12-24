@@ -1,5 +1,6 @@
 //! The source datapackage.json, commits and their manifests.
 
+use crate::fetch::KEPT;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -153,7 +154,7 @@ pub struct Authorship {
 pub const BASE: &str = "fdl:base";
 
 /// What a manifest says about the commit, not about its content.
-pub const CIRCUMSTANCES: [&str; 8] = [
+pub const CIRCUMSTANCES: [&str; 9] = [
     "fdl:commit",
     "fdl:parent",
     "created",
@@ -162,6 +163,8 @@ pub const CIRCUMSTANCES: [&str; 8] = [
     "fdl:gitHead",
     crate::restore::RESTORED,
     BASE,
+    // It follows from the data, as profiles do.
+    KEPT,
 ];
 
 /// The part of the source that a commit takes. The other part stays that of the
@@ -270,9 +273,12 @@ pub fn commit(
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
     // The catalog may hold other rows than the published files.
-    let ducklake = match part {
-        Some(Part::Meta) => None,
-        _ => crate::ducklake::catalog(project)?,
+    let (ducklake, kept) = match part {
+        Some(Part::Meta) => (None, previous.as_ref().and_then(|p| p.get(KEPT).cloned())),
+        _ => (
+            crate::ducklake::catalog(project)?,
+            crate::fetch::keep(project)?,
+        ),
     };
     let resources = manifest["resources"].as_array_mut().unwrap();
     crate::profile::attach(project, resources, previous.as_ref(), ducklake)?;
@@ -281,6 +287,9 @@ pub fn commit(
     }
     if let Some(base) = base {
         manifest.insert(BASE.into(), json!(base));
+    }
+    if let Some(kept) = kept {
+        manifest.insert(KEPT.into(), kept);
     }
     record(project, manifest, parent, authorship).map(Some)
 }
@@ -319,7 +328,7 @@ fn add_hashes(
     Ok(unknown)
 }
 
-/// The hashes of the data files and profiles of a commit, by path.
+/// The hashes of the files that a commit refers to, by path.
 pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> {
     let mut out = HashMap::new();
     for resource in resources(manifest)? {
@@ -332,6 +341,10 @@ pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> 
                 out.insert(path.to_owned(), hash.to_owned());
             }
         }
+    }
+    let kept = manifest.get(KEPT);
+    if let Some((path, hash)) = kept.and_then(|k| k["path"].as_str().zip(k["hash"].as_str())) {
+        out.insert(path.to_owned(), hash.to_owned());
     }
     Ok(out)
 }
@@ -360,10 +373,11 @@ pub fn record(
     let id = next_commit(parent.as_deref(), uuid::Uuid::now_v7())?;
     manifest.insert("fdl:commit".into(), json!(id));
     manifest.insert("created".into(), json!(now_rfc3339()));
-    let manifest = Value::Object(manifest);
-    crate::descriptions::check_manifest(&manifest)?;
     let dir = project.commit_dir(&id);
     fs::create_dir_all(&dir)?;
+    crate::fetch::settle(project, &mut manifest, &id)?;
+    let manifest = Value::Object(manifest);
+    crate::descriptions::check_manifest(&manifest)?;
     write_json(&dir.join(SOURCE), &manifest)?;
     fs::write(project.root.join(STATE_DIR).join("HEAD"), format!("{id}\n"))?;
     Ok(id)
