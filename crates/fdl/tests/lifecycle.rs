@@ -2383,3 +2383,49 @@ fn versions_of_upstreams_are_recorded() {
     let out = run(&down, &["pin"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("SHA-256 mismatch"));
 }
+
+#[test]
+fn upstreams_are_read_over_http() {
+    use std::io::{BufRead, BufReader, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let id = fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let site = tmp.path().to_owned();
+    std::thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let request = lines.next().unwrap().unwrap();
+            while !lines.next().unwrap().unwrap().is_empty() {}
+            let path = request.split(' ').nth(1).unwrap().trim_start_matches('/');
+            let (status, body) = match fs::read(site.join(path)) {
+                Ok(body) => ("200 OK", body),
+                Err(_) => ("404 Not Found", Vec::new()),
+            };
+            let length = body.len();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:upstreams"] = json!({"shop": format!("{url}/site")});
+    fs::write(&source, doc.to_string()).unwrap();
+    let line = format!("FDL_UPSTREAM_SHOP={url}/site/rest/{}\n", id.trim());
+    assert_eq!(fdl(&root, &["pin"]), line);
+    doc["fdl:upstreams"] = json!({"shop": format!("{url}/gone")});
+    fs::write(&source, doc.to_string()).unwrap();
+    let out = run(&root, &["pin"]);
+    let error = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        error.contains("/gone/datapackage.json not found"),
+        "{error}"
+    );
+}
