@@ -32,7 +32,6 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
-| `fdl tag [--to HOST] NAME VERSION` | Give a published version a name |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete the data of old versions |
 | `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
@@ -105,9 +104,9 @@ Published versions stay in the root `datapackage.json`, so every number in it is
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
-### Version numbers and names
+### Version numbers
 
-The commit ID identifies the content. A version number and any names are labels for it in the version list. The latest version is the one with the highest number. `fdl publish` compares the commit with the latest version and chooses the number:
+The commit ID identifies the content. A version number is its label in the version list. The latest version is the one with the highest number. `fdl publish` compares the commit with the latest version and chooses the number:
 
 | Number | Goes up when | For readers |
 |---|---|---|
@@ -117,18 +116,12 @@ The commit ID identifies the content. A version number and any names are labels 
 
 `--minor` and `--major` can only raise it. Use `--major` when values change their meaning while the columns stay the same.
 
-`fdl diff` prints the changes behind the number. It takes version numbers, names, commit IDs and `latest`. The ID of a local commit shows what publishing it would change.
+`fdl diff` prints the changes behind the number. It takes version numbers, commit IDs and `latest`. The ID of a local commit shows what publishing it would change.
 
 ```console
 $ fdl diff 1.1.0 latest
 minor  main.sales.amount: description changed
 patch  main.sales: data changed, 1200 to 1350 rows
-```
-
-`fdl tag` names a version, such as one that a report cites. A name cannot move to another version, and cannot read as a version, as `latest`, `1.2` or `2025` would.
-
-```sh
-fdl tag fy2025-report 1.1.0
 ```
 
 ### Go back to an earlier version
