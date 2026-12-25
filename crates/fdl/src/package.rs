@@ -1,6 +1,7 @@
 //! The source datapackage.json, commits and their manifests.
 
 use crate::fetch::KEPT;
+use crate::push::Host;
 use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
@@ -184,15 +185,16 @@ pub type Published = (String, Map<String, Value>);
 /// latest version, which a commit of one part needs. Without it, the commit
 /// follows the last one made here.
 /// Returns the new commit ID, or None when nothing changed since the
-/// parent or that version. `store` is where the data files are that are not here.
+/// parent or that version. `host` has the data files that are not here.
 pub async fn commit(
     project: &Project,
     part: Option<Part>,
     latest: Option<Published>,
-    store: Option<&Store>,
+    host: Option<&Host>,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
+    let store = host.map(|host| &host.store);
     if part.is_some() && latest.is_none() {
         bail!("nothing is published: make the first commit without --data-only or --meta-only");
     }
@@ -297,7 +299,7 @@ pub async fn commit(
     let authorship = authorship()?;
     let kept = match part {
         Some(Part::Meta) => previous.as_ref().and_then(|p| p.get(KEPT).cloned()),
-        _ => crate::fetch::keep(project)?,
+        _ => crate::fetch::keep(project, host)?,
     };
     if let Some(previous) = &previous {
         for loss in crate::diff::losses(previous, &manifest)? {

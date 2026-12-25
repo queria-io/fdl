@@ -428,7 +428,7 @@ The data files stay on the host, and the build may write new ones straight there
 ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
 ```
 
-`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
+`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. The copy on the host names the full URL of the data path, so readers can also attach it as it is: `ATTACH 'ducklake:https://data.example.org/ds/commits/<ID>.db' AS ds (READ_ONLY)`. The URL is that of the host that `fdl commit --to` names, or else of the default host. In the fetched catalog, it is the `path` of `fdl:ducklake` again. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
 
 A long build can save its progress and go on in the next run. Push a commit without publishing it, and start the next run with `--pushed`:
 

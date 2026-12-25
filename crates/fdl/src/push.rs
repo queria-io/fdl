@@ -45,11 +45,35 @@ pub struct Host {
 /// Without a name, the only host or the one named `default` is used.
 pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     let source = project.source()?;
+    let (name, config) = config(&source, name)?;
+    if config.get("dir").is_some() {
+        bail!("host {name:?}: rename `dir` to `store` in fdl:publish");
+    }
+    let store = config
+        .get("store")
+        .and_then(Value::as_str)
+        .context("host needs a `store` to write to")?;
+    Ok(Host {
+        name: name.to_string(),
+        url: address(config)?,
+        store: Store::open(&project.root, store)?,
+    })
+}
+
+/// Where readers find the host that a command without a name takes, if one is clear.
+pub fn default_url(source: &Map<String, Value>) -> Option<String> {
+    address(config(source, None).ok()?.1).ok()
+}
+
+fn config<'a>(
+    source: &'a Map<String, Value>,
+    name: Option<&'a str>,
+) -> Result<(&'a str, &'a Value)> {
     let hosts = source
         .get("fdl:publish")
         .and_then(Value::as_object)
         .context("no hosts: add one under \"fdl:publish\" in datapackage.json")?;
-    let (name, config) = match name {
+    Ok(match name {
         Some(n) => (
             n,
             hosts
@@ -63,10 +87,10 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
                 .get("default")
                 .context("several hosts are configured: name one")?,
         ),
-    };
-    if config.get("dir").is_some() {
-        bail!("host {name:?}: rename `dir` to `store` in fdl:publish");
-    }
+    })
+}
+
+fn address(config: &Value) -> Result<String> {
     let url = config
         .get("url")
         .and_then(Value::as_str)
@@ -74,19 +98,10 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file://")) {
         bail!("host url must start with https://, http:// or file://");
     }
-    let store = config
-        .get("store")
-        .and_then(Value::as_str)
-        .context("host needs a `store` to write to")?;
-    let url = if url.ends_with('/') {
+    Ok(if url.ends_with('/') {
         url.to_string()
     } else {
         format!("{url}/")
-    };
-    Ok(Host {
-        name: name.to_string(),
-        url,
-        store: Store::open(&project.root, store)?,
     })
 }
 
