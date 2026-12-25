@@ -13,6 +13,7 @@ use duckdb::Connection;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
+use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 
 /// The property of a resource that refers to its profile.
@@ -48,13 +49,12 @@ pub fn attach(
     project: &Project,
     resources: &mut [Value],
     parent: Option<&Object>,
-    ducklake: Option<&Catalog>,
+    sources: &mut Sources,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
-    let mut source = None;
     for resource in resources.iter_mut() {
         let name = resource["name"].as_str().unwrap_or_default().to_owned();
         if resource.get("hidden").is_some() || resource.get("fdl:files").is_none() {
@@ -67,14 +67,10 @@ pub fn attach(
         resource[PROFILE] = match kept {
             Some(profile) => profile.clone(),
             None => {
-                if source.is_none() {
-                    source = Some(Source::open(project, ducklake));
-                }
-                let made = match source.as_ref().unwrap() {
-                    Ok(source) => source.profile(resource),
-                    Err(e) => Err(anyhow::anyhow!("{e:#}")),
-                };
-                match made {
+                match sources
+                    .of(resource)
+                    .and_then(|source| source.profile(resource))
+                {
                     Ok(profile) => store(project, &profile)?,
                     Err(e) => {
                         eprintln!("warning: no profile for table {name}: {e:#}");
@@ -84,8 +80,6 @@ pub fn attach(
             }
         };
     }
-    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget(source);
     Ok(())
 }
 
@@ -171,6 +165,57 @@ fn directory(path: &Path) -> String {
     format!("{}/", path.display().to_string().trim_end_matches('/'))
 }
 
+/// Where a commit reads its data. A build on a fetched catalog can write its
+/// files straight to the store of the host.
+pub struct Sources<'a> {
+    project: &'a Project,
+    ducklake: Option<&'a Catalog>,
+    store: Option<&'a Store>,
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    here: ManuallyDrop<Option<Result<Source<'a>>>>,
+    stored: ManuallyDrop<Option<Result<Source<'a>>>>,
+}
+
+impl<'a> Sources<'a> {
+    pub fn new(
+        project: &'a Project,
+        ducklake: Option<&'a Catalog>,
+        store: Option<&'a Store>,
+    ) -> Self {
+        Self {
+            project,
+            ducklake,
+            store,
+            here: ManuallyDrop::new(None),
+            stored: ManuallyDrop::new(None),
+        }
+    }
+
+    pub fn can_read(&self, resource: &Value) -> bool {
+        is_here(self.project, resource) || self.ducklake.is_some() && self.store.is_some()
+    }
+
+    /// The files of the table have to be all here, or all in the store.
+    pub fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
+        let (project, ducklake) = (self.project, self.ducklake);
+        let source = match (ducklake, self.store) {
+            (Some(ducklake), Some(store)) if !is_here(project, resource) => self
+                .stored
+                .get_or_insert_with(|| Source::open_stored(project, ducklake, store)),
+            _ => { &mut self.here }.get_or_insert_with(|| Source::open(project, ducklake)),
+        };
+        source.as_ref().map_err(|e| anyhow::anyhow!("{e:#}"))
+    }
+}
+
+fn is_here(project: &Project, resource: &Value) -> bool {
+    let files = resource["fdl:files"].as_array().into_iter().flatten();
+    { files.flat_map(|file| [Some(file), file.get("deletes")]) }
+        .flatten()
+        .filter_map(|file| file["path"].as_str())
+        .all(|path| project.root.join(path).is_file())
+}
+
 pub struct Source<'a> {
     pub db: Connection,
     project: &'a Project,
@@ -179,13 +224,13 @@ pub struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    pub fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
+    fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
         Self::attach(project, Connection::open_in_memory()?, catalog)
     }
 
     /// Read the data files from where a host stores them, also those that are
     /// not published yet.
-    pub fn open_stored(project: &'a Project, catalog: &Catalog, store: &Store) -> Result<Self> {
+    fn open_stored(project: &'a Project, catalog: &Catalog, store: &Store) -> Result<Self> {
         let db = Connection::open_in_memory()?;
         let root = match store {
             Store::Local(root) => root.clone(),

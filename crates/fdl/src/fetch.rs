@@ -3,11 +3,13 @@
 
 use crate::add::sql_ident;
 use crate::ducklake::{self, sql_string};
-use crate::package::{Project, STATE_DIR, sha256_file};
-use crate::publish::{Listed, version_list};
-use crate::push::Host;
-use anyhow::{Context, Result, bail};
+use crate::package::{Project, SOURCE, STATE_DIR, sha256_file, write_json};
+use crate::publish::{Listed, retry_conflicts, version_list};
+use crate::push::{Host, manifest_name};
+use crate::withdraw::{DELETED, WITHDRAWN};
+use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -66,6 +68,12 @@ pub fn settle(project: &Project, manifest: &mut Map<String, Value>, id: &str) ->
         let path = name(id);
         fs::rename(draft(project), local(project, &path))?;
         entry["path"] = json!(path);
+        let mut lineage = Lineage::read(project)?;
+        if let Some(base) = &lineage.pushed {
+            entry[BASE] = json!(base);
+        }
+        lineage.last = Some(path);
+        lineage.write(project)?;
     }
     Ok(())
 }
@@ -228,9 +236,156 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
     Ok(None)
 }
 
+/// The commit whose catalog was pushed last, published or not. Stores need not
+/// allow writers to list them.
+pub const HEAD: &str = "commits/HEAD";
+/// In the entry of a catalog, the pushed one that it was built on.
+const BASE: &str = "base";
+
+/// Which catalogs of commits the one of the source goes on from.
+#[derive(Default, Serialize, Deserialize)]
+struct Lineage {
+    /// The one that was fetched or committed last.
+    last: Option<String>,
+    /// The latest of them that is on a host.
+    pushed: Option<String>,
+}
+
+impl Lineage {
+    fn file(project: &Project) -> PathBuf {
+        project.root.join(STATE_DIR).join("lineage.json")
+    }
+
+    fn read(project: &Project) -> Result<Self> {
+        let file = Self::file(project);
+        if !file.exists() {
+            return Ok(Self::default());
+        }
+        Ok(serde_json::from_slice(&fs::read(file)?)?)
+    }
+
+    fn write(&self, project: &Project) -> Result<()> {
+        write_json(&Self::file(project), &json!(self))
+    }
+}
+
+/// The path of the catalog of a manifest.
+fn catalog(manifest: &Map<String, Value>) -> Option<&str> {
+    manifest.get(KEPT)?["path"].as_str()
+}
+
+/// Note that the catalog of a commit is on the host. Commits that keep the
+/// catalog of an earlier one, such as those of `--meta-only`, change nothing.
+pub async fn pushed(
+    project: &Project,
+    host: &Host,
+    id: &str,
+    manifest: &Map<String, Value>,
+) -> Result<()> {
+    let path = name(id);
+    if catalog(manifest) != Some(&path) {
+        return Ok(());
+    }
+    let store = &host.store;
+    retry_conflicts(async || {
+        let current = store.read(HEAD).await?;
+        let written = match current {
+            // UUIDv7 sorts by time.
+            Some(head) if std::str::from_utf8(&head.bytes)?.trim() >= id => true,
+            Some(head) => {
+                let etag = head.etag.as_deref();
+                store.replace(HEAD, format!("{id}\n").into(), etag).await?
+            }
+            None => store.create(HEAD, format!("{id}\n").into()).await?,
+        };
+        Ok(written.then_some(()))
+    })
+    .await?;
+    let mut lineage = Lineage::read(project)?;
+    if lineage.last.as_ref() == Some(&path) && lineage.pushed.as_ref() != Some(&path) {
+        lineage.pushed = Some(path);
+        lineage.write(project)?;
+    }
+    Ok(())
+}
+
+/// The manifest of a commit on the host, unless its data was withdrawn.
+pub async fn pushed_manifest(host: &Host, id: &str) -> Result<Option<Map<String, Value>>> {
+    uuid::Uuid::parse_str(id).context("invalid commit ID")?;
+    let Some(object) = host.store.read(&manifest_name(id)).await? else {
+        return Ok(None);
+    };
+    let manifest: Map<String, Value> = serde_json::from_slice(&object.bytes)?;
+    if manifest.contains_key(WITHDRAWN) || manifest.contains_key(DELETED) {
+        return Ok(None);
+    }
+    ensure!(
+        manifest.get("fdl:commit") == Some(&json!(id)),
+        "the manifest of commit {id} is of another commit"
+    );
+    Ok(Some(manifest))
+}
+
+/// The commit whose catalog was pushed last, if it goes on from the catalog of
+/// the latest version. The parents of a commit do not tell: `fdl commit --to`
+/// puts it after the latest version, whatever it was built on.
+async fn unpublished(
+    host: &Host,
+    versions: &[Listed],
+    latest: Option<&Map<String, Value>>,
+) -> Result<Option<(String, Map<String, Value>)>> {
+    let Some(head) = host.store.read(HEAD).await? else {
+        return Ok(None);
+    };
+    let head = std::str::from_utf8(&head.bytes)?.trim().to_owned();
+    let skip = |why: &str| {
+        eprintln!("warning: commit {head} was pushed last, but {why}");
+        Ok(None)
+    };
+    let Some(manifest) = pushed_manifest(host, &head).await? else {
+        return skip("it is withdrawn or missing");
+    };
+    let Some(latest) = latest else {
+        return Ok(Some((head, manifest)));
+    };
+    let latest = catalog(latest);
+    if catalog(&manifest) == latest {
+        return Ok(None);
+    }
+    let mut id = head.clone();
+    let mut next = manifest.clone();
+    loop {
+        // `fdl restore` went back behind it.
+        if let Some(version) = versions.iter().find(|v| v.commit == id) {
+            return skip(&format!(
+                "it holds the data of version {}, which is not the latest",
+                version.number
+            ));
+        }
+        let base = next.get(KEPT).and_then(|kept| kept[BASE].as_str());
+        if base.is_some() && base == latest {
+            return Ok(Some((head, manifest)));
+        }
+        let older = { base.and_then(|base| base.strip_prefix("commits/")?.strip_suffix(".db")) }
+            .filter(|older| *older < id.as_str());
+        let Some(older) = older.map(str::to_owned) else {
+            return skip("it was not built on the latest version");
+        };
+        let Some(older_manifest) = pushed_manifest(host, &older).await? else {
+            return skip("a commit that it was built on is withdrawn or missing");
+        };
+        (id, next) = (older, older_manifest);
+    }
+}
+
 /// `fdl fetch`: put the catalog of a version where `fdl:ducklake` names it.
-/// Returns the version, or None if nothing is published.
-pub async fn fetch(project: &Project, host: &Host, version: &str) -> Result<Option<String>> {
+/// Returns the version, or None if there is nothing to build on.
+pub async fn fetch(
+    project: &Project,
+    host: &Host,
+    version: &str,
+    pushed: bool,
+) -> Result<Option<String>> {
     let source = project.source()?;
     let config = source.get("fdl:ducklake");
     let config = ducklake::config(config.context("datapackage.json has no \"fdl:ducklake\"")?)?;
@@ -241,29 +396,69 @@ pub async fn fetch(project: &Project, host: &Host, version: &str) -> Result<Opti
             bail!("{} already exists: move it away first", path.display());
         }
     }
-    if host.store.read(crate::package::SOURCE).await?.is_none() {
-        return Ok(None);
-    }
-    let versions = version_list(host).await?;
-    let version = Listed::find(&versions, version)?;
-    version.has_data()?;
-    let manifest = version.manifest(host).await?;
+    let versions = match host.store.read(SOURCE).await? {
+        Some(_) => version_list(host).await?,
+        None => Vec::new(),
+    };
+    let commit = if pushed {
+        let latest = match versions.is_empty() {
+            true => None,
+            false => Some(Listed::latest(&versions)?.manifest(host).await?),
+        };
+        unpublished(host, &versions, latest.as_ref()).await?
+    } else {
+        None
+    };
+    let (name, manifest) = match &commit {
+        Some((id, manifest)) => (format!("commit {id}"), manifest.clone()),
+        None if versions.is_empty() => return Ok(None),
+        None => {
+            let version = Listed::find(&versions, version)?;
+            version.has_data()?;
+            let manifest = version.manifest(host).await?;
+            (version.number.to_string(), manifest)
+        }
+    };
     if manifest.get("fdl:id") != source.get("fdl:id") {
-        bail!("version {} has another \"fdl:id\"", version.number);
+        bail!("{name} has another \"fdl:id\"");
     }
-    let number = version.number.to_string();
-    let entry = { manifest.get(KEPT) }
-        .with_context(|| format!("version {number} has no DuckLake catalog"))?;
+    let entry =
+        { manifest.get(KEPT) }.with_context(|| format!("{name} has no DuckLake catalog"))?;
     let path = entry["path"].as_str().context("catalog without path")?;
     let object = host.store.read(path).await?;
     let object = object.with_context(|| format!("missing {path}"))?;
     let hash = format!("sha256:{}", hex::encode(Sha256::digest(&object.bytes)));
     if entry["hash"] != json!(hash) {
-        bail!("{path} differs from what was published (SHA-256 mismatch)");
+        bail!("{path} differs from what was pushed (SHA-256 mismatch)");
+    }
+    if let Some((id, _)) = &commit {
+        // The next commit follows this one, and need not read its data again.
+        adopt(project, host, id).await?;
     }
     if let Some(dir) = to.parent() {
         fs::create_dir_all(dir)?;
     }
     fs::File::create_new(&to)?.write_all(&object.bytes)?;
-    Ok(Some(number))
+    let path = Some(path.to_owned());
+    let lineage = Lineage {
+        last: path.clone(),
+        pushed: path,
+    };
+    lineage.write(project)?;
+    Ok(Some(name))
+}
+
+/// Make a commit of the host the last one here, unless there is a later one.
+async fn adopt(project: &Project, host: &Host, id: &str) -> Result<()> {
+    let dir = project.commit_dir(id);
+    if !dir.exists() {
+        let object = host.store.read(&manifest_name(id)).await?;
+        let object = object.with_context(|| format!("missing commit {id}"))?;
+        fs::create_dir_all(&dir)?;
+        fs::write(dir.join(SOURCE), &object.bytes)?;
+    }
+    if project.head()?.is_none_or(|head| head.as_str() < id) {
+        fs::write(project.root.join(STATE_DIR).join("HEAD"), format!("{id}\n"))?;
+    }
+    Ok(())
 }

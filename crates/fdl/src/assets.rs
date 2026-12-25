@@ -8,10 +8,8 @@ use crate::add::sql_ident;
 use crate::checksum;
 use crate::descriptions::qualified;
 use crate::documents::{ABOUT, ROLE, mediatype};
-use crate::ducklake::Catalog;
 use crate::package::{self, Part, Project, sha256_file};
-use crate::profile::{Source, data};
-use crate::store::Store;
+use crate::profile::{Source, Sources, data};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -50,27 +48,24 @@ pub fn local(project: &Project) -> Result<HashMap<String, PathBuf>> {
 pub fn attach(
     project: &Project,
     resources: &mut Vec<Value>,
-    previous: Option<&Map<String, Value>>,
+    // The latest version comes before a commit that is not published.
+    earlier: &[&Map<String, Value>],
     part: Option<Part>,
-    ducklake: Option<&Catalog>,
-    store: Option<&Store>,
+    sources: &mut Sources,
 ) -> Result<()> {
     let listed = |resource: &Value| resource.as_object().is_some_and(is_asset);
     resources.retain(|r| !listed(r));
-    let before = previous.and_then(|p| p.get("resources"));
-    let before = before
-        .and_then(Value::as_array)
-        .map_or(&[][..], Vec::as_slice);
+    let earlier: Vec<&[Value]> = { earlier.iter() }
+        .filter_map(|m| Some(m.get("resources")?.as_array()?.as_slice()))
+        .collect();
     if part == Some(Part::Meta) {
-        keep_columns(resources, before);
+        keep_columns(resources, earlier.first().copied().unwrap_or_default());
     }
-    let known: BTreeMap<&str, &Value> = { before.iter() }
+    let known: BTreeMap<&str, &Value> = { earlier.iter().copied().flatten() }
         .filter(|r| listed(r))
         .filter_map(|r| Some((r["path"].as_str()?, r)))
         .collect();
 
-    let mut here = None;
-    let mut stored = None;
     let mut used: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for resource in resources.iter() {
         let columns = columns(resource);
@@ -79,37 +74,27 @@ pub fn attach(
         }
         let name = qualified(resource["name"].as_str().unwrap_or_default());
         // The same data names the same files.
-        let same = before.iter().any(|p| {
-            p["name"] == resource["name"]
-                && data(p) == data(resource)
-                && self::columns(p) == columns
+        let same = earlier.iter().find(|before| {
+            before.iter().any(|p| {
+                p["name"] == resource["name"]
+                    && data(p) == data(resource)
+                    && self::columns(p) == columns
+            })
         });
         let about = |asset: &Value| {
             let about = asset[ABOUT].as_array().into_iter().flatten();
             { about }.any(|subject| *subject == name)
         };
-        let own: Vec<_> = { known.iter() }
-            .filter(|(_, asset)| same && about(asset))
-            .map(|(path, _)| path.to_string())
+        let own: Vec<_> = { same.into_iter().copied().flatten() }
+            .filter(|asset| listed(asset) && about(asset))
+            .filter_map(|asset| Some(asset["path"].as_str()?.to_owned()))
             .collect();
         // No files may also mean that an older FDL did not list them.
-        let is_here = is_here(project, resource);
-        let readable = is_here || ducklake.is_some() && store.is_some();
-        let unlisted = own.is_empty() && readable && part != Some(Part::Meta);
-        let paths = if same && !unlisted {
+        let unlisted = own.is_empty() && sources.can_read(resource) && part != Some(Part::Meta);
+        let paths = if same.is_some() && !unlisted {
             own
         } else {
-            // A build on the published version has only its catalog.
-            let source = match (ducklake, store) {
-                (Some(ducklake), Some(store)) if !is_here => {
-                    stored.get_or_insert_with(|| Source::open_stored(project, ducklake, store))
-                }
-                _ => here.get_or_insert_with(|| Source::open(project, ducklake)),
-            };
-            let read = match source {
-                Ok(source) => read(source, resource, &columns),
-                Err(e) => Err(anyhow::anyhow!("{e:#}")),
-            };
+            let read = { sources.of(resource) }.and_then(|source| read(source, resource, &columns));
             read.with_context(|| {
                 format!("cannot read which files the rows of table {name} name; its data files have to be all here, or all in the store of the host that --to names")
             })?
@@ -118,8 +103,6 @@ pub fn attach(
             used.entry(path).or_default().insert(name.clone());
         }
     }
-    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget((here, stored));
 
     let local = local(project)?;
     let mut missing = Vec::new();
@@ -184,14 +167,6 @@ fn keep_columns(resources: &mut [Value], before: &[Value]) {
             }
         }
     }
-}
-
-fn is_here(project: &Project, resource: &Value) -> bool {
-    let files = resource["fdl:files"].as_array().into_iter().flatten();
-    { files.flat_map(|file| [Some(file), file.get("deletes")]) }
-        .flatten()
-        .filter_map(|file| file["path"].as_str())
-        .all(|path| project.root.join(path).is_file())
 }
 
 fn columns(resource: &Value) -> Vec<&str> {

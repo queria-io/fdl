@@ -128,7 +128,13 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let checked = if existing.is_some() {
         package::hashes(&manifest)?
     } else {
-        published_hashes(host).await?
+        let mut checked = published_hashes(host).await?;
+        if let Some(parent) = manifest.get("fdl:parent").and_then(Value::as_str)
+            && let Some(parent) = crate::fetch::pushed_manifest(host, parent).await?
+        {
+            checked.extend(package::hashes(&parent)?);
+        }
+        checked
     };
     // A repeated push brings back files that went missing.
     for resource in &resources {
@@ -196,7 +202,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         catalog.write(&host.store, id).await?;
     }
     if existing.is_some() {
-        return Ok(());
+        return crate::fetch::pushed(project, host, id, &manifest).await;
     }
     // Only the final conditional PUT makes the commit discoverable.
     if !host.store.create(&target, bytes.clone()).await? {
@@ -207,7 +213,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             .context("manifest missing after concurrent push")?;
         verify(&winner.bytes)?;
     }
-    Ok(())
+    crate::fetch::pushed(project, host, id, &manifest).await
 }
 
 /// The hashes of the files of the latest version.
