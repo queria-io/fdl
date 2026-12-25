@@ -35,7 +35,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
 1. 更新: データを `fdl add` か外部の道具（dbt と DuckLake など）で作ります。FDL はデータを作る処理を持ちません（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
-2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18）
+2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、主キーをデータと照合し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18、63）
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
 

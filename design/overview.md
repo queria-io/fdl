@@ -35,7 +35,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
 1. Update: data is produced with `fdl add` or an external tool such as dbt with DuckLake. FDL does not produce data (#3). Large data can be written to the host directly (#16)
-2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18)
+2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, checks the primary keys against the data, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18, #63)
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
 

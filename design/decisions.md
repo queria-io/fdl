@@ -526,6 +526,14 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `history/` goes away
 - Rejected: copies of the whole list. Someone has to choose which copy is right, and versions published after the copy are missing from it
 
+### 63. `fdl commit` checks the declared primary keys against the data (2026-12-25, extends #29)
+
+- A primary key is a promise that the publisher made. If a key repeats or has an empty column, the commit stops
+- FDL checks only whether the data keeps what is declared. Free-form tests stay in the build, for example in dbt
+- Only tables whose data, columns or key changed are read, so an unchanged table with many rows costs nothing
+- A table that cannot be read here, such as one whose files are only on the host, does not stop the commit. The manifest marks it with `fdl:unchecked`, and the next commit that can read it checks the key
+- Rejected: tests written in SQL in the descriptions. That would be a second test framework next to the one of the build
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
