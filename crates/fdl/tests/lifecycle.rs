@@ -2575,6 +2575,49 @@ fn primary_keys_have_to_identify_rows() {
 }
 
 #[test]
+fn commits_warn_of_lost_rows_and_values() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.x AS SELECT range AS i, 'a' AS c, NULL::INT AS n FROM range(10)",
+    );
+    let out = run(&root, &["commit"]);
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("warning: "));
+    for (sql, expected) in [
+        ("DELETE FROM l.x WHERE i >= 5", vec![]),
+        (
+            "DELETE FROM l.x WHERE i >= 2",
+            vec!["table main.x went from 5 to 2 rows"],
+        ),
+        (
+            "CREATE OR REPLACE TABLE l.x AS SELECT NULL::VARCHAR AS c, i, n FROM l.x",
+            vec!["column c of table main.x no longer has any value"],
+        ),
+        (
+            "DELETE FROM l.x",
+            vec!["table main.x went from 2 to 0 rows"],
+        ),
+    ] {
+        let db = duckdb::Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!(
+            "LOAD ducklake; ATTACH 'ducklake:{}' AS l (DATA_INLINING_ROW_LIMIT 0); {sql}; DETACH l;",
+            root.join("metadata.db").display()
+        ))
+        .unwrap();
+        std::mem::forget(db);
+        let out = run(&root, &["commit"]);
+        assert!(out.status.success(), "{sql}: {out:?}");
+        let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+        let warnings: Vec<_> = shown
+            .lines()
+            .filter_map(|l| l.strip_prefix("warning: "))
+            .collect();
+        assert_eq!(warnings, expected, "{sql}");
+    }
+}
+
+#[test]
 fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     let tmp = tempfile::tempdir().unwrap();
     let sql =
