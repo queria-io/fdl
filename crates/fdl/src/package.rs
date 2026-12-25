@@ -328,6 +328,7 @@ async fn add_hashes(
     store: Option<&Store>,
 ) -> Result<usize> {
     let known = previous.map(hashes).transpose()?.unwrap_or_default();
+    // Path and size.
     let mut stored = Vec::new();
     let mut add = |file: &mut Value| -> Result<()> {
         if file.get("hash").is_some() {
@@ -340,7 +341,7 @@ async fn add_hashes(
         } else if local.is_file() {
             file["hash"] = json!(format!("sha256:{}", sha256_file(&local)?));
         } else {
-            stored.push(path.to_owned());
+            stored.push((path.to_owned(), file["bytes"].as_u64()));
         }
         Ok(())
     };
@@ -348,7 +349,13 @@ async fn add_hashes(
     let Some(store) = store else {
         return Ok(stored.len());
     };
-    let read = stored.iter().map(async |path| {
+    let read = stored.iter().map(async |(path, bytes)| {
+        // The hash of a file that is still being written would stay with the dataset.
+        if let Some(bytes) = bytes
+            && store.matches(path, None, *bytes).await? == Some(false)
+        {
+            bail!("{path} on the host has another size than the DuckLake catalog says");
+        }
         let hash = store.hash(path).await?;
         anyhow::Ok(hash.map(|hash| (path.clone(), hash)))
     });

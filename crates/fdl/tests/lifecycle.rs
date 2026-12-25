@@ -1854,6 +1854,8 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     fs::remove_file(site.join("datapackage.json")).unwrap();
     fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
     fs::remove_file(root.join(".fdl/HEAD")).unwrap();
+    fs::write(site.join(path), &bytes[1..]).unwrap();
+    assert!(!run(&root, &["commit", "--to", "h"]).status.success());
     fs::write(site.join(path), &bytes).unwrap();
     let (file, warned) = commit(&["--to", "h"]);
     assert_eq!(file["hash"], json!(hash));
