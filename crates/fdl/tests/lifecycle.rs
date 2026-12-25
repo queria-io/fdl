@@ -2440,9 +2440,12 @@ fn versions_of_upstreams_are_recorded() {
 
     let url = format!("file://{}/up/site", tmp.path().display());
     let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
-    let model = json!({"resource_type": "model", "name": "t", "schema": "main",
+    let mut model = json!({"resource_type": "model", "name": "t", "schema": "main",
         "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
     let mut reader = model.clone();
+    model["compiled_code"] = json!("def model(dbt, session): pass");
+    model["language"] = json!("python");
+    reader["compiled_code"] = json!("\nSELECT * FROM t\n");
     reader["name"] = json!("u");
     reader["depends_on"]["nodes"] = json!(["model.t"]);
     let nodes = json!({"model.t": model, "model.u": reader});
@@ -2451,7 +2454,7 @@ fn versions_of_upstreams_are_recorded() {
     fs::write(down.join("dbt.json"), dbt.to_string()).unwrap();
     set(&down, &|doc| {
         doc["fdl:upstreams"] = json!({ "shop": url });
-        doc["fdl:dbt"] = json!({"manifest": "dbt.json"});
+        doc["fdl:dbt"] = json!({"manifest": "dbt.json", "sql": true});
     });
     let out = run(&down, &["commit"]);
     assert!(!out.status.success());
@@ -2473,6 +2476,24 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(resource(&one, "t")["fdl:upstreams"], json!(["shop.main.t"]));
     assert!(resource(&one, "t").get("fdl:dependsOn").is_none());
     assert_eq!(resource(&one, "u")["fdl:dependsOn"], json!(["main.t"]));
+    assert!(resource(&one, "t").get("fdl:sql").is_none());
+    assert_eq!(resource(&one, "u")["fdl:sql"], "SELECT * FROM t");
+    let other = dbt.to_string().replace("SELECT *", "SELECT a");
+    fs::write(down.join("dbt.json"), other).unwrap();
+    assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
+
+    // The SQL is not published unless the source asks for it.
+    let source = fs::read(down.join("datapackage.json")).unwrap();
+    set(&down, &|doc| {
+        doc["title"] = json!("Without SQL");
+        doc["fdl:dbt"] = json!({"manifest": "dbt.json"});
+    });
+    let id = fdl(&down, &["commit"]);
+    let path = format!(".fdl/commits/{}/datapackage.json", id.trim());
+    let silent = read_json(&down.join(path));
+    assert!(resource(&silent, "u").get("fdl:sql").is_none());
+    fs::write(down.join("datapackage.json"), source).unwrap();
+    fs::write(down.join(".fdl/HEAD"), one["fdl:commit"].as_str().unwrap()).unwrap();
 
     // A new version of the upstream alone is nothing to commit.
     add(&up, "t.csv", "a\n1\n2\n");
@@ -2486,6 +2507,7 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(version, "1.2.0");
     assert_eq!(meta["fdl:upstreams"], one["fdl:upstreams"]);
     assert_eq!(resource(&meta, "u")["fdl:dependsOn"], json!(["main.t"]));
+    assert_eq!(resource(&meta, "u")["fdl:sql"], "SELECT * FROM t");
     assert_eq!(
         resource(&meta, "t")["fdl:upstreams"],
         json!(["shop.main.t"])
@@ -2505,6 +2527,7 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(restored["title"]["und"], "Down");
     assert_eq!(restored["fdl:upstreams"], one["fdl:upstreams"]);
     assert_eq!(resource(&restored, "u")["fdl:dependsOn"], json!(["main.t"]));
+    assert_eq!(resource(&restored, "u")["fdl:sql"], "SELECT * FROM t");
 
     // A list must not add lines to the environment of the build.
     let list = tmp.path().join("up/site/datapackage.json");

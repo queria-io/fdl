@@ -108,6 +108,10 @@
       "properties": {
         "manifest": {
           "$ref": "#/$defs/path"
+        },
+        "sql": {
+          "description": "Publish the compiled SQL of each model with its table.",
+          "type": "boolean"
         }
       }
     }
