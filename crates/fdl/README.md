@@ -233,7 +233,7 @@ Each commit records its time, author and message, as in Git.
 fdl commit -m "Add the December sales" -m "Built-From: 1a2b3c4"
 ```
 
-The message is optional. Use it for what the manifests do not show, such as the reason for a correction: which tables, columns and row counts changed follows from comparing two manifests. Repeat `-m` to add paragraphs; the last one can hold trailers. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`.
+The message is optional. Use it for what the manifests do not show, such as the reason for a correction: which tables, columns and row counts changed follows from comparing two manifests. Repeat `-m` to add paragraphs; the last one can hold trailers. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`. Only a commit without a copy of the DuckLake catalog that [readers can attach by its URL](#build-on-the-published-version) is followed by one that has it.
 
 The author is what the committer states, not proof of who published. The name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`; set `FDL_AUTHOR_EMAIL` to include an address. In a Git repository, the commit also records the checked-out commit as `fdl:gitHead`.
 

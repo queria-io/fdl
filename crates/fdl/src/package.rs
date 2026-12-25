@@ -1,6 +1,6 @@
 //! The source datapackage.json, commits and their manifests.
 
-use crate::fetch::KEPT;
+use crate::fetch::{DATA_PATH, KEPT};
 use crate::push::Host;
 use crate::store::Store;
 use anyhow::{Context, Result, bail};
@@ -285,10 +285,20 @@ pub async fn commit(
         store,
     )
     .await?;
+    let mut kept = None;
     if let Some(previous) = &previous
         && content(previous) == content(&manifest)
     {
-        return Ok(None);
+        let entry = previous.get(KEPT);
+        // An earlier FDL kept no catalog, or one that does not open by its URL.
+        if part == Some(Part::Meta) || entry.is_some_and(|k| k.get(DATA_PATH).is_some()) {
+            return Ok(None);
+        }
+        kept = crate::fetch::keep(project, host)?;
+        let gains = |kept: &Value| entry.is_none() || kept.get(DATA_PATH).is_some();
+        if !kept.as_ref().is_some_and(gains) {
+            return Ok(None);
+        }
     }
     if unknown > 0 {
         eprintln!(
@@ -299,6 +309,7 @@ pub async fn commit(
     let authorship = authorship()?;
     let kept = match part {
         Some(Part::Meta) => previous.as_ref().and_then(|p| p.get(KEPT).cloned()),
+        _ if kept.is_some() => kept,
         _ => crate::fetch::keep(project, host)?,
     };
     if let Some(previous) = &previous {
