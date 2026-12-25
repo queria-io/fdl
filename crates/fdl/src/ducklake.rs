@@ -41,10 +41,8 @@ pub fn config(value: &Value) -> Result<Config> {
 
 pub struct Catalog {
     pub path: PathBuf,
-    /// Where the data files are.
+    /// Where the data files are, whatever data path the catalog gives.
     pub data: PathBuf,
-    /// The catalog gives a relative data path, so `data` replaces it.
-    pub relative: bool,
 }
 
 /// The DuckLake catalog that the source names, if any.
@@ -55,21 +53,9 @@ pub fn catalog(project: &Project) -> Result<Option<Catalog>> {
     };
     let config = config(value)?;
     let path = project.root.join(config.catalog);
-    let db = Connection::open_in_memory()?;
-    db.execute_batch(&format!(
-        "ATTACH {} AS m (READ_ONLY)",
-        sql_string(&path.display().to_string())
-    ))?;
-    let data: String = db.query_row(
-        "SELECT value FROM m.ducklake_metadata WHERE key = 'data_path' AND scope IS NULL",
-        [],
-        |r| r.get(0),
-    )?;
-    let relative = !data.contains("://") && Path::new(&data).is_relative();
     Ok(Some(Catalog {
         path,
         data: project.root.join(config.path),
-        relative,
     }))
 }
 

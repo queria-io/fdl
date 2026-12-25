@@ -2530,7 +2530,7 @@ fn a_catalog_reaches_no_files_but_its_data() {
     let out = run(&root, &["commit"]);
     assert!(!out.status.success());
     let error = String::from_utf8(out.stderr).unwrap();
-    assert!(error.contains("disabled by configuration"), "{error}");
+    assert!(error.contains("cannot read which files"), "{error}");
 }
 
 #[test]

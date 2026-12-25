@@ -201,7 +201,6 @@ impl<'a> Source<'a> {
         let catalog = Catalog {
             path: catalog.path.clone(),
             data: root.join(catalog.data.strip_prefix(&project.root)?),
-            relative: catalog.relative,
         };
         Self::attach(project, db, Some(&catalog))
     }
@@ -209,15 +208,10 @@ impl<'a> Source<'a> {
     fn attach(project: &'a Project, db: Connection, catalog: Option<&Catalog>) -> Result<Self> {
         if let Some(catalog) = catalog {
             load(&db, "ducklake")?;
-            let mut options = "READ_ONLY".to_owned();
-            // DuckLake resolves a relative path from the working directory.
-            if catalog.relative {
-                let path = sql_string(&directory(&catalog.data));
-                options += &format!(", DATA_PATH {path}, OVERRIDE_DATA_PATH true");
-            }
             db.execute_batch(&format!(
-                "ATTACH {} AS lake ({options})",
-                sql_string(&format!("ducklake:{}", catalog.path.display()))
+                "ATTACH {} AS lake (READ_ONLY, DATA_PATH {}, OVERRIDE_DATA_PATH true)",
+                sql_string(&format!("ducklake:{}", catalog.path.display())),
+                sql_string(&directory(&catalog.data))
             ))?;
         }
         // They are loaded on first use, which is too late below.
