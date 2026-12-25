@@ -372,7 +372,7 @@ Each document is a resource of the commit manifest. `name` is its path in the da
 
 FDL does not render documents. Readers choose how to show them, and a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
 
-On S3, `fdl push` sends each document in one request with its SHA-256 as `x-amz-checksum-sha256`. The store refuses content that does not match and keeps the checksum with the object, so a server can tell that a document is what its `path` says without reading it. A document that is already there without a checksum is sent again. A document can have up to 5 GiB.
+On S3, `fdl push` sends each document and the copy of the DuckLake catalog in one request with its SHA-256 as `x-amz-checksum-sha256`. The store refuses content that does not match and keeps the checksum with the object, so a server can tell that a document is what its `path` says without reading it. A document that is already there without a checksum is sent again. A document can have up to 5 GiB.
 
 A changed document makes a minor version. Documents belong to the descriptions, so `--meta-only` commits them and `--data-only` keeps those of the latest version. Versions share the files whose content is the same.
 

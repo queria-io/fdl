@@ -469,8 +469,18 @@ fn minio_push_publish_and_read() -> Result<()> {
     let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
     assert!(fetched.contains(head.trim()), "{fetched}");
 
+    // The store keeps the checksum of the copy of the catalog.
+    let copy = format!("{url}photos/commits/{}.db", head.trim());
+    let mut request = curl(&copy);
+    request.args(["-fI", "-H", "x-amz-checksum-mode: ENABLED"]);
+    assert!(
+        output(&mut request)?
+            .to_lowercase()
+            .contains("x-amz-checksum-sha256: ")
+    );
+
     // Readers attach the copy of the catalog by its URL alone, or name the data path.
-    let copy = format!("ducklake:{url}photos/commits/{}.db", head.trim());
+    let copy = format!("ducklake:{copy}");
     let path = format!(", DATA_PATH '{url}photos/tables/', OVERRIDE_DATA_PATH true");
     for option in ["", &path] {
         let reader = duckdb::Connection::open_in_memory()?;

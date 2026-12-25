@@ -319,7 +319,12 @@ async fn place(
         .and_then(Value::as_u64)
         .context("file entry without bytes")?;
     let hash = file.get("hash").and_then(Value::as_str);
-    if let (Store::S3(op), Some(name)) = (&host.store, checksum::named(path)) {
+    // Servers check the kept catalog too, whose hash is only in the manifest.
+    let kept = path.starts_with("commits/") && path.ends_with(".db");
+    let kept = hash
+        .filter(|_| kept)
+        .and_then(|h| h.strip_prefix("sha256:"));
+    if let (Store::S3(op), Some(name)) = (&host.store, checksum::named(path).or(kept)) {
         match checksum::recorded(op, path).await? {
             Some(found) if found == name => return Ok(()),
             Some(_) => bail!(

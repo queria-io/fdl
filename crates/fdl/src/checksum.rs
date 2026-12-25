@@ -1,4 +1,5 @@
-//! Files named after their content, in an S3 store.
+//! Files whose SHA-256 an S3 store keeps: those named after their content, and
+//! the kept DuckLake catalogs.
 //!
 //! Each is sent in one request with its SHA-256, which the store compares with
 //! what it receives and keeps with the object. So a server can tell that a file
