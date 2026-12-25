@@ -271,7 +271,7 @@ fn table_keys(table: &str, resource: &Map<String, Value>) -> Result<Vec<(String,
 }
 
 /// Which of these keys the store lacks or holds with another size.
-async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<String>> {
+pub async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<String>> {
     let checks = keys.into_iter().map(async |(path, bytes)| {
         let found = store.matches(&path, None, bytes.unwrap_or(0)).await?;
         let ok = found.is_some_and(|same| same || bytes.is_none());
@@ -286,7 +286,7 @@ async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<S
 
 /// Reuse existing objects only if they agree with the frozen file entry. For
 /// files whose hash is in `checked`, the size is enough.
-async fn place(
+pub async fn place(
     host: &Host,
     file: &Map<String, Value>,
     local: &Path,
