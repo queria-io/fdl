@@ -17,6 +17,10 @@ pub const ABOUT: &str = "fdl:about";
 pub const ROLE: &str = "fdl:role";
 /// The names of the documents that a document links to.
 pub const LINKS: &str = "fdl:links";
+/// The name of the guide that a document translates.
+pub const TRANSLATION_OF: &str = "fdl:translationOf";
+/// The BCP 47 tag of the language of a translation.
+pub const LANGUAGE: &str = "fdl:language";
 
 /// Where a document is kept on the author's machine until it is pushed.
 pub fn local(project: &Project, path: &str) -> PathBuf {
@@ -65,6 +69,10 @@ fn store_one(project: &Project, document: &Document) -> Result<Value> {
     }
     if let Some(role) = document.role {
         resource[ROLE] = json!(role);
+    }
+    if let Some((of, language)) = &document.translation {
+        resource[TRANSLATION_OF] = json!(name(of)?);
+        resource[LANGUAGE] = json!(language);
     }
     if !document.links.is_empty() {
         let links = document.links.iter().map(|path| name(path));
