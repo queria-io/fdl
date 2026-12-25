@@ -333,7 +333,7 @@ mod tests {
                 ),
                 (
                     "spatial_coverage",
-                    json!(["001", "150", "EU"]),
+                    json!(["001", "003", "150", "EU"]),
                     json!(["392"]),
                 ),
                 ("spatial_coverage", json!(["419"]), json!(["199"])),
