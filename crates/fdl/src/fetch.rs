@@ -108,8 +108,8 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
     if encrypted {
         return Ok(Some("it holds the keys of encrypted files".into()));
     }
-    // The version of DuckDB that builds the dataset has to open the copy. Its
-    // many small tables would take several megabytes with the default block size.
+    // DuckDB 1.5 can open the copy even if 2.0 wrote to the catalog. The many
+    // small tables would take several megabytes with the default block size.
     let storage: Option<String> = db.query_row(
         "SELECT regexp_extract(tags['storage_version'], '^v[0-9.]+') FROM duckdb_databases()
          WHERE database_name = 'm'",
@@ -119,10 +119,15 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
     let Some(storage) = storage.filter(|v| !v.is_empty()) else {
         return Ok(Some("it is not in a DuckDB database".into()));
     };
+    let storage = if storage.starts_with("v1.") {
+        storage.as_str()
+    } else {
+        "v1.5.0"
+    };
     db.execute_batch(&format!(
         "ATTACH {} AS c (STORAGE_VERSION {}, BLOCK_SIZE 16384); COPY FROM DATABASE m TO c (SCHEMA)",
         quoted(to),
-        sql_string(&storage)
+        sql_string(storage)
     ))?;
     let mut query = db.prepare(
         "SELECT table_name, list(column_name ORDER BY column_index)
