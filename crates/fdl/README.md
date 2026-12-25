@@ -322,6 +322,8 @@ Define each property once across inline descriptions, files and dbt. Checks repo
 
 `fdl commit` also checks the declared primary keys against the data, and stops if a key repeats or has an empty column. It names the table, the number of rows and some of the keys. It reads only tables whose data, columns or key changed since the previous commit. A table that it cannot read, such as one whose files are only on the host, is not checked: the commit says so and marks the table with `"fdl:unchecked": ["primary_key"]`, and the next commit with a change checks it if it can read the table. `fdl restore --data-only` does not read the data, and marks a table whose key differs from that of the restored version. Test the other rules of your data in the build, for example with dbt.
 
+`fdl commit` warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row. The commit is still made, because the change can be right: look at the warnings before you publish. The second warning uses the null counts of a DuckLake catalog, and is not given when a file does not have them or when the values may be in its deleted rows.
+
 The commit manifest holds the descriptions with their translations: those of the dataset at its root, of schemas in `fdl:schemas`, of tables in `resources` and of columns in `schema.fields`. SQL can read them:
 
 ```sql

@@ -284,6 +284,11 @@ pub fn commit(
             crate::fetch::keep(project)?,
         ),
     };
+    if let Some(previous) = &previous {
+        for loss in crate::diff::losses(previous, &manifest)? {
+            eprintln!("warning: {loss}");
+        }
+    }
     let resources = manifest["resources"].as_array_mut().unwrap();
     crate::keys::check(project, resources, previous.as_ref(), ducklake.as_ref())?;
     crate::profile::attach(project, resources, previous.as_ref(), ducklake.as_ref())?;
