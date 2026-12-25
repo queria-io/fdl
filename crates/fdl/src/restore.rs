@@ -2,7 +2,7 @@
 
 use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
-use crate::documents::{ABOUT, LINKS, ROLE};
+use crate::documents::{ABOUT, LANGUAGE, LINKS, ROLE, TRANSLATION_OF};
 use crate::fetch::KEPT;
 use crate::keys::UNCHECKED;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
@@ -254,8 +254,7 @@ fn merged_documents(
         present.contains(s) && !described.contains(s)
     });
     // Start from the documents that are about something, and follow the links.
-    let all: Vec<_> = latest.iter().chain(&own).collect();
-    let mut pending: Vec<_> = { all.iter() }
+    let mut pending: Vec<_> = { latest.iter().chain(&own) }
         .filter(|d| d.contains_key(ABOUT))
         .filter_map(|d| d["name"].as_str())
         .collect();
@@ -264,10 +263,25 @@ fn merged_documents(
         if documents.iter().any(|d| d["name"] == name) {
             continue;
         }
-        if let Some(document) = all.iter().find(|d| d["name"] == name) {
-            let links = document.get(LINKS).and_then(Value::as_array);
-            pending.extend(links.into_iter().flatten().filter_map(Value::as_str));
-            documents.push((*document).clone());
+        let find = |side: &'_ [Map<String, Value>]| side.iter().position(|d| d["name"] == name);
+        let (side, at) = match (find(&latest), find(&own)) {
+            (Some(at), _) => (&latest, at),
+            (None, Some(at)) => (&own, at),
+            _ => continue,
+        };
+        let links = side[at].get(LINKS).and_then(Value::as_array);
+        pending.extend(links.into_iter().flatten().filter_map(Value::as_str));
+        // A guide brings the translations that it had there.
+        let translations = { side.iter() }.filter(|d| d.get(TRANSLATION_OF) == Some(&json!(name)));
+        pending.extend(translations.filter_map(|d| d["name"].as_str()));
+        documents.push(side[at].clone());
+    }
+    // A translation that is only linked stays without its guide, as any other file.
+    let names: BTreeSet<_> = documents.iter().map(|d| d["name"].to_string()).collect();
+    for document in &mut documents {
+        if { document.get(TRANSLATION_OF) }.is_some_and(|of| !names.contains(&of.to_string())) {
+            document.shift_remove(TRANSLATION_OF);
+            document.shift_remove(LANGUAGE);
         }
     }
     documents.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
@@ -307,6 +321,49 @@ mod tests {
         assert_eq!(
             merged[SCHEMAS],
             json!([{"name": "aa", "title": "Own"}, {"name": "main", "title": "New"}])
+        );
+    }
+
+    #[test]
+    fn guides_bring_their_translations() {
+        let table = json!({"name": "main.a", "schema": {"fields": []}});
+        let package = |documents: Value| {
+            let mut resources = vec![table.clone()];
+            resources.extend(documents.as_array().unwrap().iter().cloned());
+            json!({ "resources": resources })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let new = package(json!([
+            {"name": "README.md", "path": "assets/x", ABOUT: [""], ROLE: "guide"},
+            {"name": "README.ja.md", "path": "assets/x", TRANSLATION_OF: "README.md",
+             "fdl:language": "ja", LINKS: ["ja.png"]},
+            {"name": "ja.png", "path": "assets/x"},
+            {"name": "gone.ja.md", "path": "assets/x", TRANSLATION_OF: "gone.md",
+             "fdl:language": "ja"},
+        ]));
+        let merged = with_descriptions(package(json!([])), &new).unwrap();
+        let merged = package::documents(&merged).unwrap();
+        let names: Vec<_> = merged.iter().map(|d| d["name"].clone()).collect();
+        assert_eq!(json!(names), json!(["README.ja.md", "README.md", "ja.png"]));
+
+        // The latest version has no translation, or only links to one.
+        let guide = json!({"name": "README.md", "path": "assets/x", ABOUT: [""], ROLE: "guide"});
+        let merged = with_descriptions(new.clone(), &package(json!([guide]))).unwrap();
+        assert_eq!(package::documents(&merged).unwrap().len(), 1);
+        let linked = package(json!([
+            {"name": "a.md", "path": "assets/x", ABOUT: [""], LINKS: ["b.fdl.ja.md"]},
+            {"name": "b.fdl.md", "path": "assets/x", ABOUT: ["main.b"], ROLE: "guide"},
+            {"name": "b.fdl.ja.md", "path": "assets/x", TRANSLATION_OF: "b.fdl.md",
+             "fdl:language": "ja"},
+        ]));
+        let merged = with_descriptions(package(json!([])), &linked).unwrap();
+        let merged = package::documents(&merged).unwrap();
+        assert_eq!(merged.len(), 2);
+        assert_eq!(
+            json!(merged[1]),
+            json!({"name": "b.fdl.ja.md", "path": "assets/x"})
         );
     }
 
