@@ -1906,6 +1906,16 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
 
     let next = checkout("next");
     assert!(fdl(&next, &["fetch"]).contains("1.0.0"));
+    // Readers use the URL of the host, and the build its own directory.
+    let data_path = |file: &Path| -> String {
+        let db = duckdb::Connection::open(file).unwrap();
+        let sql = "SELECT value FROM ducklake_metadata WHERE key = 'data_path'";
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(data_path(&kept), "https://example.com/ds/tables/");
+    let entry = read_json(&site.join(format!("commits/{id}.json")))["fdl:ducklakeCatalog"].clone();
+    assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
+    assert_eq!(data_path(&next.join("metadata.db")), "tables/");
     // An existing catalog may hold work that is not published.
     assert!(!run(&next, &["fetch"]).status.success());
     let db = duckdb::Connection::open_in_memory().unwrap();
@@ -2103,6 +2113,10 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
         let tmp = tempfile::tempdir().unwrap();
         let sql = sql.replace("ROOT", tmp.path().canonicalize().unwrap().to_str().unwrap());
         let root = ducklake(tmp.path(), 0, &sql);
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/site/", tmp.path().display()));
+        fs::write(&source, doc.to_string()).unwrap();
         let out = run(&root, &["commit"]);
         assert!(out.status.success(), "{out:?}");
         let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
@@ -2112,6 +2126,7 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
             manifest.get("fdl:ducklakeCatalog").is_some(),
             bytes.is_some()
         );
+        assert!(manifest["fdl:ducklakeCatalog"].get("dataPath").is_none());
         let warning = String::from_utf8_lossy(&out.stderr).into_owned();
         // Paths appear with and without `/private` on macOS.
         let place = tmp.path().file_name().unwrap().to_str().unwrap().to_owned();

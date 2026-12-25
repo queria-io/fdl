@@ -224,10 +224,16 @@ async fn run(cli: Cli) -> Result<()> {
                 Some(host) => publish::latest(host).await?,
                 None => None,
             };
-            let store = host.as_ref().map(|host| &host.store);
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, part, latest, store, &add::file_info, &authorship)
-                .await?
+            match package::commit(
+                &project,
+                part,
+                latest,
+                host.as_ref(),
+                &add::file_info,
+                &authorship,
+            )
+            .await?
             {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),

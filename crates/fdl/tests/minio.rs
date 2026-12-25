@@ -472,6 +472,21 @@ fn minio_push_publish_and_read() -> Result<()> {
     let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
     assert!(fetched.contains(head.trim()), "{fetched}");
 
+    // Readers attach the copy of the catalog by its URL alone, or name the data path.
+    let copy = format!("ducklake:{url}photos/commits/{}.db", head.trim());
+    let path = format!(", DATA_PATH '{url}photos/tables/', OVERRIDE_DATA_PATH true");
+    for option in ["", &path] {
+        let reader = duckdb::Connection::open_in_memory()?;
+        reader.execute_batch(&format!(
+            "LOAD httpfs; LOAD ducklake; ATTACH '{copy}' AS l (READ_ONLY{option})"
+        ))?;
+        let rows: i64 =
+            reader.query_row("SELECT count(photo) FROM l.main.photos", [], |r| r.get(0))?;
+        assert_eq!(rows, 2);
+        // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+        std::mem::forget(reader);
+    }
+
     // Copied over HTTP, once into a store and once into a folder.
     fdl_in(&root, &["publish"])?;
     let from = format!("{url}photos/");

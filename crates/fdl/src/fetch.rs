@@ -34,7 +34,7 @@ fn draft(project: &Project) -> PathBuf {
 
 /// Copy the latest snapshot of the source's catalog. The entry has no path
 /// until `settle` gives it the commit ID.
-pub fn keep(project: &Project) -> Result<Option<Value>> {
+pub fn keep(project: &Project, host: Option<&Host>) -> Result<Option<Value>> {
     let source = project.source()?;
     let Some(value) = source.get("fdl:ducklake") else {
         return Ok(None);
@@ -46,18 +46,30 @@ pub fn keep(project: &Project) -> Result<Option<Value>> {
         fs::remove_file(&to)?;
     }
     let from = project.root.join(&config.catalog);
-    let reason =
-        copy_latest(&from, &to, &config.path).context("cannot copy the DuckLake catalog")?;
+    // With the full URL, readers can attach the copy as it is. Elsewhere, as in
+    // a mirror, the path has to be given.
+    let url = host.map(|host| host.url.clone());
+    let url = url.or_else(|| crate::push::default_url(&source));
+    // A `file://` URL would tell where the dataset is on this machine.
+    let url = url.filter(|url| !url.starts_with("file://"));
+    let url = url.map(|url| format!("{url}{}", config.path));
+    let data = url.as_deref().unwrap_or(&config.path);
+    let reason = copy_latest(&from, &to, data).context("cannot copy the DuckLake catalog")?;
     if let Some(reason) = reason {
         eprintln!(
             "warning: the DuckLake catalog is not kept, so `fdl fetch` cannot get it: {reason}"
         );
         return Ok(None);
     }
-    Ok(Some(json!({
+    let mut entry = json!({
         "bytes": fs::metadata(&to)?.len(),
         "hash": format!("sha256:{}", sha256_file(&to)?),
-    })))
+    });
+    // So a reader can tell without opening the copy.
+    if let Some(url) = url {
+        entry["dataPath"] = json!(url);
+    }
+    Ok(Some(entry))
 }
 
 /// Name a new copy after its commit. A copy of an earlier commit has a path.
@@ -439,6 +451,11 @@ pub async fn fetch(
         fs::create_dir_all(dir)?;
     }
     fs::File::create_new(&to)?.write_all(&object.bytes)?;
+    // The build writes here, not at the URL.
+    Connection::open(&to)?.execute(
+        "UPDATE ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
+        [&config.path],
+    )?;
     let path = Some(path.to_owned());
     let lineage = Lineage {
         last: path.clone(),
