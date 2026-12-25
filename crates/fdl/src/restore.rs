@@ -177,6 +177,7 @@ pub fn with_descriptions(
         manifest.insert(SCHEMAS.into(), json!(schemas));
     }
     resources.extend(merged_documents(&old, new, &resources, &schemas)?);
+    resources.extend(crate::assets::of(&old)?);
     manifest.insert("resources".into(), json!(resources));
     Ok(manifest)
 }
@@ -220,8 +221,13 @@ fn merged_documents(
         });
         documents.collect::<Vec<_>>()
     };
-    let latest = about(package::documents(new)?, &|s| present.contains(s));
-    let own = about(package::documents(old)?, &|s| {
+    let documents = |manifest| -> Result<Vec<_>> {
+        let mut documents = package::documents(manifest)?;
+        documents.retain(|d| !crate::assets::is_asset(d));
+        Ok(documents)
+    };
+    let latest = about(documents(new)?, &|s| present.contains(s));
+    let own = about(documents(old)?, &|s| {
         present.contains(s) && !described.contains(s)
     });
     // Start from the documents that are about something, and follow the links.

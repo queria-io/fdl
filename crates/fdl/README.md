@@ -358,13 +358,33 @@ Each document is a resource of the commit manifest. `name` is its path in the da
 }
 ```
 
-`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. A file that is only linked has no `fdl:about`. `fdl:role` is `guide` or `image`, and other documents have none. `fdl:links` lists the names of the documents that a Markdown document links to. Resources with a `path` are documents. Tables have `fdl:files` instead.
+`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. A file that is only linked has no `fdl:about`. `fdl:role` is `guide` or `image`, and other documents have none. `fdl:links` lists the names of the documents that a Markdown document links to. Resources with a `path` are documents or [files that tables name](#files-that-tables-name). Tables have `fdl:files` instead.
 
 FDL does not render documents. Readers choose how to show them, and a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
 
 On S3, `fdl push` sends each document in one request with its SHA-256 as `x-amz-checksum-sha256`. The store refuses content that does not match and keeps the checksum with the object, so a server can tell that a document is what its `path` says without reading it. A document that is already there without a checksum is sent again. A document can have up to 5 GiB.
 
 A changed document makes a minor version. Documents belong to the descriptions, so `--meta-only` commits them and `--data-only` keeps those of the latest version. Versions share the files whose content is the same.
+
+### Files that tables name
+
+A column with `asset: true` holds the SHA-256 of a file in lowercase hexadecimal, for example of a photo, a source document or map tiles. Leave the files in `data/assets/<SHA-256>.<extension>`. `fdl commit` reads these columns and lists each file as a resource of the manifest, like a document, with the role `asset` and the tables that name it:
+
+```json
+{
+  "name": "assets/<SHA-256>",
+  "path": "assets/<SHA-256>",
+  "bytes": 5120,
+  "hash": "sha256:<SHA-256>",
+  "mediatype": "image/png",
+  "fdl:about": ["main.photos"],
+  "fdl:role": "asset"
+}
+```
+
+A file that the previous commit lists need not be in the dataset directory, so a build that adds rows needs only its new files. Any other file that a row names and that is not there stops the commit. Files that no row names are left out.
+
+These files belong to the data: `--data-only` commits them, `--meta-only` keeps those of the latest version, and `fdl diff` shows the change of the table instead of each file. Push, publish, expire and withdraw treat them as they treat documents.
 
 ## DuckLake catalogs
 

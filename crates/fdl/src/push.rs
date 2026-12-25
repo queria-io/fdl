@@ -146,9 +146,13 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let mut seen = HashSet::new();
     documents.retain(|d| seen.insert(d["path"].clone()));
     let checked = &checked;
+    let assets = &crate::assets::local(project)?;
     let placed = documents.iter().map(async |document| {
         let path = document["path"].as_str().unwrap_or_default();
-        let local = crate::documents::local(project, path);
+        let local = match assets.get(path) {
+            Some(local) if crate::assets::is_asset(document) => local.clone(),
+            _ => crate::documents::local(project, path),
+        };
         place(host, document, &local, checked).await
     });
     let placed = futures::stream::iter(placed).buffer_unordered(8);

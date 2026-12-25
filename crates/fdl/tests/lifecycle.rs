@@ -2370,6 +2370,117 @@ fn documents_are_distributed_and_versioned() {
 }
 
 #[test]
+fn files_that_tables_name_are_distributed_with_the_data() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    fs::write(&source, doc.to_string()).unwrap();
+    let dir = root.join("data/assets");
+    fs::create_dir_all(&dir).unwrap();
+    let photo = |text: &str| {
+        let hash = hex::encode(Sha256::digest(text));
+        fs::write(dir.join(format!("{hash}.png")), text).unwrap();
+        hash
+    };
+    let csv = tmp.path().join("photos.csv");
+    let table = |hashes: &[&str]| {
+        let rows: Vec<_> = hashes.iter().map(|hash| format!("1,{hash}\n")).collect();
+        fs::write(&csv, format!("id,sha256\n{}2,\n", rows.concat())).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+    };
+    let release = |args: &[&str]| {
+        let id = fdl(&root, args).trim().to_owned();
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        read_json(&site.join(format!("commits/{id}.json")))
+    };
+    let listed = |manifest: &Value| -> Vec<String> {
+        let resources = manifest["resources"].as_array().unwrap().iter();
+        let assets = resources.filter(|r| r["fdl:role"] == "asset");
+        let mut names: Vec<_> = assets
+            .map(|r| r["path"].as_str().unwrap()["assets/".len()..].to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let sorted = |hashes: &[&str]| {
+        let mut hashes: Vec<_> = hashes.iter().map(|h| h.to_string()).collect();
+        hashes.sort();
+        hashes
+    };
+    let refused = || {
+        let out = run(&root, &["commit"]);
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+
+    let (a, b) = (photo("a"), photo("b"));
+    // The same file twice, and rows without one.
+    table(&[&a, &b, &a]);
+    let describe = "table: main.photos\ncolumns: [{name: sha256, asset: true}]";
+    fs::write(root.join("photos.fdl.yml"), describe).unwrap();
+    let first = release(&["commit"]);
+    assert_eq!(listed(&first), sorted(&[&a, &b]));
+    let asset = resource(&first, &format!("assets/{a}"));
+    assert_eq!(asset["fdl:about"], json!(["main.photos"]));
+    assert_eq!(asset["mediatype"], "image/png");
+    assert_eq!(asset["bytes"], 1);
+    assert_eq!(fs::read(site.join(format!("assets/{a}"))).unwrap(), b"a");
+    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+
+    // The next build has only its new file. The one that no row names is left out.
+    fs::remove_file(dir.join(format!("{a}.png"))).unwrap();
+    let c = photo("c");
+    photo("unused");
+    table(&[&a, &c]);
+    let second = release(&["commit", "--data-only"]);
+    assert_eq!(listed(&second), sorted(&[&a, &c]));
+    let changes = fdl(&root, &["diff", "1.0.0", "1.0.1"]);
+    assert!(!changes.contains("assets/"), "{changes}");
+
+    // They follow the data, not the descriptions.
+    fs::write(root.join("README.md"), "Photos\n").unwrap();
+    table(&[&b]);
+    let third = release(&["commit", "--meta-only"]);
+    assert_eq!(listed(&third), sorted(&[&a, &c]));
+    let back = release(&["restore", "1.0.0", "--data-only", "-m", "back"]);
+    assert_eq!(listed(&back), sorted(&[&a, &b]));
+    assert!(
+        back["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["name"] == "README.md")
+    );
+
+    // The host has to hold them.
+    let held = site.join(format!("assets/{b}"));
+    fs::remove_file(&held).unwrap();
+    assert!(!run(&root, &["publish"]).status.success());
+    fdl(&root, &["push"]);
+    assert!(held.exists());
+
+    // Those that only an expired version had go with it.
+    fdl(&root, &["expire", "1.0.1", "1.1.0", "--yes"]);
+    assert!(!site.join(format!("assets/{c}")).exists());
+    assert!(site.join(format!("assets/{a}")).exists());
+
+    let lost = hex::encode(Sha256::digest("lost"));
+    table(&[&lost]);
+    let error = refused();
+    assert!(error.contains(&format!("such as {lost}")), "{error}");
+    fs::write(dir.join(format!("{lost}.png")), "other").unwrap();
+    assert!(refused().contains("the SHA-256 of"));
+    table(&["photo.png"]);
+    let error = refused();
+    assert!(error.contains("not a SHA-256"), "{error}");
+}
+
+#[test]
 fn versions_of_upstreams_are_recorded() {
     let tmp = tempfile::tempdir().unwrap();
     let release = |root: &Path, args: &[&str]| {

@@ -1,4 +1,5 @@
 mod add;
+mod assets;
 mod authorship;
 mod checksum;
 mod descriptions;

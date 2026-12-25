@@ -143,7 +143,7 @@
         },
         "asset": {
           "type": "boolean",
-          "description": "The value is the path of a file that belongs to the row."
+          "description": "The value is the SHA-256 of a file that belongs to the row, in lowercase hexadecimal."
         },
         "entity": {
           "$ref": "#/$defs/entity"

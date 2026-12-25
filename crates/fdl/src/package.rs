@@ -259,6 +259,13 @@ pub fn commit(
             .map(|id| project.commit_manifest(id))
             .transpose()?,
     };
+    // The catalog may hold other rows than the published files.
+    let ducklake = match part {
+        Some(Part::Meta) => None,
+        _ => crate::ducklake::catalog(project)?,
+    };
+    let resources = manifest["resources"].as_array_mut().unwrap();
+    crate::assets::attach(project, resources, previous.as_ref(), ducklake.as_ref())?;
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),
@@ -276,16 +283,12 @@ pub fn commit(
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
-    // The catalog may hold other rows than the published files.
-    let (ducklake, kept) = match part {
-        Some(Part::Meta) => (None, previous.as_ref().and_then(|p| p.get(KEPT).cloned())),
-        _ => (
-            crate::ducklake::catalog(project)?,
-            crate::fetch::keep(project)?,
-        ),
+    let kept = match part {
+        Some(Part::Meta) => previous.as_ref().and_then(|p| p.get(KEPT).cloned()),
+        _ => crate::fetch::keep(project)?,
     };
     let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::profile::attach(project, resources, previous.as_ref(), ducklake)?;
+    crate::profile::attach(project, resources, previous.as_ref(), ducklake.as_ref())?;
     for key in CIRCUMSTANCES {
         manifest.remove(key);
     }
@@ -452,7 +455,7 @@ pub fn tables(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> 
     Ok(resources)
 }
 
-/// The resources that are files for people to read.
+/// The resources that are files: documents and the assets of tables.
 pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     let mut resources = resources(manifest)?;
     resources.retain(is_document);
