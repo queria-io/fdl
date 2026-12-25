@@ -6,7 +6,7 @@ use crate::keys::UNCHECKED;
 use crate::package::{self, CIRCUMSTANCES};
 use crate::profile::PROFILE;
 use crate::push::files;
-use crate::upstream::UPSTREAMS;
+use crate::upstream::{DEPENDS_ON, UPSTREAMS};
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -48,7 +48,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 13] = [
+pub const PHYSICAL_TABLE: [&str; 14] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -61,6 +61,7 @@ pub const PHYSICAL_TABLE: [&str; 13] = [
     "fdl:files",
     PROFILE,
     UNCHECKED,
+    DEPENDS_ON,
     UPSTREAMS,
 ];
 /// Properties of a column that do not describe it.
@@ -148,6 +149,9 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.descriptions(name, a, b, &PHYSICAL_TABLE);
         if a.get(UPSTREAMS) != b.get(UPSTREAMS) {
             changes.add(Level::Minor, name, "upstream tables changed");
+        }
+        if a.get(DEPENDS_ON) != b.get(DEPENDS_ON) {
+            changes.add(Level::Minor, name, "tables it is built from changed");
         }
         let (a, b) = (Data::read(a)?, Data::read(b)?);
         if a.paths != b.paths {
@@ -362,6 +366,15 @@ mod tests {
         after["resources"][0]["fdl:lastColumnId"] = json!(2);
         after["resources"][0]["schema"]["fields"][0]["fdl:id"] = json!(2);
         assert!(lines(&before, &after).is_empty());
+        after["resources"][0]["fdl:dependsOn"] = json!(["main.b"]);
+        assert_eq!(
+            lines(&before, &after),
+            ["minor  main.a: tables it is built from changed"]
+        );
+        after["resources"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("fdl:dependsOn");
 
         after["title"] = json!({"en": "Store"});
         after["fdl:schemas"] = json!([{"name": "main", "hidden": true}]);

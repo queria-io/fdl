@@ -13,6 +13,8 @@ use std::path::PathBuf;
 /// In the source, a map from names to URLs. In a commit manifest, the versions
 /// at its root and the tables that were read in each resource.
 pub const UPSTREAMS: &str = "fdl:upstreams";
+/// On a table, the other tables of the dataset that it is built from.
+pub const DEPENDS_ON: &str = "fdl:dependsOn";
 
 type Object = Map<String, Value>;
 
@@ -137,23 +139,29 @@ pub fn attach(
     if !entries.is_empty() {
         manifest.insert(UPSTREAMS.into(), json!(entries));
     }
-    let read = match source.get("fdl:dbt").and_then(|c| c["manifest"].as_str()) {
-        Some(path) if !declared.is_empty() => {
-            read_tables(&read_object(&project.root.join(path))?, &declared)
-        }
-        _ => BTreeMap::new(),
-    };
     let resources = manifest["resources"].as_array_mut();
-    for table in resources.into_iter().flatten() {
-        let Some(table) = table.as_object_mut() else {
-            continue;
-        };
+    let mut tables: Vec<_> = { resources.into_iter().flatten() }
+        .filter_map(Value::as_object_mut)
+        .filter(|table| !crate::package::is_document(table))
+        .collect();
+    let key = |table: &Object| table["name"].as_str().map(qualified).unwrap_or_default();
+    let names = { tables.iter() }
+        .map(|table| (key(table).to_lowercase(), key(table)))
+        .collect();
+    let read = match source.get("fdl:dbt").and_then(|c| c["manifest"].as_str()) {
+        Some(path) => read_tables(&read_object(&project.root.join(path))?, &declared, &names),
+        None => BTreeMap::new(),
+    };
+    for table in &mut tables {
         table.shift_remove(UPSTREAMS);
-        let name = table["name"].as_str().map(qualified).unwrap_or_default();
-        if let Some(tables) = read.get(&name.to_lowercase())
-            && !crate::package::is_document(table)
-        {
-            table.insert(UPSTREAMS.into(), json!(tables));
+        table.shift_remove(DEPENDS_ON);
+        if let Some(read) = read.get(&key(table).to_lowercase()) {
+            if !read.upstreams.is_empty() {
+                table.insert(UPSTREAMS.into(), json!(read.upstreams));
+            }
+            if !read.own.is_empty() {
+                table.insert(DEPENDS_ON.into(), json!(read.own));
+            }
         }
     }
     Ok(())
@@ -166,24 +174,43 @@ pub fn copy(from: Option<&Object>, to: &mut Object) {
     to.extend(entries.map(|entries| (UPSTREAMS.to_owned(), entries)));
 }
 
-/// For each dbt model, the tables of upstreams that it reads itself or through
-/// other models, as `<upstream>.<schema>.<table>`. A dbt source belongs to the
-/// upstream that its `database` names.
+/// The tables that a dbt model reads itself or through other models.
+#[derive(Default)]
+struct Read {
+    /// `<upstream>.<schema>.<table>`, also those behind tables of this dataset.
+    upstreams: BTreeSet<String>,
+    /// The nearest tables of this dataset.
+    own: BTreeSet<String>,
+}
+
+/// What each dbt model reads. A dbt source belongs to the upstream that its
+/// `database` names. `names` has the tables of this dataset by lowercase name.
 fn read_tables(
     dbt: &Object,
     declared: &BTreeMap<String, String>,
-) -> BTreeMap<String, BTreeSet<String>> {
+    names: &BTreeMap<String, String>,
+) -> BTreeMap<String, Read> {
     let nothing = json!({});
     let nodes = dbt.get("nodes").unwrap_or(&nothing);
     let sources = dbt.get("sources").unwrap_or(&nothing);
+    let name = |node: &Value| {
+        let schema = node["schema"].as_str().unwrap_or_default();
+        let alias = { node["alias"].as_str() }.filter(|s| !s.is_empty());
+        let name = alias.or_else(|| node["name"].as_str()).unwrap_or_default();
+        format!("{schema}.{name}").to_lowercase()
+    };
+    let next = |id: &str| {
+        let next = nodes[id]["depends_on"]["nodes"].as_array();
+        next.into_iter().flatten().filter_map(Value::as_str)
+    };
     let mut out = BTreeMap::new();
     for (id, node) in nodes.as_object().into_iter().flatten() {
         if node["resource_type"] != "model" {
             continue;
         }
+        let mut read = Read::default();
         let mut seen = BTreeSet::new();
         let mut pending = vec![id.as_str()];
-        let mut tables = BTreeSet::new();
         while let Some(id) = pending.pop() {
             if !seen.insert(id) {
                 continue;
@@ -192,17 +219,25 @@ fn read_tables(
             let part = |key: &str| source[key].as_str().unwrap_or_default();
             if declared.contains_key(part("database")) {
                 let [schema, table] = [part("schema"), part("identifier")];
-                tables.insert(format!("{}.{schema}.{table}", part("database")));
+                let table = format!("{}.{schema}.{table}", part("database"));
+                read.upstreams.insert(table);
             }
-            let next = nodes[id]["depends_on"]["nodes"].as_array();
-            pending.extend(next.into_iter().flatten().filter_map(Value::as_str));
+            pending.extend(next(id));
         }
-        if !tables.is_empty() {
-            let schema = node["schema"].as_str().unwrap_or_default();
-            let alias = { node["alias"].as_str() }.filter(|s| !s.is_empty());
-            let name = alias.or_else(|| node["name"].as_str()).unwrap_or_default();
-            out.insert(format!("{schema}.{name}").to_lowercase(), tables);
+        let mut seen = BTreeSet::from([id.as_str()]);
+        let mut pending: Vec<_> = next(id).collect();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match names.get(&name(&nodes[id])) {
+                Some(table) => {
+                    read.own.insert(table.clone());
+                }
+                None => pending.extend(next(id)),
+            }
         }
+        out.insert(name(node), read);
     }
     out
 }
@@ -240,15 +275,16 @@ mod tests {
     }
 
     #[test]
-    fn models_read_upstreams_through_other_models() {
+    fn models_read_tables_through_other_models() {
         let model = |alias: &str, on: &[&str]| json!({"resource_type": "model", "schema": "main", "alias": alias, "depends_on": {"nodes": on}});
         let source =
             |db: &str, table: &str| json!({"database": db, "schema": "s", "identifier": table});
         let dbt = json!({
             "nodes": {
-                "model.stg": model("stg", &["source.a", "source.file"]),
+                "model.stg": model("stg", &["source.a", "source.file", "model.base"]),
+                "model.base": model("base", &["seed.x"]),
                 "model.mart": model("Mart", &["model.stg", "source.b"]),
-                "model.own": model("own", &["seed.x"]),
+                "model.last": model("last", &["model.mart"]),
                 "seed.x": {"resource_type": "seed"},
             },
             "sources": {
@@ -258,9 +294,29 @@ mod tests {
             },
         });
         let declared = BTreeMap::from([("shop".to_owned(), String::new())]);
+        // `main.stg` is not published, so what it reads counts for its readers.
+        let names = ["main.Mart", "main.base", "main.last"];
+        let names = names.map(|n| (n.to_lowercase(), n.to_owned())).into();
+        let read = read_tables(dbt.as_object().unwrap(), &declared, &names);
+        let show = |part: fn(&Read) -> &BTreeSet<String>| {
+            let shown = read.iter().filter(|(_, r)| !part(r).is_empty());
+            json!(shown.map(|(k, r)| (k, part(r))).collect::<BTreeMap<_, _>>())
+        };
         assert_eq!(
-            json!(read_tables(dbt.as_object().unwrap(), &declared)),
-            json!({"main.mart": ["shop.s.a", "shop.s.b"], "main.stg": ["shop.s.a"]})
+            show(|r| &r.upstreams),
+            json!({
+                "main.last": ["shop.s.a", "shop.s.b"],
+                "main.mart": ["shop.s.a", "shop.s.b"],
+                "main.stg": ["shop.s.a"]
+            })
+        );
+        assert_eq!(
+            show(|r| &r.own),
+            json!({
+                "main.last": ["main.Mart"],
+                "main.mart": ["main.base"],
+                "main.stg": ["main.base"]
+            })
         );
     }
 }

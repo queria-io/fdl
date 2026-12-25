@@ -2404,7 +2404,12 @@ fn versions_of_upstreams_are_recorded() {
     let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
     let model = json!({"resource_type": "model", "name": "t", "schema": "main",
         "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
-    let dbt = json!({"nodes": {"model.t": model}, "sources": {"source.up.t": source}});
+    let mut reader = model.clone();
+    reader["name"] = json!("u");
+    reader["depends_on"]["nodes"] = json!(["model.t"]);
+    let nodes = json!({"model.t": model, "model.u": reader});
+    let dbt = json!({"nodes": nodes, "sources": {"source.up.t": source}});
+    add(&down, "u.csv", "a\n1\n");
     fs::write(down.join("dbt.json"), dbt.to_string()).unwrap();
     set(&down, &|doc| {
         doc["fdl:upstreams"] = json!({ "shop": url });
@@ -2428,6 +2433,8 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(entry["fdl:version"], "1.0.0");
     assert_eq!(entry["fdl:commit"], first["fdl:commit"]);
     assert_eq!(resource(&one, "t")["fdl:upstreams"], json!(["shop.main.t"]));
+    assert!(resource(&one, "t").get("fdl:dependsOn").is_none());
+    assert_eq!(resource(&one, "u")["fdl:dependsOn"], json!(["main.t"]));
 
     // A new version of the upstream alone is nothing to commit.
     add(&up, "t.csv", "a\n1\n2\n");
@@ -2440,6 +2447,7 @@ fn versions_of_upstreams_are_recorded() {
     let (version, meta) = release(&down, &["commit", "--meta-only"]);
     assert_eq!(version, "1.2.0");
     assert_eq!(meta["fdl:upstreams"], one["fdl:upstreams"]);
+    assert_eq!(resource(&meta, "u")["fdl:dependsOn"], json!(["main.t"]));
     assert_eq!(
         resource(&meta, "t")["fdl:upstreams"],
         json!(["shop.main.t"])
@@ -2458,6 +2466,7 @@ fn versions_of_upstreams_are_recorded() {
     let (_, restored) = release(&down, &restored);
     assert_eq!(restored["title"]["und"], "Down");
     assert_eq!(restored["fdl:upstreams"], one["fdl:upstreams"]);
+    assert_eq!(resource(&restored, "u")["fdl:dependsOn"], json!(["main.t"]));
 
     // A list must not add lines to the environment of the build.
     let list = tmp.path().join("up/site/datapackage.json");
