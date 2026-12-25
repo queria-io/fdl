@@ -184,7 +184,7 @@ The first command only prints what would be deleted. Files that a remaining vers
 - The versions stay in the list with the reason in `fdl:withdrawn`, and their numbers are not used again. Their messages and authors also stay, as does the reason, so leave the data out of them
 - `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths. Mirrors can use the record to delete their copies
 - If the command stops half way, run it again. Until it has finished, `fdl push` and `fdl publish` refuse to write to the host
-- Caches may keep the deleted files. On S3-compatible storage, FDL lets them keep manifests and Iceberg metadata for a minute, and profiles for a year. Data files and documents have no `Cache-Control`, so the CDN decides. Purge it after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
+- Caches may keep the deleted files. On S3-compatible storage, FDL lets them keep JSON files for a minute, and profiles for a year. Data files, documents and the Avro files of Iceberg have no `Cache-Control`, so the CDN decides. Purge it after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
 
 If the host also has versions written by the Python CLI (`versions/`), FDL warns that it does not check them: withdraw those with that CLI.
 
