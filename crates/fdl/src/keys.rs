@@ -5,18 +5,20 @@ use crate::ducklake::Catalog;
 use crate::package::Project;
 use crate::profile::{Source, data};
 use anyhow::{Result, bail};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 const KEY: &str = "primary_key";
+/// On a table whose primary key was not checked, so that a later commit checks it.
+pub const UNCHECKED: &str = "fdl:unchecked";
 /// Repeated keys that an error shows.
 const EXAMPLES: usize = 3;
 
 /// Refuse a table whose primary key repeats or is empty. A table that has the
 /// files, columns and key of the parent was checked before. A table that cannot
-/// be read, such as one whose files are only on the host, is not checked.
+/// be read, such as one whose files are only on the host, is marked.
 pub fn check(
     project: &Project,
-    resources: &[Value],
+    resources: &mut [Value],
     parent: Option<&Map<String, Value>>,
     ducklake: Option<&Catalog>,
 ) -> Result<()> {
@@ -24,17 +26,22 @@ pub fn check(
         .and_then(|p| p.get("resources"))
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
-    let same = |a: &Value, b: &Value| {
-        a["name"] == b["name"] && a.get(KEY) == b.get(KEY) && data(a) == data(b)
+    let checked = |r: &Value| {
+        previous.iter().any(|p| {
+            p.get(UNCHECKED).is_none()
+                && p["name"] == r["name"]
+                && p.get(KEY) == r.get(KEY)
+                && data(p) == data(r)
+        })
     };
-    let changed = resources.iter().filter(|r| {
-        r.get("fdl:files").is_some()
-            && !columns(r).is_empty()
-            && !previous.iter().any(|p| same(p, r))
-    });
     let mut source = None;
     let mut errors = Vec::new();
-    for resource in changed {
+    for resource in resources {
+        mark(resource, false);
+        if resource.get("fdl:files").is_none() || columns(resource).is_empty() || checked(resource)
+        {
+            continue;
+        }
         let name = resource["name"].as_str().unwrap_or_default();
         let source = source.get_or_insert_with(|| Source::open(project, ducklake));
         let found = match source {
@@ -43,7 +50,10 @@ pub fn check(
         };
         match found {
             Ok(found) => errors.extend(found.into_iter().map(|e| format!("{name}: {e}"))),
-            Err(e) => eprintln!("warning: primary key of table {name} not checked: {e:#}"),
+            Err(e) => {
+                eprintln!("warning: primary key of table {name} not checked: {e:#}");
+                mark(resource, true);
+            }
         }
     }
     // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
@@ -55,6 +65,16 @@ pub fn check(
         );
     }
     Ok(())
+}
+
+fn mark(resource: &mut Value, unchecked: bool) {
+    let Some(resource) = resource.as_object_mut() else {
+        return;
+    };
+    resource.shift_remove(UNCHECKED);
+    if unchecked {
+        resource.insert(UNCHECKED.into(), json!([KEY]));
+    }
 }
 
 fn columns(resource: &Value) -> Vec<&str> {
@@ -88,7 +108,7 @@ fn violations(source: &Source, resource: &Value) -> Result<Vec<String>> {
          }})::VARCHAR FROM (
              SELECT n, key, row_number() OVER (ORDER BY n DESC, key) AS i FROM (
                  SELECT count(*) AS n, concat_ws(', ', {list}) AS key
-                 FROM {relation} WHERE NOT ({empty}) GROUP BY {list} HAVING n > 1))"
+                 FROM {relation} WHERE NOT ({empty}) GROUP BY {list} HAVING count(*) > 1))"
     ))?;
     if repeated["keys"].as_u64().unwrap_or(0) > 0 {
         let examples = repeated["examples"].as_array().into_iter().flatten();

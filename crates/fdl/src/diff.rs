@@ -2,6 +2,7 @@
 //! is what `fdl diff` prints.
 
 use crate::descriptions::qualified;
+use crate::keys::UNCHECKED;
 use crate::package::{self, CIRCUMSTANCES};
 use crate::profile::PROFILE;
 use crate::push::files;
@@ -47,7 +48,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 12] = [
+pub const PHYSICAL_TABLE: [&str; 13] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -59,6 +60,7 @@ pub const PHYSICAL_TABLE: [&str; 12] = [
     "source_path",
     "fdl:files",
     PROFILE,
+    UNCHECKED,
     UPSTREAMS,
 ];
 /// Properties of a column that do not describe it.

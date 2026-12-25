@@ -2563,14 +2563,22 @@ fn primary_keys_have_to_identify_rows() {
     assert!(error.contains(expected), "{error}");
     let expected = "p: (City, year) is empty in 2 rows";
     assert!(error.contains(expected), "{error}");
+    // A column may have the name of a count.
+    describe("n");
+    let error = refused();
+    let expected = "p: 1 values of (n) repeat, in 4 rows, such as (1)";
+    assert!(error.contains(expected), "{error}");
     // Nothing was committed.
     assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), first);
+    add("a,2020,2\na,2021,3\nb,2020,4\n");
+    fdl(&root, &["commit"]);
 }
 
 #[test]
 fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     let tmp = tempfile::tempdir().unwrap();
-    let sql = "CREATE TABLE l.main.p AS SELECT range % 100 AS i, range AS r FROM range(200)";
+    let sql =
+        "CREATE TABLE l.main.p AS SELECT range % 100 AS i, range AS r, 1 AS n FROM range(200)";
     let root = ducklake(
         tmp.path(),
         0,
@@ -2588,14 +2596,35 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     assert!(out.status.success(), "{out:?}");
     assert!(!String::from_utf8_lossy(&out.stderr).contains("not checked"));
 
-    // Files that are only on the host cannot be read, and the next commit says so.
-    fs::rename(root.join("tables/main"), tmp.path().join("away")).unwrap();
-    describe("i, r");
+    // Files that are only on the host cannot be read.
+    let away = tmp.path().join("away");
+    fs::rename(root.join("tables/main"), &away).unwrap();
+    describe("n");
     let out = run(&root, &["commit"]);
     assert!(out.status.success(), "{out:?}");
     let shown = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(
-        shown.contains("primary key of table main.p not checked"),
-        "{shown}"
-    );
+    let expected = "primary key of table main.p not checked";
+    assert!(shown.contains(expected), "{shown}");
+    let table = || {
+        let id = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+        let path = format!(".fdl/commits/{}/datapackage.json", id.trim());
+        resource(&read_json(&root.join(path)), "main.p").clone()
+    };
+    assert_eq!(table()["fdl:unchecked"], json!(["primary_key"]));
+    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+
+    // The next commit that can read them checks the key.
+    fs::rename(&away, root.join("tables/main")).unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Numbers");
+    fs::write(&source, doc.to_string()).unwrap();
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success(), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+    let expected = "main.p: 1 values of (n) repeat, in 100 rows, such as (1)";
+    assert!(shown.contains(expected), "{shown}");
+    describe("i");
+    fdl(&root, &["commit"]);
+    assert!(table().get("fdl:unchecked").is_none());
 }

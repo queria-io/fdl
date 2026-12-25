@@ -4,6 +4,7 @@ use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
 use crate::documents::{ABOUT, LINKS, ROLE};
 use crate::fetch::KEPT;
+use crate::keys::UNCHECKED;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, version_list};
@@ -133,8 +134,18 @@ pub fn with_descriptions(
         let key = table.get("primary_key").and_then(Value::as_array);
         if key.is_some_and(|key| !key.iter().all(|c| columns.contains(&c))) {
             table.shift_remove("primary_key");
-            table.extend(own.map(|key| ("primary_key".to_owned(), key)));
+            table.extend(own.clone().map(|key| ("primary_key".to_owned(), key)));
             table.insert("schema".into(), own_schema);
+        }
+        // Nothing has checked the latest key against the restored data.
+        match table.get("primary_key") {
+            Some(key) if own.as_ref() != Some(key) => {
+                table.insert(UNCHECKED.into(), json!(["primary_key"]));
+            }
+            Some(_) => {}
+            None => {
+                table.shift_remove(UNCHECKED);
+            }
         }
     }
     let mut manifest = new.clone();
@@ -383,5 +394,11 @@ mod tests {
             let restored = with_descriptions(old.clone(), &package(columns, latest)).unwrap();
             assert_eq!(restored, package(&["x"], expected));
         }
+        // Nothing has checked the latest key against the old data.
+        let old = package(&["x", "y"], json!({"primary_key": ["x"]}));
+        let key = json!({"primary_key": ["y"]});
+        let restored = with_descriptions(old, &package(&["x", "y"], key)).unwrap();
+        let expected = json!({"primary_key": ["y"], UNCHECKED: ["primary_key"]});
+        assert_eq!(restored, package(&["x", "y"], expected));
     }
 }

@@ -401,10 +401,11 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     }
     let upstreams = crate::upstream::identities(manifest);
     m.insert(crate::upstream::UPSTREAMS.into(), json!(upstreams));
-    // Profiles follow from the data.
+    // Profiles follow from the data, and a check from where it runs.
     if let Some(resources) = m.get_mut("resources").and_then(Value::as_array_mut) {
         for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
             resource.remove(crate::profile::PROFILE);
+            resource.remove(crate::keys::UNCHECKED);
         }
     }
     m

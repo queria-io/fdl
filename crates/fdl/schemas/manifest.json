@@ -167,6 +167,10 @@
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
           },
+          "fdl:unchecked": {
+            "description": "What fdl commit could not check against the data.",
+            "const": ["primary_key"]
+          },
           "fdl:profile": {
             "type": "object",
             "required": [
