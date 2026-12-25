@@ -14,7 +14,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-ソースからビルドする場合は、リポジトリをクローンして `v2` ブランチをチェックアウトし、`cargo build --release -p fdl` を実行します。バイナリは `target/release/fdl` です。
+このページの手順には `2.0.0-alpha.4` 以降が必要です。そのバージョンのリリースが無い場合は、ソースからビルドします。リポジトリをクローンして `v2` ブランチをチェックアウトし、`cargo build --release -p fdl` を実行してください。バイナリは `target/release/fdl` です。
 
 このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を、フォルダを配信するために Node.js を使います。
 
