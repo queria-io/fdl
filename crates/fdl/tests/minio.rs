@@ -441,8 +441,9 @@ fn minio_push_publish_and_read() -> Result<()> {
         db.execute_batch(&format!(
             "ATTACH 'ducklake:{}' AS l (DATA_PATH '{store}tables/', OVERRIDE_DATA_PATH true,
                  DATA_INLINING_ROW_LIMIT 0);
-             CREATE TABLE IF NOT EXISTS l.main.photos (photo VARCHAR);
-             INSERT INTO l.main.photos VALUES ('{hash}');
+             CREATE TABLE IF NOT EXISTS l.main.photos (photo VARCHAR, place VARCHAR);
+             ALTER TABLE l.main.photos SET PARTITIONED BY (place);
+             INSERT INTO l.main.photos VALUES ('{hash}', '東京 都');
              DETACH l",
             root.join("metadata.db").display()
         ))?;
@@ -460,6 +461,8 @@ fn minio_push_publish_and_read() -> Result<()> {
     for hash in [&first, &second] {
         assert!(manifest.contains(&format!("assets/{hash}")), "{manifest}");
     }
+    // DuckLake encodes the place in the name of the file.
+    assert!(manifest.contains("%20"), "{manifest}");
     // It is made from data that only the store has.
     assert!(manifest.contains("fdl:profile"), "{manifest}");
 
@@ -481,6 +484,14 @@ fn minio_push_publish_and_read() -> Result<()> {
     assert!(again.contains(": 0 files copied"), "{again}");
     let from = format!("{url}copy/");
     fdl_in(&root, &["mirror", &from, "copy", "--per-minute", "6000"])?;
+    // Other files are next to it.
+    let to = "s3://fdl-test/datasets/test/";
+    assert!(fdl_in(&root, &["mirror", &from, to]).is_err());
     assert!(root.join(format!("copy/assets/{first}")).exists());
+    let head = head.trim();
+    let count = "SELECT count(*) FROM iceberg_scan(?)";
+    let metadata = format!("{url}photos/catalog/{head}/main.photos/metadata/v1.metadata.json");
+    let rows: i64 = db.query_row(count, [&metadata], |r| r.get(0))?;
+    assert_eq!(rows, 2);
     Ok(())
 }

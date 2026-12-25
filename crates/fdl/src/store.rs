@@ -2,6 +2,7 @@
 //! a lock: object stores compare the version list's ETag on the server.
 use crate::add::sql_string;
 use anyhow::{Context, Result, bail, ensure};
+use futures::TryStreamExt;
 use opendal::{ErrorKind, Operator, services::S3};
 use sha2::{Digest, Sha256};
 use std::{
@@ -269,6 +270,26 @@ impl Store {
         match self {
             Self::Local(root) => absent(fs::remove_dir_all(root.join(dir))),
             Self::S3(op) => Ok(op.delete_with(dir).recursive(true).await?),
+        }
+    }
+
+    pub async fn is_empty(&self) -> Result<bool> {
+        match self {
+            Self::Local(root) => match fs::read_dir(root) {
+                Ok(mut entries) => Ok(entries.next().is_none()),
+                Err(e) if e.kind() == IoKind::NotFound => Ok(true),
+                Err(e) => Err(e.into()),
+            },
+            Self::S3(op) => {
+                let mut entries = op.lister("").await?;
+                while let Some(entry) = entries.try_next().await? {
+                    // The prefix itself.
+                    if !["", "/"].contains(&entry.path()) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
         }
     }
 

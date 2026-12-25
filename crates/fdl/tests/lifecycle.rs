@@ -3199,6 +3199,18 @@ fn a_mirror_follows_the_dataset() {
     assert!(list["resources"][1]["fdl:expired"].is_string());
     assert!(mirror(&[]).ends_with(" 0 deleted\n"));
 
+    // A file that the new version shares with an expired one stays.
+    let fourth = release("shared");
+    fdl(&root, &["expire", "1.0.2", "--yes"]);
+    let out = mirror(&[]);
+    assert!(
+        out.starts_with("version 1.0.3: 2 files copied, 3 were already there, 2 deleted"),
+        "{out}"
+    );
+    let manifest = read_json(&copy.join(format!("commits/{fourth}.json")));
+    let shared = &resource(&manifest, "t")["fdl:files"][0]["path"];
+    assert!(copy.join(shared.as_str().unwrap()).exists());
+
     let refused = |args: &[&str]| {
         let out = run(tmp.path(), args);
         assert!(!out.status.success(), "{args:?}");
@@ -3207,13 +3219,25 @@ fn a_mirror_follows_the_dataset() {
     assert!(refused(&["mirror", &url, "copy", "1.0.0"]).contains("was withdrawn"));
     assert!(refused(&["mirror", &url, "copy", "1.0.1"]).contains("was deleted"));
     // Files that do not match the manifest are not listed.
-    let fourth = release("four");
-    let changed = site.join(file(&fourth).strip_prefix(&copy).unwrap());
+    let fifth = release("five");
+    let changed = site.join(file(&fifth).strip_prefix(&copy).unwrap());
     let mut bytes = fs::read(&changed).unwrap();
     bytes[10] ^= 1;
     fs::write(&changed, bytes).unwrap();
     assert!(refused(&["mirror", &url, "copy"]).contains("differs"));
-    assert_eq!(versions().len(), 3);
+    assert_eq!(versions().len(), 4);
+    let interrupted = copy.join(format!("commits/{fifth}.json"));
+    assert!(interrupted.exists());
+    // What was copied of it goes too, and also if the version asked for is gone.
+    release("six");
+    fdl(&root, &["expire", "1.0.4", "--yes"]);
+    let last = file(&fourth);
+    fdl(
+        &root,
+        &["withdraw", "1.0.3", "--yes", "-m", "Personal data"],
+    );
+    assert!(refused(&["mirror", &url, "copy", "1.0.3"]).contains("was withdrawn"));
+    assert!(!interrupted.exists() && !last.exists());
 
     let other = tempfile::tempdir().unwrap();
     let shop = project(other.path());
@@ -3222,4 +3246,5 @@ fn a_mirror_follows_the_dataset() {
     }
     let url = format!("file://{}/site", other.path().display());
     assert!(refused(&["mirror", &url, "copy"]).contains("another dataset"));
+    assert!(refused(&["mirror", &url, "."]).contains("other files"));
 }

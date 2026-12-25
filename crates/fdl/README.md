@@ -197,11 +197,11 @@ fdl mirror https://data.example.org/ds/ s3://my-bucket/ds/
 
 This copies the latest version, or the one you name, to an S3-compatible store or a local folder: its manifest, the files that the manifest names and a version list with the versions that were copied. It needs no dataset directory. Files are checked against the manifest, and the list is written last, so readers of the copy never find a version that is not complete.
 
-- Run it again to follow the dataset. Files that are already there with the right size are skipped. If a copied version was withdrawn or expired since, its files are deleted from the copy too. Other versions stay
+- Run it again to follow the dataset. Files that are already there with the right size are skipped. If a copied version was withdrawn or expired since, its files are deleted from the copy too, unless a version that is still there reads them. Other versions stay
 - It reads at most 200 files a minute from the dataset. Change this with `--per-minute`
 - The Iceberg metadata is not copied, since it names the files by their full URL. Read the copy through the manifest, for example with FDL.js
 - The dataset must be readable without credentials
-- Do not push to a copy
+- The destination must be empty at first. Do not push to it or put other files there
 
 ### Read the latest or a pinned version with DuckDB
 
