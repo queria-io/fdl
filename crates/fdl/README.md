@@ -363,12 +363,12 @@ FDL distributes these files with the data:
 
 - `README.md` in the dataset directory, the guide to the dataset
 - the Markdown body of a `*.fdl.md` file, the guide to its schema or table
-- the translations of these guides: a file beside a guide with a BCP 47 language tag before `.md`, such as `README.ja.md` or `sales.fdl.ja.md`
+- the translations of these guides: a file beside a guide with a BCP 47 language tag before `.md`, such as `README.ja.md` or `sales.fdl.ja.md`. The tag starts with a language of two letters, so `README.old.md` is not a translation
 - the files listed in `documents` of the dataset, a schema or a table. A file named `README.md` is its guide
 - the `image` of the dataset
 - the files in the dataset directory that these Markdown files link to, and so on
 
-Links to hidden files or to files outside the dataset directory are errors. A linked file that Git ignores is left out with a warning unless `documents` lists it, together with the files that only it links to. If Git cannot tell, nothing is committed. `fdl check` prints every document that the next commit would distribute: look through the list before you publish.
+Links to hidden files or to files outside the dataset directory are errors. A linked file or a translation that Git ignores is left out with a warning unless `documents` lists it, together with the files that only it links to. If Git cannot tell, nothing is committed. `fdl check` prints every document that the next commit would distribute: look through the list before you publish.
 
 Each document is a resource of the commit manifest. `name` is its path in the dataset directory, so a link in a Markdown document resolves against the `name` of that document and leads to the resource with the resulting name. `path` is where the content is on the host:
 

@@ -33,9 +33,10 @@ fn translated(guide: &str, file: &str) -> Option<String> {
     let tag = file
         .strip_prefix(guide.strip_suffix("md")?)?
         .strip_suffix(".md")?;
-    // Other words between the dots, such as `draft`, are not languages.
+    // Languages of three letters include `old`, `new` and `tmp`, which name copies
+    // that are not meant for others.
     let primary = tag.split('-').next()?;
-    let known = (2..=3).contains(&primary.len())
+    let known = primary.len() == 2
         && language_tags::LanguageTag::parse(tag).is_ok_and(|parsed| parsed.validate().is_ok());
     known.then(|| tag.to_owned())
 }
@@ -220,7 +221,7 @@ impl Documents {
                 links: BTreeSet::new(),
                 // The front matter was replaced by empty lines.
                 body: body.as_deref().map(|b| b.trim_start().to_owned()),
-                translation: translations.remove(&path),
+                translation: translations.remove(&path).filter(|_| named.role.is_none()),
             };
             found.insert(path.clone(), document);
             if !path
@@ -286,7 +287,7 @@ impl Documents {
         for path in ignored {
             let file = path.display();
             // What nobody listed may not be meant for others.
-            if found[&path].about.is_empty() && found[&path].translation.is_none() {
+            if found[&path].about.is_empty() {
                 report
                     .warnings
                     .push(format!("{file}: ignored by Git, so it is not distributed"));
@@ -298,6 +299,10 @@ impl Documents {
         let present: BTreeSet<_> = found.keys().cloned().collect();
         for document in found.values_mut() {
             document.links.retain(|path| present.contains(path));
+            // Readers find a translation by its guide, also if `documents` lists it.
+            if document.translation.is_some() {
+                document.about.clear();
+            }
         }
         // What only a file that is left out links to is left out too.
         let listed =
@@ -436,6 +441,8 @@ mod tests {
             ("README.zh-Hant.md", ""),
             ("README.draft.md", ""),
             ("README.x.md", ""),
+            ("README.old.md", ""),
+            ("docs/t.fdl.tmp.md", ""),
             ("docs/fig.png", ""),
             ("docs/t.fdl.md", ""),
             ("docs/t.fdl.ja.md", "本文"),
@@ -449,7 +456,11 @@ mod tests {
         docs.guide("", Path::new("README.md"), None, "README.md", &mut report);
         let table = Path::new("docs/t.fdl.md");
         docs.guide("main.t", table, Some("Body"), "docs/t.fdl.md", &mut report);
+        let record = json!({"documents":["README.zh-Hant.md"]});
+        docs.list("main", &record, "d", &mut report);
         let found = docs.check(&root, std::iter::empty(), &mut report);
+        let translated = found.iter().filter(|d| d.translation.is_some());
+        assert!(translated.into_iter().all(|d| d.about.is_empty()));
         let found: Vec<_> = found
             .iter()
             .map(|d| {
@@ -487,7 +498,12 @@ mod tests {
             fs::create_dir(root.join(dir)).unwrap();
         }
         for (name, text) in [
-            (".gitignore", "secret.txt\nlisted.txt\nmemo.md\nhidden\n"),
+            (
+                ".gitignore",
+                "secret.txt\nlisted.txt\nmemo.md\nhidden\na.ja.md\n",
+            ),
+            ("a.ja.md", "[1](ja.png)"),
+            ("ja.png", ""),
             ("memo.md", "[draft](draft.png)"),
             ("draft.png", ""),
             ("sub/s.txt", ""),
@@ -525,6 +541,7 @@ mod tests {
             let mut docs = Documents::default();
             let record = json!({"documents":["a.md","listed.txt"]});
             docs.list("", &record, "d", report);
+            docs.guide("", Path::new("a.md"), None, "a.md", report);
             docs.check(&root, std::iter::empty(), report)
         };
         let mut report = Report::default();
@@ -537,7 +554,7 @@ mod tests {
         );
         let links = ["link/x.txt", "sub/s.txt", "z.txt"].map(PathBuf::from);
         assert_eq!(found[0].links, BTreeSet::from(links));
-        assert_eq!(report.warnings.len(), 7);
+        assert_eq!(report.warnings.len(), 8);
         // A repository that cannot be asked stops the commit.
         fs::write(root.join(".git/config"), "[").unwrap();
         find(&mut report);
