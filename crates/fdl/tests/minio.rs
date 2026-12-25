@@ -245,7 +245,7 @@ fn minio_push_publish_and_read() -> Result<()> {
         ensure!(
             headers
                 .to_ascii_lowercase()
-                .contains("cache-control: max-age=31536000, immutable"),
+                .contains("cache-control: max-age=60"),
             "{path}: {headers}"
         );
         ensure!(

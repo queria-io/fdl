@@ -184,7 +184,7 @@ The first command only prints what would be deleted. Files that a remaining vers
 - The versions stay in the list with the reason in `fdl:withdrawn`, and their numbers are not used again. Their messages and authors also stay, as does the reason, so leave the data out of them
 - `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths. Mirrors can use the record to delete their copies
 - If the command stops half way, run it again. Until it has finished, `fdl push` and `fdl publish` refuse to write to the host
-- Caches may keep the deleted files, which are served as immutable. Purge the CDN after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
+- Caches may keep the deleted files. On S3-compatible storage, FDL lets them keep manifests and Iceberg metadata for a minute, and profiles for a year. Data files and documents have no `Cache-Control`, so the CDN decides. Purge it after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
 
 If the host also has versions written by the Python CLI (`versions/`), FDL warns that it does not check them: withdraw those with that CLI.
 
@@ -204,7 +204,7 @@ SELECT * FROM pinned.main.sales;
 
 DuckDB 1.5.0 or later can read both. Before 2.0, DuckDB finds the tables of the schema `main` only if you add `DEFAULT_SCHEMA 'main'` to `ATTACH`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist.
 
-Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`, and the same ones under `rest/v1/<ID>/` for readers of the latest version.
+Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes the responses under `rest/<ID>/v1/`, and the same ones under `rest/v1/<ID>/` for readers of the latest version.
 
 After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.prefix` is the commit ID of the latest version, which clients put after `v1/`. Readers may cache this config for 60 seconds. Reattach to pick up a new version. If publish stops between the two writes, run it again to synchronize the config with the version list.
 

@@ -18,9 +18,11 @@ pub enum Store {
 
 fn json_cache_control(key: &str) -> &'static str {
     match key {
-        "rest/v1/config" => "max-age=60",
         "datapackage.json" | crate::fetch::HEAD => "no-cache",
-        _ => "max-age=31536000, immutable",
+        // Named after their content.
+        _ if key.starts_with("profiles/") => "max-age=31536000, immutable",
+        // `fdl withdraw` replaces or deletes manifests and metadata.
+        _ => "max-age=60",
     }
 }
 
