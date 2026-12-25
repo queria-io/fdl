@@ -1913,6 +1913,14 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
         db.query_row(sql, [], |r| r.get(0)).unwrap()
     };
     assert_eq!(data_path(&kept), "https://example.com/ds/tables/");
+    // DuckDB 2.0 wrote the catalog, and 1.5 can open the file of the copy.
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!("ATTACH '{}' AS c (READ_ONLY)", kept.display()))
+        .unwrap();
+    let sql = "SELECT tags['storage_version'] FROM duckdb_databases() WHERE database_name = 'c'";
+    let storage: String = db.query_row(sql, [], |r| r.get(0)).unwrap();
+    assert_eq!(storage, "v1.5.0+");
+    drop(db);
     let entry = read_json(&site.join(format!("commits/{id}.json")))["fdl:ducklakeCatalog"].clone();
     assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
     assert_eq!(data_path(&next.join("metadata.db")), "tables/");
