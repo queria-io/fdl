@@ -300,6 +300,27 @@ impl Store {
 
     /// None means absent. For DuckLake files a HEAD alone is sufficient.
     pub async fn matches(&self, key: &str, hash: Option<&str>, bytes: u64) -> Result<Option<bool>> {
+        if let Some(expected) = hash {
+            return Ok(self.hash(key).await?.map(|found| found == expected));
+        }
+        check_key(key)?;
+        let found = match self {
+            Self::Local(root) => match fs::metadata(root.join(key)) {
+                Ok(file) => file.len(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            },
+            Self::S3(op) => match op.stat(key).await {
+                Ok(object) => object.content_length(),
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            },
+        };
+        Ok(Some(found == bytes))
+    }
+
+    /// The hash of an object as manifests write it. Reads all of the object.
+    pub async fn hash(&self, key: &str) -> Result<Option<String>> {
         check_key(key)?;
         match self {
             Self::Local(root) => {
@@ -307,19 +328,14 @@ impl Store {
                 if !path.try_exists()? {
                     return Ok(None);
                 }
-                Ok(Some(match hash {
-                    Some(h) => format!("sha256:{}", crate::package::sha256_file(&path)?) == h,
-                    None => fs::metadata(path)?.len() == bytes,
-                }))
+                let hash = crate::package::sha256_file(&path)?;
+                Ok(Some(format!("sha256:{hash}")))
             }
             Self::S3(op) => {
                 let stat = match op.stat(key).await {
                     Ok(m) => m,
                     Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
                     Err(e) => return Err(e.into()),
-                };
-                let Some(expected) = hash else {
-                    return Ok(Some(stat.content_length() == bytes));
                 };
                 let mut sha = Sha256::new();
                 let reader = op
@@ -337,7 +353,7 @@ impl Store {
                     sha.update(data.to_bytes());
                     start = end;
                 }
-                Ok(Some(format!("sha256:{:x}", sha.finalize()) == expected))
+                Ok(Some(format!("sha256:{:x}", sha.finalize())))
             }
         }
     }

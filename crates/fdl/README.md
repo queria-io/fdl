@@ -97,7 +97,7 @@ Both commands accept a commit ID after the host selection. The store needs read 
 
 ### Integrity and concurrent publishing
 
-`fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and not in the dataset directory gets none, with a warning.
+`fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and only on the host is read there by `fdl commit --to HOST`. Without `--to` it gets no hash, with a warning.
 
 Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version or the parent commit already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
