@@ -1,51 +1,109 @@
 ---
 title: Layout
-description: The files of a dataset, their paths, and the content of fdl.json.
+description: The files that FDL writes to a host, and which of them readers start from.
 ---
 
-## Paths
-
-Paths are relative to the root and separated by `/`. The names FDL gives files and folders are lower case. The schema and table levels under `tables/` and `profiles/` are the names DuckLake records, as they are. A schema, table or view name holds no `.` or `/`, so that `schema.table` names one table and each name is one folder; a writer refuses to freeze a version otherwise. DuckDB takes names that differ only in case as the same name, so one schema never holds two of them. The root is what a bare Git repository is on a server, for example `s3://bucket/lake/`.
+A host is a prefix of a bucket or a folder, served over HTTP. This page lists the files under it. The format can still change between preview releases.
 
 ```
-<root>/
-  fdl.json                         dataset settings
-  HEAD                             the default branch: "ref: refs/heads/main"
-  refs.json                        every ref and the version it holds, for readers that cannot list
-  refs/
-    heads/<name>                   branches. They move; HEAD names the one readers see by default
-    tags/<name>                    tags. Never moved once made
-  versions/<version ID>/
-    version.json                   the version record, written last
-    metadata.db                    the frozen metadata
-    tables.json                    the tables and views, their data files and columns, and FDL's declarations
-    profiles/<schema>/<table>.json a summary of each table, measured from the data (optional)
-    expired.json                   the past-retention mark (only once expired)
-    <others>                       files a host adds
-  tables/<schema>/<table>/ducklake-<uuid>.parquet   data files (shared, immutable). DuckLake may put them deeper
-  assets/<sha256>                  files the rows of a table point at (shared, immutable)
+datapackage.json                              the version list
+releases/<version>.json                       one record per publication
+commits/<commit>.json                         the commit manifest
+commits/<commit>.db                           a copy of the DuckLake catalog, if the dataset has one
+commits/HEAD                                  the commit whose DuckLake catalog was pushed last
+catalog/<commit>/<schema>.<table>/metadata/   Iceberg metadata of one table
+rest/v1/config                                Iceberg REST catalog: points at the latest version
+rest/v1/<commit>/…                            REST responses for readers of the latest version
+rest/<commit>/v1/…                            REST responses for readers of one commit
+tables/…                                      data files
+assets/<SHA-256>                              documents and files that tables name
+profiles/<SHA-256>.json                       a summary of one table
 ```
 
-`HEAD` and everything under `refs/` have no extension, as in Git. Their content is UTF-8 text.
+`<commit>` is a UUIDv7. A version number such as `1.2.0` is a label that the version list gives to a commit.
 
-The root must not hold a DuckLake metadata file outside `versions/`, and must never hold a working metadata file. Either would give readers a state that was never published.
+## The version list
 
-Files with other names may sit at the root. Readers must ignore them.
-
-A dataset's root must not be under another dataset's root. Deleting the outer dataset's shared objects would take the inner one's files for objects no version reaches.
-
-## fdl.json
+`datapackage.json` at the root is a [Data Package](https://datapackage.org/) whose resources are the published versions. Readers start here.
 
 ```json
 {
-  "fdl": "0.1"
+  "name": "shop",
+  "profile": "data-package-catalog",
+  "resources": [
+    {
+      "name": "1.0.0",
+      "profile": "data-package",
+      "format": "json",
+      "path": "commits/<commit>.json",
+      "hash": "sha256:<SHA-256 of the manifest>",
+      "fdl:version": "1.0.0",
+      "fdl:commit": "<commit>",
+      "fdl:catalog": "catalog/<commit>/"
+    }
+  ]
 }
 ```
 
-| Field | Required | Meaning |
-| --- | --- | --- |
-| `fdl` | must | The version of this specification ([Versions of this specification](/spec#versions-of-this-specification)). A reader must not read a major version it does not know |
+- The latest version is the one with the highest number
+- An entry also carries `created`, `fdl:author`, `fdl:message` and `fdl:published`, and `fdl:restored` if the commit restored an earlier one
+- `fdl:expired` and `fdl:withdrawn` mark versions whose data was deleted. Their numbers are not used again
 
-`fdl.json` is created with `If-None-Match: *`, so starting a dataset twice leaves the first one's settings in place.
+The list is the only file that FDL replaces. Every other file is written once.
 
-How long versions are kept is not declared here. It is the host's decision. Readers ignore other fields.
+## Publication records
+
+`releases/<version>.json` holds the entry of the version list as it was published. A record never changes. `fdl expire` and `fdl withdraw` add `releases/<version>.expired.json` and `releases/<version>.withdrawn.json`. `fdl repair` makes the version list again from these records. Readers do not need them.
+
+## Commit manifests
+
+`commits/<commit>.json` is a Data Package that describes one commit: the dataset's title, description and licenses at the root, schemas in `fdl:schemas`, and one resource per table and per document.
+
+A table resource is named `<schema>.<table>`. A table that `fdl add` imported is in the schema `main` and is named by the table name alone. A table resource has the columns in `schema.fields`, the data files in `fdl:files` and a reference to its profile in `fdl:profile`. Paths are relative to the dataset root. Each file has `path`, `bytes` and, when FDL could read it, `hash`.
+
+A document resource has a `path` under `assets/` instead of `fdl:files`:
+
+```json
+{
+  "name": "README.md",
+  "path": "assets/<SHA-256 of the content>",
+  "bytes": 34,
+  "hash": "sha256:<SHA-256 of the content>",
+  "mediatype": "text/markdown",
+  "fdl:about": [""],
+  "fdl:role": "guide"
+}
+```
+
+`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. `fdl:role` is `guide`, `image` or `asset`.
+
+Other properties of a manifest:
+
+| Property | Content |
+| --- | --- |
+| `fdl:id` | The permanent ID of the dataset |
+| `fdl:commit` | The ID of this commit |
+| `created`, `fdl:author`, `fdl:message` | Time, author and message of the commit |
+| `fdl:gitHead` | The Git commit that was checked out, if any |
+| `fdl:restored` | The commit whose content was restored, if any |
+| `fdl:base` | The commit that the other part was taken from, for `--data-only` and `--meta-only` |
+| `fdl:ducklakeCatalog` | The copy of the DuckLake catalog, if the dataset has one |
+| `fdl:upstreams` | The versions of the datasets that the data was built from, if any |
+
+After `fdl withdraw`, the manifest of a withdrawn version is replaced by a record of the reason and of the deleted paths (`fdl:deleted`).
+
+## Iceberg metadata
+
+For every table of a commit, `fdl push` writes Iceberg v3 metadata at `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`. It names the data files by their full URL under the host's reader URL, so the files must be served from that URL.
+
+On S3-compatible stores, `fdl push` also writes a static Iceberg REST catalog: the responses for listing and loading namespaces and tables, under `rest/<commit>/v1/` and `rest/v1/<commit>/`. `fdl publish` writes `rest/v1/config`, whose `overrides.prefix` is the commit ID of the latest version. A local folder has no REST catalog, because `namespaces` cannot be both a file and a directory there.
+
+## Data files
+
+Data files stay where they were written and are never rewritten. Versions share the files that did not change. A table imported with `fdl add` has its file under `tables/`. For a DuckLake dataset, the files are where DuckLake wrote them, under the path that `fdl:ducklake` names.
+
+## What the host must do
+
+- Serve the files under the reader URL with HTTP GET and Range requests
+- For writing: read, write and conditional PUT. `fdl repair` needs list access, and `fdl expire` and `fdl withdraw` need list and delete access
+- On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it

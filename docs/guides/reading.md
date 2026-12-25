@@ -1,0 +1,75 @@
+---
+title: Reading
+description: Read the latest or a pinned version of a published dataset with DuckDB, and find its tables and descriptions.
+---
+
+A published dataset is read over HTTP. This page uses `<url>` for the reader URL of the host, such as `https://data.example.org/shop`.
+
+## Find the versions
+
+The version list is `<url>/datapackage.json`. Each entry has the version number as `fdl:version` and the commit ID as `fdl:commit`:
+
+```sql
+SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
+FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
+```
+
+The latest version is the one with the highest number.
+
+## Read one table
+
+Every table of a commit has Iceberg metadata at a fixed path. This works on every host, including a local folder behind a web server:
+
+```sql
+INSTALL iceberg; LOAD iceberg;
+
+SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metadata.json');
+```
+
+The path is `<schema>.<table>/metadata/v1.metadata.json` under `catalog/<commit>/`.
+
+## Attach the dataset as a catalog
+
+A host on S3-compatible storage also serves a static Iceberg REST catalog. Attach `/rest` to read the latest version, or `/rest/<commit>` to pin one:
+
+```sql
+ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<url>/rest',
+    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<url>/rest/<commit>',
+    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
+
+SELECT * FROM shop.main.sales;
+SELECT * FROM shop_pinned.main.sales;
+```
+
+- `/rest` names the latest version at the time of `ATTACH`. Readers may cache that answer for 60 seconds. Attach again to pick up a new version
+- Before DuckDB 2.0, add `DEFAULT_SCHEMA 'main'` to `ATTACH` to find the tables of the schema `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist
+- A local folder has no REST catalog. Use `iceberg_scan` there
+
+## Read the descriptions
+
+The commit manifest holds the titles and descriptions of the dataset, its schemas, tables and columns, with their translations. SQL can read them:
+
+```sql
+SELECT r.name, r.title
+FROM (SELECT unnest(resources) AS r FROM read_json('<url>/commits/<commit>.json'))
+WHERE r."fdl:files" IS NOT NULL;
+```
+
+The query fails if no table of the commit has a title, because the column `title` is then missing.
+
+`fdl push` also writes the title and description of each table and column to the Iceberg metadata, as the `comment` of the table and the `doc` of the column. Iceberg has no translations, so it holds the dataset's language.
+
+## Geometry columns
+
+Geometry columns are published as Iceberg v3 geometry. With the DuckDB `iceberg` and `spatial` extensions loaded, a query can use functions such as `ST_Area(shape)` directly on a geometry column named `shape`.
+
+## Attach the DuckLake catalog
+
+A dataset built with DuckLake keeps a copy of its catalog with every commit. Readers can attach it as it is:
+
+```sql
+ATTACH 'ducklake:<url>/commits/<commit>.db' AS shop (READ_ONLY);
+```
+
+The entry `fdl:ducklakeCatalog` of the commit manifest names the copy. It holds the latest snapshot only.

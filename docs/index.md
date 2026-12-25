@@ -2,66 +2,48 @@
 title: FDL
 sidebar:
   label: Introduction
-description: Versions of a DuckLake metadata file on object storage, kept the way Git keeps commits.
+description: Publish a dataset as static files that Apache Iceberg readers query over HTTP.
 ---
 
-FDL keeps the history of [DuckLake](https://ducklake.select/) metadata in a bucket or a folder. Each version is a frozen copy of the metadata with a record of its parent, its author and a message. Refs such as `refs/heads/main` say which version readers get. The Parquet files are shared between versions and never rewritten.
+FDL publishes a dataset from any place that serves static files: a bucket behind a CDN, or a folder behind a web server. Readers query it over HTTP with a standard [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB. There is no server to run.
 
 ```
-s3://my-bucket/towns/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    parents, author, message, sha256
-    metadata.db                     the frozen metadata
-  tables/main/towns/ducklake-….parquet
+https://data.example.org/shop/
+  datapackage.json                  the version list
+  commits/<commit>.json             what one commit holds: tables, files, descriptions
+  catalog/<commit>/main.sales/metadata/v1.metadata.json
+                                    Iceberg metadata of one table
+  tables/…                          data files (Parquet)
+  assets/<SHA-256>                  documents, such as README.md
+  profiles/<SHA-256>.json           a summary of each table
 ```
 
-A reader needs nothing but DuckDB: it reads `refs/heads/main`, then attaches the metadata of that version read-only, over HTTP or S3. A writer needs a store that can read, write and write on condition. There is no server.
+FDL 2 is a preview. The commands and the files on the host can still change between releases.
 
-## What FDL is for
+## What FDL does
 
-DuckLake already keeps every change as a snapshot. Snapshots are made on every write, so they are the right unit for a database and the wrong one for people. FDL adds the unit people use when they publish data: "this is the 2025 release, made by Alice, built on the 2024 one". It gives that unit a stable ID, a place in a history, and a name that a reader can follow.
+- `fdl commit` freezes the tables and their descriptions into an immutable commit
+- `fdl push` copies the commit to a host and writes Iceberg metadata for every table
+- `fdl publish` gives the commit a version number, such as `1.2.0`, and makes it the latest
+
+Every published version stays readable under its own URL, so a reader can pin one. The number says what changed: a major version removes or retypes something, a minor version adds something, a patch version changes only the data.
+
+## Who it is for
 
 FDL is meant for data that is published, read by many and written by few:
 
 - open data and statistics that are released in versions
-- a dataset maintained by a team, where a change has to be reviewed before readers see it
-- copies of the same dataset on several hosts (mirrors)
+- a dataset that a scheduled job rebuilds and publishes
+- a dataset whose readers need to cite the exact version they used
 
-It is not a transactional database. Two people who push at once are settled by the store: the first push wins and the second is refused. The second builds again on the new version, or works on a branch of its own and merges it, rows matched by the table's primary key.
-
-## FDL and Git
-
-FDL keeps a metadata file's versions the way Git keeps a project's commits. If you know Git, most of FDL maps onto it:
-
-| Git | FDL |
-| --- | --- |
-| A bare repository on a server | A dataset: a prefix of a bucket, or a folder |
-| Commit | Version (`versions/<ID>/version.json`) |
-| Tree | The frozen metadata (`metadata.db`) |
-| Blob | Data file (Parquet), asset |
-| Branch, tag, `HEAD` | `refs/heads/`, `refs/tags/`, `HEAD` |
-| Working tree | Working metadata (SQLite on your disk) |
-| `git init --bare` | `fdl init` |
-| `git commit`, `git push` | `fdl commit`, `fdl push` |
-| `git log`, `git tag` | `fdl log`, `fdl tag` |
-| `git branch`, `git merge` | `fdl branch`, `fdl merge` |
-
-A version has one parent, or two when it merges another branch. [From write to read](/internals/from-write-to-read) follows the files through a commit, step by step.
+It is not a transactional database. Two publishers at once are settled by the store: one gets the next number, and the other reads the list again and takes the one after.
 
 ## How the documentation is organized
 
-- [Getting started](/getting-started) makes a dataset, writes a first version and reads it back
-- [Concepts](/concepts/datasets) explains datasets, versions, refs and working metadata files, and [how FDL compares](/concepts/compared-with-other-tools) with DuckLake on its own, Iceberg, lakeFS and others
-- [How it works](/internals/inside-a-dataset) follows the files in a dataset through a few commits
-- [Guides](/guides/stores) cover stores, serving over HTTP, mirrors and building a host
-- The [specification](/spec) is the normative description of the format. Tools are written against it
-- The [reference](/reference/cli) lists the commands and the Python API
-
-The `fdl` command and the `fdl` Python package are the reference implementation. They are published on PyPI as `fdl-cli` under the MIT license.
-
-```bash
-pip install 'fdl-cli[s3]'
-```
+- [Getting started](/getting-started) publishes a CSV file from an empty folder and reads it with DuckDB
+- [Publishing](/guides/publishing) covers each step from `fdl init` to `fdl publish`, hosts on S3-compatible storage and descriptions
+- [Versions](/guides/versions) covers version numbers, going back, and deleting the data of versions
+- [Reading](/guides/reading) covers the latest and pinned versions in DuckDB
+- [Moving from FDL 0.x](/guides/migrating-from-v1) publishes an existing dataset in the new layout
+- [Layout](/spec/layout) lists the files on a host
+- [Commands](/reference/cli) lists every command

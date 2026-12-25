@@ -1,51 +1,109 @@
 ---
 title: 配置
-description: データセットのファイル、そのパス、fdl.json の中身。
+description: FDL が公開先に書くファイルと、読む人が最初に読むファイル。
 ---
 
-## パス
-
-パスはルートからの相対パスで、区切りは `/` です。FDL が決めるファイルとフォルダの名前は小文字です。`tables/` と `profiles/` の下のスキーマとテーブルの階層は、DuckLake が記録している名前のままです。スキーマ、テーブル、ビューの名前には `.` も `/` も入りません。これで `schema.table` が1つのテーブルを指し、名前がそれぞれ1つのフォルダになります。書き手は、そうでない名前のあるバージョンを凍結しません。DuckDB は大文字と小文字だけが違う名前を同じ名前として扱うので、1つのスキーマにそうした名前が2つ並ぶことはありません。ルートはサーバー上の Git の bare リポジトリにあたり、たとえば `s3://bucket/lake/` です。
+公開先は、バケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、その下のファイルの一覧です。形式は、プレビューのリリースの間で変わることがあります。
 
 ```
-<root>/
-  fdl.json                         データセットの設定
-  HEAD                             既定のブランチ: "ref: refs/heads/main"
-  refs.json                        すべての ref と指すバージョン。一覧を取れない読み手のため
-  refs/
-    heads/<name>                   ブランチ。動く。読み手が既定で見るのは HEAD が指すもの
-    tags/<name>                    タグ。一度作ったら動かさない
-  versions/<version ID>/
-    version.json                   バージョンの記録。最後に書く
-    metadata.db                    固めたメタデータ
-    tables.json                    テーブルとビュー、そのデータファイルと列、FDL の宣言
-    profiles/<schema>/<table>.json データから測ったテーブルごとの要約（任意）
-    expired.json                   保持期間を過ぎた印（過ぎたときだけ）
-    <others>                       ホストが足すファイル
-  tables/<schema>/<table>/ducklake-<uuid>.parquet   データファイル（共有、変えない）。DuckLake がさらに深く置くこともある
-  assets/<sha256>                  テーブルの行が指すファイル（共有、変更しない）
+datapackage.json                              バージョンの一覧
+releases/<version>.json                       公開ごとの記録
+commits/<commit>.json                         コミットの目録
+commits/<commit>.db                           DuckLake カタログのコピー（データセットにカタログがある場合）
+commits/HEAD                                  DuckLake カタログを最後に push したコミット
+catalog/<commit>/<schema>.<table>/metadata/   1 つのテーブルの Iceberg メタデータ
+rest/v1/config                                Iceberg REST カタログ。最新のバージョンを指します
+rest/v1/<commit>/…                            最新のバージョンを読む人への REST の応答
+rest/<commit>/v1/…                            1 つのコミットを読む人への REST の応答
+tables/…                                      データファイル
+assets/<SHA-256>                              文書と、テーブルが名前を挙げるファイル
+profiles/<SHA-256>.json                       1 つのテーブルの要約
 ```
 
-`HEAD` と `refs/` の下のファイルには、Git と同じく拡張子を付けません。中身は UTF-8 のテキストです。
+`<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付けるラベルです。
 
-ルートには、`versions/` の外に DuckLake のメタデータを置いてはいけません。作業メタデータも決して置いてはいけません。どちらも、公開していない状態を読み手に渡してしまいます。
+## バージョンの一覧
 
-ルートにほかの名前のファイルがあってもかまいません。読み手はそれを無視しなければなりません。
-
-データセットのルートを、別のデータセットのルートの下に置いてはいけません。外側のデータセットで共有オブジェクトを削除するとき、内側のファイルをどのバージョンからも参照されていないオブジェクトとみなして削除してしまいます。
-
-## fdl.json
+ルートの `datapackage.json` は [Data Package](https://datapackage.org/) で、公開済みのバージョンを resource として持ちます。読む人はここから読み始めます。
 
 ```json
 {
-  "fdl": "0.1"
+  "name": "shop",
+  "profile": "data-package-catalog",
+  "resources": [
+    {
+      "name": "1.0.0",
+      "profile": "data-package",
+      "format": "json",
+      "path": "commits/<commit>.json",
+      "hash": "sha256:<目録の SHA-256>",
+      "fdl:version": "1.0.0",
+      "fdl:commit": "<commit>",
+      "fdl:catalog": "catalog/<commit>/"
+    }
+  ]
 }
 ```
 
-| 項目 | 必須 | 意味 |
-| --- | --- | --- |
-| `fdl` | must | この仕様のバージョン（[この仕様のバージョン](/ja/spec#この仕様のバージョン)）。読み手は知らないメジャーバージョンを読んではいけない |
+- 最新のバージョンは、番号が最も大きいものです
+- 各項目は `created`・`fdl:author`・`fdl:message`・`fdl:published` も持ちます。以前のコミットを復元したコミットは `fdl:restored` も持ちます
+- `fdl:expired` と `fdl:withdrawn` は、データを削除したバージョンに付きます。その番号は再利用しません
 
-`fdl.json` は `If-None-Match: *` で作るので、データセットを 2 回作っても最初の設定が残ります。
+FDL が置き換えるファイルは、この一覧だけです。ほかのファイルはすべて 1 度だけ書きます。
 
-バージョンを残す期間はここに書きません。ホストが決めます。読み手はほかのフィールドを無視します。
+## 公開の記録
+
+`releases/<version>.json` は、公開した時点のバージョンの一覧の項目を持ちます。記録は変更しません。`fdl expire` と `fdl withdraw` は `releases/<version>.expired.json` と `releases/<version>.withdrawn.json` を追加します。`fdl repair` は、これらの記録からバージョンの一覧を作り直します。読む人には必要ありません。
+
+## コミットの目録
+
+`commits/<commit>.json` は、1 つのコミットを記述する Data Package です。ルートにデータセットの題名・説明・ライセンス、`fdl:schemas` にスキーマ、resource にテーブルと文書を 1 つずつ持ちます。
+
+テーブルの resource の名前は `<schema>.<table>` です。`fdl add` で取り込んだテーブルはスキーマ `main` に入り、名前はテーブル名だけです。テーブルの resource は、`schema.fields` に列、`fdl:files` にデータファイル、`fdl:profile` に要約への参照を持ちます。パスはデータセットのルートからの相対パスです。各ファイルは `path` と `bytes` を持ち、FDL が読めた場合は `hash` も持ちます。
+
+文書の resource は、`fdl:files` の代わりに `assets/` の下の `path` を持ちます。
+
+```json
+{
+  "name": "README.md",
+  "path": "assets/<内容の SHA-256>",
+  "bytes": 34,
+  "hash": "sha256:<内容の SHA-256>",
+  "mediatype": "text/markdown",
+  "fdl:about": [""],
+  "fdl:role": "guide"
+}
+```
+
+`fdl:about` は、その文書が説明するスキーマとテーブルの一覧です。データセットは空文字列で表します。`fdl:role` は `guide`・`image`・`asset` のいずれかです。
+
+目録のほかのプロパティは次のとおりです。
+
+| プロパティ | 内容 |
+| --- | --- |
+| `fdl:id` | データセットの変わらない ID |
+| `fdl:commit` | このコミットの ID |
+| `created`・`fdl:author`・`fdl:message` | コミットの時刻・作者・メッセージ |
+| `fdl:gitHead` | チェックアウトしていた Git のコミット（ある場合） |
+| `fdl:restored` | 内容を復元した元のコミット（ある場合） |
+| `fdl:base` | `--data-only` と `--meta-only` で、もう一方の部分を取った元のコミット |
+| `fdl:ducklakeCatalog` | DuckLake カタログのコピー（データセットにカタログがある場合） |
+| `fdl:upstreams` | データを作るのに読んだデータセットのバージョン（ある場合） |
+
+`fdl withdraw` の後、取り下げたバージョンの目録は、理由と削除したパス（`fdl:deleted`）の記録に置き換わります。
+
+## Iceberg メタデータ
+
+`fdl push` は、コミットの各テーブルについて、Iceberg v3 のメタデータを `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に書きます。メタデータは、データファイルを公開先の読み取り用 URL の下の完全な URL で指します。そのため、ファイルはその URL から配信する必要があります。
+
+S3 互換のストアでは、`fdl push` は静的な Iceberg REST カタログも書きます。名前空間とテーブルの一覧と読み込みの応答を、`rest/<commit>/v1/` と `rest/v1/<commit>/` の下に置きます。`fdl publish` は `rest/v1/config` を書きます。その `overrides.prefix` が最新のバージョンのコミット ID です。ローカルのフォルダには REST カタログがありません。フォルダでは `namespaces` をファイルとディレクトリの両方にできないためです。
+
+## データファイル
+
+データファイルは書いた場所に残り、書き換えません。変更の無いファイルは、バージョンの間で共有します。`fdl add` で取り込んだテーブルのファイルは `tables/` の下にあります。DuckLake のデータセットでは、DuckLake が書いた場所、つまり `fdl:ducklake` が指すパスの下にあります。
+
+## 公開先に必要なこと
+
+- 読み取り用 URL の下のファイルを、HTTP の GET と Range リクエストで配信すること
+- 書き込みには、読み取り、書き込み、条件付き PUT が必要です。`fdl repair` には一覧の権限、`fdl expire` と `fdl withdraw` には一覧と削除の権限が必要です
+- Amazon S3 では、`fdl push` と `fdl publish` にも一覧の権限が必要です。一覧の権限が無いと、S3 は存在しないファイルに 404 ではなく 403 を返すためです
