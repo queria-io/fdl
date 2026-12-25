@@ -398,7 +398,7 @@ mod tests {
                 ("primary_key", json!(["id", "type"]), json!(["id", "id"])),
                 (
                     "columns",
-                    json!([{"name":"a","entity":"city"}]),
+                    json!([{"name":"a","entity":"jp.city"}]),
                     json!([{"name":"a","entity":""}]),
                 ),
                 (
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn diagnostics_keep_warnings_nonfatal() {
-        let record = json!({"table":"s.t","metrics":[{"name":"metric"}],"columns":[{"name":"a","entity":"custom"},{"name":"b","entity":"prefecture"}],"primary_key":["id"]});
+        let record = json!({"table":"s.t","metrics":[{"name":"metric"}],"columns":[{"name":"a","entity":"custom"},{"name":"b","entity":"jp.prefecture"}],"primary_key":["id"]});
         let (mut errors, mut warnings) = (vec![], vec![]);
         validate("table", &record, &mut errors, &mut warnings);
         assert!(errors.is_empty());

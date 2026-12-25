@@ -79,7 +79,7 @@
     "entity": {
       "type": "string",
       "minLength": 1,
-      "description": "The column is an identifier: its values come from this code system, such as legal_entity or city, so it joins with other columns of the same name."
+      "description": "The column is an identifier: its values come from this code system, such as jp.legal_entity or jp.city, so it joins with other columns of the same name."
     },
     "dimension": {
       "enum": [
