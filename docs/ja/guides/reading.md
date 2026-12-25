@@ -74,4 +74,4 @@ ATTACH 'ducklake:<url>/commits/<commit>.db' AS shop (READ_ONLY);
 
 コミットの目録の `fdl:ducklakeCatalog` が、このコピーを指します。コピーは最新のスナップショットだけを持ちます。
 
-コピーは DuckDB のデータベースファイルです。データセットをビルドした DuckDB と同じか、それより新しい DuckDB で読んでください。DuckDB 2.0 が書いたカタログは、DuckDB 1.5 では開けません。
+データセットのカタログが DuckDB のデータベースファイルの場合、読む側には、そのファイルを書いた DuckDB と同じか、それより新しい DuckDB が必要です。たとえば、DuckDB 2.0 が書いたカタログのファイルは、DuckDB 1.5 では開けません。
