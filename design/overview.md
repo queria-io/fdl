@@ -35,7 +35,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
 1. Update: data is produced with `fdl add` or an external tool such as dbt with DuckLake. FDL does not produce data (#3). Large data can be written to the host directly (#16)
-2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18)
+2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, checks the primary keys against the data, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18, #63)
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
 
@@ -79,7 +79,7 @@ catalog/<ID>/…                   Iceberg metadata written with this host's URL
 rest/v1/config, rest/<ID>/v1/…   static Iceberg REST catalog (object storage only)
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
-assets/…                         shared documents, one resource per file (#59)
+assets/…                         shared documents and files that tables name, one resource per file (#59, #64)
 ```
 
 Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `commits/<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.uri` (#41, #42). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).

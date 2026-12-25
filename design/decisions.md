@@ -526,13 +526,31 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `history/` goes away
 - Rejected: copies of the whole list. Someone has to choose which copy is right, and versions published after the copy are missing from it
 
+### 63. `fdl commit` checks the declared primary keys against the data (2026-12-25, extends #29)
+
+- A primary key is a promise that the publisher made. If a key repeats or has an empty column, the commit stops
+- FDL checks only whether the data keeps what is declared. Free-form tests stay in the build, for example in dbt
+- Only tables whose data, columns or key changed are read, so an unchanged table with many rows costs nothing
+- A table that cannot be read here, such as one whose files are only on the host, does not stop the commit. The manifest marks it with `fdl:unchecked`, and the next commit with a change checks the key if it can read the table
+- Rejected: tests written in SQL in the descriptions. That would be a second test framework next to the one of the build
+
+### 64. Files that the columns of a table name are distributed like documents (2026-12-25, extends #59)
+
+Some tables have a file for each row, such as a photo, a source document or map tiles.
+
+- A column with `asset: true` holds the SHA-256 of a file in lowercase hexadecimal. The files are in `data/assets/<SHA-256>.<extension>`
+- `fdl commit` reads these columns and lists each file as one resource of the manifest. Its `path` is `assets/<SHA-256>`, its `fdl:role` is `asset`, and its `fdl:about` names the tables with the column. Push, publish, expire and withdraw treat it like a document
+- A file that the previous commit lists need not be in the dataset directory. A commit stops if a row names a file that is in neither place
+- The files and the `asset` mark belong to the data, not to the descriptions. `--meta-only` keeps those of the latest version, and `fdl diff` shows only the change of the table
+- The manifest is not split. The dataset with the most files among those checked, 2,628, adds about 1 MB to it
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
 - Partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`
-- The command that deletes unreferenced files. The file lists in datapackage.json do not cover attachments; the columns that refer to them must be read
+- The command that deletes unreferenced files
 - Whether `fdl export --site` is needed
 - The name of the command that rewrites URLs in a copied folder, and moving a host to a new URL on the same storage, which needs a catalog directory per URL
 - Separating file import and its DuckDB dependency
