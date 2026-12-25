@@ -52,18 +52,24 @@ pub fn keep(project: &Project, host: Option<&Host>) -> Result<Option<Value>> {
     let url = url.or_else(|| crate::push::default_url(&source));
     // A `file://` URL would tell where the dataset is on this machine.
     let url = url.filter(|url| !url.starts_with("file://"));
-    let data = format!("{}{}", url.unwrap_or_default(), config.path);
-    let reason = copy_latest(&from, &to, &data).context("cannot copy the DuckLake catalog")?;
+    let url = url.map(|url| format!("{url}{}", config.path));
+    let data = url.as_deref().unwrap_or(&config.path);
+    let reason = copy_latest(&from, &to, data).context("cannot copy the DuckLake catalog")?;
     if let Some(reason) = reason {
         eprintln!(
             "warning: the DuckLake catalog is not kept, so `fdl fetch` cannot get it: {reason}"
         );
         return Ok(None);
     }
-    Ok(Some(json!({
+    let mut entry = json!({
         "bytes": fs::metadata(&to)?.len(),
         "hash": format!("sha256:{}", sha256_file(&to)?),
-    })))
+    });
+    // So a reader can tell without opening the copy.
+    if let Some(url) = url {
+        entry["dataPath"] = json!(url);
+    }
+    Ok(Some(entry))
 }
 
 /// Name a new copy after its commit. A copy of an earlier commit has a path.

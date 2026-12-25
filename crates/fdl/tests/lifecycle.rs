@@ -1913,6 +1913,8 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
         db.query_row(sql, [], |r| r.get(0)).unwrap()
     };
     assert_eq!(data_path(&kept), "https://example.com/ds/tables/");
+    let entry = read_json(&site.join(format!("commits/{id}.json")))["fdl:ducklakeCatalog"].clone();
+    assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
     assert_eq!(data_path(&next.join("metadata.db")), "tables/");
     // An existing catalog may hold work that is not published.
     assert!(!run(&next, &["fetch"]).status.success());
@@ -2124,6 +2126,7 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
             manifest.get("fdl:ducklakeCatalog").is_some(),
             bytes.is_some()
         );
+        assert!(manifest["fdl:ducklakeCatalog"].get("dataPath").is_none());
         let warning = String::from_utf8_lossy(&out.stderr).into_owned();
         // Paths appear with and without `/private` on macOS.
         let place = tmp.path().file_name().unwrap().to_str().unwrap().to_owned();
