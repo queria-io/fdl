@@ -369,9 +369,47 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^(?:[A-Z]{2}(?:-[A-Z0-9]{1,3})?|[0-9]{6})$"
+        "anyOf": [
+          {
+            "pattern": "^(?:[A-Z]{2}(?:-[A-Z0-9]{1,3})?|[0-9]{6})$"
+          },
+          {
+            "enum": [
+              "001",
+              "002",
+              "015",
+              "202",
+              "014",
+              "017",
+              "018",
+              "011",
+              "019",
+              "419",
+              "029",
+              "013",
+              "005",
+              "021",
+              "142",
+              "143",
+              "030",
+              "035",
+              "034",
+              "145",
+              "150",
+              "151",
+              "154",
+              "039",
+              "155",
+              "009",
+              "053",
+              "054",
+              "057",
+              "061"
+            ]
+          }
+        ]
       },
-      "description": "ISO 3166-1 alpha-2 country codes (JP), ISO 3166-2 subdivision codes (JP-13), or 6-digit Japanese local government codes (131016)."
+      "description": "ISO 3166-1 alpha-2 country codes (JP), ISO 3166-2 subdivision codes (JP-13), 6-digit Japanese local government codes (131016), or UN M49 codes of geographic regions (001 for the world, 150 for Europe). EU, which ISO 3166-1 reserves, stands for the European Union. M49 codes of countries and of other groupings are not accepted."
     },
     "annotations": {
       "type": "object",
