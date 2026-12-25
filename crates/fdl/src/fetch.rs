@@ -50,6 +50,8 @@ pub fn keep(project: &Project, host: Option<&Host>) -> Result<Option<Value>> {
     // a mirror, the path has to be given.
     let url = host.map(|host| host.url.clone());
     let url = url.or_else(|| crate::push::default_url(&source));
+    // A `file://` URL would tell where the dataset is on this machine.
+    let url = url.filter(|url| !url.starts_with("file://"));
     let data = format!("{}{}", url.unwrap_or_default(), config.path);
     let reason = copy_latest(&from, &to, &data).context("cannot copy the DuckLake catalog")?;
     if let Some(reason) = reason {

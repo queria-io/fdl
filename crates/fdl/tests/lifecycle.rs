@@ -2111,6 +2111,10 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
         let tmp = tempfile::tempdir().unwrap();
         let sql = sql.replace("ROOT", tmp.path().canonicalize().unwrap().to_str().unwrap());
         let root = ducklake(tmp.path(), 0, &sql);
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/site/", tmp.path().display()));
+        fs::write(&source, doc.to_string()).unwrap();
         let out = run(&root, &["commit"]);
         assert!(out.status.success(), "{out:?}");
         let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
