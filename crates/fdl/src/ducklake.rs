@@ -231,7 +231,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         // Readers skip files by these statistics, so only exact ones are kept.
         // Bounds are kept for types whose DuckLake text converts exactly, and not
         // for floats with NaN. Null counts are kept for top-level columns.
-        let bounded: std::collections::HashSet<i64> = rows
+        let mut bounded: std::collections::HashSet<i64> = rows
             .iter()
             .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
             .map(|r| r.0)
@@ -241,6 +241,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             .filter(|r| r.3.is_none() && !NESTED.contains(&r.2.as_str()))
             .map(|r| r.0)
             .collect();
+        let mut misjudged = db.prepare(&format!(
+            "SELECT DISTINCT column_id FROM ({MISJUDGED}) WHERE table_id = ?"
+        ))?;
+        for column in misjudged.query_map([table_id], |r| r.get(0))? {
+            bounded.remove(&column?);
+        }
         let mut stats = db.prepare(
             "SELECT s.data_file_id, s.column_id, s.min_value, s.max_value,
                     s.contains_nan IS NOT TRUE,
@@ -345,6 +351,13 @@ const BOUNDED: [&str; 11] = [
     "boolean", "int8", "int16", "int32", "uint8", "uint16", "int64", "uint32", "float32",
     "float64", "varchar",
 ];
+
+/// The columns of the catalog `m` whose file statistics may be wrong, so that
+/// readers skip files that hold what they look for: those that ever were decimals
+/// of more than 18 digits. DuckDB 1.5.0 to 1.5.4 wrote wrong ones, nothing in the
+/// catalog tells which version wrote a file, and they stay when the type changes.
+pub const MISJUDGED: &str = r"SELECT table_id, column_id FROM m.ducklake_column
+     WHERE TRY_CAST(regexp_extract(column_type, '^decimal\((\d+),', 1) AS INTEGER) > 18";
 
 /// A column that was added to the table with a default value. DuckLake gives the
 /// value to the rows of files without the column, where other readers find null.
