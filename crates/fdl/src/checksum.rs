@@ -25,7 +25,8 @@ static CLIENT: LazyLock<Client> = LazyLock::new(Client::new);
 /// The SHA-256 of a file with this name: `assets/<SHA-256>`.
 pub fn named(key: &str) -> Option<&str> {
     let hash = key.strip_prefix("assets/")?;
-    (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hash)
+    (hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .then_some(hash)
 }
 
 /// The SHA-256 that the store keeps with an object, if it has both.

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 /// The schemas and tables that a document is about, and "" for the dataset.
 pub const ABOUT: &str = "fdl:about";
-/// `guide` or `image`.
+/// `guide` or `image`, and `asset` for a file that a table names.
 pub const ROLE: &str = "fdl:role";
 /// The names of the documents that a document links to.
 pub const LINKS: &str = "fdl:links";
@@ -73,7 +73,7 @@ fn store_one(project: &Project, document: &Document) -> Result<Value> {
     Ok(resource)
 }
 
-fn mediatype(path: &Path) -> Option<&'static str> {
+pub fn mediatype(path: &Path) -> Option<&'static str> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {
         "md" => "text/markdown",
@@ -87,6 +87,9 @@ fn mediatype(path: &Path) -> Option<&'static str> {
         "gif" => "image/gif",
         "webp" => "image/webp",
         "svg" => "image/svg+xml",
+        "xml" => "application/xml",
+        "zip" => "application/zip",
+        "pmtiles" => "application/vnd.pmtiles",
         _ => return None,
     })
 }

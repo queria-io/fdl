@@ -1,4 +1,5 @@
 mod add;
+mod assets;
 mod authorship;
 mod checksum;
 mod descriptions;
@@ -199,14 +200,16 @@ async fn run(cli: Cli) -> Result<()> {
                 (true, _) => Some(package::Part::Data),
                 (_, true) => Some(package::Part::Meta),
             };
-            let latest = if part.is_some() || to.is_some() {
-                let host = push::host(&project, to.as_deref())?;
-                publish::latest(&host).await?
-            } else {
-                None
+            let host = (part.is_some() || to.is_some())
+                .then(|| push::host(&project, to.as_deref()))
+                .transpose()?;
+            let latest = match &host {
+                Some(host) => publish::latest(host).await?,
+                None => None,
             };
+            let store = host.as_ref().map(|host| &host.store);
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, part, latest, &add::file_info, &authorship)? {
+            match package::commit(&project, part, latest, store, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }

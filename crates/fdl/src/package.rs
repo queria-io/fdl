@@ -1,6 +1,7 @@
 //! The source datapackage.json, commits and their manifests.
 
 use crate::fetch::KEPT;
+use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -182,11 +183,12 @@ pub type Published = (String, Map<String, Value>);
 /// latest version, which a commit of one part needs. Without it, the commit
 /// follows the last one made here.
 /// Returns the new commit ID, or None when nothing changed since the
-/// parent or that version.
+/// parent or that version. `store` is where the data files are that are not here.
 pub fn commit(
     project: &Project,
     part: Option<Part>,
     latest: Option<Published>,
+    store: Option<&Store>,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
@@ -259,6 +261,20 @@ pub fn commit(
             .map(|id| project.commit_manifest(id))
             .transpose()?,
     };
+    // The catalog may hold other rows than the published files.
+    let ducklake = match part {
+        Some(Part::Meta) => None,
+        _ => crate::ducklake::catalog(project)?,
+    };
+    let resources = manifest["resources"].as_array_mut().unwrap();
+    crate::assets::attach(
+        project,
+        resources,
+        previous.as_ref(),
+        part,
+        ducklake.as_ref(),
+        store,
+    )?;
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),
@@ -276,13 +292,9 @@ pub fn commit(
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
-    // The catalog may hold other rows than the published files.
-    let (ducklake, kept) = match part {
-        Some(Part::Meta) => (None, previous.as_ref().and_then(|p| p.get(KEPT).cloned())),
-        _ => (
-            crate::ducklake::catalog(project)?,
-            crate::fetch::keep(project)?,
-        ),
+    let kept = match part {
+        Some(Part::Meta) => previous.as_ref().and_then(|p| p.get(KEPT).cloned()),
+        _ => crate::fetch::keep(project)?,
     };
     if let Some(previous) = &previous {
         for loss in crate::diff::losses(previous, &manifest)? {
@@ -459,7 +471,7 @@ pub fn tables(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> 
     Ok(resources)
 }
 
-/// The resources that are files for people to read.
+/// The resources that are files: documents and the assets of tables.
 pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     let mut resources = resources(manifest)?;
     resources.retain(is_document);

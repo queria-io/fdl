@@ -118,6 +118,8 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
 
     let documents = |manifest: &Map<String, Value>| -> Result<Named> {
         let documents = package::documents(manifest)?.into_iter();
+        // Assets change with the column that names them.
+        let documents = documents.filter(|d| !crate::assets::is_asset(d));
         let name = |d: &Map<String, Value>| d["name"].as_str().unwrap_or_default().to_owned();
         Ok(documents.map(|d| (name(&d), d)).collect())
     };
