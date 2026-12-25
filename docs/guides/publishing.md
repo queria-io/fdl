@@ -237,7 +237,9 @@ docs/sales.fdl.md      the description of main.sales, with the guide as its body
 docs/sales.fdl.ja.md   the Japanese translation of that guide
 ```
 
-A translation of a `*.fdl.md` file holds the text of the guide only, without front matter. Translations are optional. Readers show the guide where a language has no translation.
+The tag starts with a language of two letters, so `README.old.md` is not a translation. A translation of a `*.fdl.md` file holds the text of the guide only, without front matter. A translation that Git ignores is left out with a warning.
+
+Translations are optional. Readers show the guide where a language has no translation.
 
 ```sh
 fdl check
