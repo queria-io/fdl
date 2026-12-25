@@ -1169,6 +1169,32 @@ fn ducklake_content_missing_from_the_files_is_refused() {
             "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'",
             Some("column \"c\" of table main.x was added with a default value"),
         ),
+        // The text NULL is a value.
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'NULL'",
+            Some("was added with a default value"),
+        ),
+        (
+            0,
+            "CREATE TABLE l.x (i INTEGER); BEGIN; INSERT INTO l.x VALUES (1);
+             ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'; COMMIT",
+            Some("was added with a default value"),
+        ),
+        // The rewritten file is newer than the column and does not hold it.
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT range AS i FROM range(100);
+             ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'; DELETE FROM l.x WHERE i < 99;
+             CALL ducklake_rewrite_data_files('l')",
+            Some("was added with a default value"),
+        ),
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new';
+             CREATE OR REPLACE TABLE l.x AS FROM l.x",
+            None,
+        ),
         // Every file holds these columns, or null is right.
         (
             0,

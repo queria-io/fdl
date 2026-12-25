@@ -141,7 +141,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         }
         if let Some(column) = filled(&db, table_id, &live)? {
             bail!(
-                "column {column:?} of table {name} was added with a default value, and older files do not hold it: write the table again"
+                "column {column:?} of table {name} was added with a default value, which readers do not see in files without the column: create the table again with the column"
             );
         }
         // Each level of DuckLake paths is either absolute or relative to the level above.
@@ -339,18 +339,18 @@ const BOUNDED: [&str; 11] = [
     "float64", "varchar",
 ];
 
-/// A column whose default value DuckLake gives to the rows of files that are
-/// older than the column. Other readers find null there.
+/// A column that was added to the table with a default value. DuckLake gives the
+/// value to the rows of files without the column, where other readers find null.
+/// The catalog cannot tell which files those are: compaction makes them newer
+/// than the column, and DuckLake may keep statistics of the value for them.
 fn filled(db: &Connection, table: i64, live: &dyn Fn(&str) -> String) -> Result<Option<String>> {
     let mut query = db.prepare(&format!(
         "SELECT c.column_name FROM m.ducklake_column c
-         WHERE c.table_id = ?1 AND {} AND c.initial_default <> 'NULL' AND EXISTS (
-             FROM m.ducklake_data_file d
-             WHERE d.table_id = ?1 AND {}
-               AND d.begin_snapshot < (SELECT min(begin_snapshot) FROM m.ducklake_column
-                                       WHERE table_id = ?1 AND column_id = c.column_id)
-               AND NOT EXISTS (FROM m.ducklake_file_column_stats s
-                               WHERE s.data_file_id = d.data_file_id AND s.column_id = c.column_id))
+         WHERE c.table_id = ?1 AND {} AND c.initial_default IS NOT NULL
+           AND (SELECT min(begin_snapshot) FROM m.ducklake_column
+                WHERE table_id = ?1 AND column_id = c.column_id)
+             > (SELECT min(begin_snapshot) FROM m.ducklake_table WHERE table_id = ?1)
+           AND EXISTS (FROM m.ducklake_data_file d WHERE d.table_id = ?1 AND {})
          ORDER BY c.column_order LIMIT 1",
         live("c"),
         live("d")
