@@ -2108,6 +2108,43 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
 }
 
 #[test]
+fn a_catalog_that_was_not_kept_or_has_no_url_is_a_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(tmp.path(), 0, "CREATE TABLE l.main.a AS SELECT 1 AS x");
+    let source = root.join("datapackage.json");
+    let host = |url: String| {
+        let mut doc = read_json(&source);
+        doc["fdl:publish"]["h"]["url"] = json!(url);
+        fs::write(&source, doc.to_string()).unwrap();
+    };
+    let same = || assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+    host(format!("file://{}/site/", tmp.path().display()));
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    same();
+    // As an earlier FDL committed it.
+    let path = root.join(format!(".fdl/commits/{id}/datapackage.json"));
+    let mut manifest = read_json(&path);
+    { manifest.as_object_mut().unwrap() }
+        .remove("fdl:ducklakeCatalog")
+        .unwrap();
+    fs::write(&path, serde_json::to_vec(&manifest).unwrap()).unwrap();
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    let kept = || {
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")))["fdl:ducklakeCatalog"]
+            .clone()
+    };
+    assert!(kept()["path"].is_string());
+    same();
+    fdl(&root, &["push"]);
+    assert!(fdl(&root, &["publish"]).contains("1.0.1"));
+    host("https://example.com/ds/".into());
+    assert_eq!(kept()["dataPath"], "https://example.com/ds/tables/");
+    same();
+}
+
+#[test]
 fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
     let kept = |sql: &str| {
         let tmp = tempfile::tempdir().unwrap();

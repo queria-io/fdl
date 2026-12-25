@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 
 /// The file in a commit manifest.
 pub const KEPT: &str = "fdl:ducklakeCatalog";
+/// The full URL of the data path in the copy, if it has one.
+pub const DATA_PATH: &str = "dataPath";
 
 /// Where the file of a commit is, on a host and under `.fdl/`.
 fn name(id: &str) -> String {
@@ -67,7 +69,7 @@ pub fn keep(project: &Project, host: Option<&Host>) -> Result<Option<Value>> {
     });
     // So a reader can tell without opening the copy.
     if let Some(url) = url {
-        entry["dataPath"] = json!(url);
+        entry[DATA_PATH] = json!(url);
     }
     Ok(Some(entry))
 }
