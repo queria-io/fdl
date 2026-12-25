@@ -1,9 +1,7 @@
 //! Primary keys: whether the data keeps what the author declared.
 
 use crate::add::sql_ident;
-use crate::ducklake::Catalog;
-use crate::package::Project;
-use crate::profile::{Source, data};
+use crate::profile::{Source, Sources, data};
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 
@@ -17,10 +15,9 @@ const EXAMPLES: usize = 3;
 /// files, columns and key of the parent was checked before. A table that cannot
 /// be read, such as one whose files are only on the host, is marked.
 pub fn check(
-    project: &Project,
     resources: &mut [Value],
     parent: Option<&Map<String, Value>>,
-    ducklake: Option<&Catalog>,
+    sources: &mut Sources,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
@@ -34,7 +31,6 @@ pub fn check(
                 && data(p) == data(r)
         })
     };
-    let mut source = None;
     let mut errors = Vec::new();
     for resource in resources {
         mark(resource, false);
@@ -43,12 +39,7 @@ pub fn check(
             continue;
         }
         let name = resource["name"].as_str().unwrap_or_default();
-        let source = source.get_or_insert_with(|| Source::open(project, ducklake));
-        let found = match source {
-            Ok(source) => violations(source, resource),
-            Err(e) => Err(anyhow::anyhow!("{e:#}")),
-        };
-        match found {
+        match { sources.of(resource) }.and_then(|source| violations(source, resource)) {
             Ok(found) => errors.extend(found.into_iter().map(|e| format!("{name}: {e}"))),
             Err(e) => {
                 eprintln!("warning: primary key of table {name} not checked: {e:#}");
@@ -56,8 +47,6 @@ pub fn check(
             }
         }
     }
-    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget(source);
     if !errors.is_empty() {
         bail!(
             "primary keys do not identify rows: correct the data or the declaration\n  {}",

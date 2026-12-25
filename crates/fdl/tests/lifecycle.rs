@@ -1948,6 +1948,145 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
 }
 
 #[test]
+fn the_next_build_goes_on_from_the_last_pushed_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE SCHEMA l._source;
+               CREATE TABLE l._source.raw AS SELECT 1 AS x;
+               CREATE TABLE l.main.a AS SELECT 1 AS x";
+    let root = ducklake(tmp.path(), 0, sql);
+    let site = tmp.path().join("site");
+    let mut doc = read_json(&root.join("datapackage.json"));
+    doc["resources"] = json!([]);
+    fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
+    let checkout = |name: &str| {
+        let to = tmp.path().join(name);
+        fs::create_dir(&to).unwrap();
+        for file in ["datapackage.json", "README.md"] {
+            fs::copy(root.join(file), to.join(file)).unwrap();
+        }
+        to
+    };
+    let build = |dir: &Path, sql: &str| {
+        let db = duckdb::Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!(
+            "LOAD ducklake;
+             ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+             {sql}; DETACH l",
+            dir.join("metadata.db").display(),
+            site.join("tables").display()
+        ))
+        .unwrap();
+        // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+        std::mem::forget(db);
+    };
+    let save = |dir: &Path| {
+        let out = run(dir, &["commit", "--to", "h"]);
+        assert!(out.status.success(), "{out:?}");
+        // The data of the last commit is only on the host.
+        let warnings = String::from_utf8(out.stderr).unwrap();
+        assert!(!warnings.contains("warning: no profile"), "{warnings}");
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        fdl(dir, &["push"]);
+        id
+    };
+    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+
+    let none = checkout("none");
+    assert!(fdl(&none, &["fetch", "--pushed"]).contains("nothing is published"));
+
+    // Nothing is published yet.
+    let first = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let next = checkout("next");
+    assert!(fdl(&next, &["fetch", "--pushed"]).contains(&first));
+    assert!(fdl(&next, &["commit"]).contains("nothing to commit"));
+    assert!(fdl(&next, &["publish"]).contains(&format!("{first} as 1.0.0")));
+
+    // A change of a source table alone is a commit too.
+    let second = checkout("second");
+    assert!(fdl(&second, &["fetch", "--pushed"]).contains("1.0.0"));
+    assert!(!second.join(".fdl/HEAD").exists());
+    let table = |name: &str| format!("CREATE TABLE l.main.{name} AS SELECT 2 AS x");
+    build(
+        &second,
+        "CREATE OR REPLACE TABLE l._source.raw AS SELECT 2 AS x",
+    );
+    let sources = save(&second);
+    build(&second, &table("b"));
+    let saved = save(&second);
+    assert_eq!(manifest(&saved)["fdl:parent"], json!(sources));
+    // Pushing an earlier commit again does not go back.
+    fdl(&second, &["push", &sources]);
+
+    let third = checkout("third");
+    assert!(fdl(&third, &["fetch", "--pushed"]).contains(&saved));
+    build(&third, &table("c"));
+    let done = save(&third);
+    let result = manifest(&done);
+    assert_eq!(result["fdl:parent"], json!(saved));
+    for name in ["_source.raw", "main.a", "main.b"] {
+        let (now, before) = (resource(&result, name), manifest(&saved));
+        assert_eq!(now["fdl:files"], resource(&before, name)["fdl:files"]);
+        assert_eq!(now["fdl:profile"], resource(&before, name)["fdl:profile"]);
+    }
+    assert!(resource(&result, "main.b").get("fdl:profile").is_some());
+
+    // Once another build is published, it does not build on the latest version.
+    let other = checkout("other");
+    assert!(fdl(&other, &["fetch"]).contains("1.0.0"));
+    build(&other, &table("d"));
+    let published = save(&other);
+    fdl(&other, &["publish"]);
+    build(&third, &table("e"));
+    let abandoned = save(&third);
+    // The parent does not tell what it was built on.
+    assert_eq!(manifest(&abandoned)["fdl:parent"], json!(published));
+    let out = run(&checkout("last"), &["fetch", "--pushed"]);
+    let fetched = String::from_utf8(out.stdout).unwrap();
+    assert!(fetched.contains("catalog of 1.1.0"), "{fetched}");
+    assert!(String::from_utf8(out.stderr).unwrap().contains(&abandoned));
+
+    // New descriptions do not end a build that is under way, and commits that
+    // were not pushed do not break the line.
+    build(&other, &table("f"));
+    save(&other);
+    build(&other, &table("g"));
+    fdl(&other, &["commit", "--to", "h"]);
+    build(&other, &table("h"));
+    let saved = save(&other);
+    let describe = checkout("describe");
+    let source = describe.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Other");
+    fs::write(&source, doc.to_string()).unwrap();
+    fdl(&describe, &["commit", "--meta-only"]);
+    fdl(&describe, &["push"]);
+    fdl(&describe, &["publish"]);
+    let going = checkout("going");
+    assert!(fdl(&going, &["fetch", "--pushed"]).contains(&saved));
+
+    // What `fdl restore` took back does not return, nor what was built on it.
+    fdl(&other, &["publish", &saved]);
+    fdl(&other, &["restore", "1.1.0", "-m", "Wrong"]);
+    fdl(&other, &["push"]);
+    let restored = fdl(&other, &["publish"]);
+    let restored = restored.trim().rsplit(' ').next().unwrap().to_owned();
+    let refused = |name: &str| {
+        let out = run(&checkout(name), &["fetch", "--pushed"]);
+        let fetched = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            fetched.contains(&format!("catalog of {restored}")),
+            "{fetched}"
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("which is not the latest"));
+    };
+    refused("back");
+    build(&going, &table("i"));
+    save(&going);
+    refused("again");
+}
+
+#[test]
 fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
     let kept = |sql: &str| {
         let tmp = tempfile::tempdir().unwrap();

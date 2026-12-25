@@ -455,6 +455,7 @@ fn minio_push_publish_and_read() -> Result<()> {
             root.join("metadata.db").display()
         ))?;
         fdl_in(&root, &["commit", "--to", "test"])?;
+        fdl_in(&root, &["push"])?;
         fs::remove_dir_all(root.join("data"))?;
         Ok(hash)
     };
@@ -467,5 +468,13 @@ fn minio_push_publish_and_read() -> Result<()> {
     for hash in [first, second] {
         assert!(manifest.contains(&format!("assets/{hash}")), "{manifest}");
     }
+    // It is made from data that only the store has.
+    assert!(manifest.contains("fdl:profile"), "{manifest}");
+
+    let next = root.join("next");
+    fs::create_dir(&next)?;
+    fs::copy(root.join("datapackage.json"), next.join("datapackage.json"))?;
+    let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
+    assert!(fetched.contains(head.trim()), "{fetched}");
     Ok(())
 }

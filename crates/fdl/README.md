@@ -26,7 +26,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
-| `fdl fetch [--to HOST] [VERSION]` | Fetch the DuckLake catalog of a published version, to build on it |
+| `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
 | `fdl pin` | Note the latest version of each upstream dataset for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
@@ -99,7 +99,7 @@ Both commands accept a commit ID after the host selection. The store needs read 
 
 `fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and not in the dataset directory gets none, with a warning.
 
-Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
+Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version or the parent commit already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
 Published versions stay in the root `datapackage.json`, so every number in it is reserved. S3 writes use `If-None-Match: *` for creation, except for documents, whose content the store checks against their name, and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
@@ -322,7 +322,7 @@ With `fdl:dbt`, each table also gets `fdl:dependsOn`: the other tables of the da
 
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
 
-`fdl commit` also checks the declared primary keys against the data, and stops if a key repeats or has an empty column. It names the table, the number of rows and some of the keys. It reads only tables whose data, columns or key changed since the previous commit. A table that it cannot read, such as one whose files are only on the host, is not checked: the commit says so and marks the table with `"fdl:unchecked": ["primary_key"]`, and the next commit with a change checks it if it can read the table. `fdl restore --data-only` does not read the data, and marks a table whose key differs from that of the restored version. Test the other rules of your data in the build, for example with dbt.
+`fdl commit` also checks the declared primary keys against the data, and stops if a key repeats or has an empty column. It names the table, the number of rows and some of the keys. It reads only tables whose data, columns or key changed since the previous commit. A table that it cannot read, such as one whose files are only on a host that `--to` does not name, is not checked, and `--meta-only` reads only files in the dataset directory: the commit says so and marks the table with `"fdl:unchecked": ["primary_key"]`, and the next commit with a change checks it if it can read the table. `fdl restore --data-only` does not read the data, and marks a table whose key differs from that of the restored version. Test the other rules of your data in the build, for example with dbt.
 
 `fdl commit` warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row. The commit is still made, because the change can be right: look at the warnings before you publish. The second warning uses the null counts of a DuckLake catalog, and is not given when a file does not have them or when the values may be in its deleted rows.
 
@@ -418,13 +418,26 @@ fdl push "$id"
 fdl publish "$id"
 ```
 
-The data files stay on the host. The catalog gives their place relative to the dataset root, so attach it with the URL of the host's data path:
+The data files stay on the host, and the build may write new ones straight there. `fdl commit --to HOST` then reads changed tables from the store of the host to check their primary keys and to make their profiles, so it needs the same `AWS_*` settings as push. The catalog gives their place relative to the dataset root, so attach it with the URL of the host's data path:
 
 ```sql
 ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
 ```
 
 `fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
+
+A long build can save its progress and go on in the next run. Push a commit without publishing it, and start the next run with `--pushed`:
+
+```sh
+fdl fetch --pushed
+# Build the next part here.
+fdl commit --to production
+fdl push
+# When all parts are done:
+fdl publish
+```
+
+This takes the commit whose catalog was pushed last, if that catalog goes on from the one of the latest version. Otherwise, for example when another build was published in the meantime or `fdl restore` went back to an earlier version, it takes the latest version and says so. New descriptions of the same data do not get in the way. The entry `fdl:ducklakeCatalog` of a commit manifest records the pushed catalog that its own was built on as `base`. The next commit follows the fetched one, so files that were already pushed are not read again. `fdl publish` takes the last commit in the dataset directory, which is the fetched one if the last run changed nothing. To give up a commit that was not published, build with a plain `fdl fetch` and push the result. `commits/HEAD` on the host names the commit, so whoever can read the host can find it before it is published. `fdl expire` keeps the files of commits that are not published.
 
 The copy is as public as the data, including the SQL of views and macros. If a catalog in a database other than DuckDB, an encrypted catalog, an absolute path or SQL that names a directory of your machine stands in the way, `fdl commit` warns and keeps no copy. A change of views or macros alone is not a change to commit: it goes out with the next change of tables or descriptions.
 
