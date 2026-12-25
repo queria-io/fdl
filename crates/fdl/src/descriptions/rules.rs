@@ -332,6 +332,12 @@ mod tests {
                     json!(["JP-1234"]),
                 ),
                 (
+                    "spatial_coverage",
+                    json!(["001", "150", "EU"]),
+                    json!(["392"]),
+                ),
+                ("spatial_coverage", json!(["419"]), json!(["199"])),
+                (
                     "temporal_coverage",
                     json!({"start":2020,"end":"2023-01-31"}),
                     json!({"end":"2023-01-32"}),
