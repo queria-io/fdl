@@ -285,7 +285,8 @@ pub fn commit(
         ),
     };
     let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::profile::attach(project, resources, previous.as_ref(), ducklake)?;
+    crate::keys::check(project, resources, previous.as_ref(), ducklake.as_ref())?;
+    crate::profile::attach(project, resources, previous.as_ref(), ducklake.as_ref())?;
     for key in CIRCUMSTANCES {
         manifest.remove(key);
     }

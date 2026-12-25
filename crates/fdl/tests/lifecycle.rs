@@ -2523,3 +2523,79 @@ fn upstreams_are_read_over_http() {
         "{error}"
     );
 }
+
+#[test]
+fn primary_keys_have_to_identify_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let csv = tmp.path().join("p.csv");
+    let add = |rows: &str| {
+        fs::write(&csv, format!("City,year,n\n{rows}")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+    };
+    let refused = || {
+        let out = run(&root, &["commit"]);
+        assert!(!out.status.success(), "{out:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    fs::create_dir(root.join("docs")).unwrap();
+    let describe = |key: &str| {
+        let text = format!(
+            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.p\nprimary_key: [{key}]\n"
+        );
+        fs::write(root.join("docs/p.fdl.yml"), text).unwrap();
+    };
+
+    describe("City, year");
+    add("a,2020,1\na,2021,2\nb,2020,1\n");
+    let first = fdl(&root, &["commit"]);
+    // The data stays, and the key no longer holds.
+    describe("City");
+    let error = refused();
+    let expected = "p: 1 values of (City) repeat, in 2 rows, such as (a)";
+    assert!(error.contains(expected), "{error}");
+
+    // The key stays, and the data no longer keeps it.
+    describe("City, year");
+    add("a,2020,1\na,2020,2\nb,2020,1\nb,2020,3\nb,2020,4\n,2020,1\n,2020,1\n");
+    let error = refused();
+    let expected = "2 values of (City, year) repeat, in 5 rows, such as (b, 2020), (a, 2020)";
+    assert!(error.contains(expected), "{error}");
+    let expected = "p: (City, year) is empty in 2 rows";
+    assert!(error.contains(expected), "{error}");
+    // Nothing was committed.
+    assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), first);
+}
+
+#[test]
+fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.p AS SELECT range % 100 AS i, range AS r FROM range(200)";
+    let root = ducklake(
+        tmp.path(),
+        0,
+        &format!("{sql}; DELETE FROM l.main.p WHERE r >= 100"),
+    );
+    fs::create_dir(root.join("docs")).unwrap();
+    let describe = |key: &str| {
+        let text = format!(
+            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.p\nprimary_key: [{key}]\n"
+        );
+        fs::write(root.join("docs/p.fdl.yml"), text).unwrap();
+    };
+    describe("i");
+    let out = run(&root, &["commit"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("not checked"));
+
+    // Files that are only on the host cannot be read, and the next commit says so.
+    fs::rename(root.join("tables/main"), tmp.path().join("away")).unwrap();
+    describe("i, r");
+    let out = run(&root, &["commit"]);
+    assert!(out.status.success(), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(
+        shown.contains("primary key of table main.p not checked"),
+        "{shown}"
+    );
+}

@@ -47,7 +47,7 @@ pub fn attach(
     project: &Project,
     resources: &mut [Value],
     parent: Option<&Object>,
-    ducklake: Option<Catalog>,
+    ducklake: Option<&Catalog>,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
@@ -67,7 +67,7 @@ pub fn attach(
             Some(profile) => profile.clone(),
             None => {
                 if source.is_none() {
-                    source = Some(Source::open(project, ducklake.as_ref()));
+                    source = Some(Source::open(project, ducklake));
                 }
                 let made = match source.as_ref().unwrap() {
                     Ok(source) => source.profile(resource),
@@ -88,8 +88,8 @@ pub fn attach(
     Ok(())
 }
 
-/// What a profile is measured from: the data files, their deleted rows and the columns.
-fn data(resource: &Value) -> (Vec<[&Value; 2]>, Vec<[&Value; 7]>) {
+/// What a table is read from: the data files, their deleted rows and the columns.
+pub fn data(resource: &Value) -> (Vec<[&Value; 2]>, Vec<[&Value; 7]>) {
     let list = |v: &Value| v.as_array().map_or(0, Vec::len);
     let files = &resource["fdl:files"];
     let fields = &resource["schema"]["fields"];
@@ -165,15 +165,15 @@ impl Column {
     }
 }
 
-struct Source<'a> {
-    db: Connection,
+pub struct Source<'a> {
+    pub db: Connection,
     project: &'a Project,
     ducklake: bool,
     spatial: bool,
 }
 
 impl<'a> Source<'a> {
-    fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
+    pub fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
         let db = Connection::open_in_memory()?;
         if let Some(catalog) = catalog {
             load(&db, "ducklake")?;
@@ -198,7 +198,7 @@ impl<'a> Source<'a> {
     }
 
     /// What a query reads the table from.
-    fn relation(&self, resource: &Value) -> Result<String> {
+    pub fn relation(&self, resource: &Value) -> Result<String> {
         let name = resource["name"].as_str().context("resource without name")?;
         // Tables added with `fdl add` have no schema in their name.
         if self.ducklake
@@ -220,7 +220,7 @@ impl<'a> Source<'a> {
         Ok(format!("read_parquet([{}])", paths.join(", ")))
     }
 
-    fn json(&self, sql: &str) -> Result<Value> {
+    pub fn json(&self, sql: &str) -> Result<Value> {
         let text: Option<String> = self.db.query_row(sql, [], |r| r.get(0))?;
         Ok(match text {
             Some(text) => serde_json::from_str(&text)?,
