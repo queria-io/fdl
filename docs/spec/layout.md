@@ -75,7 +75,7 @@ A document resource has a `path` under `assets/` instead of `fdl:files`:
 }
 ```
 
-`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. `fdl:role` is `guide`, `image` or `asset`.
+`fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. `fdl:role` is `guide`, `image` or `asset`. A translation of a guide has neither. It names the guide in `fdl:translationOf` and its language, as a BCP 47 tag, in `fdl:language`. The guide itself is in the dataset's `language`.
 
 Other properties of a manifest:
 

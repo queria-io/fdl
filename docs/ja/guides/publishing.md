@@ -220,10 +220,36 @@ FDL は、次のファイルをデータと一緒に、コミットの目録の 
 
 - データセットのディレクトリの `README.md`（データセットのガイド）
 - `*.fdl.md` のファイルの Markdown の本文
+- これらのガイドの翻訳
 - データセット・スキーマ・テーブルの `documents` に書いたファイルと、データセットの `image`
 - これらの Markdown がリンクする、データセットのディレクトリの中のファイル
 
 `fdl check` は、次のコミットが配る文書をすべて表示します。公開する前に一覧を確認してください。FDL は文書を表示用に変換しません。データセットの Markdown・HTML・SVG を表示するページは、サニタイズする必要があります。
+
+### ガイドの翻訳
+
+ガイドは、データセットの `language` の言語で書きます。翻訳するには、ガイドの隣に、`.md` の前に BCP 47 の言語タグを入れた名前のファイルを置きます。
+
+```
+README.md              データセットのガイド
+README.ja.md           その日本語訳
+docs/sales.fdl.md      main.sales の説明。本文がガイドです
+docs/sales.fdl.ja.md   そのガイドの日本語訳
+```
+
+`*.fdl.md` の翻訳のファイルには、ガイドの本文だけを書きます。フロントマターは書きません。翻訳は任意です。翻訳が無い言語では、読む側は元のガイドを表示します。
+
+```sh
+fdl check
+```
+
+```
+document README.ja.md (ja of README.md)
+document README.md
+document docs/sales.fdl.ja.md (ja of docs/sales.fdl.md)
+document docs/sales.fdl.md
+descriptions checked
+```
 
 ### dbt の説明
 

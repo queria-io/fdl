@@ -220,10 +220,36 @@ FDL distributes these files with the data, as resources of the commit manifest:
 
 - `README.md` in the dataset directory, the guide to the dataset
 - the Markdown body of a `*.fdl.md` file
+- the translations of these guides
 - the files listed in `documents` of the dataset, a schema or a table, and the `image` of the dataset
 - the files in the dataset directory that these Markdown files link to
 
 `fdl check` prints every document that the next commit would distribute. Look through the list before you publish. FDL does not render documents: a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
+
+### Translations of guides
+
+Write a guide in the dataset's `language`. To translate it, put a file beside it with the BCP 47 language tag before `.md`:
+
+```
+README.md              the guide to the dataset
+README.ja.md           its Japanese translation
+docs/sales.fdl.md      the description of main.sales, with the guide as its body
+docs/sales.fdl.ja.md   the Japanese translation of that guide
+```
+
+A translation of a `*.fdl.md` file holds the text of the guide only, without front matter. Translations are optional. Readers show the guide where a language has no translation.
+
+```sh
+fdl check
+```
+
+```
+document README.ja.md (ja of README.md)
+document README.md
+document docs/sales.fdl.ja.md (ja of docs/sales.fdl.md)
+document docs/sales.fdl.md
+descriptions checked
+```
 
 ### Descriptions from dbt
 
