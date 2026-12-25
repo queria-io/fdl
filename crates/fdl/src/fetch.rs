@@ -196,6 +196,15 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
         "UPDATE c.ducklake_table_column_stats
          SET min_value = NULL, max_value = NULL, extra_stats = NULL",
     )?;
+    // DuckDB 1.5.0 to 1.5.4 wrote wrong ones for decimals of more than 18 digits,
+    // and readers would skip files that hold what they look for. Nothing here
+    // tells which version wrote a file. Without them readers use those in the file.
+    db.execute_batch(
+        "UPDATE c.ducklake_file_column_stats s SET min_value = NULL, max_value = NULL
+         FROM c.ducklake_column k
+         WHERE k.table_id = s.table_id AND k.column_id = s.column_id
+           AND TRY_CAST(regexp_extract(k.column_type, '^decimal\\((\\d+),', 1) AS INTEGER) > 18",
+    )?;
     // Where the build wrote is of no use to others. Files that were added by
     // their full path become relative to their table, as the others are.
     let data: String = db.query_row(
