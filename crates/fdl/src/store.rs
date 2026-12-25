@@ -67,7 +67,7 @@ fn s3_location(value: &str) -> Result<(&str, &str)> {
     Ok((bucket, root))
 }
 
-fn environment(name: &str) -> Result<String> {
+pub fn environment(name: &str) -> Result<String> {
     env::var(name)
         .ok()
         .filter(|s| !s.is_empty())
@@ -140,10 +140,10 @@ impl Store {
             .region(&environment("AWS_REGION")?)
             .access_key_id(&environment("AWS_ACCESS_KEY_ID")?)
             .secret_access_key(&environment("AWS_SECRET_ACCESS_KEY")?);
-        if let Ok(endpoint) = env::var("AWS_ENDPOINT_URL") {
+        if let Ok(endpoint) = environment("AWS_ENDPOINT_URL") {
             builder = builder.endpoint(&endpoint);
         }
-        if let Ok(token) = env::var("AWS_SESSION_TOKEN") {
+        if let Ok(token) = environment("AWS_SESSION_TOKEN") {
             builder = builder.session_token(&token);
         }
         Ok(Self::S3(Operator::new(builder)?))

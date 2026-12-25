@@ -101,7 +101,7 @@ Both commands accept a commit ID after the host selection. The store needs read 
 
 Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
-Published versions stay in the root `datapackage.json`, so every number in it is reserved. S3 writes use `If-None-Match: *` for creation and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
+Published versions stay in the root `datapackage.json`, so every number in it is reserved. S3 writes use `If-None-Match: *` for creation, except for documents, whose content the store checks against their name, and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
 A local publisher exclusively creates `.fdl-publish.lock` at the store root and waits up to five seconds for another publisher. If a process was interrupted, confirm that no publisher is running before removing a stale lock.
 
@@ -361,6 +361,8 @@ Each document is a resource of the commit manifest. `name` is its path in the da
 `fdl:about` lists the schemas and tables that the document describes, with an empty string for the dataset. A file that is only linked has no `fdl:about`. `fdl:role` is `guide` or `image`, and other documents have none. `fdl:links` lists the names of the documents that a Markdown document links to. Resources with a `path` are documents. Tables have `fdl:files` instead.
 
 FDL does not render documents. Readers choose how to show them, and a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
+
+On S3, `fdl push` sends each document in one request with its SHA-256 as `x-amz-checksum-sha256`. The store refuses content that does not match and keeps the checksum with the object, so a server can tell that a document is what its `path` says without reading it. A document that is already there without a checksum is sent again. A document can have up to 5 GiB.
 
 A changed document makes a minor version. Documents belong to the descriptions, so `--meta-only` commits them and `--data-only` keeps those of the latest version. Versions share the files whose content is the same.
 

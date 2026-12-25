@@ -132,7 +132,7 @@ fn minio_push_publish_and_read() -> Result<()> {
                 .env("AWS_REGION", "us-east-1")
                 .env("AWS_ACCESS_KEY_ID", USER)
                 .env("AWS_SECRET_ACCESS_KEY", PASSWORD)
-                .env_remove("AWS_SESSION_TOKEN")
+                .env("AWS_SESSION_TOKEN", "")
                 .env("NO_PROXY", "127.0.0.1")
                 .arg("-C")
                 .arg(&root)
@@ -144,9 +144,13 @@ fn minio_push_publish_and_read() -> Result<()> {
     let url = format!("{bucket}/datasets/test/");
     let source = root.join("datapackage.json");
     let mut doc: Value = serde_json::from_slice(&fs::read(&source)?)?;
+    doc["documents"] = json!(["large.txt", "copy.txt"]);
     doc["fdl:publish"] = json!({"test":{"url":url,"store":"s3://fdl-test/datasets/test/"}});
     fs::write(&source, serde_json::to_vec(&doc)?)?;
     fs::write(root.join("README.md"), "# Read me\n")?;
+    for name in ["large.txt", "copy.txt"] {
+        fs::write(root.join(name), vec![b'a'; 20 * 1024 * 1024])?;
+    }
     // Later pushes must verify this shared multipart object.
     let db = duckdb::Connection::open_in_memory()?;
     let large = tmp.path().join("samples.parquet");
@@ -186,6 +190,29 @@ fn minio_push_publish_and_read() -> Result<()> {
     let readme = format!("{url}{}", readme.unwrap()["path"].as_str().unwrap());
     let headers = output(curl(&readme).args(["-fI"]))?.to_ascii_lowercase();
     assert!(headers.contains("content-type: text/markdown"), "{headers}");
+    // The store keeps the checksum of a document, however large, and a push
+    // sends one again that lacks it.
+    let checksum = |name: &str| -> Result<Option<String>> {
+        let mut documents = frozen["resources"].as_array().unwrap().iter();
+        let path = documents.find(|r| r["name"] == name).unwrap()["path"].clone();
+        let mut head = curl(&format!("{url}{}", path.as_str().unwrap()));
+        let user = format!("{USER}:{PASSWORD}");
+        head.args(["-fI", "-H", "x-amz-checksum-mode: ENABLED"]);
+        let headers = output(head.args(["--aws-sigv4", "aws:amz:us-east-1:s3", "--user", &user]))?;
+        let line = headers.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case("x-amz-checksum-sha256")
+                .then(|| value.trim().to_owned())
+        });
+        Ok(line)
+    };
+    let kept = checksum("README.md")?;
+    assert_eq!(kept.as_ref().map(String::len), Some(44));
+    assert!(checksum("large.txt")?.is_some());
+    output(put(&readme, "# Read me\n").arg("-f"))?;
+    assert_eq!(checksum("README.md")?, None);
+    fdl(&["push"])?;
+    assert_eq!(checksum("README.md")?, kept);
     for ext in ["httpfs", "iceberg"] {
         if db.execute_batch(&format!("LOAD {ext}")).is_err() {
             db.execute_batch(&format!("INSTALL {ext}; LOAD {ext}"))?;

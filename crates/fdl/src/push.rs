@@ -1,5 +1,6 @@
 //! `fdl push`: copy a commit to a host and write Iceberg metadata with the host's URL.
 
+use crate::checksum;
 use crate::fetch::KEPT;
 use crate::package::{self, Project, SOURCE};
 use crate::profile;
@@ -19,7 +20,7 @@ use iceberg::spec::{
 };
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -140,14 +141,21 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             place(host, profile, &profile::local(project, path), &checked).await?;
         }
     }
-    for document in package::documents(&manifest)? {
+    let mut documents = package::documents(&manifest)?;
+    // Documents with the same content share a file.
+    let mut seen = HashSet::new();
+    documents.retain(|d| seen.insert(d["path"].clone()));
+    let checked = &checked;
+    let placed = documents.iter().map(async |document| {
         let path = document["path"].as_str().unwrap_or_default();
         let local = crate::documents::local(project, path);
-        place(host, &document, &local, &checked).await?;
-    }
+        place(host, document, &local, checked).await
+    });
+    let placed = futures::stream::iter(placed).buffer_unordered(8);
+    placed.try_collect::<()>().await?;
     if let Some(kept) = manifest.get(KEPT).and_then(Value::as_object) {
         let path = kept["path"].as_str().unwrap_or_default();
-        place(host, kept, &crate::fetch::local(project, path), &checked).await?;
+        place(host, kept, &crate::fetch::local(project, path), checked).await?;
     }
     let remote = matches!(host.store, Store::S3(_));
     // A repeated push can fill in a catalog that an interrupted push left out.
@@ -283,6 +291,24 @@ async fn place(
         .and_then(Value::as_u64)
         .context("file entry without bytes")?;
     let hash = file.get("hash").and_then(Value::as_str);
+    if let (Store::S3(op), Some(name)) = (&host.store, checksum::named(path)) {
+        match checksum::recorded(op, path).await? {
+            Some(found) if found == name => return Ok(()),
+            Some(_) => bail!(
+                "{path} already exists on host {} with different content",
+                host.name
+            ),
+            // Without a checksum it is sent again, so that the store has one.
+            None if local.try_exists()? => {
+                if package::sha256_file(local)? != name {
+                    bail!("{path} in the dataset differs from the commit");
+                }
+                let mediatype = file.get("mediatype").and_then(Value::as_str);
+                return checksum::upload(op, path, local, name, mediatype).await;
+            }
+            None => {}
+        }
+    }
     let unread = hash.filter(|h| checked.get(path).is_none_or(|known| known != h));
     let mut existing = host.store.matches(path, unread, bytes).await?;
     if existing.is_none() {
