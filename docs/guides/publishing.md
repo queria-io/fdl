@@ -193,6 +193,27 @@ fdl preview
 
 Tables without descriptions are listed by default. To leave them out of listings, add `"fdl:undescribed": "hidden"` to `datapackage.json`. Hidden tables can still be queried.
 
+### Coverage
+
+Say which places and which period the data covers, in `datapackage.json` or in the description of a table:
+
+```json
+{
+  "spatial_coverage": ["JP"],
+  "temporal_coverage": { "start": "2020-04", "end": null }
+}
+```
+
+`spatial_coverage` is a list of codes:
+
+- a country, by its ISO 3166-1 alpha-2 code, such as `JP`
+- a subdivision, by its ISO 3166-2 code, such as `JP-13`
+- a Japanese local government, by its 6-digit code, such as `131016`
+- a geographic region, by its UN M49 code, such as `001` for the world and `150` for Europe
+- the European Union, by `EU`
+
+For a group that is none of these, list its countries. `temporal_coverage` takes a year, a month or a day. Leave `end` empty while the data is still updated.
+
 ### Documents
 
 FDL distributes these files with the data, as resources of the commit manifest:
