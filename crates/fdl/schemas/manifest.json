@@ -73,7 +73,12 @@
       "properties": {
         "path": { "type": "string", "pattern": "^commits/[0-9a-f-]{36}\\.db$" },
         "bytes": { "type": "integer", "minimum": 0 },
-        "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "base": {
+          "description": "The pushed catalog that this one was built on.",
+          "type": "string",
+          "pattern": "^commits/[0-9a-f-]{36}\\.db$"
+        }
       },
       "additionalProperties": false
     },
@@ -136,7 +141,7 @@
               "uniqueItems": true,
               "items": { "type": "string" }
             },
-            "fdl:role": { "enum": ["guide", "image"] },
+            "fdl:role": { "enum": ["guide", "image", "asset"] },
             "fdl:links": {
               "type": "array",
               "minItems": 1,
@@ -173,6 +178,11 @@
             "minItems": 1,
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
+          },
+          "fdl:sql": {
+            "description": "The compiled SQL of the dbt model that built the table.",
+            "type": "string",
+            "minLength": 1
           },
           "fdl:unchecked": {
             "description": "What fdl commit could not check against the data.",

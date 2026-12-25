@@ -963,7 +963,8 @@ fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
-    let db = duckdb::Connection::open_in_memory().unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    let db = std::mem::ManuallyDrop::new(duckdb::Connection::open_in_memory().unwrap());
     for extension in ["ducklake", "spatial"] {
         if db.execute_batch(&format!("LOAD {extension}")).is_err() {
             db.execute_batch(&format!("INSTALL {extension}; LOAD {extension}"))
@@ -1023,8 +1024,6 @@ fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
         root.join("tables").display()
     ))
     .unwrap();
-    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget(db);
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
     let m = read_json(&site.join(format!("commits/{id}.json")));
@@ -1949,6 +1948,145 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
 }
 
 #[test]
+fn the_next_build_goes_on_from_the_last_pushed_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE SCHEMA l._source;
+               CREATE TABLE l._source.raw AS SELECT 1 AS x;
+               CREATE TABLE l.main.a AS SELECT 1 AS x";
+    let root = ducklake(tmp.path(), 0, sql);
+    let site = tmp.path().join("site");
+    let mut doc = read_json(&root.join("datapackage.json"));
+    doc["resources"] = json!([]);
+    fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
+    let checkout = |name: &str| {
+        let to = tmp.path().join(name);
+        fs::create_dir(&to).unwrap();
+        for file in ["datapackage.json", "README.md"] {
+            fs::copy(root.join(file), to.join(file)).unwrap();
+        }
+        to
+    };
+    let build = |dir: &Path, sql: &str| {
+        let db = duckdb::Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!(
+            "LOAD ducklake;
+             ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+             {sql}; DETACH l",
+            dir.join("metadata.db").display(),
+            site.join("tables").display()
+        ))
+        .unwrap();
+        // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+        std::mem::forget(db);
+    };
+    let save = |dir: &Path| {
+        let out = run(dir, &["commit", "--to", "h"]);
+        assert!(out.status.success(), "{out:?}");
+        // The data of the last commit is only on the host.
+        let warnings = String::from_utf8(out.stderr).unwrap();
+        assert!(!warnings.contains("warning: no profile"), "{warnings}");
+        let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+        fdl(dir, &["push"]);
+        id
+    };
+    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+
+    let none = checkout("none");
+    assert!(fdl(&none, &["fetch", "--pushed"]).contains("nothing is published"));
+
+    // Nothing is published yet.
+    let first = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let next = checkout("next");
+    assert!(fdl(&next, &["fetch", "--pushed"]).contains(&first));
+    assert!(fdl(&next, &["commit"]).contains("nothing to commit"));
+    assert!(fdl(&next, &["publish"]).contains(&format!("{first} as 1.0.0")));
+
+    // A change of a source table alone is a commit too.
+    let second = checkout("second");
+    assert!(fdl(&second, &["fetch", "--pushed"]).contains("1.0.0"));
+    assert!(!second.join(".fdl/HEAD").exists());
+    let table = |name: &str| format!("CREATE TABLE l.main.{name} AS SELECT 2 AS x");
+    build(
+        &second,
+        "CREATE OR REPLACE TABLE l._source.raw AS SELECT 2 AS x",
+    );
+    let sources = save(&second);
+    build(&second, &table("b"));
+    let saved = save(&second);
+    assert_eq!(manifest(&saved)["fdl:parent"], json!(sources));
+    // Pushing an earlier commit again does not go back.
+    fdl(&second, &["push", &sources]);
+
+    let third = checkout("third");
+    assert!(fdl(&third, &["fetch", "--pushed"]).contains(&saved));
+    build(&third, &table("c"));
+    let done = save(&third);
+    let result = manifest(&done);
+    assert_eq!(result["fdl:parent"], json!(saved));
+    for name in ["_source.raw", "main.a", "main.b"] {
+        let (now, before) = (resource(&result, name), manifest(&saved));
+        assert_eq!(now["fdl:files"], resource(&before, name)["fdl:files"]);
+        assert_eq!(now["fdl:profile"], resource(&before, name)["fdl:profile"]);
+    }
+    assert!(resource(&result, "main.b").get("fdl:profile").is_some());
+
+    // Once another build is published, it does not build on the latest version.
+    let other = checkout("other");
+    assert!(fdl(&other, &["fetch"]).contains("1.0.0"));
+    build(&other, &table("d"));
+    let published = save(&other);
+    fdl(&other, &["publish"]);
+    build(&third, &table("e"));
+    let abandoned = save(&third);
+    // The parent does not tell what it was built on.
+    assert_eq!(manifest(&abandoned)["fdl:parent"], json!(published));
+    let out = run(&checkout("last"), &["fetch", "--pushed"]);
+    let fetched = String::from_utf8(out.stdout).unwrap();
+    assert!(fetched.contains("catalog of 1.1.0"), "{fetched}");
+    assert!(String::from_utf8(out.stderr).unwrap().contains(&abandoned));
+
+    // New descriptions do not end a build that is under way, and commits that
+    // were not pushed do not break the line.
+    build(&other, &table("f"));
+    save(&other);
+    build(&other, &table("g"));
+    fdl(&other, &["commit", "--to", "h"]);
+    build(&other, &table("h"));
+    let saved = save(&other);
+    let describe = checkout("describe");
+    let source = describe.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Other");
+    fs::write(&source, doc.to_string()).unwrap();
+    fdl(&describe, &["commit", "--meta-only"]);
+    fdl(&describe, &["push"]);
+    fdl(&describe, &["publish"]);
+    let going = checkout("going");
+    assert!(fdl(&going, &["fetch", "--pushed"]).contains(&saved));
+
+    // What `fdl restore` took back does not return, nor what was built on it.
+    fdl(&other, &["publish", &saved]);
+    fdl(&other, &["restore", "1.1.0", "-m", "Wrong"]);
+    fdl(&other, &["push"]);
+    let restored = fdl(&other, &["publish"]);
+    let restored = restored.trim().rsplit(' ').next().unwrap().to_owned();
+    let refused = |name: &str| {
+        let out = run(&checkout(name), &["fetch", "--pushed"]);
+        let fetched = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            fetched.contains(&format!("catalog of {restored}")),
+            "{fetched}"
+        );
+        assert!(String::from_utf8_lossy(&out.stderr).contains("which is not the latest"));
+    };
+    refused("back");
+    build(&going, &table("i"));
+    save(&going);
+    refused("again");
+}
+
+#[test]
 fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
     let kept = |sql: &str| {
         let tmp = tempfile::tempdir().unwrap();
@@ -2408,6 +2546,261 @@ fn documents_are_distributed_and_versioned() {
 }
 
 #[test]
+fn files_that_tables_name_are_distributed_with_the_data() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    fs::write(&source, doc.to_string()).unwrap();
+    let dir = root.join("data/assets");
+    fs::create_dir_all(&dir).unwrap();
+    let photo = |text: &str| {
+        let hash = hex::encode(Sha256::digest(text));
+        fs::write(dir.join(format!("{hash}.png")), text).unwrap();
+        hash
+    };
+    let csv = tmp.path().join("photos.csv");
+    let table = |hashes: &[&str]| {
+        let rows: Vec<_> = hashes.iter().map(|hash| format!("1,{hash}\n")).collect();
+        fs::write(&csv, format!("id,sha256\n{}2,\n", rows.concat())).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+    };
+    let release = |args: &[&str]| {
+        let id = fdl(&root, args).trim().to_owned();
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        read_json(&site.join(format!("commits/{id}.json")))
+    };
+    let listed = |manifest: &Value| -> Vec<String> {
+        let resources = manifest["resources"].as_array().unwrap().iter();
+        let assets = resources.filter(|r| r["fdl:role"] == "asset");
+        let mut names: Vec<_> = assets
+            .map(|r| r["path"].as_str().unwrap()["assets/".len()..].to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let sorted = |hashes: &[&str]| {
+        let mut hashes: Vec<_> = hashes.iter().map(|h| h.to_string()).collect();
+        hashes.sort();
+        hashes
+    };
+    let refused = || {
+        let out = run(&root, &["commit"]);
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+
+    let (a, b) = (photo("a"), photo("b"));
+    // The same file twice, and rows without one.
+    table(&[&a, &b, &a]);
+    let describe = "table: main.photos\ncolumns: [{name: sha256, asset: true}]";
+    fs::write(root.join("photos.fdl.yml"), describe).unwrap();
+    let first = release(&["commit"]);
+    assert_eq!(listed(&first), sorted(&[&a, &b]));
+    let asset = resource(&first, &format!("assets/{a}"));
+    assert_eq!(asset["fdl:about"], json!(["main.photos"]));
+    assert_eq!(asset["mediatype"], "image/png");
+    assert_eq!(asset["bytes"], 1);
+    assert_eq!(fs::read(site.join(format!("assets/{a}"))).unwrap(), b"a");
+    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+
+    // An older FDL left the files out, and the data has not changed.
+    let head = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+    let manifest = root.join(format!(".fdl/commits/{}/datapackage.json", head.trim()));
+    let whole = fs::read(&manifest).unwrap();
+    let mut old = read_json(&manifest);
+    let resources = old["resources"].as_array_mut().unwrap();
+    resources.retain(|r| r["fdl:role"] != "asset");
+    fs::write(&manifest, old.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    let found = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+    assert_eq!(listed(&found), sorted(&[&a, &b]));
+    fs::write(&manifest, whole).unwrap();
+    fs::write(root.join(".fdl/HEAD"), head).unwrap();
+
+    // The next build has only its new file. The one that no row names is left out.
+    fs::remove_file(dir.join(format!("{a}.png"))).unwrap();
+    let c = photo("c");
+    photo("unused");
+    table(&[&a, &c]);
+    let second = release(&["commit", "--data-only"]);
+    assert_eq!(listed(&second), sorted(&[&a, &c]));
+    let changes = fdl(&root, &["diff", "1.0.0", "1.0.1"]);
+    assert!(!changes.contains("assets/"), "{changes}");
+
+    // They follow the data, not the descriptions.
+    fs::write(root.join("README.md"), "Photos\n").unwrap();
+    table(&[&b]);
+    let third = release(&["commit", "--meta-only"]);
+    assert_eq!(listed(&third), sorted(&[&a, &c]));
+    let back = release(&["restore", "1.0.0", "--data-only", "-m", "back"]);
+    assert_eq!(listed(&back), sorted(&[&a, &b]));
+    assert!(
+        back["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["name"] == "README.md")
+    );
+
+    // The host has to hold them.
+    let held = site.join(format!("assets/{b}"));
+    fs::remove_file(&held).unwrap();
+    assert!(!run(&root, &["publish"]).status.success());
+    fdl(&root, &["push"]);
+    assert!(held.exists());
+
+    // Those that only an expired version had go with it.
+    fdl(&root, &["expire", "1.0.1", "1.1.0", "--yes"]);
+    assert!(!site.join(format!("assets/{c}")).exists());
+    assert!(site.join(format!("assets/{a}")).exists());
+
+    let lost = hex::encode(Sha256::digest("lost"));
+    table(&[&lost]);
+    let error = refused();
+    assert!(error.contains(&format!("such as {lost}")), "{error}");
+    fs::write(dir.join(format!("{lost}.png")), "other").unwrap();
+    assert!(refused().contains("the SHA-256 of"));
+    table(&["photo.png"]);
+    let error = refused();
+    assert!(error.contains("not a SHA-256"), "{error}");
+}
+
+#[test]
+fn a_catalog_reaches_no_files_but_its_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let secret = tmp.path().join("secret.txt");
+    fs::write(&secret, "secret-value").unwrap();
+    let sql = format!(
+        "CREATE TABLE l.main.p AS SELECT 'a' AS x;
+         CREATE VIEW l.main.v AS SELECT content AS x FROM read_text('{}')",
+        secret.display()
+    );
+    let root = ducklake(tmp.path(), 0, &sql);
+    let catalog = |sql: &str| {
+        let db = duckdb::Connection::open(root.join("metadata.db")).unwrap();
+        db.execute_batch(sql).unwrap();
+    };
+    // DuckDB would read this view in place of the table.
+    catalog("UPDATE ducklake_view SET view_name = 'P'");
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains("a table and a view"), "{error}");
+    assert!(!error.contains("secret-value"), "{error}");
+
+    // A data path that is not the one of the dataset.
+    catalog("DELETE FROM ducklake_view");
+    let other = tmp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::rename(root.join("tables/main"), other.join("main")).unwrap();
+    catalog(&format!(
+        "UPDATE ducklake_metadata SET value = '{}/' WHERE key = 'data_path'",
+        other.display()
+    ));
+    let text = "table: main.p\ncolumns: [{name: x, asset: true}]";
+    fs::write(root.join("p.fdl.yml"), text).unwrap();
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains("cannot read which files"), "{error}");
+}
+
+#[test]
+fn a_build_on_the_published_version_adds_files_to_its_rows() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let hash = |text: &str| hex::encode(Sha256::digest(text));
+    let (a, b, c, gone) = (hash("a"), hash("b"), hash("c"), hash("gone"));
+    let sql = format!(
+        "CREATE TABLE l.main.photos (id INTEGER, photo VARCHAR);
+         INSERT INTO l.main.photos VALUES (1, '{a}'), (2, '{b}'), (3, '{gone}');
+         DELETE FROM l.main.photos WHERE id = 3;
+         CREATE TABLE l.main.unset (id INTEGER, photo VARCHAR);
+         INSERT INTO l.main.unset VALUES (1, NULL);
+         CREATE TABLE l.main.empty (photo VARCHAR)"
+    );
+    let root = ducklake(tmp.path(), 0, &sql);
+    let site = tmp.path().join("site");
+    let mut doc = read_json(&root.join("datapackage.json"));
+    doc["resources"] = json!([]);
+    let next = tmp.path().join("next");
+    for dir in [&root, &next] {
+        fs::create_dir_all(dir.join("data/assets")).unwrap();
+        fs::write(dir.join("datapackage.json"), doc.to_string()).unwrap();
+        for table in ["photos", "unset", "empty"] {
+            let text = format!("table: main.{table}\ncolumns: [{{name: photo, asset: true}}]");
+            fs::write(dir.join(format!("{table}.fdl.yml")), text).unwrap();
+        }
+    }
+    for text in ["a", "b"] {
+        fs::write(root.join("data/assets").join(hash(text)), text).unwrap();
+    }
+    let listed = |id: &str| -> Vec<String> {
+        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        let resources = manifest["resources"].as_array().unwrap().iter();
+        let mut names: Vec<_> = resources
+            .filter(|r| r["fdl:role"] == "asset")
+            .map(|r| r["name"].as_str().unwrap()["assets/".len()..].to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let sorted = |hashes: &[&String]| {
+        let mut hashes: Vec<_> = hashes.iter().map(|h| h.to_string()).collect();
+        hashes.sort();
+        hashes
+    };
+    let release = |dir: &Path, args: &[&str]| {
+        let id = fdl(dir, args).trim().to_owned();
+        fdl(dir, &["push"]);
+        fdl(dir, &["publish"]);
+        id
+    };
+    assert_eq!(listed(&release(&root, &["commit"])), sorted(&[&a, &b]));
+
+    // Only the catalog and the new file are here.
+    fdl(&next, &["fetch"]);
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!(
+        "LOAD ducklake;
+         ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+         INSERT INTO l.main.photos VALUES (3, '{c}');",
+        next.join("metadata.db").display(),
+        site.join("tables").display()
+    ))
+    .unwrap();
+    db.execute_batch("DETACH l").unwrap();
+    std::mem::forget(db);
+    fs::write(next.join("data/assets").join(&c), "c").unwrap();
+    let out = run(&next, &["commit"]);
+    assert!(String::from_utf8(out.stderr).unwrap().contains("--to"));
+    let second = release(&next, &["commit", "--to", "h"]);
+    assert_eq!(listed(&second), sorted(&[&a, &b, &c]));
+
+    // Which columns name files goes with the data.
+    let text = "table: main.photos\ntitle: Photos";
+    fs::write(next.join("photos.fdl.yml"), text).unwrap();
+    let third = release(&next, &["commit", "--meta-only"]);
+    assert_eq!(listed(&third), sorted(&[&a, &b, &c]));
+    let asset = |id: &str| {
+        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        resource(&manifest, "main.photos")["schema"]["fields"][1]["asset"].clone()
+    };
+    assert_eq!(asset(&third), true);
+    let fourth = release(&next, &["commit", "--to", "h"]);
+    assert_eq!(listed(&fourth), Vec::<String>::new());
+    assert_eq!(asset(&fourth), Value::Null);
+    let back = release(&next, &["restore", "1.0.0", "--data-only", "-m", "Back"]);
+    assert_eq!(listed(&back), sorted(&[&a, &b]));
+    assert_eq!(asset(&back), true);
+}
+
+#[test]
 fn versions_of_upstreams_are_recorded() {
     let tmp = tempfile::tempdir().unwrap();
     let release = |root: &Path, args: &[&str]| {
@@ -2440,9 +2833,12 @@ fn versions_of_upstreams_are_recorded() {
 
     let url = format!("file://{}/up/site", tmp.path().display());
     let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
-    let model = json!({"resource_type": "model", "name": "t", "schema": "main",
+    let mut model = json!({"resource_type": "model", "name": "t", "schema": "main",
         "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
     let mut reader = model.clone();
+    model["compiled_code"] = json!("def model(dbt, session): pass");
+    model["language"] = json!("python");
+    reader["compiled_code"] = json!("\nSELECT * FROM t\n");
     reader["name"] = json!("u");
     reader["depends_on"]["nodes"] = json!(["model.t"]);
     let nodes = json!({"model.t": model, "model.u": reader});
@@ -2451,7 +2847,7 @@ fn versions_of_upstreams_are_recorded() {
     fs::write(down.join("dbt.json"), dbt.to_string()).unwrap();
     set(&down, &|doc| {
         doc["fdl:upstreams"] = json!({ "shop": url });
-        doc["fdl:dbt"] = json!({"manifest": "dbt.json"});
+        doc["fdl:dbt"] = json!({"manifest": "dbt.json", "sql": true});
     });
     let out = run(&down, &["commit"]);
     assert!(!out.status.success());
@@ -2473,6 +2869,24 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(resource(&one, "t")["fdl:upstreams"], json!(["shop.main.t"]));
     assert!(resource(&one, "t").get("fdl:dependsOn").is_none());
     assert_eq!(resource(&one, "u")["fdl:dependsOn"], json!(["main.t"]));
+    assert!(resource(&one, "t").get("fdl:sql").is_none());
+    assert_eq!(resource(&one, "u")["fdl:sql"], "SELECT * FROM t");
+    let other = dbt.to_string().replace("SELECT *", "SELECT a");
+    fs::write(down.join("dbt.json"), other).unwrap();
+    assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
+
+    // The SQL is not published unless the source asks for it.
+    let source = fs::read(down.join("datapackage.json")).unwrap();
+    set(&down, &|doc| {
+        doc["title"] = json!("Without SQL");
+        doc["fdl:dbt"] = json!({"manifest": "dbt.json"});
+    });
+    let id = fdl(&down, &["commit"]);
+    let path = format!(".fdl/commits/{}/datapackage.json", id.trim());
+    let silent = read_json(&down.join(path));
+    assert!(resource(&silent, "u").get("fdl:sql").is_none());
+    fs::write(down.join("datapackage.json"), source).unwrap();
+    fs::write(down.join(".fdl/HEAD"), one["fdl:commit"].as_str().unwrap()).unwrap();
 
     // A new version of the upstream alone is nothing to commit.
     add(&up, "t.csv", "a\n1\n2\n");
@@ -2486,6 +2900,7 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(version, "1.2.0");
     assert_eq!(meta["fdl:upstreams"], one["fdl:upstreams"]);
     assert_eq!(resource(&meta, "u")["fdl:dependsOn"], json!(["main.t"]));
+    assert_eq!(resource(&meta, "u")["fdl:sql"], "SELECT * FROM t");
     assert_eq!(
         resource(&meta, "t")["fdl:upstreams"],
         json!(["shop.main.t"])
@@ -2505,6 +2920,7 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(restored["title"]["und"], "Down");
     assert_eq!(restored["fdl:upstreams"], one["fdl:upstreams"]);
     assert_eq!(resource(&restored, "u")["fdl:dependsOn"], json!(["main.t"]));
+    assert_eq!(resource(&restored, "u")["fdl:sql"], "SELECT * FROM t");
 
     // A list must not add lines to the environment of the build.
     let list = tmp.path().join("up/site/datapackage.json");

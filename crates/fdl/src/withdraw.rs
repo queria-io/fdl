@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 /// The reason, in the entry of the version list and in the record that
 /// replaces the manifest.
 pub const WITHDRAWN: &str = "fdl:withdrawn";
-const DELETED: &str = "fdl:deleted";
+pub const DELETED: &str = "fdl:deleted";
 
 /// What withdrawing versions does.
 #[derive(Clone, Default)]

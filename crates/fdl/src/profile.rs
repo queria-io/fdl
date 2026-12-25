@@ -7,12 +7,14 @@
 use crate::add::{sql_ident, sql_string};
 use crate::ducklake::Catalog;
 use crate::package::{Project, STATE_DIR};
+use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::PathBuf;
+use std::mem::ManuallyDrop;
+use std::path::{Path, PathBuf};
 
 /// The property of a resource that refers to its profile.
 pub const PROFILE: &str = "fdl:profile";
@@ -47,13 +49,12 @@ pub fn attach(
     project: &Project,
     resources: &mut [Value],
     parent: Option<&Object>,
-    ducklake: Option<&Catalog>,
+    sources: &mut Sources,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
-    let mut source = None;
     for resource in resources.iter_mut() {
         let name = resource["name"].as_str().unwrap_or_default().to_owned();
         if resource.get("hidden").is_some() || resource.get("fdl:files").is_none() {
@@ -66,14 +67,10 @@ pub fn attach(
         resource[PROFILE] = match kept {
             Some(profile) => profile.clone(),
             None => {
-                if source.is_none() {
-                    source = Some(Source::open(project, ducklake));
-                }
-                let made = match source.as_ref().unwrap() {
-                    Ok(source) => source.profile(resource),
-                    Err(e) => Err(anyhow::anyhow!("{e:#}")),
-                };
-                match made {
+                match sources
+                    .of(resource)
+                    .and_then(|source| source.profile(resource))
+                {
                     Ok(profile) => store(project, &profile)?,
                     Err(e) => {
                         eprintln!("warning: no profile for table {name}: {e:#}");
@@ -83,8 +80,6 @@ pub fn attach(
             }
         };
     }
-    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget(source);
     Ok(())
 }
 
@@ -165,6 +160,62 @@ impl Column {
     }
 }
 
+/// DuckDB takes the paths of folders with a slash at the end.
+fn directory(path: &Path) -> String {
+    format!("{}/", path.display().to_string().trim_end_matches('/'))
+}
+
+/// Where a commit reads its data. A build on a fetched catalog can write its
+/// files straight to the store of the host.
+pub struct Sources<'a> {
+    project: &'a Project,
+    ducklake: Option<&'a Catalog>,
+    store: Option<&'a Store>,
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    here: ManuallyDrop<Option<Result<Source<'a>>>>,
+    stored: ManuallyDrop<Option<Result<Source<'a>>>>,
+}
+
+impl<'a> Sources<'a> {
+    pub fn new(
+        project: &'a Project,
+        ducklake: Option<&'a Catalog>,
+        store: Option<&'a Store>,
+    ) -> Self {
+        Self {
+            project,
+            ducklake,
+            store,
+            here: ManuallyDrop::new(None),
+            stored: ManuallyDrop::new(None),
+        }
+    }
+
+    pub fn can_read(&self, resource: &Value) -> bool {
+        is_here(self.project, resource) || self.ducklake.is_some() && self.store.is_some()
+    }
+
+    /// The files of the table have to be all here, or all in the store.
+    pub fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
+        let (project, ducklake) = (self.project, self.ducklake);
+        let source = match (ducklake, self.store) {
+            (Some(ducklake), Some(store)) if !is_here(project, resource) => self
+                .stored
+                .get_or_insert_with(|| Source::open_stored(project, ducklake, store)),
+            _ => { &mut self.here }.get_or_insert_with(|| Source::open(project, ducklake)),
+        };
+        source.as_ref().map_err(|e| anyhow::anyhow!("{e:#}"))
+    }
+}
+
+fn is_here(project: &Project, resource: &Value) -> bool {
+    let files = resource["fdl:files"].as_array().into_iter().flatten();
+    { files.flat_map(|file| [Some(file), file.get("deletes")]) }
+        .flatten()
+        .filter_map(|file| file["path"].as_str())
+        .all(|path| project.root.join(path).is_file())
+}
+
 pub struct Source<'a> {
     pub db: Connection,
     project: &'a Project,
@@ -173,22 +224,54 @@ pub struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    pub fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
+    fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
+        Self::attach(project, Connection::open_in_memory()?, catalog)
+    }
+
+    /// Read the data files from where a host stores them, also those that are
+    /// not published yet.
+    fn open_stored(project: &'a Project, catalog: &Catalog, store: &Store) -> Result<Self> {
         let db = Connection::open_in_memory()?;
+        let root = match store {
+            Store::Local(root) => root.clone(),
+            Store::S3(op) => {
+                load(&db, "httpfs")?;
+                // The error of DuckDB could repeat the credentials.
+                if db.execute_batch(&crate::store::duckdb_secret()?).is_err() {
+                    bail!("DuckDB does not take the credentials of the store");
+                }
+                PathBuf::from(format!("s3://{}{}", op.info().name(), op.info().root()))
+            }
+        };
+        let catalog = Catalog {
+            path: catalog.path.clone(),
+            data: root.join(catalog.data.strip_prefix(&project.root)?),
+        };
+        Self::attach(project, db, Some(&catalog))
+    }
+
+    fn attach(project: &'a Project, db: Connection, catalog: Option<&Catalog>) -> Result<Self> {
         if let Some(catalog) = catalog {
             load(&db, "ducklake")?;
-            let mut options = "READ_ONLY".to_owned();
-            // DuckLake resolves a relative path from the working directory.
-            if let Some(path) = &catalog.relative_data {
-                let path = sql_string(&format!("{}/", path.display()));
-                options += &format!(", DATA_PATH {path}, OVERRIDE_DATA_PATH true");
-            }
             db.execute_batch(&format!(
-                "ATTACH {} AS lake ({options})",
-                sql_string(&format!("ducklake:{}", catalog.path.display()))
+                "ATTACH {} AS lake (READ_ONLY, DATA_PATH {}, OVERRIDE_DATA_PATH true)",
+                sql_string(&format!("ducklake:{}", catalog.path.display())),
+                sql_string(&directory(&catalog.data))
             ))?;
         }
+        // They are loaded on first use, which is too late below.
+        for extension in ["json", "parquet"] {
+            load(&db, extension)?;
+        }
         let spatial = load(&db, "spatial").is_ok();
+        if let Some(catalog) = catalog {
+            // The catalog may be of others, and its views and paths must not
+            // reach other files of this machine or of the store.
+            db.execute_batch(&format!(
+                "SET allowed_directories = [{}]; SET enable_external_access = false",
+                sql_string(&directory(&catalog.data))
+            ))?;
+        }
         Ok(Self {
             db,
             project,

@@ -114,7 +114,8 @@ fn minio_push_publish_and_read() -> Result<()> {
 
     // Only the temporary bucket allows anonymous GET, so DuckDB can use HTTP.
     let bucket = format!("{endpoint}/fdl-test");
-    output(put(&bucket, "").arg("--fail-with-body")).context("creating test bucket")?;
+    output(put(&bucket, "").args(["--fail-with-body", "--retry", "5"]))
+        .context("creating test bucket")?;
     let policy = json!({"Version":"2012-10-17","Statement":[{
         "Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],
         "Resource":["arn:aws:s3:::fdl-test/datasets/test/*"]
@@ -124,7 +125,7 @@ fn minio_push_publish_and_read() -> Result<()> {
 
     let tmp = tempfile::tempdir()?;
     let root = tmp.path().join("fixture");
-    let fdl = |args: &[&str]| {
+    let fdl_in = |root: &std::path::Path, args: &[&str]| {
         output(
             Command::new(env!("CARGO_BIN_EXE_fdl"))
                 .env("FDL_AUTHOR_NAME", "Tester")
@@ -135,11 +136,12 @@ fn minio_push_publish_and_read() -> Result<()> {
                 .env("AWS_SESSION_TOKEN", "")
                 .env("NO_PROXY", "127.0.0.1")
                 .arg("-C")
-                .arg(&root)
+                .arg(root)
                 .args(args),
         )
         .with_context(|| format!("fdl {args:?}"))
     };
+    let fdl = |args: &[&str]| fdl_in(&root, args);
     fdl(&["init"])?;
     let url = format!("{bucket}/datasets/test/");
     let source = root.join("datapackage.json");
@@ -152,7 +154,8 @@ fn minio_push_publish_and_read() -> Result<()> {
         fs::write(root.join(name), vec![b'a'; 20 * 1024 * 1024])?;
     }
     // Later pushes must verify this shared multipart object.
-    let db = duckdb::Connection::open_in_memory()?;
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    let db = std::mem::ManuallyDrop::new(duckdb::Connection::open_in_memory()?);
     let large = tmp.path().join("samples.parquet");
     db.execute_batch(&format!(
         "COPY (SELECT md5(i::VARCHAR) AS sample FROM range(1200000) t(i)) TO '{}' (FORMAT PARQUET)",
@@ -233,8 +236,11 @@ fn minio_push_publish_and_read() -> Result<()> {
         "namespaces/main/tables/sales",
     ] {
         let pinned = format!("{rest}/v1/{path}");
-        // The latest entry point redirects to this tree instead of copying it.
-        assert!(output(curl(&format!("{url}rest/v1/{first}/{path}")).arg("-f")).is_err());
+        // The same response for readers of the latest version.
+        if path != "config" {
+            let latest = output(curl(&format!("{url}rest/v1/{first}/{path}")).arg("-f"))?;
+            assert_eq!(latest, output(curl(&pinned).arg("-f"))?);
+        }
         let headers = output(curl(&pinned).args(["-fI"]))?;
         ensure!(
             headers
@@ -290,20 +296,14 @@ fn minio_push_publish_and_read() -> Result<()> {
     let read_config =
         || -> Result<Value> { Ok(serde_json::from_str(&output(curl(&config).arg("-f"))?)?) };
     let previous = read_config()?;
-    assert_eq!(
-        previous["overrides"],
-        json!({"uri": format!("{url}rest/{first}")})
-    );
+    assert_eq!(previous["overrides"], json!({"prefix": first}));
     fdl(&["publish", &second])?;
     let listed: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let versions = listed["resources"].as_array().context("no versions")?;
     assert_eq!(versions.len(), 2);
     assert_eq!(versions[1]["fdl:commit"], second);
     let latest = read_config()?;
-    assert_eq!(
-        latest["overrides"],
-        json!({"uri": format!("{url}rest/{second}")})
-    );
+    assert_eq!(latest["overrides"], json!({"prefix": second}));
     assert_eq!(latest["endpoints"], previous["endpoints"]);
     let headers = output(curl(&config).arg("-fI"))?.to_ascii_lowercase();
     ensure!(
@@ -351,18 +351,12 @@ fn minio_push_publish_and_read() -> Result<()> {
     // Whichever came last has the highest number and is the latest.
     let latest = entries.last().context("no versions")?;
     assert_eq!(latest["fdl:version"], "1.0.3");
-    assert_eq!(
-        read_config()?["overrides"]["uri"],
-        format!("{url}rest/{}", latest["fdl:commit"].as_str().unwrap())
-    );
+    assert_eq!(read_config()?["overrides"]["prefix"], latest["fdl:commit"]);
     // Going back needs none of the files here.
     let id = fdl(&["restore", "1.0.0", "-m", "Wrong amount"])?;
     fdl(&["push", id.trim()])?;
     fdl(&["publish", id.trim()])?;
-    assert_eq!(
-        read_config()?["overrides"]["uri"],
-        format!("{url}rest/{}", id.trim())
-    );
+    assert_eq!(read_config()?["overrides"]["prefix"], id.trim());
     for id in [first, second, third, fourth] {
         assert!(entries.iter().any(|entry| entry["fdl:commit"] == id));
     }
@@ -385,6 +379,7 @@ fn minio_push_publish_and_read() -> Result<()> {
             data,
             format!("rest/{id}/v1/config"),
             format!("rest/{id}/v1/namespaces/main/tables"),
+            format!("rest/v1/{id}/namespaces/main/tables/sales"),
             format!("catalog/{id}/main.sales/metadata/v1.metadata.json"),
         ]
     };
@@ -420,5 +415,58 @@ fn minio_push_publish_and_read() -> Result<()> {
     let list: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     assert_eq!(list, serde_json::from_str::<Value>(&whole)?);
     assert_eq!(config()?, latest);
+
+    // A build whose data is in the store still finds which files its rows name.
+    let root = tmp.path().join("photos");
+    fdl_in(&root, &["init"])?;
+    let source = root.join("datapackage.json");
+    let mut doc: Value = serde_json::from_slice(&fs::read(&source)?)?;
+    doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
+    let store = "s3://fdl-test/datasets/test/photos/";
+    doc["fdl:publish"] = json!({"test": {"url": format!("{url}photos/"), "store": store}});
+    fs::write(&source, doc.to_string())?;
+    let describe = "table: main.photos\ncolumns: [{name: photo, asset: true}]";
+    fs::write(root.join("photos.fdl.yml"), describe)?;
+    if db.execute_batch("LOAD ducklake").is_err() {
+        db.execute_batch("INSTALL ducklake; LOAD ducklake")?;
+    }
+    db.execute_batch(&format!(
+        "CREATE SECRET (TYPE s3, KEY_ID '{USER}', SECRET '{PASSWORD}', REGION 'us-east-1',
+             ENDPOINT '{addr}', URL_STYLE 'path', USE_SSL false)"
+    ))?;
+    let photo = |text: &str| -> Result<String> {
+        let hash = db.query_row("SELECT sha256(?)", [text], |r| r.get::<_, String>(0))?;
+        fs::create_dir_all(root.join("data/assets"))?;
+        fs::write(root.join(format!("data/assets/{hash}.png")), text)?;
+        db.execute_batch(&format!(
+            "ATTACH 'ducklake:{}' AS l (DATA_PATH '{store}tables/', OVERRIDE_DATA_PATH true,
+                 DATA_INLINING_ROW_LIMIT 0);
+             CREATE TABLE IF NOT EXISTS l.main.photos (photo VARCHAR);
+             INSERT INTO l.main.photos VALUES ('{hash}');
+             DETACH l",
+            root.join("metadata.db").display()
+        ))?;
+        fdl_in(&root, &["commit", "--to", "test"])?;
+        fdl_in(&root, &["push"])?;
+        fs::remove_dir_all(root.join("data"))?;
+        Ok(hash)
+    };
+    let first = photo("a")?;
+    // The first file is known from the commit before, and the new row is read.
+    let second = photo("b")?;
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))?;
+    let manifest = root.join(format!(".fdl/commits/{}/datapackage.json", head.trim()));
+    let manifest = fs::read_to_string(manifest)?;
+    for hash in [first, second] {
+        assert!(manifest.contains(&format!("assets/{hash}")), "{manifest}");
+    }
+    // It is made from data that only the store has.
+    assert!(manifest.contains("fdl:profile"), "{manifest}");
+
+    let next = root.join("next");
+    fs::create_dir(&next)?;
+    fs::copy(root.join("datapackage.json"), next.join("datapackage.json"))?;
+    let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
+    assert!(fetched.contains(head.trim()), "{fetched}");
     Ok(())
 }

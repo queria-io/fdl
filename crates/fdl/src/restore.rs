@@ -13,6 +13,18 @@ use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
+/// Properties of a column that stay with the data: a manifest lists the files that
+/// its asset columns name.
+const DATA_FIELD: [&str; PHYSICAL_FIELD.len() + 1] = {
+    let mut all = [crate::assets::ASSET; PHYSICAL_FIELD.len() + 1];
+    let mut i = 0;
+    while i < PHYSICAL_FIELD.len() {
+        all[i] = PHYSICAL_FIELD[i];
+        i += 1;
+    }
+    all
+};
+
 /// The commit whose content was restored.
 pub const RESTORED: &str = "fdl:restored";
 
@@ -77,7 +89,7 @@ pub fn use_tables(source: &mut Map<String, Value>, published: &Map<String, Value
             let own = { own }.find(|f| f["name"] == field["name"]);
             if let Some(field) = field.as_object_mut() {
                 let own = own.unwrap_or(&none).as_object();
-                replace(field, own.unwrap_or(&Map::new()), &PHYSICAL_FIELD);
+                replace(field, own.unwrap_or(&Map::new()), &DATA_FIELD);
             }
         }
         schema.insert("fields".into(), fields);
@@ -117,7 +129,7 @@ pub fn with_descriptions(
             if let Some(field) = field.as_object_mut()
                 && let Some(from) = { same }.find(|f| f["name"] == field["name"])
             {
-                replace(field, from, &PHYSICAL_FIELD);
+                replace(field, from, &DATA_FIELD);
             }
         }
         let own = table.get("primary_key").cloned();
@@ -188,6 +200,7 @@ pub fn with_descriptions(
         manifest.insert(SCHEMAS.into(), json!(schemas));
     }
     resources.extend(merged_documents(&old, new, &resources, &schemas)?);
+    resources.extend(crate::assets::of(&old)?);
     manifest.insert("resources".into(), json!(resources));
     Ok(manifest)
 }
@@ -231,8 +244,13 @@ fn merged_documents(
         });
         documents.collect::<Vec<_>>()
     };
-    let latest = about(package::documents(new)?, &|s| present.contains(s));
-    let own = about(package::documents(old)?, &|s| {
+    let documents = |manifest| -> Result<Vec<_>> {
+        let mut documents = package::documents(manifest)?;
+        documents.retain(|d| !crate::assets::is_asset(d));
+        Ok(documents)
+    };
+    let latest = about(documents(new)?, &|s| present.contains(s));
+    let own = about(documents(old)?, &|s| {
         present.contains(s) && !described.contains(s)
     });
     // Start from the documents that are about something, and follow the links.

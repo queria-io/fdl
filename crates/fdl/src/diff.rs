@@ -6,7 +6,7 @@ use crate::keys::UNCHECKED;
 use crate::package::{self, CIRCUMSTANCES};
 use crate::profile::PROFILE;
 use crate::push::files;
-use crate::upstream::{DEPENDS_ON, UPSTREAMS};
+use crate::upstream::{DEPENDS_ON, SQL, UPSTREAMS};
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +48,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 14] = [
+pub const PHYSICAL_TABLE: [&str; 15] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -62,6 +62,7 @@ pub const PHYSICAL_TABLE: [&str; 14] = [
     PROFILE,
     UNCHECKED,
     DEPENDS_ON,
+    SQL,
     UPSTREAMS,
 ];
 /// Properties of a column that do not describe it.
@@ -118,6 +119,8 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
 
     let documents = |manifest: &Map<String, Value>| -> Result<Named> {
         let documents = package::documents(manifest)?.into_iter();
+        // Assets change with the column that names them.
+        let documents = documents.filter(|d| !crate::assets::is_asset(d));
         let name = |d: &Map<String, Value>| d["name"].as_str().unwrap_or_default().to_owned();
         Ok(documents.map(|d| (name(&d), d)).collect())
     };

@@ -1,4 +1,5 @@
 mod add;
+mod assets;
 mod authorship;
 mod checksum;
 mod descriptions;
@@ -70,10 +71,13 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
-    /// Fetch the DuckLake catalog of a published version, to build on it.
+    /// Fetch the DuckLake catalog of a version, to build on it.
     Fetch {
         #[arg(long)]
         to: Option<String>,
+        /// Take the last pushed commit if it builds on the latest version.
+        #[arg(long, conflicts_with = "version")]
+        pushed: bool,
         /// Version number or commit ID.
         #[arg(default_value = "latest")]
         version: String,
@@ -199,22 +203,28 @@ async fn run(cli: Cli) -> Result<()> {
                 (true, _) => Some(package::Part::Data),
                 (_, true) => Some(package::Part::Meta),
             };
-            let latest = if part.is_some() || to.is_some() {
-                let host = push::host(&project, to.as_deref())?;
-                publish::latest(&host).await?
-            } else {
-                None
+            let host = (part.is_some() || to.is_some())
+                .then(|| push::host(&project, to.as_deref()))
+                .transpose()?;
+            let latest = match &host {
+                Some(host) => publish::latest(host).await?,
+                None => None,
             };
+            let store = host.as_ref().map(|host| &host.store);
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, part, latest, &add::file_info, &authorship)? {
+            match package::commit(&project, part, latest, store, &add::file_info, &authorship)? {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }
         }
-        Command::Fetch { to, version } => {
+        Command::Fetch {
+            to,
+            pushed,
+            version,
+        } => {
             let project = Project::open(&cli.dir)?;
             let host = push::host(&project, to.as_deref())?;
-            match fetch::fetch(&project, &host, &version).await? {
+            match fetch::fetch(&project, &host, &version, pushed).await? {
                 Some(version) => println!("fetched the DuckLake catalog of {version}"),
                 None => println!("nothing is published: build from an empty catalog"),
             }

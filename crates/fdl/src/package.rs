@@ -1,6 +1,7 @@
 //! The source datapackage.json, commits and their manifests.
 
 use crate::fetch::KEPT;
+use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -182,11 +183,12 @@ pub type Published = (String, Map<String, Value>);
 /// latest version, which a commit of one part needs. Without it, the commit
 /// follows the last one made here.
 /// Returns the new commit ID, or None when nothing changed since the
-/// parent or that version.
+/// parent or that version. `store` is where the data files are that are not here.
 pub fn commit(
     project: &Project,
     part: Option<Part>,
     latest: Option<Published>,
+    store: Option<&Store>,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
@@ -248,21 +250,35 @@ pub fn commit(
     let base = latest.as_ref().filter(|_| part.is_some());
     let base = base.map(|(id, _)| id.clone());
     let mut parent = project.head()?;
+    let mut head = match &parent {
+        Some(id) if latest.is_none() || project.commit_dir(id).exists() => {
+            Some(project.commit_manifest(id)?)
+        }
+        _ => None,
+    };
     let previous = match latest {
         Some((id, manifest)) => {
             // UUIDv7 sorts by time. The new commit must come after both.
             parent = parent.max(Some(id));
             Some(manifest)
         }
-        None => parent
-            .as_ref()
-            .map(|id| project.commit_manifest(id))
-            .transpose()?,
+        None => head.take(),
     };
+    // What earlier commits found out about the same data holds for this one.
+    let earlier: Vec<_> = previous.iter().chain(&head).collect();
+    let known = known(&earlier);
+    // The catalog may hold other rows than the published files.
+    let ducklake = match part {
+        Some(Part::Meta) => None,
+        _ => crate::ducklake::catalog(project)?,
+    };
+    let resources = manifest["resources"].as_array_mut().unwrap();
+    let mut sources = crate::profile::Sources::new(project, ducklake.as_ref(), store);
+    crate::assets::attach(project, resources, &earlier, part, &mut sources)?;
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),
-        previous.as_ref(),
+        known.as_ref(),
     )?;
     if let Some(previous) = &previous
         && content(previous) == content(&manifest)
@@ -276,13 +292,9 @@ pub fn commit(
     }
     // Asked for only when there is something to commit, as Git does.
     let authorship = authorship()?;
-    // The catalog may hold other rows than the published files.
-    let (ducklake, kept) = match part {
-        Some(Part::Meta) => (None, previous.as_ref().and_then(|p| p.get(KEPT).cloned())),
-        _ => (
-            crate::ducklake::catalog(project)?,
-            crate::fetch::keep(project)?,
-        ),
+    let kept = match part {
+        Some(Part::Meta) => previous.as_ref().and_then(|p| p.get(KEPT).cloned()),
+        _ => crate::fetch::keep(project)?,
     };
     if let Some(previous) = &previous {
         for loss in crate::diff::losses(previous, &manifest)? {
@@ -290,8 +302,8 @@ pub fn commit(
         }
     }
     let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::keys::check(project, resources, previous.as_ref(), ducklake.as_ref())?;
-    crate::profile::attach(project, resources, previous.as_ref(), ducklake.as_ref())?;
+    crate::keys::check(resources, known.as_ref(), &mut sources)?;
+    crate::profile::attach(project, resources, known.as_ref(), &mut sources)?;
     for key in CIRCUMSTANCES {
         manifest.remove(key);
     }
@@ -364,6 +376,19 @@ pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> 
     Ok(out)
 }
 
+/// The resources of the latest version, then those of the last commit, which
+/// may be newer and not published.
+fn known(earlier: &[&Map<String, Value>]) -> Option<Map<String, Value>> {
+    let mut known = (*earlier.first()?).clone();
+    if let Some(resources) = known.get_mut("resources").and_then(Value::as_array_mut) {
+        for more in &earlier[1..] {
+            let more = more.get("resources").and_then(Value::as_array);
+            resources.extend(more.into_iter().flatten().cloned());
+        }
+    }
+    Some(known)
+}
+
 /// Write a commit with the content of `manifest` and make it the latest one.
 pub fn record(
     project: &Project,
@@ -406,11 +431,13 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     }
     let upstreams = crate::upstream::identities(manifest);
     m.insert(crate::upstream::UPSTREAMS.into(), json!(upstreams));
-    // Profiles follow from the data, and a check from where it runs.
+    // Profiles follow from the data, a check from where it runs, and compiled SQL
+    // may name the time or place of the build.
     if let Some(resources) = m.get_mut("resources").and_then(Value::as_array_mut) {
         for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
             resource.remove(crate::profile::PROFILE);
             resource.remove(crate::keys::UNCHECKED);
+            resource.remove(crate::upstream::SQL);
         }
     }
     m
@@ -459,7 +486,7 @@ pub fn tables(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> 
     Ok(resources)
 }
 
-/// The resources that are files for people to read.
+/// The resources that are files: documents and the assets of tables.
 pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     let mut resources = resources(manifest)?;
     resources.retain(is_document);
