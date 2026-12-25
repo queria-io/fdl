@@ -9,15 +9,16 @@ use crate::checksum;
 use crate::descriptions::qualified;
 use crate::documents::{ABOUT, ROLE, mediatype};
 use crate::ducklake::Catalog;
-use crate::package::{self, Project, sha256_file};
+use crate::package::{self, Part, Project, sha256_file};
 use crate::profile::{Source, data};
+use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::PathBuf;
 
-const ASSET: &str = "asset";
+pub const ASSET: &str = "asset";
 const DIR: &str = "data/assets";
 /// Missing files that an error shows.
 const EXAMPLES: usize = 3;
@@ -50,23 +51,26 @@ pub fn attach(
     project: &Project,
     resources: &mut Vec<Value>,
     previous: Option<&Map<String, Value>>,
+    part: Option<Part>,
     ducklake: Option<&Catalog>,
+    store: Option<&Store>,
 ) -> Result<()> {
     let listed = |resource: &Value| resource.as_object().is_some_and(is_asset);
     resources.retain(|r| !listed(r));
-    if resources.iter().all(|r| columns(r).is_empty()) {
-        return Ok(());
-    }
     let before = previous.and_then(|p| p.get("resources"));
     let before = before
         .and_then(Value::as_array)
         .map_or(&[][..], Vec::as_slice);
+    if part == Some(Part::Meta) {
+        keep_columns(resources, before);
+    }
     let known: BTreeMap<&str, &Value> = { before.iter() }
         .filter(|r| listed(r))
         .filter_map(|r| Some((r["path"].as_str()?, r)))
         .collect();
 
-    let mut source = None;
+    let mut here = None;
+    let mut stored = None;
     let mut used: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for resource in resources.iter() {
         let columns = columns(resource);
@@ -84,24 +88,31 @@ pub fn attach(
             let about = asset[ABOUT].as_array().into_iter().flatten();
             { about }.any(|subject| *subject == name)
         };
-        let mut paths: Vec<_> = { known.iter() }
-            .filter(|(_, asset)| same && about(asset))
-            .map(|(path, _)| path.to_string())
-            .collect();
-        if paths.is_empty() {
-            let source = source.get_or_insert_with(|| Source::open(project, ducklake));
+        let paths = if same {
+            let own = known.iter().filter(|(_, asset)| about(asset));
+            own.map(|(path, _)| path.to_string()).collect()
+        } else {
+            // A build on the published version has only its catalog.
+            let source = match (ducklake, store) {
+                (Some(ducklake), Some(store)) if !is_here(project, resource) => {
+                    stored.get_or_insert_with(|| Source::open_stored(project, ducklake, store))
+                }
+                _ => here.get_or_insert_with(|| Source::open(project, ducklake)),
+            };
             let read = match source {
                 Ok(source) => read(source, resource, &columns),
                 Err(e) => Err(anyhow::anyhow!("{e:#}")),
             };
-            paths = read.with_context(|| format!("cannot list the files of table {name}"))?;
-        }
+            read.with_context(|| {
+                format!("cannot read which files the rows of table {name} name; its data files have to be all here, or all in the store of the host that --to names")
+            })?
+        };
         for path in paths {
             used.entry(path).or_default().insert(name.clone());
         }
     }
     // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget(source);
+    std::mem::forget((here, stored));
 
     let local = local(project)?;
     let mut missing = Vec::new();
@@ -147,6 +158,35 @@ pub fn attach(
     Ok(())
 }
 
+/// Which columns name files stays as in the data that is kept.
+fn keep_columns(resources: &mut [Value], before: &[Value]) {
+    for resource in resources {
+        let previous = before.iter().find(|p| p["name"] == resource["name"]);
+        let fields = resource.pointer_mut("/schema/fields");
+        let fields = fields.and_then(Value::as_array_mut);
+        for field in fields
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_object_mut)
+        {
+            let own = previous.and_then(|p| p["schema"]["fields"].as_array());
+            let own = { own.into_iter().flatten() }.find(|f| f["name"] == field["name"]);
+            field.shift_remove(ASSET);
+            if let Some(asset) = own.and_then(|own| own.get(ASSET)) {
+                field.insert(ASSET.into(), asset.clone());
+            }
+        }
+    }
+}
+
+fn is_here(project: &Project, resource: &Value) -> bool {
+    let files = resource["fdl:files"].as_array().into_iter().flatten();
+    { files.flat_map(|file| [Some(file), file.get("deletes")]) }
+        .flatten()
+        .filter_map(|file| file["path"].as_str())
+        .all(|path| project.root.join(path).is_file())
+}
+
 fn columns(resource: &Value) -> Vec<&str> {
     let fields = resource["schema"]["fields"].as_array();
     { fields.into_iter().flatten() }
@@ -156,8 +196,11 @@ fn columns(resource: &Value) -> Vec<&str> {
 }
 
 fn read(source: &Source, resource: &Value, columns: &[&str]) -> Result<Vec<String>> {
-    let relation = source.relation(resource)?;
     let mut paths = Vec::new();
+    if resource["fdl:files"].as_array().is_none_or(Vec::is_empty) {
+        return Ok(paths);
+    }
+    let relation = source.relation(resource)?;
     for column in columns {
         let ident = sql_ident(column);
         let sql = format!("SELECT DISTINCT {ident} FROM {relation} WHERE {ident} IS NOT NULL");

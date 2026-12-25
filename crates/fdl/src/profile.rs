@@ -7,6 +7,7 @@
 use crate::add::{sql_ident, sql_string};
 use crate::ducklake::Catalog;
 use crate::package::{Project, STATE_DIR};
+use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
@@ -174,7 +175,35 @@ pub struct Source<'a> {
 
 impl<'a> Source<'a> {
     pub fn open(project: &'a Project, catalog: Option<&Catalog>) -> Result<Self> {
+        Self::attach(project, Connection::open_in_memory()?, catalog)
+    }
+
+    /// Read the data files from where a host stores them, also those that are
+    /// not published yet.
+    pub fn open_stored(project: &'a Project, catalog: &Catalog, store: &Store) -> Result<Self> {
         let db = Connection::open_in_memory()?;
+        let root = match store {
+            Store::Local(root) => root.clone(),
+            Store::S3(op) => {
+                load(&db, "httpfs")?;
+                // The error of DuckDB could repeat the credentials.
+                if db.execute_batch(&crate::store::duckdb_secret()?).is_err() {
+                    bail!("DuckDB does not take the credentials of the store");
+                }
+                PathBuf::from(format!("s3://{}{}", op.info().name(), op.info().root()))
+            }
+        };
+        // An absolute path is read as it is.
+        let data = catalog.relative_data.as_ref();
+        let data = data.map(|data| data.strip_prefix(&project.root));
+        let catalog = Catalog {
+            path: catalog.path.clone(),
+            relative_data: data.transpose()?.map(|data| root.join(data)),
+        };
+        Self::attach(project, db, Some(&catalog))
+    }
+
+    fn attach(project: &'a Project, db: Connection, catalog: Option<&Catalog>) -> Result<Self> {
         if let Some(catalog) = catalog {
             load(&db, "ducklake")?;
             let mut options = "READ_ONLY".to_owned();

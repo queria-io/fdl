@@ -1,6 +1,7 @@
 //! The source datapackage.json, commits and their manifests.
 
 use crate::fetch::KEPT;
+use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -182,11 +183,12 @@ pub type Published = (String, Map<String, Value>);
 /// latest version, which a commit of one part needs. Without it, the commit
 /// follows the last one made here.
 /// Returns the new commit ID, or None when nothing changed since the
-/// parent or that version.
+/// parent or that version. `store` is where the data files are that are not here.
 pub fn commit(
     project: &Project,
     part: Option<Part>,
     latest: Option<Published>,
+    store: Option<&Store>,
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
@@ -265,7 +267,14 @@ pub fn commit(
         _ => crate::ducklake::catalog(project)?,
     };
     let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::assets::attach(project, resources, previous.as_ref(), ducklake.as_ref())?;
+    crate::assets::attach(
+        project,
+        resources,
+        previous.as_ref(),
+        part,
+        ducklake.as_ref(),
+        store,
+    )?;
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),

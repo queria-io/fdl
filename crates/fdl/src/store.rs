@@ -1,5 +1,6 @@
 //! Relative object keys shared by push and publish. Only a local store needs
 //! a lock: object stores compare the version list's ETag on the server.
+use crate::add::sql_string;
 use anyhow::{Context, Result, bail, ensure};
 use opendal::{ErrorKind, Operator, services::S3};
 use sha2::{Digest, Sha256};
@@ -72,6 +73,25 @@ pub fn environment(name: &str) -> Result<String> {
         .ok()
         .filter(|s| !s.is_empty())
         .with_context(|| format!("set {name} for an S3 store"))
+}
+
+/// SQL that lets DuckDB read an S3 store with the same settings.
+pub fn duckdb_secret() -> Result<String> {
+    let mut options = vec!["TYPE s3".to_owned(), "URL_STYLE 'path'".to_owned()];
+    let mut set = |name: &str, value: &str| options.push(format!("{name} {}", sql_string(value)));
+    set("KEY_ID", &environment("AWS_ACCESS_KEY_ID")?);
+    set("SECRET", &environment("AWS_SECRET_ACCESS_KEY")?);
+    set("REGION", &environment("AWS_REGION")?);
+    if let Ok(token) = environment("AWS_SESSION_TOKEN") {
+        set("SESSION_TOKEN", &token);
+    }
+    if let Ok(endpoint) = environment("AWS_ENDPOINT_URL") {
+        let plain = endpoint.strip_prefix("http://");
+        let host = plain.unwrap_or(endpoint.trim_start_matches("https://"));
+        set("ENDPOINT", host.trim_end_matches('/'));
+        set("USE_SSL", if plain.is_some() { "false" } else { "true" });
+    }
+    Ok(format!("CREATE SECRET ({})", options.join(", ")))
 }
 
 fn conditional(result: opendal::Result<opendal::Metadata>, key: &str) -> Result<bool> {

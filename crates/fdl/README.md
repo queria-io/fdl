@@ -382,9 +382,9 @@ A column with `asset: true` holds the SHA-256 of a file in lowercase hexadecimal
 }
 ```
 
-A file that the previous commit lists need not be in the dataset directory, so a build that adds rows needs only its new files. Any other file that a row names and that is not there stops the commit. Files that no row names are left out.
+A file that the previous commit lists need not be in the dataset directory, so a build that adds rows needs only its new files. If the data files of a changed table are only on the host, as when you [build on the published version](#build-on-the-published-version), `fdl commit --to HOST` reads the columns from the store of the host, which then has to hold all of them. Any other file that a row names and that is not there stops the commit. Files that no row names are left out.
 
-These files belong to the data: `--data-only` commits them, `--meta-only` keeps those of the latest version, and `fdl diff` shows the change of the table instead of each file. Push, publish, expire and withdraw treat them as they treat documents.
+These files belong to the data, as does `asset` itself: `--data-only` commits them, `--meta-only` keeps those of the latest version, and `fdl diff` shows the change of the table instead of each file. Push, publish, expire and withdraw treat them as they treat documents.
 
 ## DuckLake catalogs
 

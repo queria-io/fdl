@@ -2481,6 +2481,96 @@ fn files_that_tables_name_are_distributed_with_the_data() {
 }
 
 #[test]
+fn a_build_on_the_published_version_adds_files_to_its_rows() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let hash = |text: &str| hex::encode(Sha256::digest(text));
+    let (a, b, c, gone) = (hash("a"), hash("b"), hash("c"), hash("gone"));
+    let sql = format!(
+        "CREATE TABLE l.main.photos (id INTEGER, photo VARCHAR);
+         INSERT INTO l.main.photos VALUES (1, '{a}'), (2, '{b}'), (3, '{gone}');
+         DELETE FROM l.main.photos WHERE id = 3;
+         CREATE TABLE l.main.unset (id INTEGER, photo VARCHAR);
+         INSERT INTO l.main.unset VALUES (1, NULL);
+         CREATE TABLE l.main.empty (photo VARCHAR)"
+    );
+    let root = ducklake(tmp.path(), 0, &sql);
+    let site = tmp.path().join("site");
+    let mut doc = read_json(&root.join("datapackage.json"));
+    doc["resources"] = json!([]);
+    let next = tmp.path().join("next");
+    for dir in [&root, &next] {
+        fs::create_dir_all(dir.join("data/assets")).unwrap();
+        fs::write(dir.join("datapackage.json"), doc.to_string()).unwrap();
+        for table in ["photos", "unset", "empty"] {
+            let text = format!("table: main.{table}\ncolumns: [{{name: photo, asset: true}}]");
+            fs::write(dir.join(format!("{table}.fdl.yml")), text).unwrap();
+        }
+    }
+    for text in ["a", "b"] {
+        fs::write(root.join("data/assets").join(hash(text)), text).unwrap();
+    }
+    let listed = |id: &str| -> Vec<String> {
+        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        let resources = manifest["resources"].as_array().unwrap().iter();
+        let mut names: Vec<_> = resources
+            .filter(|r| r["fdl:role"] == "asset")
+            .map(|r| r["name"].as_str().unwrap()["assets/".len()..].to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    let sorted = |hashes: &[&String]| {
+        let mut hashes: Vec<_> = hashes.iter().map(|h| h.to_string()).collect();
+        hashes.sort();
+        hashes
+    };
+    let release = |dir: &Path, args: &[&str]| {
+        let id = fdl(dir, args).trim().to_owned();
+        fdl(dir, &["push"]);
+        fdl(dir, &["publish"]);
+        id
+    };
+    assert_eq!(listed(&release(&root, &["commit"])), sorted(&[&a, &b]));
+
+    // Only the catalog and the new file are here.
+    fdl(&next, &["fetch"]);
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!(
+        "LOAD ducklake;
+         ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+         INSERT INTO l.main.photos VALUES (3, '{c}');",
+        next.join("metadata.db").display(),
+        site.join("tables").display()
+    ))
+    .unwrap();
+    db.execute_batch("DETACH l").unwrap();
+    std::mem::forget(db);
+    fs::write(next.join("data/assets").join(&c), "c").unwrap();
+    let out = run(&next, &["commit"]);
+    assert!(String::from_utf8(out.stderr).unwrap().contains("--to"));
+    let second = release(&next, &["commit", "--to", "h"]);
+    assert_eq!(listed(&second), sorted(&[&a, &b, &c]));
+
+    // Which columns name files goes with the data.
+    let text = "table: main.photos\ntitle: Photos";
+    fs::write(next.join("photos.fdl.yml"), text).unwrap();
+    let third = release(&next, &["commit", "--meta-only"]);
+    assert_eq!(listed(&third), sorted(&[&a, &b, &c]));
+    let asset = |id: &str| {
+        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        resource(&manifest, "main.photos")["schema"]["fields"][1]["asset"].clone()
+    };
+    assert_eq!(asset(&third), true);
+    let fourth = release(&next, &["commit", "--to", "h"]);
+    assert_eq!(listed(&fourth), Vec::<String>::new());
+    assert_eq!(asset(&fourth), Value::Null);
+    let back = release(&next, &["restore", "1.0.0", "--data-only", "-m", "Back"]);
+    assert_eq!(listed(&back), sorted(&[&a, &b]));
+    assert_eq!(asset(&back), true);
+}
+
+#[test]
 fn versions_of_upstreams_are_recorded() {
     let tmp = tempfile::tempdir().unwrap();
     let release = |root: &Path, args: &[&str]| {
