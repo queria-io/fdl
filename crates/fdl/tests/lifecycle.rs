@@ -2432,6 +2432,20 @@ fn files_that_tables_name_are_distributed_with_the_data() {
     assert_eq!(fs::read(site.join(format!("assets/{a}"))).unwrap(), b"a");
     assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
 
+    // An older FDL left the files out, and the data has not changed.
+    let head = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+    let manifest = root.join(format!(".fdl/commits/{}/datapackage.json", head.trim()));
+    let whole = fs::read(&manifest).unwrap();
+    let mut old = read_json(&manifest);
+    let resources = old["resources"].as_array_mut().unwrap();
+    resources.retain(|r| r["fdl:role"] != "asset");
+    fs::write(&manifest, old.to_string()).unwrap();
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    let found = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+    assert_eq!(listed(&found), sorted(&[&a, &b]));
+    fs::write(&manifest, whole).unwrap();
+    fs::write(root.join(".fdl/HEAD"), head).unwrap();
+
     // The next build has only its new file. The one that no row names is left out.
     fs::remove_file(dir.join(format!("{a}.png"))).unwrap();
     let c = photo("c");

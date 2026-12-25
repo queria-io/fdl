@@ -88,13 +88,20 @@ pub fn attach(
             let about = asset[ABOUT].as_array().into_iter().flatten();
             { about }.any(|subject| *subject == name)
         };
-        let paths = if same {
-            let own = known.iter().filter(|(_, asset)| about(asset));
-            own.map(|(path, _)| path.to_string()).collect()
+        let own: Vec<_> = { known.iter() }
+            .filter(|(_, asset)| same && about(asset))
+            .map(|(path, _)| path.to_string())
+            .collect();
+        // No files may also mean that an older FDL did not list them.
+        let is_here = is_here(project, resource);
+        let readable = is_here || ducklake.is_some() && store.is_some();
+        let unlisted = own.is_empty() && readable && part != Some(Part::Meta);
+        let paths = if same && !unlisted {
+            own
         } else {
             // A build on the published version has only its catalog.
             let source = match (ducklake, store) {
-                (Some(ducklake), Some(store)) if !is_here(project, resource) => {
+                (Some(ducklake), Some(store)) if !is_here => {
                     stored.get_or_insert_with(|| Source::open_stored(project, ducklake, store))
                 }
                 _ => here.get_or_insert_with(|| Source::open(project, ducklake)),
