@@ -345,8 +345,8 @@ mod tests {
                 ("image", json!("a.png"), json!("")),
                 (
                     "fdl:dbt",
-                    json!({"manifest":"target/manifest.json"}),
-                    json!({}),
+                    json!({"manifest":"target/manifest.json","sql":true}),
+                    json!({"manifest":"target/manifest.json","sql":"yes"}),
                 ),
             ],
         );

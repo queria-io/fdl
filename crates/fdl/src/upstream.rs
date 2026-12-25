@@ -15,6 +15,8 @@ use std::path::PathBuf;
 pub const UPSTREAMS: &str = "fdl:upstreams";
 /// On a table, the other tables of the dataset that it is built from.
 pub const DEPENDS_ON: &str = "fdl:dependsOn";
+/// On a table, the compiled SQL of its model, if the source asks for it.
+pub const SQL: &str = "fdl:sql";
 
 type Object = Map<String, Value>;
 
@@ -148,6 +150,7 @@ pub fn attach(
     let names = { tables.iter() }
         .map(|table| (key(table).to_lowercase(), key(table)))
         .collect();
+    let with_sql = { source.get("fdl:dbt") }.is_some_and(|dbt| dbt["sql"] == true);
     let read = match source.get("fdl:dbt").and_then(|c| c["manifest"].as_str()) {
         Some(path) => read_tables(&read_object(&project.root.join(path))?, &declared, &names),
         None => BTreeMap::new(),
@@ -155,12 +158,16 @@ pub fn attach(
     for table in &mut tables {
         table.shift_remove(UPSTREAMS);
         table.shift_remove(DEPENDS_ON);
+        table.shift_remove(SQL);
         if let Some(read) = read.get(&key(table).to_lowercase()) {
             if !read.upstreams.is_empty() {
                 table.insert(UPSTREAMS.into(), json!(read.upstreams));
             }
             if !read.own.is_empty() {
                 table.insert(DEPENDS_ON.into(), json!(read.own));
+            }
+            if let Some(sql) = read.sql.as_ref().filter(|_| with_sql) {
+                table.insert(SQL.into(), json!(sql));
             }
         }
     }
@@ -181,6 +188,7 @@ struct Read {
     upstreams: BTreeSet<String>,
     /// The nearest tables of this dataset.
     own: BTreeSet<String>,
+    sql: Option<String>,
 }
 
 /// What each dbt model reads. A dbt source belongs to the upstream that its
@@ -237,6 +245,10 @@ fn read_tables(
                 None => pending.extend(next(id)),
             }
         }
+        // The code of a Python model is no SQL.
+        let sql = (node["language"] != "python").then_some(&node["compiled_code"]);
+        let sql = sql.and_then(Value::as_str).map(str::trim);
+        read.sql = sql.filter(|sql| !sql.is_empty()).map(str::to_owned);
         out.insert(name(node), read);
     }
     out

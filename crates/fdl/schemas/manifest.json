@@ -179,6 +179,11 @@
             "uniqueItems": true,
             "items": { "type": "string", "minLength": 1 }
           },
+          "fdl:sql": {
+            "description": "The compiled SQL of the dbt model that built the table.",
+            "type": "string",
+            "minLength": 1
+          },
           "fdl:unchecked": {
             "description": "What fdl commit could not check against the data.",
             "const": ["primary_key"]
