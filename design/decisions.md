@@ -544,6 +544,13 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - The files and the `asset` mark belong to the data, not to the descriptions. `--meta-only` keeps those of the latest version, and `fdl diff` shows only the change of the table
 - The manifest is not split. The dataset with the most files among those checked, 2,628, adds about 1 MB to it
 
+### 65. The latest entry point uses `overrides.prefix` (2026-12-25, replaces `overrides.uri` in #42)
+
+- `rest/v1/config` names the latest commit in `overrides.prefix`. Push writes the responses of the pinned `rest/<ID>/v1/…` under `rest/v1/<ID>/…` too
+- Reason: DuckDB 1.5 ignores `overrides.uri`, so it attached to the latest entry point but found no tables. Both 1.5 and 2.0 follow `prefix`. People who only read data should not have to move to DuckDB 2.0
+- In return, a commit has about twice as many REST files (523 to 1,045 for the 423 tables of e_stat). They are small JSON files, so the storage hardly grows
+- Verified: DuckDB 1.5.0, 1.5.2, 1.5.6 and 2.0.1 returned the rows of the right version from both the latest and the pinned entry point. On 1.5, tables of the schema `main` need `DEFAULT_SCHEMA 'main'` in `ATTACH`
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
