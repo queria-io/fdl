@@ -3247,4 +3247,7 @@ fn a_mirror_follows_the_dataset() {
     let url = format!("file://{}/site", other.path().display());
     assert!(refused(&["mirror", &url, "copy"]).contains("another dataset"));
     assert!(refused(&["mirror", &url, "."]).contains("other files"));
+    // Not even a dataset without tables.
+    fdl(&tmp.path().join("new"), &["init"]);
+    assert!(refused(&["mirror", &url, "new"]).contains("other files"));
 }

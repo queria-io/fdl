@@ -125,7 +125,8 @@ pub struct Mirrored {
 pub async fn mirror(url: &str, store: Store, version: &str, per_minute: u32) -> Result<Mirrored> {
     let mut origin = Origin::new(url, per_minute)?;
     // What the dataset takes back is deleted here, so nothing else may be here.
-    let started = store.read(SOURCE).await?.is_some() || !store.list("commits/").await?.is_empty();
+    // The manifest of the first version comes before everything else.
+    let started = !store.list("commits/").await?.is_empty();
     ensure!(
         started || store.is_empty().await?,
         "the destination has other files: name an empty one"
