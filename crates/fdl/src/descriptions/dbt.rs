@@ -264,7 +264,7 @@ mod tests {
             "config":{"materialized":"table","meta":{"title":{"en":"Sales"},"other":true}},
             "description":"Orders by item",
             "columns":{"id":{"name":"id","description":"","config":{"meta":{"title":"ID","asset":false}},
-                "entity":{"name":"city"},"constraints":[{"type":"primary_key"}]},
+                "entity":{"name":"jp.city"},"constraints":[{"type":"primary_key"}]},
                 "month":{"name":"month","dimension":{"type":"time"},"granularity":"month"},
                 "kind":{"name":"kind","dimension":"categorical","description":"Item type"}}})
     }
@@ -280,7 +280,7 @@ mod tests {
             result[0].1,
             json!({"table":"main.sales","materialized":"table","source_path":"models/orders.sql",
             "title":{"en":"Sales"},"description":"Orders by item","primary_key":["id"],
-            "columns":[{"name":"id","title":"ID","asset":false,"entity":"city"},
+            "columns":[{"name":"id","title":"ID","asset":false,"entity":"jp.city"},
                 {"name":"month","dimension":"time","granularity":"month"},
                 {"name":"kind","dimension":"categorical","description":"Item type"}]})
         );

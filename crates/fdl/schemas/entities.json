@@ -1,5 +1,5 @@
 {
-  "prefecture": {
+  "jp.prefecture": {
     "title": "Prefecture of Japan",
     "url": "https://www.soumu.go.jp/denshijiti/code.html",
     "forms": [
@@ -8,7 +8,7 @@
       { "digits": 6, "starts_with": 2, "title": "Local government code of the prefecture: the prefecture code, 000 and a check digit" }
     ]
   },
-  "city": {
+  "jp.city": {
     "title": "Municipality of Japan (city, town, village or ward)",
     "url": "https://www.soumu.go.jp/denshijiti/code.html",
     "forms": [
@@ -16,12 +16,12 @@
       { "digits": 6, "starts_with": 5, "title": "Local government code: the standard area code and a check digit" }
     ]
   },
-  "town": {
+  "jp.town": {
     "title": "Town or district (machiaza) of Japan's address base registry",
     "url": "https://www.digital.go.jp/policies/base_registry_address",
     "forms": [{ "digits": 7, "title": "Machiaza ID, unique within a municipality: it identifies a town together with the 6-digit local government code" }]
   },
-  "small_area": {
+  "jp.small_area": {
     "title": "Small area of Japan's population census",
     "url": "https://www.e-stat.go.jp/gis",
     "forms": [
@@ -29,7 +29,7 @@
       { "digits": 11, "starts_with": 9, "title": "Part of a town or district: the 9-digit code and two digits" }
     ]
   },
-  "mesh": {
+  "jp.mesh": {
     "title": "Standard grid square of Japan (JIS X 0410)",
     "url": "https://www.stat.go.jp/data/mesh/",
     "forms": [
@@ -40,15 +40,28 @@
       { "digits": 10, "starts_with": 9, "title": "Quarter grid square, about 250 m" }
     ]
   },
-  "postal_code": {
+  "jp.postal_code": {
     "title": "Postal code of Japan",
     "url": "https://www.post.japanpost.jp/zipcode/",
     "forms": [{ "digits": 7, "title": "Postal code without the hyphen" }]
   },
-  "legal_entity": {
+  "jp.legal_entity": {
     "title": "Legal entity of Japan, by its corporate number",
     "url": "https://www.houjin-bangou.nta.go.jp/",
     "forms": [{ "digits": 13, "title": "Corporate number" }]
+  },
+  "country": {
+    "title": "Country or territory",
+    "url": "https://www.iso.org/iso-3166-country-codes.html",
+    "forms": [
+      { "letters": 2, "title": "Alpha-2 code, such as JP" },
+      { "letters": 3, "title": "Alpha-3 code, such as JPN" }
+    ]
+  },
+  "us.cik": {
+    "title": "SEC filer of the United States (CIK)",
+    "url": "https://www.sec.gov/search-filings/cik-lookup",
+    "forms": [{ "digits": 10, "title": "CIK padded with zeros on the left to 10 digits" }]
   },
   "au.state": {
     "title": "State or territory of Australia (ABS Australian Statistical Geography Standard)",
