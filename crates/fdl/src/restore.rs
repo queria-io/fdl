@@ -394,11 +394,22 @@ mod tests {
             let restored = with_descriptions(old.clone(), &package(columns, latest)).unwrap();
             assert_eq!(restored, package(&["x"], expected));
         }
-        // Nothing has checked the latest key against the old data.
-        let old = package(&["x", "y"], json!({"primary_key": ["x"]}));
-        let key = json!({"primary_key": ["y"]});
-        let restored = with_descriptions(old, &package(&["x", "y"], key)).unwrap();
-        let expected = json!({"primary_key": ["y"], UNCHECKED: ["primary_key"]});
-        assert_eq!(restored, package(&["x", "y"], expected));
+        // The mark stays until something checks the latest key against the old data.
+        let checked = json!({"primary_key": ["x"]});
+        let unchecked = |key: &str| json!({"primary_key": [key], UNCHECKED: ["primary_key"]});
+        for (old, latest, expected) in [
+            (
+                checked.clone(),
+                json!({"primary_key": ["y"]}),
+                unchecked("y"),
+            ),
+            (unchecked("x"), checked, unchecked("x")),
+            (unchecked("x"), json!({}), json!({})),
+        ] {
+            let columns = ["x", "y"];
+            let latest = package(&columns, latest);
+            let restored = with_descriptions(package(&columns, old), &latest).unwrap();
+            assert_eq!(restored, package(&columns, expected));
+        }
     }
 }

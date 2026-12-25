@@ -358,6 +358,7 @@ mod tests {
         after["fdl:commit"] = json!("2");
         after["fdl:message"] = json!("Update");
         after["resources"][0]["fdl:profile"] = json!({"path": "profiles/1.json"});
+        after["resources"][0]["fdl:unchecked"] = json!(["primary_key"]);
         after["resources"][0]["fdl:lastColumnId"] = json!(2);
         after["resources"][0]["schema"]["fields"][0]["fdl:id"] = json!(2);
         assert!(lines(&before, &after).is_empty());
