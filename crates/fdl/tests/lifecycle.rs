@@ -1805,8 +1805,8 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     let tmp = tempfile::tempdir().unwrap();
     let root = ducklake(tmp.path(), 0, "CREATE TABLE l.main.a AS SELECT 1 AS x");
     let site = tmp.path().join("site");
-    let commit = || {
-        let out = run(&root, &["commit"]);
+    let commit = |more: &[&str]| {
+        let out = run(&root, &[&["commit"], more].concat());
         assert!(out.status.success(), "{out:?}");
         let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
         let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
@@ -1822,7 +1822,7 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
         doc["title"] = json!(title);
         fs::write(&source, doc.to_string()).unwrap();
     };
-    let (file, warned) = commit();
+    let (file, warned) = commit(&[]);
     let path = file["path"].as_str().unwrap();
     let bytes = fs::read(root.join(path)).unwrap();
     let hash = format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes)));
@@ -1834,7 +1834,7 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     // The data is only on the host from here on.
     fs::remove_file(root.join(path)).unwrap();
     describe("A");
-    assert_eq!(commit().0["hash"], json!(hash));
+    assert_eq!(commit(&[]).0["hash"], json!(hash));
     // The published version vouches for the content, so only the size is checked.
     let mut other = bytes.clone();
     other[0] ^= 1;
@@ -1842,13 +1842,24 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     fdl(&root, &["push"]);
     fs::write(site.join(path), &other[1..]).unwrap();
     describe("B");
-    commit();
+    commit(&[]);
     assert!(!run(&root, &["push"]).status.success());
 
     fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
     fs::remove_file(root.join(".fdl/HEAD")).unwrap();
-    let (file, warned) = commit();
+    let (file, warned) = commit(&[]);
     assert!(file.get("hash").is_none() && warned);
+
+    // Before the first publication there is no version that knows the hash.
+    fs::remove_file(site.join("datapackage.json")).unwrap();
+    fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
+    fs::remove_file(root.join(".fdl/HEAD")).unwrap();
+    fs::write(site.join(path), &bytes[1..]).unwrap();
+    assert!(!run(&root, &["commit", "--to", "h"]).status.success());
+    fs::write(site.join(path), &bytes).unwrap();
+    let (file, warned) = commit(&["--to", "h"]);
+    assert_eq!(file["hash"], json!(hash));
+    assert!(!warned);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 use crate::fetch::KEPT;
 use crate::store::Store;
 use anyhow::{Context, Result, bail};
+use futures::{StreamExt, TryStreamExt};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -184,7 +185,7 @@ pub type Published = (String, Map<String, Value>);
 /// follows the last one made here.
 /// Returns the new commit ID, or None when nothing changed since the
 /// parent or that version. `store` is where the data files are that are not here.
-pub fn commit(
+pub async fn commit(
     project: &Project,
     part: Option<Part>,
     latest: Option<Published>,
@@ -279,7 +280,9 @@ pub fn commit(
         project,
         manifest["resources"].as_array_mut().unwrap(),
         known.as_ref(),
-    )?;
+        store,
+    )
+    .await?;
     if let Some(previous) = &previous
         && content(previous) == content(&manifest)
     {
@@ -287,7 +290,7 @@ pub fn commit(
     }
     if unknown > 0 {
         eprintln!(
-            "warning: {unknown} data files are not in the dataset directory: committed without a hash"
+            "warning: {unknown} data files are not in the dataset directory: committed without a hash. Name the host that has them with --to"
         );
     }
     // Asked for only when there is something to commit, as Git does.
@@ -318,13 +321,15 @@ pub fn commit(
 
 /// Data files never change, so a file of the previous commit keeps its hash.
 /// Returns how many files are neither there nor in the dataset directory.
-fn add_hashes(
+async fn add_hashes(
     project: &Project,
     resources: &mut [Value],
     previous: Option<&Map<String, Value>>,
+    store: Option<&Store>,
 ) -> Result<usize> {
     let known = previous.map(hashes).transpose()?.unwrap_or_default();
-    let mut unknown = 0;
+    // Path and size.
+    let mut stored = Vec::new();
     let mut add = |file: &mut Value| -> Result<()> {
         if file.get("hash").is_some() {
             return Ok(());
@@ -336,18 +341,51 @@ fn add_hashes(
         } else if local.is_file() {
             file["hash"] = json!(format!("sha256:{}", sha256_file(&local)?));
         } else {
-            unknown += 1;
+            stored.push((path.to_owned(), file["bytes"].as_u64()));
         }
         Ok(())
     };
+    for_each_file(resources, &mut add)?;
+    let Some(store) = store else {
+        return Ok(stored.len());
+    };
+    let read = stored.iter().map(async |(path, bytes)| {
+        // The hash of a file that is still being written would stay with the dataset.
+        if let Some(bytes) = bytes
+            && store.matches(path, None, *bytes).await? == Some(false)
+        {
+            bail!("{path} on the host has another size than the DuckLake catalog says");
+        }
+        let hash = store.hash(path).await?;
+        anyhow::Ok(hash.map(|hash| (path.clone(), hash)))
+    });
+    let read: Vec<_> = futures::stream::iter(read)
+        .buffered(4)
+        .try_collect()
+        .await?;
+    let read: HashMap<_, _> = read.into_iter().flatten().collect();
+    for_each_file(resources, &mut |file| {
+        if let Some(hash) = file["path"].as_str().and_then(|path| read.get(path)) {
+            file["hash"] = json!(hash);
+        }
+        Ok(())
+    })?;
+    Ok(stored.len() - read.len())
+}
+
+/// Data files and the files that list their deleted rows.
+fn for_each_file(
+    resources: &mut [Value],
+    act: &mut dyn FnMut(&mut Value) -> Result<()>,
+) -> Result<()> {
     let files = resources.iter_mut().filter_map(|r| r.get_mut("fdl:files"));
     for file in files.filter_map(Value::as_array_mut).flatten() {
-        add(file)?;
+        act(file)?;
         if let Some(deletes) = file.get_mut("deletes") {
-            add(deletes)?;
+            act(deletes)?;
         }
     }
-    Ok(unknown)
+    Ok(())
 }
 
 /// The hashes of the files that a commit refers to, by path.

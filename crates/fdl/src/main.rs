@@ -226,7 +226,9 @@ async fn run(cli: Cli) -> Result<()> {
             };
             let store = host.as_ref().map(|host| &host.store);
             let authorship = || authorship::read(&project, &message);
-            match package::commit(&project, part, latest, store, &add::file_info, &authorship)? {
+            match package::commit(&project, part, latest, store, &add::file_info, &authorship)
+                .await?
+            {
                 Some(id) => println!("{id}"),
                 None => println!("nothing to commit"),
             }

@@ -137,21 +137,24 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         checked
     };
     // A repeated push brings back files that went missing.
+    let checked = &checked;
     for resource in &resources {
-        for file in with_deletes(&files(resource)?) {
+        let files = files(resource)?;
+        let placed = with_deletes(&files).map(async |file| {
             let path = file["path"].as_str().unwrap_or_default();
-            place(host, file, &project.root.join(path), &checked).await?;
-        }
+            place(host, file, &project.root.join(path), checked).await
+        });
+        let placed = futures::stream::iter(placed).buffer_unordered(4);
+        placed.try_collect::<()>().await?;
         if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
             let path = profile["path"].as_str().unwrap_or_default();
-            place(host, profile, &profile::local(project, path), &checked).await?;
+            place(host, profile, &profile::local(project, path), checked).await?;
         }
     }
     let mut documents = package::documents(&manifest)?;
     // Documents with the same content share a file.
     let mut seen = HashSet::new();
     documents.retain(|d| seen.insert(d["path"].clone()));
-    let checked = &checked;
     let assets = &crate::assets::local(project)?;
     let placed = documents.iter().map(async |document| {
         let path = document["path"].as_str().unwrap_or_default();
