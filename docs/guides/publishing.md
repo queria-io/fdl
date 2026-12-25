@@ -150,6 +150,8 @@ The data files stay on the host, and the build may write new ones straight there
 ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
 ```
 
+DuckDB reads and writes those files with its own credentials. Create an S3 secret in DuckDB before `ATTACH`.
+
 The copy is as public as the data, including the SQL of views and macros.
 
 ## Describe the dataset

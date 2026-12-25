@@ -150,6 +150,8 @@ fdl publish "$id"
 ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
 ```
 
+DuckDB は、DuckDB 自身の認証情報でこれらのファイルを読み書きします。`ATTACH` の前に、DuckDB で S3 のシークレットを作成してください。
+
 コピーは、ビューとマクロの SQL を含め、データと同じ範囲に公開されます。
 
 ## データセットを説明する
