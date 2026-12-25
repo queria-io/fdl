@@ -55,13 +55,9 @@ pub async fn publish(
 
 /// Send readers of the REST catalog to the latest version of the list.
 pub async fn sync_latest(host: &Host) -> Result<()> {
-    retry_conflicts(|| async {
-        Ok(crate::rest::sync_latest(&host.store, &host.url)
-            .await?
-            .then_some(()))
-    })
-    .await
-    .context("version list updated but catalog update failed; run the command again")
+    retry_conflicts(|| async { Ok(crate::rest::sync_latest(&host.store).await?.then_some(())) })
+        .await
+        .context("version list updated but catalog update failed; run the command again")
 }
 
 /// A version in the list of a host.
