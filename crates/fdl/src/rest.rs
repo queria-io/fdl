@@ -46,9 +46,18 @@ impl Catalog {
         objects
     }
 
+    /// The responses for readers of this version, and again for readers of the
+    /// latest one: a client puts the prefix after `v1/`.
+    fn objects(self, id: &str) -> impl Iterator<Item = (String, Value)> {
+        self.responses().into_iter().flat_map(move |(path, value)| {
+            let latest =
+                (path != "config").then(|| (format!("rest/v1/{id}/{path}"), value.clone()));
+            { latest.into_iter() }.chain([(format!("rest/{id}/v1/{path}"), value)])
+        })
+    }
+
     pub async fn write(self, store: &Store, id: &str) -> Result<()> {
-        for (path, value) in self.responses() {
-            let key = key(id, &path);
+        for (key, value) in self.objects(id) {
             if !store.create(&key, serde_json::to_vec(&value)?).await? {
                 let existing = store
                     .read(&key)
@@ -71,8 +80,7 @@ pub fn keys(id: &str, resources: &[Map<String, Value>]) -> Result<Vec<String>> {
         let name = resource["name"].as_str().context("resource without name")?;
         catalog.add(&qualified(name), String::new(), Value::Null)?;
     }
-    let responses = catalog.responses().into_iter();
-    Ok(responses.map(|(path, _)| key(id, &path)).collect())
+    Ok(catalog.objects(id).map(|(key, _)| key).collect())
 }
 
 fn config() -> Value {
@@ -87,15 +95,12 @@ fn config() -> Value {
     })
 }
 
-/// The latest entry point sends clients to the pinned catalog of `id`.
-fn latest(url: &str, id: &str) -> Value {
+/// The latest entry point sends clients to the responses of `id`. DuckDB 1.5
+/// follows `prefix` but not `uri`.
+fn latest(id: &str) -> Value {
     let mut response = config();
-    response["overrides"]["uri"] = json!(format!("{url}rest/{id}"));
+    response["overrides"]["prefix"] = json!(id);
     response
-}
-
-fn key(id: &str, path: &str) -> String {
-    format!("rest/{id}/v1/{path}")
 }
 
 /// Point the config at the latest version of the list. False means that a
@@ -103,7 +108,7 @@ fn key(id: &str, path: &str) -> String {
 // Read config before the version list: a concurrent command that changes
 // config after this read invalidates our conditional write. Read the list again
 // after writing: another version may have been published in between.
-pub async fn sync_latest(store: &Store, url: &str) -> Result<bool> {
+pub async fn sync_latest(store: &Store) -> Result<bool> {
     if matches!(store, Store::Local(_)) {
         return Ok(true);
     }
@@ -112,12 +117,12 @@ pub async fn sync_latest(store: &Store, url: &str) -> Result<bool> {
     let id = latest_commit(store).await?;
     ensure!(
         store
-            .read(&format!("rest/{id}/v1/namespaces"))
+            .read(&format!("rest/v1/{id}/namespaces"))
             .await?
             .is_some(),
         "missing catalog for the latest commit {id}; run fdl push {id} and try again"
     );
-    let bytes = serde_json::to_vec(&latest(url, &id))?;
+    let bytes = serde_json::to_vec(&latest(&id))?;
     let written = match current {
         Some(old) if old.bytes == bytes => return Ok(true),
         Some(old) => store.replace(KEY, bytes, old.etag.as_deref()).await?,

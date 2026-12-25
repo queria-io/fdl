@@ -233,8 +233,11 @@ fn minio_push_publish_and_read() -> Result<()> {
         "namespaces/main/tables/sales",
     ] {
         let pinned = format!("{rest}/v1/{path}");
-        // The latest entry point redirects to this tree instead of copying it.
-        assert!(output(curl(&format!("{url}rest/v1/{first}/{path}")).arg("-f")).is_err());
+        // The same response for readers of the latest version.
+        if path != "config" {
+            let latest = output(curl(&format!("{url}rest/v1/{first}/{path}")).arg("-f"))?;
+            assert_eq!(latest, output(curl(&pinned).arg("-f"))?);
+        }
         let headers = output(curl(&pinned).args(["-fI"]))?;
         ensure!(
             headers
@@ -290,20 +293,14 @@ fn minio_push_publish_and_read() -> Result<()> {
     let read_config =
         || -> Result<Value> { Ok(serde_json::from_str(&output(curl(&config).arg("-f"))?)?) };
     let previous = read_config()?;
-    assert_eq!(
-        previous["overrides"],
-        json!({"uri": format!("{url}rest/{first}")})
-    );
+    assert_eq!(previous["overrides"], json!({"prefix": first}));
     fdl(&["publish", &second])?;
     let listed: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let versions = listed["resources"].as_array().context("no versions")?;
     assert_eq!(versions.len(), 2);
     assert_eq!(versions[1]["fdl:commit"], second);
     let latest = read_config()?;
-    assert_eq!(
-        latest["overrides"],
-        json!({"uri": format!("{url}rest/{second}")})
-    );
+    assert_eq!(latest["overrides"], json!({"prefix": second}));
     assert_eq!(latest["endpoints"], previous["endpoints"]);
     let headers = output(curl(&config).arg("-fI"))?.to_ascii_lowercase();
     ensure!(
@@ -351,18 +348,12 @@ fn minio_push_publish_and_read() -> Result<()> {
     // Whichever came last has the highest number and is the latest.
     let latest = entries.last().context("no versions")?;
     assert_eq!(latest["fdl:version"], "1.0.3");
-    assert_eq!(
-        read_config()?["overrides"]["uri"],
-        format!("{url}rest/{}", latest["fdl:commit"].as_str().unwrap())
-    );
+    assert_eq!(read_config()?["overrides"]["prefix"], latest["fdl:commit"]);
     // Going back needs none of the files here.
     let id = fdl(&["restore", "1.0.0", "-m", "Wrong amount"])?;
     fdl(&["push", id.trim()])?;
     fdl(&["publish", id.trim()])?;
-    assert_eq!(
-        read_config()?["overrides"]["uri"],
-        format!("{url}rest/{}", id.trim())
-    );
+    assert_eq!(read_config()?["overrides"]["prefix"], id.trim());
     for id in [first, second, third, fourth] {
         assert!(entries.iter().any(|entry| entry["fdl:commit"] == id));
     }
@@ -385,6 +376,7 @@ fn minio_push_publish_and_read() -> Result<()> {
             data,
             format!("rest/{id}/v1/config"),
             format!("rest/{id}/v1/namespaces/main/tables"),
+            format!("rest/v1/{id}/namespaces/main/tables/sales"),
             format!("catalog/{id}/main.sales/metadata/v1.metadata.json"),
         ]
     };
