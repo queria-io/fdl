@@ -217,7 +217,7 @@ fn read(source: &Source, resource: &Value, columns: &[&str]) -> Result<Vec<Strin
             let path = format!("assets/{value}");
             ensure!(
                 checksum::named(&path).is_some(),
-                "column {column} has {value:?}, not a SHA-256 in lowercase hexadecimal"
+                "column {column} has a value that is not a SHA-256 in lowercase hexadecimal"
             );
             paths.push(path);
         }

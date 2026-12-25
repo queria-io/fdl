@@ -13,7 +13,7 @@ use duckdb::Connection;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The property of a resource that refers to its profile.
 pub const PROFILE: &str = "fdl:profile";
@@ -166,6 +166,11 @@ impl Column {
     }
 }
 
+/// DuckDB takes the paths of folders with a slash at the end.
+fn directory(path: &Path) -> String {
+    format!("{}/", path.display().to_string().trim_end_matches('/'))
+}
+
 pub struct Source<'a> {
     pub db: Connection,
     project: &'a Project,
@@ -193,12 +198,10 @@ impl<'a> Source<'a> {
                 PathBuf::from(format!("s3://{}{}", op.info().name(), op.info().root()))
             }
         };
-        // An absolute path is read as it is.
-        let data = catalog.relative_data.as_ref();
-        let data = data.map(|data| data.strip_prefix(&project.root));
         let catalog = Catalog {
             path: catalog.path.clone(),
-            relative_data: data.transpose()?.map(|data| root.join(data)),
+            data: root.join(catalog.data.strip_prefix(&project.root)?),
+            relative: catalog.relative,
         };
         Self::attach(project, db, Some(&catalog))
     }
@@ -208,8 +211,8 @@ impl<'a> Source<'a> {
             load(&db, "ducklake")?;
             let mut options = "READ_ONLY".to_owned();
             // DuckLake resolves a relative path from the working directory.
-            if let Some(path) = &catalog.relative_data {
-                let path = sql_string(&format!("{}/", path.display()));
+            if catalog.relative {
+                let path = sql_string(&directory(&catalog.data));
                 options += &format!(", DATA_PATH {path}, OVERRIDE_DATA_PATH true");
             }
             db.execute_batch(&format!(
@@ -217,7 +220,19 @@ impl<'a> Source<'a> {
                 sql_string(&format!("ducklake:{}", catalog.path.display()))
             ))?;
         }
+        // They are loaded on first use, which is too late below.
+        for extension in ["json", "parquet"] {
+            load(&db, extension)?;
+        }
         let spatial = load(&db, "spatial").is_ok();
+        if let Some(catalog) = catalog {
+            // The catalog may be of others, and its views and paths must not
+            // reach other files of this machine or of the store.
+            db.execute_batch(&format!(
+                "SET allowed_directories = [{}]; SET enable_external_access = false",
+                sql_string(&directory(&catalog.data))
+            ))?;
+        }
         Ok(Self {
             db,
             project,

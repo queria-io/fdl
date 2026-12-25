@@ -114,7 +114,8 @@ fn minio_push_publish_and_read() -> Result<()> {
 
     // Only the temporary bucket allows anonymous GET, so DuckDB can use HTTP.
     let bucket = format!("{endpoint}/fdl-test");
-    output(put(&bucket, "").arg("--fail-with-body")).context("creating test bucket")?;
+    output(put(&bucket, "").args(["--fail-with-body", "--retry", "5"]))
+        .context("creating test bucket")?;
     let policy = json!({"Version":"2012-10-17","Statement":[{
         "Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],
         "Resource":["arn:aws:s3:::fdl-test/datasets/test/*"]

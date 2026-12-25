@@ -963,7 +963,8 @@ fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
-    let db = duckdb::Connection::open_in_memory().unwrap();
+    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+    let db = std::mem::ManuallyDrop::new(duckdb::Connection::open_in_memory().unwrap());
     for extension in ["ducklake", "spatial"] {
         if db.execute_batch(&format!("LOAD {extension}")).is_err() {
             db.execute_batch(&format!("INSTALL {extension}; LOAD {extension}"))
@@ -1023,8 +1024,6 @@ fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
         root.join("tables").display()
     ))
     .unwrap();
-    // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
-    std::mem::forget(db);
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
     let m = read_json(&site.join(format!("commits/{id}.json")));
@@ -2492,6 +2491,46 @@ fn files_that_tables_name_are_distributed_with_the_data() {
     table(&["photo.png"]);
     let error = refused();
     assert!(error.contains("not a SHA-256"), "{error}");
+}
+
+#[test]
+fn a_catalog_reaches_no_files_but_its_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let secret = tmp.path().join("secret.txt");
+    fs::write(&secret, "secret-value").unwrap();
+    let sql = format!(
+        "CREATE TABLE l.main.p AS SELECT 'a' AS x;
+         CREATE VIEW l.main.v AS SELECT content AS x FROM read_text('{}')",
+        secret.display()
+    );
+    let root = ducklake(tmp.path(), 0, &sql);
+    let catalog = |sql: &str| {
+        let db = duckdb::Connection::open(root.join("metadata.db")).unwrap();
+        db.execute_batch(sql).unwrap();
+    };
+    // DuckDB would read this view in place of the table.
+    catalog("UPDATE ducklake_view SET view_name = 'P'");
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains("a table and a view"), "{error}");
+    assert!(!error.contains("secret-value"), "{error}");
+
+    // A data path that is not the one of the dataset.
+    catalog("DELETE FROM ducklake_view");
+    let other = tmp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::rename(root.join("tables/main"), other.join("main")).unwrap();
+    catalog(&format!(
+        "UPDATE ducklake_metadata SET value = '{}/' WHERE key = 'data_path'",
+        other.display()
+    ));
+    let text = "table: main.p\ncolumns: [{name: x, asset: true}]";
+    fs::write(root.join("p.fdl.yml"), text).unwrap();
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8(out.stderr).unwrap();
+    assert!(error.contains("disabled by configuration"), "{error}");
 }
 
 #[test]

@@ -41,8 +41,10 @@ pub fn config(value: &Value) -> Result<Config> {
 
 pub struct Catalog {
     pub path: PathBuf,
-    /// Where the data is, if the catalog gives a relative data path.
-    pub relative_data: Option<PathBuf>,
+    /// Where the data files are.
+    pub data: PathBuf,
+    /// The catalog gives a relative data path, so `data` replaces it.
+    pub relative: bool,
 }
 
 /// The DuckLake catalog that the source names, if any.
@@ -66,7 +68,8 @@ pub fn catalog(project: &Project) -> Result<Option<Catalog>> {
     let relative = !data.contains("://") && Path::new(&data).is_relative();
     Ok(Some(Catalog {
         path,
-        relative_data: relative.then(|| project.root.join(config.path)),
+        data: project.root.join(config.path),
+        relative,
     }))
 }
 
@@ -128,6 +131,24 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             ))
         })?
         .collect::<Result<_, _>>()?;
+
+    // DuckDB would read the view in place of the table.
+    let shadowed: Option<String> = db.query_row(
+        &format!(
+            "SELECT min(schema_name || '.' || view_name)
+             FROM m.ducklake_view v JOIN m.ducklake_table t USING (schema_id)
+                 JOIN m.ducklake_schema s USING (schema_id)
+             WHERE lower(view_name) = lower(table_name) AND {} AND {} AND {}",
+            live("v"),
+            live("t"),
+            live("s")
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    if let Some(name) = shadowed {
+        bail!("the catalog has a table and a view with the name {name}");
+    }
 
     let mut resources = Vec::new();
     for (table_id, schema_name, table_name, schema_path, schema_rel, table_path, table_rel) in
