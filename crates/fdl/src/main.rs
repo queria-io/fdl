@@ -8,6 +8,7 @@ mod ducklake;
 mod expire;
 mod fetch;
 mod geometry;
+mod keys;
 mod package;
 mod profile;
 mod publish;

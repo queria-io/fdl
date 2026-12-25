@@ -4,6 +4,7 @@ use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
 use crate::documents::{ABOUT, LINKS, ROLE};
 use crate::fetch::KEPT;
+use crate::keys::UNCHECKED;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, version_list};
@@ -133,8 +134,18 @@ pub fn with_descriptions(
         let key = table.get("primary_key").and_then(Value::as_array);
         if key.is_some_and(|key| !key.iter().all(|c| columns.contains(&c))) {
             table.shift_remove("primary_key");
-            table.extend(own.map(|key| ("primary_key".to_owned(), key)));
+            table.extend(own.clone().map(|key| ("primary_key".to_owned(), key)));
             table.insert("schema".into(), own_schema);
+        }
+        // Nothing has checked the latest key against the restored data.
+        match table.get("primary_key") {
+            Some(key) if own.as_ref() != Some(key) => {
+                table.insert(UNCHECKED.into(), json!(["primary_key"]));
+            }
+            Some(_) => {}
+            None => {
+                table.shift_remove(UNCHECKED);
+            }
         }
     }
     let mut manifest = new.clone();
@@ -382,6 +393,23 @@ mod tests {
         ] {
             let restored = with_descriptions(old.clone(), &package(columns, latest)).unwrap();
             assert_eq!(restored, package(&["x"], expected));
+        }
+        // The mark stays until something checks the latest key against the old data.
+        let checked = json!({"primary_key": ["x"]});
+        let unchecked = |key: &str| json!({"primary_key": [key], UNCHECKED: ["primary_key"]});
+        for (old, latest, expected) in [
+            (
+                checked.clone(),
+                json!({"primary_key": ["y"]}),
+                unchecked("y"),
+            ),
+            (unchecked("x"), checked, unchecked("x")),
+            (unchecked("x"), json!({}), json!({})),
+        ] {
+            let columns = ["x", "y"];
+            let latest = package(&columns, latest);
+            let restored = with_descriptions(package(&columns, old), &latest).unwrap();
+            assert_eq!(restored, package(&columns, expected));
         }
     }
 }
