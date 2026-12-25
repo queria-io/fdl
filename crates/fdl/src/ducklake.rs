@@ -139,6 +139,11 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
                 "table {name} has rows or deletions inlined in the catalog: flush them with ducklake_flush_inlined_data and write with DATA_INLINING_ROW_LIMIT 0"
             );
         }
+        if let Some(column) = filled(&db, table_id, &live)? {
+            bail!(
+                "column {column:?} of table {name} was added with a default value, and older files do not hold it: write the table again"
+            );
+        }
         // Each level of DuckLake paths is either absolute or relative to the level above.
         let schema_dir = if schema_rel {
             format!("{data_path}{schema_path}")
@@ -333,6 +338,25 @@ const BOUNDED: [&str; 11] = [
     "boolean", "int8", "int16", "int32", "uint8", "uint16", "int64", "uint32", "float32",
     "float64", "varchar",
 ];
+
+/// A column whose default value DuckLake gives to the rows of files that are
+/// older than the column. Other readers find null there.
+fn filled(db: &Connection, table: i64, live: &dyn Fn(&str) -> String) -> Result<Option<String>> {
+    let mut query = db.prepare(&format!(
+        "SELECT c.column_name FROM m.ducklake_column c
+         WHERE c.table_id = ?1 AND {} AND c.initial_default <> 'NULL' AND EXISTS (
+             FROM m.ducklake_data_file d
+             WHERE d.table_id = ?1 AND {}
+               AND d.begin_snapshot < (SELECT min(begin_snapshot) FROM m.ducklake_column
+                                       WHERE table_id = ?1 AND column_id = c.column_id)
+               AND NOT EXISTS (FROM m.ducklake_file_column_stats s
+                               WHERE s.data_file_id = d.data_file_id AND s.column_id = c.column_id))
+         ORDER BY c.column_order LIMIT 1",
+        live("c"),
+        live("d")
+    ))?;
+    Ok(query.query_map([table], |r| r.get(0))?.next().transpose()?)
+}
 
 /// Whether the catalog itself holds rows of a table, or deletions from its
 /// files. Neither is in the files, so readers would miss them. DuckLake also

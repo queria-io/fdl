@@ -1164,6 +1164,18 @@ fn ducklake_content_missing_from_the_files_is_refused() {
             "CREATE TABLE l.x AS SELECT 1::HUGEINT AS i",
             Some("BIGINT or DECIMAL"),
         ),
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'",
+            Some("column \"c\" of table main.x was added with a default value"),
+        ),
+        // Every file holds these columns, or null is right.
+        (
+            0,
+            "CREATE TABLE l.x (i INTEGER, c VARCHAR DEFAULT 'new'); INSERT INTO l.x (i) VALUES (1);
+             ALTER TABLE l.x RENAME c TO d; ALTER TABLE l.x ADD COLUMN e VARCHAR",
+            None,
+        ),
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let root = ducklake(tmp.path(), limit, sql);
