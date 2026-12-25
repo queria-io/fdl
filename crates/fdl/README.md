@@ -318,7 +318,13 @@ fdl commit -m "Update the tables"
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Both `fdl check` and `fdl commit` enforce this rule. Columns keep their source names, including uppercase and Japanese characters. Quote identifiers in SQL when needed.
 
+With `fdl:dbt`, each table also gets `fdl:dependsOn`: the other tables of the dataset that its model reads, such as `["main.sales"]`. A model that is not published does not appear, and the tables that it reads take its place. A change of this list makes a minor version.
+
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
+
+`fdl commit` also checks the declared primary keys against the data, and stops if a key repeats or has an empty column. It names the table, the number of rows and some of the keys. It reads only tables whose data, columns or key changed since the previous commit. A table that it cannot read, such as one whose files are only on the host, is not checked: the commit says so and marks the table with `"fdl:unchecked": ["primary_key"]`, and the next commit with a change checks it if it can read the table. `fdl restore --data-only` does not read the data, and marks a table whose key differs from that of the restored version. Test the other rules of your data in the build, for example with dbt.
+
+`fdl commit` warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row. The commit is still made, because the change can be right: look at the warnings before you publish. The second warning uses the null counts of a DuckLake catalog, and is not given when a file does not have them or when the values may be in its deleted rows.
 
 The commit manifest holds the descriptions with their translations: those of the dataset at its root, of schemas in `fdl:schemas`, of tables in `resources` and of columns in `schema.fields`. SQL can read them:
 
@@ -398,7 +404,7 @@ A dataset built with DuckLake can be committed as it is. Point `fdl:ducklake` at
 
 `fdl commit` also copies DuckLake's per-file minimum and maximum of each column into `fdl:files` as `lower` and `upper`, keyed by field ID. `fdl push` writes them to the Iceberg manifest as `lower_bounds` and `upper_bounds`, so readers such as DuckDB skip data files whose range cannot match a filter. Bounds are kept for boolean, integer, floating-point and VARCHAR columns; JSON columns get none. A floating-point column with NaN in a file, and a value that does not convert exactly to the column type, get no bound, and the file is read. A zero bound of a floating-point column covers both -0.0 and 0.0. `fdl commit` also copies the null count of each top-level column into `nulls`, and `fdl push` writes it as `null_value_counts` with the file's rows as `value_counts`, so readers skip files for `IS NULL` and `IS NOT NULL`. FDL does not sort or rewrite data files: to make the bounds narrow, sort the rows when the dataset is built.
 
-JSON columns are distributed as strings. `STRUCT`, `MAP` and list columns become Iceberg structs, maps and lists, at any depth. Integers wider than 64 bits and `UBIGINT` have no Iceberg type: cast them to `BIGINT` or `DECIMAL`. Tables with rows or deletions inlined in the catalog are refused, so write with `DATA_INLINING_ROW_LIMIT 0`. Partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
+JSON columns are distributed as strings. `STRUCT`, `MAP` and list columns become Iceberg structs, maps and lists, at any depth. Integers wider than 64 bits and `UBIGINT` have no Iceberg type: cast them to `BIGINT` or `DECIMAL`. Tables with rows or deletions inlined in the catalog are refused, so write with `DATA_INLINING_ROW_LIMIT 0`. A table is also refused if a column was added to it with a default value, because readers other than DuckLake find null in files without the column: create the table again with the column, for example with `CREATE OR REPLACE TABLE`. Partition specs are not read yet; partitioned tables are written as unpartitioned Iceberg tables.
 
 ### Build on the published version
 

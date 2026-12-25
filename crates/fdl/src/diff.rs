@@ -2,13 +2,14 @@
 //! is what `fdl diff` prints.
 
 use crate::descriptions::qualified;
+use crate::keys::UNCHECKED;
 use crate::package::{self, CIRCUMSTANCES};
 use crate::profile::PROFILE;
 use crate::push::files;
-use crate::upstream::UPSTREAMS;
+use crate::upstream::{DEPENDS_ON, UPSTREAMS};
 use anyhow::Result;
 use serde_json::{Map, Value};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// How a change affects readers.
@@ -47,7 +48,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 12] = [
+pub const PHYSICAL_TABLE: [&str; 14] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -59,6 +60,8 @@ pub const PHYSICAL_TABLE: [&str; 12] = [
     "source_path",
     "fdl:files",
     PROFILE,
+    UNCHECKED,
+    DEPENDS_ON,
     UPSTREAMS,
 ];
 /// Properties of a column that do not describe it.
@@ -132,12 +135,6 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.add(Level::Minor, &format!("document {name}"), what);
     }
 
-    let tables = |manifest: &Map<String, Value>| -> Result<Vec<(String, Map<String, Value>)>> {
-        let resources = package::tables(manifest)?.into_iter();
-        Ok(resources
-            .map(|r| (qualified(r["name"].as_str().unwrap_or_default()), r))
-            .collect())
-    };
     let (old, new) = (tables(before)?, tables(after)?);
     for (name, a) in &old {
         let Some(b) = find(&new, name) else {
@@ -148,6 +145,9 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.descriptions(name, a, b, &PHYSICAL_TABLE);
         if a.get(UPSTREAMS) != b.get(UPSTREAMS) {
             changes.add(Level::Minor, name, "upstream tables changed");
+        }
+        if a.get(DEPENDS_ON) != b.get(DEPENDS_ON) {
+            changes.add(Level::Minor, name, "tables it is built from changed");
         }
         let (a, b) = (Data::read(a)?, Data::read(b)?);
         if a.paths != b.paths {
@@ -254,6 +254,64 @@ fn find<'a>(list: &'a Named, name: &str) -> Option<&'a Map<String, Value>> {
     list.iter().find(|(n, _)| n == name).map(|(_, v)| v)
 }
 
+fn tables(manifest: &Map<String, Value>) -> Result<Named> {
+    let resources = package::tables(manifest)?.into_iter();
+    Ok(resources
+        .map(|r| (qualified(r["name"].as_str().unwrap_or_default()), r))
+        .collect())
+}
+
+/// Changes that a broken build often makes: a table lost most of its rows, or a
+/// column all of its values. They can be right, so a commit only warns of them.
+pub fn losses(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<Vec<String>> {
+    let (old, new) = (tables(before)?, tables(after)?);
+    let mut found = Vec::new();
+    for (name, a) in &old {
+        let Some(b) = find(&new, name) else {
+            continue;
+        };
+        let (rows, left) = (Data::read(a)?.rows, Data::read(b)?.rows);
+        if left < rows.div_ceil(2) {
+            found.push(format!("table {name} went from {rows} to {left} rows"));
+        }
+        let (had, has) = (values(a)?, values(b)?);
+        for (column, _) in had.iter().filter(|(_, some)| **some) {
+            if left > 0 && has.get(column) == Some(&false) {
+                found.push(format!(
+                    "column {column} of table {name} no longer has any value"
+                ));
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Whether each column has a value in some row, as far as the null counts tell.
+fn values(resource: &Map<String, Value>) -> Result<BTreeMap<String, bool>> {
+    let files = files(resource)?;
+    let mut out = BTreeMap::new();
+    for (name, field) in named(Some(&resource["schema"]["fields"])) {
+        let Some(id) = field.get("fdl:id").map(Value::to_string) else {
+            continue;
+        };
+        // None if the file does not count the nulls of the column, or if all of
+        // its values may be in deleted rows.
+        let some = |file: &Map<String, Value>| {
+            let nulls = file.get("nulls")?.get(&id)?.as_u64()?;
+            let values = file.get("rows")?.as_u64()?.saturating_sub(nulls);
+            let deletes = file.get("deletes").and_then(|d| d["rows"].as_u64());
+            (values == 0 || values > deletes.unwrap_or(0)).then_some(values > 0)
+        };
+        let each: Vec<_> = files.iter().map(some).collect();
+        if each.contains(&Some(true)) {
+            out.insert(name, true);
+        } else if !each.is_empty() && !each.contains(&None) {
+            out.insert(name, false);
+        }
+    }
+    Ok(out)
+}
+
 struct Data {
     paths: BTreeSet<String>,
     rows: u64,
@@ -326,6 +384,32 @@ mod tests {
     }
 
     #[test]
+    fn lost_values() {
+        let found = |before: Value, after: Value| {
+            let [a, b] = [before, after].map(|files| {
+                let mut one = package(json!([{"name": "x", "fdl:id": 1}, {"name": "no id"}]));
+                one["resources"][0]["fdl:files"] = files;
+                one.as_object().unwrap().clone()
+            });
+            losses(&a, &b).unwrap()
+        };
+        let full = json!([{"path": "1", "rows": 10, "nulls": {"1": 5}}]);
+        let empty = json!([{"path": "1", "rows": 10, "nulls": {"1": 10}}]);
+        let lost = ["column x of table main.a no longer has any value"];
+        assert_eq!(found(full.clone(), empty.clone()), lost);
+        assert!(found(empty.clone(), empty.clone()).is_empty());
+        // One file does not say how many nulls it has.
+        let unknown =
+            json!([{"path": "1", "rows": 10, "nulls": {"1": 10}}, {"path": "2", "rows": 1}]);
+        assert!(found(full.clone(), unknown).is_empty());
+        // The deleted rows may be the ones with values.
+        let mut deleted = full.clone();
+        deleted[0]["deletes"] = json!({"path": "d", "rows": 5});
+        assert!(found(full, deleted.clone()).is_empty());
+        assert!(found(deleted, empty).is_empty());
+    }
+
+    #[test]
     fn nested_types() {
         let of = |fields: Value| {
             let element = json!({"fdl:type": "struct", "fdl:fields": fields});
@@ -358,9 +442,19 @@ mod tests {
         after["fdl:commit"] = json!("2");
         after["fdl:message"] = json!("Update");
         after["resources"][0]["fdl:profile"] = json!({"path": "profiles/1.json"});
+        after["resources"][0]["fdl:unchecked"] = json!(["primary_key"]);
         after["resources"][0]["fdl:lastColumnId"] = json!(2);
         after["resources"][0]["schema"]["fields"][0]["fdl:id"] = json!(2);
         assert!(lines(&before, &after).is_empty());
+        after["resources"][0]["fdl:dependsOn"] = json!(["main.b"]);
+        assert_eq!(
+            lines(&before, &after),
+            ["minor  main.a: tables it is built from changed"]
+        );
+        after["resources"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("fdl:dependsOn");
 
         after["title"] = json!({"en": "Store"});
         after["fdl:schemas"] = json!([{"name": "main", "hidden": true}]);

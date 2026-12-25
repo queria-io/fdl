@@ -1163,6 +1163,44 @@ fn ducklake_content_missing_from_the_files_is_refused() {
             "CREATE TABLE l.x AS SELECT 1::HUGEINT AS i",
             Some("BIGINT or DECIMAL"),
         ),
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'",
+            Some("column \"c\" of table main.x was added with a default value"),
+        ),
+        // The text NULL is a value.
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'NULL'",
+            Some("was added with a default value"),
+        ),
+        (
+            0,
+            "CREATE TABLE l.x (i INTEGER); BEGIN; INSERT INTO l.x VALUES (1);
+             ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'; COMMIT",
+            Some("was added with a default value"),
+        ),
+        // The rewritten file is newer than the column and does not hold it.
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT range AS i FROM range(100);
+             ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new'; DELETE FROM l.x WHERE i < 99;
+             CALL ducklake_rewrite_data_files('l')",
+            Some("was added with a default value"),
+        ),
+        (
+            0,
+            "CREATE TABLE l.x AS SELECT 1 AS i; ALTER TABLE l.x ADD COLUMN c VARCHAR DEFAULT 'new';
+             CREATE OR REPLACE TABLE l.x AS FROM l.x",
+            None,
+        ),
+        // Every file holds these columns, or null is right.
+        (
+            0,
+            "CREATE TABLE l.x (i INTEGER, c VARCHAR DEFAULT 'new'); INSERT INTO l.x (i) VALUES (1);
+             ALTER TABLE l.x RENAME c TO d; ALTER TABLE l.x ADD COLUMN e VARCHAR",
+            None,
+        ),
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let root = ducklake(tmp.path(), limit, sql);
@@ -2658,7 +2696,12 @@ fn versions_of_upstreams_are_recorded() {
     let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
     let model = json!({"resource_type": "model", "name": "t", "schema": "main",
         "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
-    let dbt = json!({"nodes": {"model.t": model}, "sources": {"source.up.t": source}});
+    let mut reader = model.clone();
+    reader["name"] = json!("u");
+    reader["depends_on"]["nodes"] = json!(["model.t"]);
+    let nodes = json!({"model.t": model, "model.u": reader});
+    let dbt = json!({"nodes": nodes, "sources": {"source.up.t": source}});
+    add(&down, "u.csv", "a\n1\n");
     fs::write(down.join("dbt.json"), dbt.to_string()).unwrap();
     set(&down, &|doc| {
         doc["fdl:upstreams"] = json!({ "shop": url });
@@ -2682,6 +2725,8 @@ fn versions_of_upstreams_are_recorded() {
     assert_eq!(entry["fdl:version"], "1.0.0");
     assert_eq!(entry["fdl:commit"], first["fdl:commit"]);
     assert_eq!(resource(&one, "t")["fdl:upstreams"], json!(["shop.main.t"]));
+    assert!(resource(&one, "t").get("fdl:dependsOn").is_none());
+    assert_eq!(resource(&one, "u")["fdl:dependsOn"], json!(["main.t"]));
 
     // A new version of the upstream alone is nothing to commit.
     add(&up, "t.csv", "a\n1\n2\n");
@@ -2694,6 +2739,7 @@ fn versions_of_upstreams_are_recorded() {
     let (version, meta) = release(&down, &["commit", "--meta-only"]);
     assert_eq!(version, "1.2.0");
     assert_eq!(meta["fdl:upstreams"], one["fdl:upstreams"]);
+    assert_eq!(resource(&meta, "u")["fdl:dependsOn"], json!(["main.t"]));
     assert_eq!(
         resource(&meta, "t")["fdl:upstreams"],
         json!(["shop.main.t"])
@@ -2712,6 +2758,7 @@ fn versions_of_upstreams_are_recorded() {
     let (_, restored) = release(&down, &restored);
     assert_eq!(restored["title"]["und"], "Down");
     assert_eq!(restored["fdl:upstreams"], one["fdl:upstreams"]);
+    assert_eq!(resource(&restored, "u")["fdl:dependsOn"], json!(["main.t"]));
 
     // A list must not add lines to the environment of the build.
     let list = tmp.path().join("up/site/datapackage.json");
@@ -2776,4 +2823,152 @@ fn upstreams_are_read_over_http() {
         error.contains("/gone/datapackage.json not found"),
         "{error}"
     );
+}
+
+#[test]
+fn primary_keys_have_to_identify_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let csv = tmp.path().join("p.csv");
+    let add = |rows: &str| {
+        fs::write(&csv, format!("City,year,n\n{rows}")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+    };
+    let refused = || {
+        let out = run(&root, &["commit"]);
+        assert!(!out.status.success(), "{out:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    fs::create_dir(root.join("docs")).unwrap();
+    let describe = |key: &str| {
+        let text = format!(
+            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.p\nprimary_key: [{key}]\n"
+        );
+        fs::write(root.join("docs/p.fdl.yml"), text).unwrap();
+    };
+
+    describe("City, year");
+    add("a,2020,1\na,2021,2\nb,2020,1\n");
+    let first = fdl(&root, &["commit"]);
+    // The data stays, and the key no longer holds.
+    describe("City");
+    let error = refused();
+    let expected = "p: 1 values of (City) repeat, in 2 rows, such as (a)";
+    assert!(error.contains(expected), "{error}");
+
+    // The key stays, and the data no longer keeps it.
+    describe("City, year");
+    add("a,2020,1\na,2020,2\nb,2020,1\nb,2020,3\nb,2020,4\n,2020,1\n,2020,1\n");
+    let error = refused();
+    let expected = "2 values of (City, year) repeat, in 5 rows, such as (b, 2020), (a, 2020)";
+    assert!(error.contains(expected), "{error}");
+    let expected = "p: (City, year) is empty in 2 rows";
+    assert!(error.contains(expected), "{error}");
+    // A column may have the name of a count.
+    describe("n");
+    let error = refused();
+    let expected = "p: 1 values of (n) repeat, in 4 rows, such as (1)";
+    assert!(error.contains(expected), "{error}");
+    // Nothing was committed.
+    assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), first);
+    add("a,2020,2\na,2021,3\nb,2020,4\n");
+    fdl(&root, &["commit"]);
+}
+
+#[test]
+fn commits_warn_of_lost_rows_and_values() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.x AS SELECT range AS i, 'a' AS c, NULL::INT AS n FROM range(10)",
+    );
+    let out = run(&root, &["commit"]);
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("warning: "));
+    for (sql, expected) in [
+        ("DELETE FROM l.x WHERE i >= 5", vec![]),
+        (
+            "DELETE FROM l.x WHERE i >= 2",
+            vec!["table main.x went from 5 to 2 rows"],
+        ),
+        (
+            "CREATE OR REPLACE TABLE l.x AS SELECT NULL::VARCHAR AS c, i, n FROM l.x",
+            vec!["column c of table main.x no longer has any value"],
+        ),
+        (
+            "DELETE FROM l.x",
+            vec!["table main.x went from 2 to 0 rows"],
+        ),
+    ] {
+        let db = duckdb::Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!(
+            "LOAD ducklake; ATTACH 'ducklake:{}' AS l (DATA_INLINING_ROW_LIMIT 0); {sql}; DETACH l;",
+            root.join("metadata.db").display()
+        ))
+        .unwrap();
+        std::mem::forget(db);
+        let out = run(&root, &["commit"]);
+        assert!(out.status.success(), "{sql}: {out:?}");
+        let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+        let warnings: Vec<_> = shown
+            .lines()
+            .filter_map(|l| l.strip_prefix("warning: "))
+            .collect();
+        assert_eq!(warnings, expected, "{sql}");
+    }
+}
+
+#[test]
+fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql =
+        "CREATE TABLE l.main.p AS SELECT range % 100 AS i, range AS r, 1 AS n FROM range(200)";
+    let root = ducklake(
+        tmp.path(),
+        0,
+        &format!("{sql}; DELETE FROM l.main.p WHERE r >= 100"),
+    );
+    fs::create_dir(root.join("docs")).unwrap();
+    let describe = |key: &str| {
+        let text = format!(
+            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.p\nprimary_key: [{key}]\n"
+        );
+        fs::write(root.join("docs/p.fdl.yml"), text).unwrap();
+    };
+    describe("i");
+    let out = run(&root, &["commit"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("not checked"));
+
+    // Files that are only on the host cannot be read.
+    let away = tmp.path().join("away");
+    fs::rename(root.join("tables/main"), &away).unwrap();
+    describe("n");
+    let out = run(&root, &["commit"]);
+    assert!(out.status.success(), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+    let expected = "primary key of table main.p not checked";
+    assert!(shown.contains(expected), "{shown}");
+    let table = || {
+        let id = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+        let path = format!(".fdl/commits/{}/datapackage.json", id.trim());
+        resource(&read_json(&root.join(path)), "main.p").clone()
+    };
+    assert_eq!(table()["fdl:unchecked"], json!(["primary_key"]));
+    assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+
+    // The next commit that can read them checks the key.
+    fs::rename(&away, root.join("tables/main")).unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Numbers");
+    fs::write(&source, doc.to_string()).unwrap();
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success(), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+    let expected = "main.p: 1 values of (n) repeat, in 100 rows, such as (1)";
+    assert!(shown.contains(expected), "{shown}");
+    describe("i");
+    fdl(&root, &["commit"]);
+    assert!(table().get("fdl:unchecked").is_none());
 }
