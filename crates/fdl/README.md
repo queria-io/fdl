@@ -33,6 +33,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
 | `fdl repair [--to HOST]` | Make a lost or damaged version list again |
+| `fdl mirror [--per-minute N] URL DESTINATION [VERSION]` | Copy a published version to a store of your own |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete the data of old versions |
 | `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
@@ -187,6 +188,20 @@ The first command only prints what would be deleted. Files that a remaining vers
 - Caches may keep the deleted files, which are served as immutable. Purge the CDN after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
 
 If the host also has versions written by the Python CLI (`versions/`), FDL warns that it does not check them: withdraw those with that CLI.
+
+### Copy a dataset to your own store
+
+```sh
+fdl mirror https://data.example.org/ds/ s3://my-bucket/ds/
+```
+
+This copies the latest version, or the one you name, to an S3-compatible store or a local folder: its manifest, the files that the manifest names and a version list with the versions that were copied. It needs no dataset directory. Files are checked against the manifest, and the list is written last, so readers of the copy never find a version that is not complete.
+
+- Run it again to follow the dataset. Files that are already there with the right size are skipped. If a copied version was withdrawn or expired since, its files are deleted from the copy too. Other versions stay
+- It reads at most 200 files a minute from the dataset. Change this with `--per-minute`
+- The Iceberg metadata is not copied, since it names the files by their full URL. Read the copy through the manifest, for example with FDL.js
+- The dataset must be readable without credentials
+- Do not push to a copy
 
 ### Read the latest or a pinned version with DuckDB
 

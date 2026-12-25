@@ -10,6 +10,7 @@ mod expire;
 mod fetch;
 mod geometry;
 mod keys;
+mod mirror;
 mod package;
 mod profile;
 mod publish;
@@ -131,6 +132,19 @@ enum Command {
     Repair {
         #[arg(long)]
         to: Option<String>,
+    },
+    /// Copy a published version to a store of your own. Run it again to follow the dataset.
+    Mirror {
+        /// Where the dataset is served from.
+        url: String,
+        /// A local folder or s3://<bucket>/<prefix>/.
+        destination: String,
+        /// Version number or commit ID.
+        #[arg(default_value = "latest")]
+        version: String,
+        /// Files to read from the dataset a minute, to stay under its rate limit.
+        #[arg(long, default_value_t = 200)]
+        per_minute: u32,
     },
     /// Delete the data of old versions. Their descriptions stay.
     Expire {
@@ -300,6 +314,19 @@ async fn run(cli: Cli) -> Result<()> {
                     version.number
                 );
             }
+        }
+        Command::Mirror {
+            url,
+            destination,
+            version,
+            per_minute,
+        } => {
+            let store = store::Store::open(&cli.dir, &destination)?;
+            let done = mirror::mirror(&url, store, &version, per_minute).await?;
+            println!(
+                "version {}: {} files copied, {} were already there, {} deleted",
+                done.version, done.copied, done.kept, done.deleted
+            );
         }
         Command::Expire {
             to,

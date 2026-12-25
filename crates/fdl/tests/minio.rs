@@ -457,7 +457,7 @@ fn minio_push_publish_and_read() -> Result<()> {
     let head = fs::read_to_string(root.join(".fdl/HEAD"))?;
     let manifest = root.join(format!(".fdl/commits/{}/datapackage.json", head.trim()));
     let manifest = fs::read_to_string(manifest)?;
-    for hash in [first, second] {
+    for hash in [&first, &second] {
         assert!(manifest.contains(&format!("assets/{hash}")), "{manifest}");
     }
     // It is made from data that only the store has.
@@ -468,5 +468,19 @@ fn minio_push_publish_and_read() -> Result<()> {
     fs::copy(root.join("datapackage.json"), next.join("datapackage.json"))?;
     let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
     assert!(fetched.contains(head.trim()), "{fetched}");
+
+    // Copied over HTTP, once into a store and once into a folder.
+    fdl_in(&root, &["publish"])?;
+    let from = format!("{url}photos/");
+    let to = "s3://fdl-test/datasets/test/copy/";
+    let copied = fdl_in(&root, &["mirror", &from, to, "--per-minute", "6000"])?;
+    assert!(copied.contains(" 0 were already there"), "{copied}");
+    let list = output(curl(&format!("{url}copy/datapackage.json")).arg("-f"))?;
+    assert!(list.contains(head.trim()), "{list}");
+    let again = fdl_in(&root, &["mirror", &from, to, "--per-minute", "6000"])?;
+    assert!(again.contains(": 0 files copied"), "{again}");
+    let from = format!("{url}copy/");
+    fdl_in(&root, &["mirror", &from, "copy", "--per-minute", "6000"])?;
+    assert!(root.join(format!("copy/assets/{first}")).exists());
     Ok(())
 }
