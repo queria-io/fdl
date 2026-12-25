@@ -1,5 +1,6 @@
 mod add;
 mod authorship;
+mod checksum;
 mod descriptions;
 mod diff;
 mod documents;
