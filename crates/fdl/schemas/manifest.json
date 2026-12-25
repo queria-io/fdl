@@ -78,6 +78,11 @@
           "description": "The pushed catalog that this one was built on.",
           "type": "string",
           "pattern": "^commits/[0-9a-f-]{36}\\.db$"
+        },
+        "dataPath": {
+          "description": "The full URL of the data path in the copy. Without it, the path in the copy is relative, and readers have to name the data path.",
+          "type": "string",
+          "pattern": "^https?://.+/$"
         }
       },
       "additionalProperties": false

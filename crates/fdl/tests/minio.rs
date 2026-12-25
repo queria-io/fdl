@@ -245,7 +245,7 @@ fn minio_push_publish_and_read() -> Result<()> {
         ensure!(
             headers
                 .to_ascii_lowercase()
-                .contains("cache-control: max-age=31536000, immutable"),
+                .contains("cache-control: max-age=60"),
             "{path}: {headers}"
         );
         ensure!(
@@ -441,8 +441,9 @@ fn minio_push_publish_and_read() -> Result<()> {
         db.execute_batch(&format!(
             "ATTACH 'ducklake:{}' AS l (DATA_PATH '{store}tables/', OVERRIDE_DATA_PATH true,
                  DATA_INLINING_ROW_LIMIT 0);
-             CREATE TABLE IF NOT EXISTS l.main.photos (photo VARCHAR);
-             INSERT INTO l.main.photos VALUES ('{hash}');
+             CREATE TABLE IF NOT EXISTS l.main.photos (photo VARCHAR, place VARCHAR);
+             ALTER TABLE l.main.photos SET PARTITIONED BY (place);
+             INSERT INTO l.main.photos VALUES ('{hash}', '東京 都');
              DETACH l",
             root.join("metadata.db").display()
         ))?;
@@ -457,9 +458,11 @@ fn minio_push_publish_and_read() -> Result<()> {
     let head = fs::read_to_string(root.join(".fdl/HEAD"))?;
     let manifest = root.join(format!(".fdl/commits/{}/datapackage.json", head.trim()));
     let manifest = fs::read_to_string(manifest)?;
-    for hash in [first, second] {
+    for hash in [&first, &second] {
         assert!(manifest.contains(&format!("assets/{hash}")), "{manifest}");
     }
+    // DuckLake encodes the place in the name of the file.
+    assert!(manifest.contains("%20"), "{manifest}");
     // It is made from data that only the store has.
     assert!(manifest.contains("fdl:profile"), "{manifest}");
 
@@ -468,5 +471,52 @@ fn minio_push_publish_and_read() -> Result<()> {
     fs::copy(root.join("datapackage.json"), next.join("datapackage.json"))?;
     let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
     assert!(fetched.contains(head.trim()), "{fetched}");
+
+    // The store keeps the checksum of the copy of the catalog.
+    let copy = format!("{url}photos/commits/{}.db", head.trim());
+    let mut request = curl(&copy);
+    request.args(["-fI", "-H", "x-amz-checksum-mode: ENABLED"]);
+    assert!(
+        output(&mut request)?
+            .to_lowercase()
+            .contains("x-amz-checksum-sha256: ")
+    );
+
+    // Readers attach the copy of the catalog by its URL alone, or name the data path.
+    let copy = format!("ducklake:{copy}");
+    let path = format!(", DATA_PATH '{url}photos/tables/', OVERRIDE_DATA_PATH true");
+    for option in ["", &path] {
+        let reader = duckdb::Connection::open_in_memory()?;
+        reader.execute_batch(&format!(
+            "LOAD httpfs; LOAD ducklake; ATTACH '{copy}' AS l (READ_ONLY{option})"
+        ))?;
+        let rows: i64 =
+            reader.query_row("SELECT count(photo) FROM l.main.photos", [], |r| r.get(0))?;
+        assert_eq!(rows, 2);
+        // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
+        std::mem::forget(reader);
+    }
+
+    // Copied over HTTP, once into a store and once into a folder.
+    fdl_in(&root, &["publish"])?;
+    let from = format!("{url}photos/");
+    let to = "s3://fdl-test/datasets/test/copy/";
+    let copied = fdl_in(&root, &["mirror", &from, to, "--per-minute", "6000"])?;
+    assert!(copied.contains(" 0 were already there"), "{copied}");
+    let list = output(curl(&format!("{url}copy/datapackage.json")).arg("-f"))?;
+    assert!(list.contains(head.trim()), "{list}");
+    let again = fdl_in(&root, &["mirror", &from, to, "--per-minute", "6000"])?;
+    assert!(again.contains(": 0 files copied"), "{again}");
+    let from = format!("{url}copy/");
+    fdl_in(&root, &["mirror", &from, "copy", "--per-minute", "6000"])?;
+    // Other files are next to it.
+    let to = "s3://fdl-test/datasets/test/";
+    assert!(fdl_in(&root, &["mirror", &from, to]).is_err());
+    assert!(root.join(format!("copy/assets/{first}")).exists());
+    let head = head.trim();
+    let count = "SELECT count(*) FROM iceberg_scan(?)";
+    let metadata = format!("{url}photos/catalog/{head}/main.photos/metadata/v1.metadata.json");
+    let rows: i64 = db.query_row(count, [&metadata], |r| r.get(0))?;
+    assert_eq!(rows, 2);
     Ok(())
 }

@@ -45,11 +45,35 @@ pub struct Host {
 /// Without a name, the only host or the one named `default` is used.
 pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     let source = project.source()?;
+    let (name, config) = config(&source, name)?;
+    if config.get("dir").is_some() {
+        bail!("host {name:?}: rename `dir` to `store` in fdl:publish");
+    }
+    let store = config
+        .get("store")
+        .and_then(Value::as_str)
+        .context("host needs a `store` to write to")?;
+    Ok(Host {
+        name: name.to_string(),
+        url: address(config)?,
+        store: Store::open(&project.root, store)?,
+    })
+}
+
+/// Where readers find the host that a command without a name takes, if one is clear.
+pub fn default_url(source: &Map<String, Value>) -> Option<String> {
+    address(config(source, None).ok()?.1).ok()
+}
+
+fn config<'a>(
+    source: &'a Map<String, Value>,
+    name: Option<&'a str>,
+) -> Result<(&'a str, &'a Value)> {
     let hosts = source
         .get("fdl:publish")
         .and_then(Value::as_object)
         .context("no hosts: add one under \"fdl:publish\" in datapackage.json")?;
-    let (name, config) = match name {
+    Ok(match name {
         Some(n) => (
             n,
             hosts
@@ -63,10 +87,10 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
                 .get("default")
                 .context("several hosts are configured: name one")?,
         ),
-    };
-    if config.get("dir").is_some() {
-        bail!("host {name:?}: rename `dir` to `store` in fdl:publish");
-    }
+    })
+}
+
+fn address(config: &Value) -> Result<String> {
     let url = config
         .get("url")
         .and_then(Value::as_str)
@@ -74,19 +98,10 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file://")) {
         bail!("host url must start with https://, http:// or file://");
     }
-    let store = config
-        .get("store")
-        .and_then(Value::as_str)
-        .context("host needs a `store` to write to")?;
-    let url = if url.ends_with('/') {
+    Ok(if url.ends_with('/') {
         url.to_string()
     } else {
         format!("{url}/")
-    };
-    Ok(Host {
-        name: name.to_string(),
-        url,
-        store: Store::open(&project.root, store)?,
     })
 }
 
@@ -137,21 +152,24 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         checked
     };
     // A repeated push brings back files that went missing.
+    let checked = &checked;
     for resource in &resources {
-        for file in with_deletes(&files(resource)?) {
+        let files = files(resource)?;
+        let placed = with_deletes(&files).map(async |file| {
             let path = file["path"].as_str().unwrap_or_default();
-            place(host, file, &project.root.join(path), &checked).await?;
-        }
+            place(host, file, &project.root.join(path), checked).await
+        });
+        let placed = futures::stream::iter(placed).buffer_unordered(4);
+        placed.try_collect::<()>().await?;
         if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
             let path = profile["path"].as_str().unwrap_or_default();
-            place(host, profile, &profile::local(project, path), &checked).await?;
+            place(host, profile, &profile::local(project, path), checked).await?;
         }
     }
     let mut documents = package::documents(&manifest)?;
     // Documents with the same content share a file.
     let mut seen = HashSet::new();
     documents.retain(|d| seen.insert(d["path"].clone()));
-    let checked = &checked;
     let assets = &crate::assets::local(project)?;
     let placed = documents.iter().map(async |document| {
         let path = document["path"].as_str().unwrap_or_default();
@@ -271,7 +289,7 @@ fn table_keys(table: &str, resource: &Map<String, Value>) -> Result<Vec<(String,
 }
 
 /// Which of these keys the store lacks or holds with another size.
-async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<String>> {
+pub async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<String>> {
     let checks = keys.into_iter().map(async |(path, bytes)| {
         let found = store.matches(&path, None, bytes.unwrap_or(0)).await?;
         let ok = found.is_some_and(|same| same || bytes.is_none());
@@ -286,7 +304,7 @@ async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<Vec<S
 
 /// Reuse existing objects only if they agree with the frozen file entry. For
 /// files whose hash is in `checked`, the size is enough.
-async fn place(
+pub async fn place(
     host: &Host,
     file: &Map<String, Value>,
     local: &Path,
@@ -301,7 +319,12 @@ async fn place(
         .and_then(Value::as_u64)
         .context("file entry without bytes")?;
     let hash = file.get("hash").and_then(Value::as_str);
-    if let (Store::S3(op), Some(name)) = (&host.store, checksum::named(path)) {
+    // Servers check the kept catalog too, whose hash is only in the manifest.
+    let kept = path.starts_with("commits/") && path.ends_with(".db");
+    let kept = hash
+        .filter(|_| kept)
+        .and_then(|h| h.strip_prefix("sha256:"));
+    if let (Store::S3(op), Some(name)) = (&host.store, checksum::named(path).or(kept)) {
         match checksum::recorded(op, path).await? {
             Some(found) if found == name => return Ok(()),
             Some(_) => bail!(

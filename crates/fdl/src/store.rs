@@ -2,6 +2,7 @@
 //! a lock: object stores compare the version list's ETag on the server.
 use crate::add::sql_string;
 use anyhow::{Context, Result, bail, ensure};
+use futures::TryStreamExt;
 use opendal::{ErrorKind, Operator, services::S3};
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,9 +19,11 @@ pub enum Store {
 
 fn json_cache_control(key: &str) -> &'static str {
     match key {
-        "rest/v1/config" => "max-age=60",
         "datapackage.json" | crate::fetch::HEAD => "no-cache",
-        _ => "max-age=31536000, immutable",
+        // Named after their content.
+        _ if key.starts_with("profiles/") => "max-age=31536000, immutable",
+        // `fdl withdraw` replaces or deletes manifests and metadata.
+        _ => "max-age=60",
     }
 }
 
@@ -272,6 +275,26 @@ impl Store {
         }
     }
 
+    pub async fn is_empty(&self) -> Result<bool> {
+        match self {
+            Self::Local(root) => match fs::read_dir(root) {
+                Ok(mut entries) => Ok(entries.next().is_none()),
+                Err(e) if e.kind() == IoKind::NotFound => Ok(true),
+                Err(e) => Err(e.into()),
+            },
+            Self::S3(op) => {
+                let mut entries = op.lister("").await?;
+                while let Some(entry) = entries.try_next().await? {
+                    // The prefix itself.
+                    if !["", "/"].contains(&entry.path()) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+
     /// Names directly under a directory, whose key ends with a slash.
     pub async fn list(&self, dir: &str) -> Result<Vec<String>> {
         check_key(dir.strip_suffix('/').context("directory without a slash")?)?;
@@ -300,6 +323,27 @@ impl Store {
 
     /// None means absent. For DuckLake files a HEAD alone is sufficient.
     pub async fn matches(&self, key: &str, hash: Option<&str>, bytes: u64) -> Result<Option<bool>> {
+        if let Some(expected) = hash {
+            return Ok(self.hash(key).await?.map(|found| found == expected));
+        }
+        check_key(key)?;
+        let found = match self {
+            Self::Local(root) => match fs::metadata(root.join(key)) {
+                Ok(file) => file.len(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            },
+            Self::S3(op) => match op.stat(key).await {
+                Ok(object) => object.content_length(),
+                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(e.into()),
+            },
+        };
+        Ok(Some(found == bytes))
+    }
+
+    /// The hash of an object as manifests write it. Reads all of the object.
+    pub async fn hash(&self, key: &str) -> Result<Option<String>> {
         check_key(key)?;
         match self {
             Self::Local(root) => {
@@ -307,19 +351,14 @@ impl Store {
                 if !path.try_exists()? {
                     return Ok(None);
                 }
-                Ok(Some(match hash {
-                    Some(h) => format!("sha256:{}", crate::package::sha256_file(&path)?) == h,
-                    None => fs::metadata(path)?.len() == bytes,
-                }))
+                let hash = crate::package::sha256_file(&path)?;
+                Ok(Some(format!("sha256:{hash}")))
             }
             Self::S3(op) => {
                 let stat = match op.stat(key).await {
                     Ok(m) => m,
                     Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
                     Err(e) => return Err(e.into()),
-                };
-                let Some(expected) = hash else {
-                    return Ok(Some(stat.content_length() == bytes));
                 };
                 let mut sha = Sha256::new();
                 let reader = op
@@ -337,7 +376,7 @@ impl Store {
                     sha.update(data.to_bytes());
                     start = end;
                 }
-                Ok(Some(format!("sha256:{:x}", sha.finalize()) == expected))
+                Ok(Some(format!("sha256:{:x}", sha.finalize())))
             }
         }
     }

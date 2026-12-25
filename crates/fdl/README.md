@@ -9,7 +9,7 @@ Releases of this crate are previews. The Python CLI at the repository root is th
 Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` has a binary for Linux (x86_64, glibc 2.35 or later) and macOS (Apple silicon):
 
 ```sh
-gh release download cli-v2.0.0-alpha.3 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
+gh release download cli-v2.0.0-alpha.4 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
 shasum -a 256 --ignore-missing -c SHA256SUMS
 tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
@@ -33,6 +33,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
 | `fdl repair [--to HOST]` | Make a lost or damaged version list again |
+| `fdl mirror [--per-minute N] URL DESTINATION [VERSION]` | Copy a published version to a store of your own |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete the data of old versions |
 | `fdl withdraw [--to HOST] VERSION... [-m REASON --yes]` | Delete the data of versions that must not stay public |
 
@@ -97,7 +98,7 @@ Both commands accept a commit ID after the host selection. The store needs read 
 
 ### Integrity and concurrent publishing
 
-`fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and not in the dataset directory gets none, with a warning.
+`fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and only on the host is read there by `fdl commit --to HOST`. Without `--to` it gets no hash, with a warning.
 
 Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version or the parent commit already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
@@ -184,9 +185,23 @@ The first command only prints what would be deleted. Files that a remaining vers
 - The versions stay in the list with the reason in `fdl:withdrawn`, and their numbers are not used again. Their messages and authors also stay, as does the reason, so leave the data out of them
 - `commits/<ID>.json` is replaced by a record of the reason and the paths of the deleted files (`fdl:deleted`). `fdl push` refuses commits that read one of those paths. Mirrors can use the record to delete their copies
 - If the command stops half way, run it again. Until it has finished, `fdl push` and `fdl publish` refuse to write to the host
-- Caches may keep the deleted files, which are served as immutable. Purge the CDN after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
+- Caches may keep the deleted files. On S3-compatible storage, FDL lets them keep JSON files for a minute, and profiles for a year. Data files, documents and the Avro files of Iceberg have no `Cache-Control`, so the CDN decides. Purge it after withdrawing. Delete the data from the dataset directory, its `.fdl/` and other copies yourself
 
 If the host also has versions written by the Python CLI (`versions/`), FDL warns that it does not check them: withdraw those with that CLI.
+
+### Copy a dataset to your own store
+
+```sh
+fdl mirror https://data.example.org/ds/ s3://my-bucket/ds/
+```
+
+This copies the latest version, or the one you name, to an S3-compatible store or a local folder: its manifest, the files that the manifest names and a version list with the versions that were copied. It needs no dataset directory. Files are checked against the manifest, and the list is written last, so readers of the copy never find a version that is not complete.
+
+- Run it again to follow the dataset. Files that are already there with the right size are skipped. If a copied version was withdrawn or expired since, its files are deleted from the copy too, unless a version that is still there reads them. Other versions stay
+- It reads at most 200 files a minute from the dataset. Change this with `--per-minute`
+- The Iceberg metadata is not copied, since it names the files by their full URL. Read the copy through the manifest, for example with FDL.js
+- The dataset must be readable without credentials
+- The destination must be empty at first. Do not push to it or put other files there
 
 ### Read the latest or a pinned version with DuckDB
 
@@ -204,7 +219,7 @@ SELECT * FROM pinned.main.sales;
 
 DuckDB 1.5.0 or later can read both. Before 2.0, DuckDB finds the tables of the schema `main` only if you add `DEFAULT_SCHEMA 'main'` to `ATTACH`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist.
 
-Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes immutable responses under `rest/<ID>/v1/`, and the same ones under `rest/v1/<ID>/` for readers of the latest version.
+Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes the responses under `rest/<ID>/v1/`, and the same ones under `rest/v1/<ID>/` for readers of the latest version.
 
 After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.prefix` is the commit ID of the latest version, which clients put after `v1/`. Readers may cache this config for 60 seconds. Reattach to pick up a new version. If publish stops between the two writes, run it again to synchronize the config with the version list.
 
@@ -372,7 +387,7 @@ Each document is a resource of the commit manifest. `name` is its path in the da
 
 FDL does not render documents. Readers choose how to show them, and a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
 
-On S3, `fdl push` sends each document in one request with its SHA-256 as `x-amz-checksum-sha256`. The store refuses content that does not match and keeps the checksum with the object, so a server can tell that a document is what its `path` says without reading it. A document that is already there without a checksum is sent again. A document can have up to 5 GiB.
+On S3, `fdl push` sends each document and the copy of the DuckLake catalog in one request with its SHA-256 as `x-amz-checksum-sha256`. The store refuses content that does not match and keeps the checksum with the object, so a server can tell that a document is what its `path` says without reading it. A document that is already there without a checksum is sent again. A document can have up to 5 GiB.
 
 A changed document makes a minor version. Documents belong to the descriptions, so `--meta-only` commits them and `--data-only` keeps those of the latest version. Versions share the files whose content is the same.
 
@@ -428,7 +443,7 @@ The data files stay on the host, and the build may write new ones straight there
 ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
 ```
 
-`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
+`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. The copy on the host names the full URL of the data path, so readers can also attach it as it is: `ATTACH 'ducklake:https://data.example.org/ds/commits/<ID>.db' AS ds (READ_ONLY)`. The URL is that of the host that `fdl commit --to` names, or else of the default host. For a `file://` host, the path stays relative. The entry `fdl:ducklakeCatalog` of the manifest holds the URL as `dataPath`, and has none if the path is relative. In the fetched catalog, it is the `path` of `fdl:ducklake` again. If nothing is published yet, it says so and succeeds, and the build starts from an empty catalog. The copy holds the latest snapshot only, without the minimum and maximum that DuckLake keeps per table: both could hold values of rows that were removed since. DuckLake then reads the statistics of the files instead. `fdl withdraw` deletes the copy with the data of the version.
 
 A long build can save its progress and go on in the next run. Push a commit without publishing it, and start the next run with `--pushed`:
 

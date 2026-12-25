@@ -1805,8 +1805,8 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     let tmp = tempfile::tempdir().unwrap();
     let root = ducklake(tmp.path(), 0, "CREATE TABLE l.main.a AS SELECT 1 AS x");
     let site = tmp.path().join("site");
-    let commit = || {
-        let out = run(&root, &["commit"]);
+    let commit = |more: &[&str]| {
+        let out = run(&root, &[&["commit"], more].concat());
         assert!(out.status.success(), "{out:?}");
         let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
         let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
@@ -1822,7 +1822,7 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
         doc["title"] = json!(title);
         fs::write(&source, doc.to_string()).unwrap();
     };
-    let (file, warned) = commit();
+    let (file, warned) = commit(&[]);
     let path = file["path"].as_str().unwrap();
     let bytes = fs::read(root.join(path)).unwrap();
     let hash = format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes)));
@@ -1834,7 +1834,7 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     // The data is only on the host from here on.
     fs::remove_file(root.join(path)).unwrap();
     describe("A");
-    assert_eq!(commit().0["hash"], json!(hash));
+    assert_eq!(commit(&[]).0["hash"], json!(hash));
     // The published version vouches for the content, so only the size is checked.
     let mut other = bytes.clone();
     other[0] ^= 1;
@@ -1842,13 +1842,24 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     fdl(&root, &["push"]);
     fs::write(site.join(path), &other[1..]).unwrap();
     describe("B");
-    commit();
+    commit(&[]);
     assert!(!run(&root, &["push"]).status.success());
 
     fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
     fs::remove_file(root.join(".fdl/HEAD")).unwrap();
-    let (file, warned) = commit();
+    let (file, warned) = commit(&[]);
     assert!(file.get("hash").is_none() && warned);
+
+    // Before the first publication there is no version that knows the hash.
+    fs::remove_file(site.join("datapackage.json")).unwrap();
+    fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
+    fs::remove_file(root.join(".fdl/HEAD")).unwrap();
+    fs::write(site.join(path), &bytes[1..]).unwrap();
+    assert!(!run(&root, &["commit", "--to", "h"]).status.success());
+    fs::write(site.join(path), &bytes).unwrap();
+    let (file, warned) = commit(&["--to", "h"]);
+    assert_eq!(file["hash"], json!(hash));
+    assert!(!warned);
 }
 
 #[test]
@@ -1895,6 +1906,16 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
 
     let next = checkout("next");
     assert!(fdl(&next, &["fetch"]).contains("1.0.0"));
+    // Readers use the URL of the host, and the build its own directory.
+    let data_path = |file: &Path| -> String {
+        let db = duckdb::Connection::open(file).unwrap();
+        let sql = "SELECT value FROM ducklake_metadata WHERE key = 'data_path'";
+        db.query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(data_path(&kept), "https://example.com/ds/tables/");
+    let entry = read_json(&site.join(format!("commits/{id}.json")))["fdl:ducklakeCatalog"].clone();
+    assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
+    assert_eq!(data_path(&next.join("metadata.db")), "tables/");
     // An existing catalog may hold work that is not published.
     assert!(!run(&next, &["fetch"]).status.success());
     let db = duckdb::Connection::open_in_memory().unwrap();
@@ -2092,6 +2113,10 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
         let tmp = tempfile::tempdir().unwrap();
         let sql = sql.replace("ROOT", tmp.path().canonicalize().unwrap().to_str().unwrap());
         let root = ducklake(tmp.path(), 0, &sql);
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/site/", tmp.path().display()));
+        fs::write(&source, doc.to_string()).unwrap();
         let out = run(&root, &["commit"]);
         assert!(out.status.success(), "{out:?}");
         let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
@@ -2101,6 +2126,7 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
             manifest.get("fdl:ducklakeCatalog").is_some(),
             bytes.is_some()
         );
+        assert!(manifest["fdl:ducklakeCatalog"].get("dataPath").is_none());
         let warning = String::from_utf8_lossy(&out.stderr).into_owned();
         // Paths appear with and without `/private` on macOS.
         let place = tmp.path().file_name().unwrap().to_str().unwrap().to_owned();
@@ -3133,4 +3159,121 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     describe("i");
     fdl(&root, &["commit"]);
     assert!(table().get("fdl:unchecked").is_none());
+}
+
+#[test]
+fn a_mirror_follows_the_dataset() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let csv = tmp.path().join("daily.csv");
+    let release = |value: &str| -> String {
+        fs::write(&csv, format!("day\n{value}\n")).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        id
+    };
+    let url = format!("file://{}", site.display());
+    let copy = tmp.path().join("copy");
+    let mirror = |more: &[&str]| fdl(tmp.path(), &[&["mirror", &url, "copy"], more].concat());
+    let versions = || -> Vec<String> {
+        let list = read_json(&copy.join("datapackage.json"));
+        let list = list["resources"].as_array().unwrap();
+        assert!(list.iter().all(|v| v.get("fdl:catalog").is_none()));
+        list.iter().map(|v| v["name"].to_string()).collect()
+    };
+    let file = |id: &str| {
+        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        let file = &resource(&manifest, "daily")["fdl:files"][0]["path"];
+        copy.join(file.as_str().unwrap())
+    };
+
+    let first = release("one");
+    let first_file = file(&first);
+    assert!(mirror(&[]).starts_with("version 1.0.0: 5 files copied, 0 were already there"));
+    let manifest = format!("commits/{first}.json");
+    let bytes = fs::read(site.join(&manifest)).unwrap();
+    assert_eq!(fs::read(copy.join(&manifest)).unwrap(), bytes);
+    assert!(first_file.exists() && !copy.join("catalog").exists());
+    assert!(mirror(&[]).starts_with("version 1.0.0: 0 files copied, 5 were already there"));
+
+    // Only what is new is copied. A version that was never copied is not listed.
+    let second = release("two");
+    let third = release("three");
+    assert!(mirror(&[]).starts_with("version 1.0.2: 2 files copied, 3 were already there"));
+    assert_eq!(versions(), [r#""1.0.0""#, r#""1.0.2""#]);
+    assert!(!file(&second).exists());
+    mirror(&["1.0.1"]);
+    let second_file = file(&second);
+    assert_eq!(versions().len(), 3);
+
+    // What the dataset takes back goes from the copy too.
+    fdl(
+        &root,
+        &["withdraw", "1.0.0", "--yes", "-m", "Personal data"],
+    );
+    fdl(&root, &["expire", "1.0.1", "--yes"]);
+    let out = mirror(&[]);
+    assert!(out.ends_with("4 deleted\n"), "{out}");
+    assert!(!first_file.exists() && !second_file.exists() && file(&third).exists());
+    let record = read_json(&copy.join(&manifest));
+    assert_eq!(record["fdl:withdrawn"], "Personal data");
+    let list = read_json(&copy.join("datapackage.json"));
+    assert_eq!(list["resources"][0]["fdl:withdrawn"], "Personal data");
+    assert!(list["resources"][1]["fdl:expired"].is_string());
+    assert!(mirror(&[]).ends_with(" 0 deleted\n"));
+
+    // A file that the new version shares with an expired one stays.
+    let fourth = release("shared");
+    fdl(&root, &["expire", "1.0.2", "--yes"]);
+    let out = mirror(&[]);
+    assert!(
+        out.starts_with("version 1.0.3: 2 files copied, 3 were already there, 2 deleted"),
+        "{out}"
+    );
+    let manifest = read_json(&copy.join(format!("commits/{fourth}.json")));
+    let shared = &resource(&manifest, "t")["fdl:files"][0]["path"];
+    assert!(copy.join(shared.as_str().unwrap()).exists());
+
+    let refused = |args: &[&str]| {
+        let out = run(tmp.path(), args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert!(refused(&["mirror", &url, "copy", "1.0.0"]).contains("was withdrawn"));
+    assert!(refused(&["mirror", &url, "copy", "1.0.1"]).contains("was deleted"));
+    // Files that do not match the manifest are not listed.
+    let fifth = release("five");
+    let changed = site.join(file(&fifth).strip_prefix(&copy).unwrap());
+    let mut bytes = fs::read(&changed).unwrap();
+    bytes[10] ^= 1;
+    fs::write(&changed, bytes).unwrap();
+    assert!(refused(&["mirror", &url, "copy"]).contains("differs"));
+    assert_eq!(versions().len(), 4);
+    let interrupted = copy.join(format!("commits/{fifth}.json"));
+    assert!(interrupted.exists());
+    // What was copied of it goes too, and also if the version asked for is gone.
+    release("six");
+    fdl(&root, &["expire", "1.0.4", "--yes"]);
+    let last = file(&fourth);
+    fdl(
+        &root,
+        &["withdraw", "1.0.3", "--yes", "-m", "Personal data"],
+    );
+    assert!(refused(&["mirror", &url, "copy", "1.0.3"]).contains("was withdrawn"));
+    assert!(!interrupted.exists() && !last.exists());
+
+    let other = tempfile::tempdir().unwrap();
+    let shop = project(other.path());
+    for command in ["commit", "push", "publish"] {
+        fdl(&shop, &[command]);
+    }
+    let url = format!("file://{}/site", other.path().display());
+    assert!(refused(&["mirror", &url, "copy"]).contains("another dataset"));
+    assert!(refused(&["mirror", &url, "."]).contains("other files"));
+    // Not even a dataset without tables.
+    fdl(&tmp.path().join("new"), &["init"]);
+    assert!(refused(&["mirror", &url, "new"]).contains("other files"));
 }
