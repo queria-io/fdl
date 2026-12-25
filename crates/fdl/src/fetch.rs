@@ -196,6 +196,12 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
         "UPDATE c.ducklake_table_column_stats
          SET min_value = NULL, max_value = NULL, extra_stats = NULL",
     )?;
+    // Without these, readers use the statistics in the files.
+    db.execute_batch(&format!(
+        "UPDATE c.ducklake_file_column_stats SET min_value = NULL, max_value = NULL
+         WHERE (table_id, column_id) IN ({})",
+        ducklake::MISJUDGED
+    ))?;
     // Where the build wrote is of no use to others. Files that were added by
     // their full path become relative to their table, as the others are.
     let data: String = db.query_row(
