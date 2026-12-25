@@ -134,6 +134,10 @@
         "if": { "required": ["path"] },
         "then": {
           "required": ["name", "path", "bytes", "hash"],
+          "dependentRequired": {
+            "fdl:translationOf": ["fdl:language"],
+            "fdl:language": ["fdl:translationOf"]
+          },
           "properties": {
             "name": { "type": "string", "minLength": 1 },
             "path": { "type": "string", "pattern": "^assets/[0-9a-f]{64}$" },
@@ -147,6 +151,8 @@
               "items": { "type": "string" }
             },
             "fdl:role": { "enum": ["guide", "image", "asset"] },
+            "fdl:translationOf": { "type": "string", "minLength": 1 },
+            "fdl:language": { "type": "string", "format": "bcp47" },
             "fdl:links": {
               "type": "array",
               "minItems": 1,

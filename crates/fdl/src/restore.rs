@@ -2,7 +2,7 @@
 
 use crate::descriptions::{SCHEMAS, qualified};
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
-use crate::documents::{ABOUT, LINKS, ROLE};
+use crate::documents::{ABOUT, LINKS, ROLE, TRANSLATION_OF};
 use crate::fetch::KEPT;
 use crate::keys::UNCHECKED;
 use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
@@ -267,6 +267,10 @@ fn merged_documents(
         if let Some(document) = all.iter().find(|d| d["name"] == name) {
             let links = document.get(LINKS).and_then(Value::as_array);
             pending.extend(links.into_iter().flatten().filter_map(Value::as_str));
+            // A guide brings its translations.
+            let translations =
+                { all.iter() }.filter(|d| d.get(TRANSLATION_OF) == Some(&json!(name)));
+            pending.extend(translations.filter_map(|d| d["name"].as_str()));
             documents.push((*document).clone());
         }
     }
@@ -308,6 +312,31 @@ mod tests {
             merged[SCHEMAS],
             json!([{"name": "aa", "title": "Own"}, {"name": "main", "title": "New"}])
         );
+    }
+
+    #[test]
+    fn guides_bring_their_translations() {
+        let table = json!({"name": "main.a", "schema": {"fields": []}});
+        let package = |documents: Value| {
+            let mut resources = vec![table.clone()];
+            resources.extend(documents.as_array().unwrap().iter().cloned());
+            json!({ "resources": resources })
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let new = package(json!([
+            {"name": "README.md", "path": "assets/x", ABOUT: [""], ROLE: "guide"},
+            {"name": "README.ja.md", "path": "assets/x", TRANSLATION_OF: "README.md",
+             "fdl:language": "ja", LINKS: ["ja.png"]},
+            {"name": "ja.png", "path": "assets/x"},
+            {"name": "gone.ja.md", "path": "assets/x", TRANSLATION_OF: "gone.md",
+             "fdl:language": "ja"},
+        ]));
+        let merged = with_descriptions(package(json!([])), &new).unwrap();
+        let merged = package::documents(&merged).unwrap();
+        let names: Vec<_> = merged.iter().map(|d| d["name"].clone()).collect();
+        assert_eq!(json!(names), json!(["README.ja.md", "README.md", "ja.png"]));
     }
 
     #[test]

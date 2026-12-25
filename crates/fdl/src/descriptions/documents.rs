@@ -23,6 +23,21 @@ pub struct Document {
     pub links: BTreeSet<PathBuf>,
     /// What to distribute if not the file as it is.
     pub body: Option<String>,
+    /// The guide that it translates, and the language that it is in.
+    pub translation: Option<(PathBuf, String)>,
+}
+
+/// The language of `file` if it is named as a translation of `guide`:
+/// `README.ja.md` for `README.md`, `sales.fdl.ja.md` for `sales.fdl.md`.
+fn translated(guide: &str, file: &str) -> Option<String> {
+    let tag = file
+        .strip_prefix(guide.strip_suffix("md")?)?
+        .strip_suffix(".md")?;
+    // Other words between the dots, such as `draft`, are not languages.
+    let primary = tag.split('-').next()?;
+    let known = (2..=3).contains(&primary.len())
+        && language_tags::LanguageTag::parse(tag).is_ok_and(|parsed| parsed.validate().is_ok());
+    known.then(|| tag.to_owned())
 }
 
 #[derive(Default)]
@@ -137,6 +152,30 @@ impl Documents {
         static SCHEME: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:").unwrap());
         let mut found: BTreeMap<PathBuf, Document> = BTreeMap::new();
+        // The files beside a guide that are named as its translations.
+        let mut translations: BTreeMap<PathBuf, (PathBuf, String)> = BTreeMap::new();
+        let guides = self.named.iter().filter(|(_, n)| n.role == Some("guide"));
+        for guide in guides.map(|(path, _)| path.clone()).collect::<Vec<_>>() {
+            let dir = guide.parent().unwrap_or(Path::new(""));
+            let Some(name) = guide.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let mut beside: Vec<_> = fs::read_dir(root.join(dir))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect();
+            beside.sort();
+            for file in beside {
+                if let Some(language) = translated(name, &file) {
+                    let path = dir.join(&file);
+                    let origin = format!("{}", path.display());
+                    self.pending.push_back((path.clone(), origin));
+                    translations.insert(path, (guide.clone(), language));
+                }
+            }
+        }
         for subject in subjects {
             let candidate = Path::new(&subject.replace('.', "/")).join("README.md");
             if !self.named.contains_key(&candidate) && root.join(&candidate).is_file() {
@@ -181,6 +220,7 @@ impl Documents {
                 links: BTreeSet::new(),
                 // The front matter was replaced by empty lines.
                 body: body.as_deref().map(|b| b.trim_start().to_owned()),
+                translation: translations.remove(&path),
             };
             found.insert(path.clone(), document);
             if !path
@@ -196,6 +236,13 @@ impl Documents {
                     continue;
                 }
             };
+            let fdl = path.to_string_lossy().contains(".fdl.");
+            if fdl && found[&path].translation.is_some() && text.starts_with("---") {
+                report.errors.push(format!(
+                    "{}: a translation of a guide takes no front matter",
+                    path.display()
+                ));
+            }
             let mut links = BTreeSet::new();
             let mut offset = 0;
             let mut line = 1;
@@ -239,7 +286,7 @@ impl Documents {
         for path in ignored {
             let file = path.display();
             // What nobody listed may not be meant for others.
-            if found[&path].about.is_empty() {
+            if found[&path].about.is_empty() && found[&path].translation.is_none() {
                 report
                     .warnings
                     .push(format!("{file}: ignored by Git, so it is not distributed"));
@@ -253,7 +300,8 @@ impl Documents {
             document.links.retain(|path| present.contains(path));
         }
         // What only a file that is left out links to is left out too.
-        let listed = found.iter().filter(|(_, d)| !d.about.is_empty());
+        let listed =
+            { found.iter() }.filter(|(_, d)| !d.about.is_empty() || d.translation.is_some());
         let mut pending: Vec<_> = listed.map(|(path, _)| path.clone()).collect();
         let mut reached = BTreeSet::new();
         while let Some(path) = pending.pop() {
@@ -375,6 +423,55 @@ mod tests {
         ] {
             assert!(report.errors.iter().any(|e| e.contains(msg)), "{msg}");
         }
+    }
+
+    #[test]
+    fn translations_beside_guides() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        fs::create_dir(root.join("docs")).unwrap();
+        for (name, text) in [
+            ("README.md", "Guide"),
+            ("README.ja.md", "[図](docs/fig.png)"),
+            ("README.zh-Hant.md", ""),
+            ("README.draft.md", ""),
+            ("README.x.md", ""),
+            ("docs/fig.png", ""),
+            ("docs/t.fdl.md", ""),
+            ("docs/t.fdl.ja.md", "本文"),
+            ("docs/t.fdl.en.md", "---\ntable: main.t\n---"),
+            ("docs/u.ja.md", ""),
+        ] {
+            fs::write(root.join(name), text).unwrap();
+        }
+        let mut report = Report::default();
+        let mut docs = Documents::default();
+        docs.guide("", Path::new("README.md"), None, "README.md", &mut report);
+        let table = Path::new("docs/t.fdl.md");
+        docs.guide("main.t", table, Some("Body"), "docs/t.fdl.md", &mut report);
+        let found = docs.check(&root, std::iter::empty(), &mut report);
+        let found: Vec<_> = found
+            .iter()
+            .map(|d| {
+                let of = d.translation.as_ref();
+                let of = of.map(|(of, language)| (of.to_str().unwrap(), language.as_str()));
+                (d.path.to_str().unwrap(), d.role, of)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("README.ja.md", None, Some(("README.md", "ja"))),
+                ("README.md", Some("guide"), None),
+                ("README.zh-Hant.md", None, Some(("README.md", "zh-Hant"))),
+                ("docs/fig.png", None, None),
+                ("docs/t.fdl.en.md", None, Some(("docs/t.fdl.md", "en"))),
+                ("docs/t.fdl.ja.md", None, Some(("docs/t.fdl.md", "ja"))),
+                ("docs/t.fdl.md", Some("guide"), None),
+            ]
+        );
+        assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+        assert!(report.errors[0].contains("docs/t.fdl.en.md"));
     }
 
     #[test]

@@ -200,7 +200,13 @@ async fn run(cli: Cli) -> Result<()> {
                 checked.preview();
             } else {
                 for document in &checked.documents {
-                    println!("document {}", document.path.display());
+                    let path = document.path.display();
+                    match &document.translation {
+                        Some((of, language)) => {
+                            println!("document {path} ({language} of {})", of.display())
+                        }
+                        None => println!("document {path}"),
+                    }
                 }
                 println!("descriptions checked");
             }
