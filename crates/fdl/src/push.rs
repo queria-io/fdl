@@ -95,8 +95,13 @@ fn address(config: &Value) -> Result<String> {
         .get("url")
         .and_then(Value::as_str)
         .context("host needs a \"url\"")?;
+    root(url).context("invalid host url")
+}
+
+/// The URL of a dataset, with a slash at the end.
+pub fn root(url: &str) -> Result<String> {
     if !(url.starts_with("https://") || url.starts_with("http://") || url.starts_with("file://")) {
-        bail!("host url must start with https://, http:// or file://");
+        bail!("the URL must start with https://, http:// or file://");
     }
     Ok(if url.ends_with('/') {
         url.to_string()

@@ -30,6 +30,8 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl pin` | Note the latest version of each upstream dataset for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
+| `fdl log [--to HOST \| --from URL]` | List the published versions, the newest first |
+| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print where to read a version, or the SQL that reads it with DuckDB |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
 | `fdl repair [--to HOST]` | Make a lost or damaged version list again |
@@ -62,10 +64,10 @@ fdl publish
 npx http-server ../site -p 8000 --cors
 ```
 
-The version list is at `http://localhost:8000/datapackage.json`. Each table can be read with DuckDB:
+The version list is at `http://localhost:8000/datapackage.json`. `fdl url --sql` prints the SQL that reads it with DuckDB:
 
-```sql
-INSTALL iceberg; LOAD iceberg;
+```console
+$ fdl url --sql
 SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/main.sales/metadata/v1.metadata.json');
 ```
 
@@ -140,6 +142,15 @@ minor  main.sales.amount: description changed
 patch  main.sales: data changed, 1200 to 1350 rows
 ```
 
+`fdl log` lists the versions with their commit IDs, times, authors and messages, the newest first. Versions whose data was deleted are marked `(expired)` or `(withdrawn: REASON)`.
+
+```console
+$ fdl log
+1.1.1  019b5cbf-…  2026-12-26T01:20:00Z  Alice
+    Add the December sales
+1.1.0  019b57a1-…  2026-12-25T01:20:00Z  Alice
+```
+
 ### Go back to an earlier version
 
 Versions are only added. To undo a bad one, publish the earlier content again under a new number:
@@ -205,7 +216,16 @@ This copies the latest version, or the one you name, to an S3-compatible store o
 
 ### Read the latest or a pinned version with DuckDB
 
-On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the latest version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
+`fdl url --sql` prints the statement for a dataset. It takes a host of the dataset directory, or with `--from` the URL of any dataset that can be read without credentials:
+
+```sh
+fdl url --sql --from https://data.example.org/ds/
+fdl url --sql --from https://data.example.org/ds/ 1.2.0
+```
+
+The first statement reads the latest version at connection time, and the second one always reads 1.2.0. Without `--sql`, only the address is printed.
+
+On S3-compatible stores, the statements attach to the Iceberg REST catalog at `<url>/rest`, or at `<url>/rest/<ID>` for one version, where `<ID>` is its commit ID in `fdl log`:
 
 ```sql
 ATTACH 'x' AS current_data (TYPE iceberg, ENDPOINT '<url>/rest',
@@ -217,13 +237,13 @@ SELECT * FROM current_data.main.sales;
 SELECT * FROM pinned.main.sales;
 ```
 
-DuckDB 1.5.0 or later can read both. Before 2.0, DuckDB finds the tables of the schema `main` only if you add `DEFAULT_SCHEMA 'main'` to `ATTACH`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist.
+DuckDB 1.5.0 or later can read both. Before 2.0, DuckDB finds the tables of the schema `main` only if you add `DEFAULT_SCHEMA 'main'` to `ATTACH`. `fdl url --sql` adds it if the version has a table in `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist.
 
 Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes the responses under `rest/<ID>/v1/`, and the same ones under `rest/v1/<ID>/` for readers of the latest version.
 
 After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.prefix` is the commit ID of the latest version, which clients put after `v1/`. Readers may cache this config for 60 seconds. Reattach to pick up a new version. If publish stops between the two writes, run it again to synchronize the config with the version list.
 
-Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
+Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. For them, `fdl url` prints one line for each table, and the lines always read the version that was the latest when they were printed. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
 ### Commit messages and authors
 
