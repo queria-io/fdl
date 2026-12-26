@@ -179,6 +179,12 @@ def _said_plainly(what: str) -> Iterator[None]:
         raise StoreError(f"{what}: {exc}") from exc
 
 
+def _without_expect(params: dict, **_) -> None:
+    """Send the body at once instead of asking first (``Expect: 100-continue``),
+    which not every proxy answers."""
+    params["headers"].pop("Expect", None)
+
+
 class S3Store:
     """A dataset under ``s3://<bucket>/<prefix>``.
 
@@ -196,8 +202,13 @@ class S3Store:
             except ImportError as exc:
                 raise StoreError("S3 needs boto3: pip install 'fdl-cli[s3]'") from exc
 
+            from botocore.config import Config
+
+            # A plain PUT, with its length and no trailing checksum: a proxy in
+            # front of the bucket may never answer the chunked form boto3 sends.
             with _said_plainly("S3"):
-                client = boto3.client("s3")
+                client = boto3.client("s3", config=Config(request_checksum_calculation="when_required"))
+            client.meta.events.register_last("before-call.s3", _without_expect)
         self.client = client
         self.bucket = bucket
         self.prefix = prefix.strip("/") + "/" if prefix.strip("/") else ""
