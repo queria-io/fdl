@@ -102,6 +102,28 @@ impl Checked {
             .collect()
     }
 
+    /// Without a license, nobody but the author may be allowed to reuse a table.
+    fn unlicensed(&self) -> Option<String> {
+        if !array(&self.dataset["licenses"]).is_empty() {
+            return None;
+        }
+        let visible = self.visible();
+        let tables: Vec<_> = { visible.iter() }
+            .filter(|name| array(&self.tables[*name]["licenses"]).is_empty())
+            .map(String::as_str)
+            .collect();
+        match tables.len() {
+            0 => None,
+            n if n == visible.len() => {
+                Some(format!("{SOURCE}/licenses: the dataset has no license"))
+            }
+            _ => Some(format!(
+                "{SOURCE}/licenses: no license for {}",
+                tables.join(", ")
+            )),
+        }
+    }
+
     pub fn manifest(self) -> Result<Object> {
         let visible = self.visible();
         let mut dataset = self.dataset;
@@ -733,14 +755,16 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         }
         rules::resolve_key(key, &mut records, &mut report.errors, &mut report.warnings);
     }
-    report.finish()?;
-    Ok(Checked {
+    let checked = Checked {
         dataset,
         schemas,
         tables,
         guides,
         documents,
-    })
+    };
+    report.warnings.extend(checked.unlicensed());
+    report.finish()?;
+    Ok(checked)
 }
 
 #[cfg(test)]
@@ -783,6 +807,40 @@ mod tests {
                 "{dataset} {schema:?} {table} {guide}"
             );
         }
+    }
+    #[test]
+    fn a_visible_table_without_a_license_is_named() {
+        let license = json!([{"id":"CC0-1.0"}]);
+        let table = |licensed: bool, hidden: bool| {
+            let mut table = json!({"hidden":hidden});
+            if licensed {
+                table["licenses"] = license.clone();
+            }
+            table
+        };
+        let unlicensed = |dataset: Value, a: Value, b: Value| {
+            let checked = Checked {
+                dataset,
+                schemas: Records::new(),
+                tables: Records::from([("main.a".into(), a), ("main.b".into(), b)]),
+                guides: BTreeSet::new(),
+                documents: vec![],
+            };
+            checked.unlicensed()
+        };
+        let none = table(false, false);
+        let all = unlicensed(json!({}), none.clone(), none.clone()).unwrap();
+        assert!(all.ends_with("the dataset has no license"));
+        let one = unlicensed(json!({"licenses":[]}), table(true, false), none.clone()).unwrap();
+        assert!(one.ends_with("no license for main.b"));
+        assert_eq!(
+            unlicensed(json!({}), table(true, false), table(false, true)),
+            None
+        );
+        assert_eq!(
+            unlicensed(json!({"licenses":license}), none.clone(), none),
+            None
+        );
     }
     #[test]
     fn discovers_by_suffix_and_target_only() {
