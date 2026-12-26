@@ -51,6 +51,17 @@ FDL keeps a metadata file's versions the way Git keeps a project's commits. If y
 
 A version has one parent, or two when it merges another branch. [From write to read](/internals/from-write-to-read) follows the files through a commit, step by step.
 
+## FDL v1 and v2
+
+There are two formats, and a tool for one does not read the other. This site describes v1, the one to use now. v2 is an alpha.
+
+| | v1 | v2 (alpha) |
+| --- | --- | --- |
+| File at the root of a dataset | `fdl.json` | `datapackage.json` |
+| Table format | DuckLake | Iceberg |
+| `fdl` command | [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x on PyPI | `cli-v2.0.0-alpha.*` on [GitHub Releases](https://github.com/queria-io/fdl/releases) |
+| JavaScript reader | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 or later |
+
 ## How the documentation is organized
 
 - [Getting started](/getting-started) makes a dataset, writes a first version and reads it back

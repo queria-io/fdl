@@ -51,6 +51,17 @@ FDL は、Git がプロジェクトのコミットを残すのと同じ形で、
 
 バージョンの親は 1 つです。別のブランチをマージしたバージョンは親を 2 つ持ちます。[書いてから読まれるまで](/ja/internals/from-write-to-read)で、コミットのときにファイルがどう動くかを順に追えます。
 
+## FDL v1 と v2
+
+形式は 2 つあり、片方のためのツールではもう片方を読めません。このサイトは、いま使う v1 の説明です。v2 はアルファです。
+
+| | v1 | v2（アルファ） |
+| --- | --- | --- |
+| データセットのルートにあるファイル | `fdl.json` | `datapackage.json` |
+| テーブルの形式 | DuckLake | Iceberg |
+| `fdl` コマンド | PyPI の [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x | [GitHub Releases](https://github.com/queria-io/fdl/releases) の `cli-v2.0.0-alpha.*` |
+| 読むための JavaScript ライブラリ | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 以降 |
+
 ## ドキュメントの構成
 
 - [はじめかた](/ja/getting-started): データセットを作り、最初のバージョンを書いて読み返します

@@ -21,6 +21,17 @@ FDL is a storage layout and a tool for it. Each version is a frozen metadata fil
 
 The documentation and the specification are at [fdl.queria.io](https://fdl.queria.io).
 
+## FDL v1 and v2
+
+There are two formats, and a tool for one does not read the other. This page describes v1, the one to use now. v2 is an alpha.
+
+| | v1 | v2 (alpha) |
+| --- | --- | --- |
+| File at the root of a dataset | `fdl.json` | `datapackage.json` |
+| Table format | DuckLake | Iceberg |
+| `fdl` command | [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x on PyPI | `cli-v2.0.0-alpha.*` on [GitHub Releases](https://github.com/queria-io/fdl/releases) |
+| JavaScript reader | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 or later |
+
 ## Quick start
 
 ```bash

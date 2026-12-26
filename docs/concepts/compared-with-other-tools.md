@@ -11,7 +11,7 @@ This page says what each nearby tool is for and where it is the better choice. T
 
 | | What it versions | Unit of history | Branches and merges | What it needs | Who reads it |
 | --- | --- | --- | --- | --- | --- |
-| FDL | A dataset: every table and view of one DuckLake metadata | A version a person commits, with author and message | Branches and tags for the whole dataset; three-way merge of rows matched by primary key | A store that can read, write and write on condition | DuckDB with DuckLake; `fdl-js` for some tables |
+| FDL | A dataset: every table and view of one DuckLake metadata | A version a person commits, with author and message | Branches and tags for the whole dataset; three-way merge of rows matched by primary key | A store that can read, write and write on condition | DuckDB with DuckLake; `@queria-io/fdl` from JavaScript |
 | DuckLake | Every table of one catalog | A snapshot on every write | None | A catalog database | DuckDB with DuckLake |
 | Apache Iceberg | One table | A snapshot on every write | Branches and tags per table | An atomic swap of the table's metadata pointer, usually done by a catalog | Many engines |
 | Delta Lake | One table | A commit in the table's log on every write | None in the protocol: one serial history per table | The table's log in its folder | Many engines |
@@ -70,11 +70,11 @@ Use Dolt when the data is an application's database, edited row by row through S
 ## Where FDL is weaker
 
 - Writers take turns. When two writers push to the same branch, the first wins and the second is refused and has to build again. It does not suit many writers changing the same data at once, or streaming writes. DuckLake on its own, Iceberg and Delta Lake handle those
-- Readers need DuckDB. Spark, Trino and most warehouses do not read FDL. [`@queria-io/fdl-js`](/guides/reading-without-duckdb) reads tables from JavaScript, but not tables with deletes or renamed columns
+- Readers need DuckDB. Spark, Trino and most warehouses do not read FDL. [`@queria-io/fdl`](/guides/reading-without-duckdb) reads tables from JavaScript
 - Each version keeps a full copy of the metadata file. A dataset with many versions grows by one metadata file each, until old versions are [expired](/spec/data-files#past-retention)
 - A merge is only as good as the primary keys. A table without one is merged as a multiset of rows, and rows changed on both branches cannot be matched
 - Access is per dataset. A host decides who reads a dataset, not a table in it (see [Public and private data](/guides/public-and-private))
-- It is young. The format is still the 0.1 draft, `fdl-cli` has had breaking releases, and only DuckDB and `fdl-js` read it so far
+- It is young. The format is still the 0.1 draft, `fdl-cli` has had breaking releases, and only DuckDB and `@queria-io/fdl` read it so far
 
 ## Sources
 
