@@ -20,6 +20,7 @@ from typing import Callable, Iterable, Iterator, Mapping
 from . import catalog, layout, objects, profiles, refs
 from . import declared as declared_
 from . import diff as diffs
+from .objects import ObjectError
 from .store import Store, is_conflict, is_missing
 from .version import DuckLake, File, Metadata, Version, VersionError, new_id, parse, utc_now
 
@@ -1076,7 +1077,7 @@ def plan_withdrawal(
                     candidates.update(layout.DATA_DIR + key for key in catalog.data_files(local))
                     try:
                         candidates.update(_reached_assets(store, version, local, setup))
-                    except objects.ObjectError:
+                    except ObjectError:
                         # A run stopped half way may have deleted the data
                         # files that held its asset columns: then, as for a
                         # version without a metadata file, every asset no live

@@ -39,6 +39,17 @@ def test_missing_and_listing(s3: S3Store) -> None:
     assert s3.list("x/") == ["x/2"]
 
 
+def test_many_objects_are_deleted_and_a_failure_is_raised(s3: S3Store) -> None:
+    keys = [f"x/{n}" for n in range(40)]
+    for key in keys:
+        s3.put(key, b"")
+    s3.delete([*keys, "x/already-gone"])
+    assert s3.list("x/") == []
+    s3.bucket = "nowhere"
+    with pytest.raises(StoreError):
+        s3.delete(["x/1"])
+
+
 def test_a_dataset_on_s3(s3: S3Store) -> None:
     repo.init(s3)
     assert refs.resolve(s3) == ("refs/heads/main", None)
