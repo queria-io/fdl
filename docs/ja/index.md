@@ -60,7 +60,7 @@ FDL は、Git がプロジェクトのコミットを残すのと同じ形で、
 | データセットのルートにあるファイル | `fdl.json` | `datapackage.json` |
 | テーブルの形式 | DuckLake | Iceberg |
 | `fdl` コマンド | PyPI の [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x | [GitHub Releases](https://github.com/queria-io/fdl/releases) の `cli-v2.0.0-alpha.*` |
-| JavaScript のリーダー | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 以降 |
+| 読むための JavaScript ライブラリ | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 以降 |
 
 ## ドキュメントの構成
 
