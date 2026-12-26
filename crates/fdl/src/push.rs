@@ -158,19 +158,25 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     };
     // A repeated push brings back files that went missing.
     let checked = &checked;
+    let mut entries = Vec::new();
     for resource in &resources {
-        let files = files(resource)?;
-        let placed = with_deletes(&files).map(async |file| {
+        for file in with_deletes(&files(resource)?) {
             let path = file["path"].as_str().unwrap_or_default();
-            place(host, file, &project.root.join(path), checked).await
-        });
-        let placed = futures::stream::iter(placed).buffer_unordered(4);
-        placed.try_collect::<()>().await?;
+            entries.push((file.clone(), project.root.join(path)));
+        }
         if let Some(profile) = resource.get(profile::PROFILE).and_then(Value::as_object) {
             let path = profile["path"].as_str().unwrap_or_default();
-            place(host, profile, &profile::local(project, path), checked).await?;
+            entries.push((profile.clone(), profile::local(project, path)));
         }
     }
+    // Tables with the same content share a profile.
+    let mut seen = HashSet::new();
+    entries.retain(|(file, _)| seen.insert(file["path"].clone()));
+    let placed = entries
+        .iter()
+        .map(async |(file, local)| place(host, file, local, checked).await);
+    let placed = futures::stream::iter(placed).buffer_unordered(8);
+    placed.try_collect::<()>().await?;
     let mut documents = package::documents(&manifest)?;
     // Documents with the same content share a file.
     let mut seen = HashSet::new();
@@ -201,7 +207,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         .get("language")
         .and_then(Value::as_str)
         .unwrap_or("und");
-    for resource in &resources {
+    let written = resources.iter().map(async |resource| {
         let name = resource
             .get("name")
             .and_then(Value::as_str)
@@ -215,8 +221,15 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         } else {
             write_table(host, sequence, resource, language, &table, uuid).await?
         };
-        if write_catalog {
-            let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
+        let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
+        anyhow::Ok((qualified, location, metadata))
+    });
+    let written: Vec<_> = futures::stream::iter(written)
+        .buffered(8)
+        .try_collect()
+        .await?;
+    if write_catalog {
+        for (qualified, location, metadata) in written {
             catalog.add(&qualified, location, metadata)?;
         }
     }
