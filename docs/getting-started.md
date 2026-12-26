@@ -14,7 +14,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-This page needs `2.0.0-alpha.4` or later. If no release has that version, build it from source: clone the repository, check out the `v2` branch and run `cargo build --release -p fdl`. The binary is `target/release/fdl`.
+This page needs `2.0.0-alpha.5` or later.
 
 This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result, and Node.js to serve the folder.
 

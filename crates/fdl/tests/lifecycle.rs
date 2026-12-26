@@ -1913,6 +1913,14 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
         db.query_row(sql, [], |r| r.get(0)).unwrap()
     };
     assert_eq!(data_path(&kept), "https://example.com/ds/tables/");
+    // DuckDB 2.0 wrote the catalog, and 1.5 can open the file of the copy.
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!("ATTACH '{}' AS c (READ_ONLY)", kept.display()))
+        .unwrap();
+    let sql = "SELECT tags['storage_version'] FROM duckdb_databases() WHERE database_name = 'c'";
+    let storage: String = db.query_row(sql, [], |r| r.get(0)).unwrap();
+    assert_eq!(storage, "v1.5.0+");
+    drop(db);
     let entry = read_json(&site.join(format!("commits/{id}.json")))["fdl:ducklakeCatalog"].clone();
     assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
     assert_eq!(data_path(&next.join("metadata.db")), "tables/");
@@ -2203,6 +2211,62 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
     let slash = "CREATE TABLE l.main.a AS SELECT 'a/b' AS x;
                  CREATE VIEW l.main.w AS SELECT split_part(x, '/', 1) AS y FROM l.main.a";
     assert!(kept(slash).0.is_some());
+}
+
+#[test]
+fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.a AS SELECT range::DECIMAL(18, 2) AS narrow,
+                   range::DECIMAL(19, 2) AS wide, {'x': range::DECIMAL(38, 4)} AS nested,
+                   range::DECIMAL(19, 2) AS changed
+               FROM range(10);
+               ALTER TABLE l.main.a ALTER changed SET DATA TYPE DOUBLE";
+    let root = ducklake(tmp.path(), 0, sql);
+    // As DuckDB 1.5.0 to 1.5.4 wrote them.
+    let db = duckdb::Connection::open(root.join("metadata.db")).unwrap();
+    db.execute_batch(
+        "UPDATE ducklake_file_column_stats s SET min_value = '4', max_value = '5'
+         FROM ducklake_column k WHERE k.column_id = s.column_id AND k.table_id = s.table_id
+             AND k.column_type IN ('decimal(19,2)', 'decimal(38,4)')",
+    )
+    .unwrap();
+    drop(db);
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    let found = |catalog: &str| -> [i64; 4] {
+        let db = duckdb::Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!(
+            "LOAD ducklake;
+             ATTACH 'ducklake:{}' AS l (READ_ONLY, DATA_PATH '{}/', OVERRIDE_DATA_PATH true)",
+            root.join(catalog).display(),
+            root.join("tables").display()
+        ))
+        .unwrap();
+        let count = |filter: &str| {
+            let sql = format!("SELECT count(*) FROM l.main.a WHERE {filter}");
+            db.query_row(&sql, [], |r| r.get(0)).unwrap()
+        };
+        let found = ["narrow = 9", "wide = 9", "nested.x = 9", "changed = 9"].map(count);
+        std::mem::forget(db);
+        found
+    };
+    // Readers skip the file that has the row.
+    let [_, wide, _, changed] = found("metadata.db");
+    assert_eq!([wide, changed], [0, 0]);
+    let copy = format!(".fdl/commits/{id}.db");
+    assert_eq!(found(&copy), [1, 1, 1, 1]);
+    let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+    let file = &resource(&manifest, "main.a")["fdl:files"][0];
+    assert!(file.get("lower").is_none() && file.get("upper").is_none());
+    let db = duckdb::Connection::open(root.join(copy)).unwrap();
+    let kept: String = db
+        .query_row(
+            "SELECT string_agg(column_type || ':' || max_value, ',')
+             FROM ducklake_file_column_stats JOIN ducklake_column USING (table_id, column_id)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, "decimal(18,2):9.00");
 }
 
 #[test]

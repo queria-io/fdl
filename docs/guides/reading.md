@@ -74,4 +74,4 @@ ATTACH 'ducklake:<url>/commits/<commit>.db' AS shop (READ_ONLY);
 
 The entry `fdl:ducklakeCatalog` of the commit manifest names the copy. It holds the latest snapshot only.
 
-When the catalog of the dataset is a DuckDB database file, a reader needs a DuckDB that is at least as new as the one that wrote the file. For example, DuckDB 1.5 cannot open a catalog file that DuckDB 2.0 wrote.
+DuckDB 1.5 and later can open the copy of a catalog in version 1.0 of the DuckLake format, also when DuckDB 2.0 wrote the catalog. A catalog that DuckDB 2.0 created has version 1.1, and reading it needs DuckDB 2.0.

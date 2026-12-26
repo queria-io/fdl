@@ -35,6 +35,15 @@ const EXACT_DISTINCT_ROWS: u64 = 1_000_000;
 /// DuckDB holds a hash table for every distinct count of a query at once.
 const COLUMNS_PER_QUERY: usize = 100;
 
+/// Where systems keep their CA certificates. DuckDB looks in these places.
+const CA_BUNDLES: [&str; 5] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+];
+
 type Object = Map<String, Value>;
 
 /// Where a profile is kept on the author's machine until it is pushed.
@@ -231,17 +240,12 @@ impl<'a> Source<'a> {
     /// Read the data files from where a host stores them, also those that are
     /// not published yet.
     fn open_stored(project: &'a Project, catalog: &Catalog, store: &Store) -> Result<Self> {
-        let db = Connection::open_in_memory()?;
-        let root = match store {
-            Store::Local(root) => root.clone(),
-            Store::S3(op) => {
-                load(&db, "httpfs")?;
-                // The error of DuckDB could repeat the credentials.
-                if db.execute_batch(&crate::store::duckdb_secret()?).is_err() {
-                    bail!("DuckDB does not take the credentials of the store");
-                }
-                PathBuf::from(format!("s3://{}{}", op.info().name(), op.info().root()))
-            }
+        let (db, root) = match store {
+            Store::Local(root) => (Connection::open_in_memory()?, root.clone()),
+            Store::S3(op) => (
+                connect_s3(&crate::store::duckdb_secret()?)?,
+                PathBuf::from(format!("s3://{}{}", op.info().name(), op.info().root())),
+            ),
         };
         let catalog = Catalog {
             path: catalog.path.clone(),
@@ -265,12 +269,7 @@ impl<'a> Source<'a> {
         }
         let spatial = load(&db, "spatial").is_ok();
         if let Some(catalog) = catalog {
-            // The catalog may be of others, and its views and paths must not
-            // reach other files of this machine or of the store.
-            db.execute_batch(&format!(
-                "SET allowed_directories = [{}]; SET enable_external_access = false",
-                sql_string(&directory(&catalog.data))
-            ))?;
+            restrict(&db, &catalog.data)?;
         }
         Ok(Self {
             db,
@@ -498,6 +497,33 @@ impl<'a> Source<'a> {
     }
 }
 
+/// A connection that reads from the store of a host.
+fn connect_s3(secret: &str) -> Result<Connection> {
+    let db = Connection::open_in_memory()?;
+    load(&db, "httpfs")?;
+    // DuckDB reads the certificates at the first request, which comes after
+    // `restrict` if the extensions are already installed.
+    db.execute_batch(&format!(
+        "SET allowed_paths = [{}]",
+        CA_BUNDLES.map(sql_string).join(", ")
+    ))?;
+    // The error of DuckDB could repeat the credentials.
+    if db.execute_batch(secret).is_err() {
+        bail!("DuckDB does not take the credentials of the store");
+    }
+    Ok(db)
+}
+
+/// The catalog may be of others, and its views and paths must not reach other
+/// files of this machine or of the store.
+fn restrict(db: &Connection, data: &Path) -> Result<()> {
+    db.execute_batch(&format!(
+        "SET allowed_directories = [{}]; SET enable_external_access = false",
+        sql_string(&directory(data))
+    ))?;
+    Ok(())
+}
+
 fn load(db: &Connection, extension: &str) -> Result<()> {
     if db.execute_batch(&format!("LOAD {extension}")).is_err() {
         db.execute_batch(&format!("INSTALL {extension}; LOAD {extension}"))
@@ -545,4 +571,32 @@ fn aggregate(c: &Column, rows: u64) -> String {
         Kind::Geometry | Kind::Other => String::new(),
     };
     format!("to_json({{'present': count({q}){rest}}})")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_restricted_connection_finds_the_certificates() -> Result<()> {
+        // Installing the extension would read the certificates.
+        load(&Connection::open_in_memory()?, "httpfs")?;
+        let db = connect_s3(
+            "CREATE SECRET (TYPE s3, KEY_ID 'k', SECRET 's', ENDPOINT '127.0.0.1:1', URL_STYLE 'path')",
+        )?;
+        db.execute_batch("SET http_retries = 0")?;
+        restrict(&db, Path::new("s3://bucket/data"))?;
+        let read = |path: &str| {
+            db.execute_batch(&format!("FROM read_text('{path}')"))
+                .unwrap_err()
+                .to_string()
+        };
+        let error = read("s3://bucket/data/file");
+        assert!(error.contains("Could not connect"), "{error}");
+        for path in ["s3://bucket/other/file", "/etc/hosts"] {
+            let error = read(path);
+            assert!(error.contains("Permission Error"), "{error}");
+        }
+        Ok(())
+    }
 }
