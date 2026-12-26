@@ -551,6 +551,15 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - In return, a commit has about twice as many REST files (523 to 1,045 for the 423 tables of e_stat). They are small JSON files, so the storage hardly grows
 - Verified: DuckDB 1.5.0, 1.5.2, 1.5.6 and 2.0.1 returned the rows of the right version from both the latest and the pinned entry point. On 1.5, tables of the schema `main` need `DEFAULT_SCHEMA 'main'` in `ATTACH`
 
+### 66. `fdl log` and `fdl url` tell which versions there are and where to read them (2026-12-26, adds to #11)
+
+- `fdl log` lists the published versions, the newest first, from the version list alone
+- `fdl url` prints where to read a version: the Iceberg REST catalog, or the metadata of each table on a host without one. `--sql` prints the statement for DuckDB
+- Reason: after publishing, people had to find the commit ID in the version list and write the `ATTACH` statement by hand. v1 has `fdl log` and `fdl url --attach` for this
+- Both also take the URL of a dataset (`--from`), since most people who read a dataset have no dataset directory
+- Without a version, the statement for a REST catalog follows the latest version. Lines for a folder name the files of one version, because a folder has no entry point for the latest one
+- Rejected: `--attach` as in v1. A folder is read with `iceberg_scan`, not with `ATTACH`
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

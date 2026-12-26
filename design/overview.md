@@ -130,6 +130,8 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl pin` | Look up the latest versions of upstream datasets before a build |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
+| `fdl log` | List the published versions |
+| `fdl url` | Show where to read a version, or the SQL that reads it with DuckDB |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
