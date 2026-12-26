@@ -77,9 +77,10 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
         }));
     }
 
-    let relative = format!("tables/{name}/{}.parquet", uuid::Uuid::now_v7());
-    let output = project.root.join(&relative);
-    fs::create_dir_all(output.parent().unwrap())?;
+    let dir = project.root.join("tables").join(&name);
+    fs::create_dir_all(&dir)?;
+    let unfinished = tempfile::tempdir_in(&dir)?;
+    let output = unfinished.path().join("data.parquet");
     let select = columns
         .iter()
         .map(|c| {
@@ -106,6 +107,9 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
         "COPY (SELECT {select} FROM {input}) TO {} (FORMAT parquet, FIELD_IDS {{{field_ids}}}{geo})",
         sql_string(&output.display().to_string())
     ))?;
+    // Named after its content, so importing the same rows again changes nothing.
+    let relative = format!("tables/{name}/{}.parquet", package::sha256_file(&output)?);
+    fs::rename(&output, project.root.join(&relative))?;
 
     let mut resource = match existing {
         Some(i) => resources[i].as_object().cloned().unwrap_or_default(),

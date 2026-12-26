@@ -190,10 +190,9 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let path = kept["path"].as_str().unwrap_or_default();
         place(host, kept, &crate::fetch::local(project, path), checked).await?;
     }
-    let remote = matches!(host.store, Store::S3(_));
     // A repeated push can fill in a catalog that an interrupted push left out.
-    let write_catalog = remote && {
-        let keys = crate::rest::keys(id, &resources)?;
+    let write_catalog = {
+        let keys = crate::rest::keys(&host.store, id, &resources)?;
         let keys = keys.into_iter().map(|key| (key, None)).collect();
         !absent(&host.store, keys).await?.is_empty()
     };
@@ -275,10 +274,8 @@ pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Re
         let path = kept["path"].as_str().context("catalog without path")?;
         needed.push((path.to_owned(), kept["bytes"].as_u64()));
     }
-    if matches!(host.store, Store::S3(_)) {
-        let keys = crate::rest::keys(id, &package::tables(manifest)?)?;
-        needed.extend(keys.into_iter().map(|key| (key, None)));
-    }
+    let keys = crate::rest::keys(&host.store, id, &package::tables(manifest)?)?;
+    needed.extend(keys.into_iter().map(|key| (key, None)));
     absent(&host.store, needed).await
 }
 

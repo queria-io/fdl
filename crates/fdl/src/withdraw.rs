@@ -212,7 +212,7 @@ pub async fn delete_catalog(store: &Store, id: &str) -> Result<()> {
     // Name the responses: `tables` is an object and also the prefix of others,
     // and some stores leave such objects out of a listing.
     let manifest = manifest(store, id).await?;
-    for key in crate::rest::keys(id, &package::tables(&manifest)?)? {
+    for key in crate::rest::keys(store, id, &package::tables(&manifest)?)? {
         store.delete(&key).await?;
     }
     Ok(())
