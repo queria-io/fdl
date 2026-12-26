@@ -321,6 +321,18 @@ fn minio_push_publish_and_read() -> Result<()> {
     )?;
     assert_eq!(amounts, (10, 20));
 
+    // The SQL that `fdl url` prints reads the same versions, for anyone.
+    assert_eq!(fdl(&["url"])?.trim(), format!("{url}rest"));
+    for (version, amount) in [("latest", 20), ("1.0.0", 10)] {
+        let sql = fdl(&["url", "--sql", "--from", &url, version])?;
+        let (_, rest) = sql.split_once("AS \"").context("no alias")?;
+        let (_, options) = rest.split_once('"').context("no alias")?;
+        db.execute_batch(&format!("ATTACH 'x' AS printed{options}"))?;
+        let read: i64 = db.query_row("SELECT 金額 FROM printed.main.sales", [], |r| r.get(0))?;
+        assert_eq!(read, amount);
+        db.execute_batch("DETACH printed")?;
+    }
+
     // Simulate interruption after updating the list. Even replaying the
     // earlier publish must send readers to the latest version without a new one.
     output(put(&config, &previous.to_string()).arg("-f"))?;

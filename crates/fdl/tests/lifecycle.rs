@@ -3378,3 +3378,59 @@ fn a_mirror_follows_the_dataset() {
     fdl(&tmp.path().join("new"), &["init"]);
     assert!(refused(&["mirror", &url, "new"]).contains("other files"));
 }
+
+#[test]
+fn versions_are_listed_and_located() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let from = format!("file://{}/site", tmp.path().display());
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "fdl {args:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(refused(&["log"]).contains("nothing is published"));
+    assert!(refused(&["log", "--from", &from]).contains("nothing is published"));
+    assert!(refused(&["log", "--from", "site"]).contains("must start with https://"));
+
+    let release = |rows: &str, message: &[&str]| -> String {
+        let csv = tmp.path().join("t.csv");
+        fs::write(&csv, rows).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        let id = fdl(&root, &[&["commit"], message].concat());
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        id.trim().to_owned()
+    };
+    let first = release("a\n1\n", &["-m", "First", "-m", "More"]);
+    let second = release("a\n2\n", &[]);
+
+    let log = fdl(&root, &["log"]);
+    let lines: Vec<_> = log.lines().collect();
+    assert_eq!(lines.len(), 5, "{log}");
+    assert!(lines[0].starts_with(&format!("1.0.1  {second}  2")) && lines[0].ends_with("  Tester"));
+    assert!(lines[1].starts_with(&format!("1.0.0  {first}  2")));
+    assert_eq!(lines[2..], ["    First", "", "    More"]);
+    // Anyone can list them, also without a dataset directory.
+    assert_eq!(fdl(tmp.path(), &["log", "--from", &from]), log);
+
+    // A folder has no REST catalog.
+    let table =
+        |id: &str| format!("https://example.com/ds/catalog/{id}/main.t/metadata/v1.metadata.json");
+    assert_eq!(fdl(&root, &["url"]).trim(), table(&second));
+    assert_eq!(fdl(&root, &["url", "1.0.0"]).trim(), table(&first));
+    assert_eq!(
+        fdl(&root, &["url", "--sql", &first]).trim(),
+        format!("SELECT * FROM iceberg_scan('{}');", table(&first))
+    );
+    let served = fdl(tmp.path(), &["url", "--from", &from]);
+    assert!(served.starts_with(&format!("{from}/catalog/{second}/main.t/")));
+
+    fdl(tmp.path(), &["mirror", &from, "copy"]);
+    let copy = format!("file://{}/copy", tmp.path().display());
+    assert!(refused(&["url", "--from", &copy]).contains("fdl mirror"));
+
+    fdl(&root, &["expire", "1.0.0", "--yes"]);
+    assert!(fdl(&root, &["log"]).contains("  Tester  (expired)\n"));
+    assert!(refused(&["url", "1.0.0"]).contains("was deleted"));
+}
