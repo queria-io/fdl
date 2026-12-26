@@ -5,7 +5,7 @@ description = "Versions of a DuckLake catalog on object storage, kept the way Gi
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-authors = [{ name = "flo8s" }]
+authors = [{ name = "udus122" }]
 dependencies = [
     "duckdb>=1.5.5,<3.0",
     "tomli>=1.1; python_version < '3.11'",
