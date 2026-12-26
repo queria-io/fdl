@@ -250,9 +250,13 @@ class S3Store:
     def list(self, prefix: str = "") -> list[str]:
         return [*self.placed(prefix)]
 
+    #: How many `delete_object` requests run at once.
+    DELETES_AT_ONCE = 16
+
     def delete(self, keys: Sequence[str]) -> None:
-        for key in keys:
-            self._call("delete_object", key, Key=self.prefix + key)
+        with ThreadPoolExecutor(self.DELETES_AT_ONCE) as pool:
+            for _ in pool.map(lambda key: self._call("delete_object", key, Key=self.prefix + key), keys):
+                pass
 
     def placed(self, prefix: str = "") -> dict[str, dt.datetime]:
         found: dict[str, dt.datetime] = {}
