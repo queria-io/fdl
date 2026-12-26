@@ -130,6 +130,8 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl pin` | ビルドの前に、上流のデータセットの最新のバージョンを調べる |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
+| `fdl log` | 公開したバージョンを並べる |
+| `fdl url` | バージョンを読む場所、または DuckDB で読む SQL を表示する |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
