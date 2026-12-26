@@ -1,6 +1,179 @@
 # CHANGELOG
 
 
+## v0.50.0 (2026-12-26)
+
+### Bug Fixes
+
+- Require DuckDB 1.5.5 or later ([#180](https://github.com/queria-io/fdl/pull/180),
+  [`46daa9a`](https://github.com/queria-io/fdl/commit/46daa9a5f456fef60fd9708c0896a5a1b6e807c1))
+
+### Chores
+
+- **deps**: Refresh the locked Python and docs dependencies
+  ([#174](https://github.com/queria-io/fdl/pull/174),
+  [`1a62d64`](https://github.com/queria-io/fdl/commit/1a62d6436b35b0f9594495c0a3f6f4b5f0990d69))
+
+### Documentation
+
+- Check primary keys when committing
+  ([`9de8bd4`](https://github.com/queria-io/fdl/commit/9de8bd49f4bf64b690354d9699c2e7f4596fd926))
+
+- Correct CONTRIBUTING and add a page comparing FDL with other tools
+  ([#119](https://github.com/queria-io/fdl/pull/119),
+  [`28eaccd`](https://github.com/queria-io/fdl/commit/28eaccd91e24044d72732cb528c925fc8ddc1acb))
+
+CONTRIBUTING described manual releases and a Zensical site. Releases run on every push to main, and
+  the site is built with Blume. The project structure now lists mirror.py, config.py and cases/.
+
+The new Concepts page compares FDL with DuckLake on its own, Apache Iceberg, Delta Lake, Nessie,
+  lakeFS and Dolt, says when each is the better choice, and lists where FDL is weaker. Japanese
+  counterpart included.
+
+Co-authored-by: Claude <noreply@anthropic.com>
+
+- Distribute the files that tables name like documents
+  ([`f2e1cf1`](https://github.com/queria-io/fdl/commit/f2e1cf17e5c6d61f466db03d9019f409fc2645fa))
+
+- Name the JavaScript reader's current package and the version that reads this layout
+  ([`b97c324`](https://github.com/queria-io/fdl/commit/b97c3249067c0c5e445660c74c8ea7a9564d9f4b))
+
+- Record fdl log and fdl url in the design of FDL v2
+  ([`4743283`](https://github.com/queria-io/fdl/commit/4743283d0e3d092d7b77f324930ab29fe06e932e))
+
+- Record FDL v2 design decisions and overview ([#126](https://github.com/queria-io/fdl/pull/126),
+  [`e315e22`](https://github.com/queria-io/fdl/commit/e315e225a38e36c8385b9d6035a9e900ff849c0e))
+
+* docs: record FDL v2 design decisions
+
+* docs: clarify open questions and reader requirements in FDL v2 decisions
+
+* docs: record the decision on profiles and search indexes
+
+* docs: record lifecycle, versioning and host decisions
+
+* docs: record layout by commit and federation decisions
+
+* docs: add optional registry ping to federation decision
+
+* docs: add FDL v2 design overview
+
+* docs: place commit manifests at the host root
+
+* docs: record goals, adopted standards and implementation conventions for FDL v2
+
+* docs: point agents to the v2 design and record how deleted rows are distributed
+
+* docs: list data files only in fdl:files
+
+* docs: record how JSON and geometry columns are distributed
+
+* docs(design): take descriptions as tabledoc JSON (#27)
+
+* docs(design): build _meta from descriptions (#28)
+
+* docs(design): make tabledoc part of FDL (#29)
+
+* docs(design): split dataset and table descriptions (#30)
+
+* docs(design): allow language maps in datapackage.json (#31)
+
+* docs(design): name the subject inside description files (#32)
+
+* docs(design): import descriptions from dbt manifest (#33)
+
+* docs(design): conditional version list writes and descriptions in manifests (#34, #35)
+
+* docs(design): record details of reading descriptions (#36)
+
+* docs(design): distribute tables only, not views (#37)
+
+* docs(design): write to S3-compatible stores and check the host manifest on publish (#38, #39)
+
+* docs(design): keep datasets moved from v1 at the same prefix (#40)
+
+* docs(v2): decide name-based reading, static REST catalogs and stable table UUIDs
+
+* docs(v2): add a latest catalog entry point and drop the column name rule
+
+* docs(v2): record layout revisions before release (decision 42)
+
+* docs(v2): record who, when and why in commits and the version list (decision 43)
+
+* docs(v2): keep profiles as content-addressed JSON files (decision 44)
+
+* docs(v2): decide accepted DuckLake input and version retention (decisions 45, 46)
+
+* docs(v2): use the standard created property for the commit time
+
+* docs(v2): say which tables get a profile and how columns are typed
+
+* docs(v2): decide how to go back to a version and withdraw one
+
+* docs(v2): call the mark on a version deprecation and keep withdrawal for deletion
+
+* docs(v2): record how withdrawn data is deleted (decision 48)
+
+* docs(v2): complete publication in FDL, separate description edits and drop _meta (decisions 49 to
+  51)
+
+* docs(v2): replace default and deprecate with yank (decision 52)
+
+* docs(v2): go back by publishing a new version (decision 52)
+
+* docs(v2): record which version was restored (decision 52)
+
+* docs(v2): compute differences and make messages optional (decision 53)
+
+* docs(v2): raise the minor version for description changes (decision 54)
+
+* docs(v2): name published versions with tags (decision 55)
+
+* docs(design): add decision 56 on file hashes and complete versions
+
+- Say when an unchecked key is checked
+  ([`4260d49`](https://github.com/queria-io/fdl/commit/4260d4967a6527f537dfba0de655ba4861ea6895))
+
+- Say which tools read FDL v1 and which read v2
+  ([`befd0e0`](https://github.com/queria-io/fdl/commit/befd0e0813501c431d7a28dd4a967e9dc0b4ecc6))
+
+- Use overrides.prefix for the latest entry point
+  ([`8c720f7`](https://github.com/queria-io/fdl/commit/8c720f7f8e54f6314c3a3b4f0eaf78aca07fa7ad))
+
+- Use the usual word for the JavaScript library
+  ([`6932870`](https://github.com/queria-io/fdl/commit/6932870e99962b71949f1a0b8c370df7246d3e99))
+
+- **design**: Name versions by their numbers only
+  ([`772dd31`](https://github.com/queria-io/fdl/commit/772dd31b00465838932dd60ea3b43da467425d61))
+
+- **design**: Record how a commit names the datasets it was built from
+  ([`bd22948`](https://github.com/queria-io/fdl/commit/bd22948b02bb7ffced48f6fbc78bedb6da939ca5))
+
+- **design**: Record keeping the DuckLake catalog, expiring old versions and distributing documents
+  ([#150](https://github.com/queria-io/fdl/pull/150),
+  [`403c6ba`](https://github.com/queria-io/fdl/commit/403c6babbf7d7cb7b8ec9d9c5455634023a4ee82))
+
+* docs(design): record keeping the DuckLake catalog and expiring old versions
+
+* docs(design): say what the copy of the catalog publishes
+
+* docs: record how documents are distributed
+
+- **design**: Record publications instead of copying the version list
+  ([`ae44ca9`](https://github.com/queria-io/fdl/commit/ae44ca9f8ca1c1036822a551afbe002d1d4e713d))
+
+- **design**: Say that versions have no names besides their numbers
+  ([`f3f3560`](https://github.com/queria-io/fdl/commit/f3f3560a0c3823e050076ebbd1efedcdb6ad48f1))
+
+- **design**: Say which decisions the record of upstreams extends
+  ([`5cab5d4`](https://github.com/queria-io/fdl/commit/5cab5d43664781584ea91b240631ec0bea9a2892))
+
+### Features
+
+- Add --version and -h, and say what is wrong instead of printing a traceback
+  ([`047b7cb`](https://github.com/queria-io/fdl/commit/047b7cb7f24731d344bc7fb447819bd3c334a092))
+
+
 ## v0.49.1 (2026-12-13)
 
 ### Bug Fixes
