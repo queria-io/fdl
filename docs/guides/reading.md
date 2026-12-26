@@ -5,34 +5,20 @@ description: Read the latest or a pinned version of a published dataset with Duc
 
 A published dataset is read over HTTP. This page uses `<url>` for the reader URL of the host, such as `https://data.example.org/shop`.
 
-## Find the versions
+## Attach the dataset
 
-The version list is `<url>/datapackage.json`. Each entry has the version number as `fdl:version` and the commit ID as `fdl:commit`:
+`fdl url --sql` prints the statement that attaches a dataset to DuckDB. The first command reads the latest version, and the second one version 1.2.0:
 
-```sql
-SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
-FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
+```sh
+fdl url --sql --from <url>
+fdl url --sql --from <url> 1.2.0
 ```
 
-The latest version is the one with the highest number.
-
-## Read one table
-
-Every table of a commit has Iceberg metadata at a fixed path. This works on every host, including a local folder behind a web server:
+The statement attaches to the Iceberg REST catalog that every host serves. Without `fdl`, write it yourself: `/rest` is the latest version, and `/rest/<commit>` is one version.
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
 
-SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metadata.json');
-```
-
-The path is `<schema>.<table>/metadata/v1.metadata.json` under `catalog/<commit>/`.
-
-## Attach the dataset as a catalog
-
-A host on S3-compatible storage also serves a static Iceberg REST catalog. Attach `/rest` to read the latest version, or `/rest/<commit>` to pin one:
-
-```sql
 ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<url>/rest',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
 ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<url>/rest/<commit>',
@@ -43,8 +29,26 @@ SELECT * FROM shop_pinned.main.sales;
 ```
 
 - `/rest` names the latest version at the time of `ATTACH`. Readers may cache that answer for 60 seconds. Attach again to pick up a new version
-- Before DuckDB 2.0, add `DEFAULT_SCHEMA 'main'` to `ATTACH` to find the tables of the schema `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist
-- A local folder has no REST catalog. Use `iceberg_scan` there
+- Before DuckDB 2.0, add `DEFAULT_SCHEMA 'main'` to `ATTACH` to find the tables of the schema `main`. `fdl url --sql` adds it if the version has a table in `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist
+
+## Find the versions
+
+`fdl log --from <url>` lists the versions with their commit IDs. They are also in `<url>/datapackage.json`, as `fdl:version` and `fdl:commit`:
+
+```sql
+SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
+FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
+```
+
+The latest version is the one with the highest number.
+
+## Read one table without the catalog
+
+Every table of a commit has Iceberg metadata at a fixed path, `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`:
+
+```sql
+SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metadata.json');
+```
 
 ## Read the descriptions
 

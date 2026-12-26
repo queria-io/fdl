@@ -5,14 +5,14 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 
 コマンドはデータセットのディレクトリ（ソースの `datapackage.json` があるフォルダ）で実行します。スクリプトなど別の場所から実行するときは、`git -C` と同じように、コマンドの前に `-C DIR` を渡します。
 
-公開先を読み書きするコマンドは `--to HOST` を受け取ります。HOST は `fdl:publish` の下の名前です。指定しないときは、公開先が 1 つならそれを、複数なら `default` という名前のものを使います。
+公開先を読み書きするコマンドは `--to HOST` を受け取ります。HOST は `fdl:publish` の下の名前です。指定しないときは、公開先が 1 つならそれを、複数なら `default` という名前のものを使います。`fdl log` と `fdl url` は `--from URL` も受け取ります。URL は、認証なしで読めるデータセットの読み取り用 URL です。
 
 ## データセットを作る
 
 | コマンド | すること |
 | --- | --- |
 | `fdl init` | 現在のフォルダに `datapackage.json`・`README.md`・`.gitignore` を作ります |
-| `fdl add FILE [--name NAME]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます |
+| `fdl add FILE [--name NAME]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます。データファイルの名前は中身から決まります |
 | `fdl check` | 識別子、説明、テーブルの参照を検証し、次のコミットが配る文書を一覧にします |
 | `fdl preview` | 題名、列の数、説明のある列、ガイドを表示します |
 
@@ -30,6 +30,8 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 
 | コマンド | すること |
 | --- | --- |
+| `fdl log [--to HOST \| --from URL]` | 公開済みのバージョンを新しい順に一覧にします |
+| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | バージョンを読む URL か、DuckDB で読む SQL を出力します |
 | `fdl diff [--to HOST] OLD NEW` | 2 つのバージョンの間の変更を表示します |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | 以前のバージョンの内容を、もう一度コミットします |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | 古いバージョンのデータを削除します |

@@ -5,14 +5,14 @@ description: Every command of the fdl CLI, with what it reads and writes.
 
 Run the commands in the dataset directory, the folder with the source `datapackage.json`. To run them from elsewhere, as in scripts, pass `-C DIR` before the command, as with `git -C`.
 
-Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without it, FDL uses the only host, or the one named `default`.
+Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without it, FDL uses the only host, or the one named `default`. `fdl log` and `fdl url` also take `--from URL`, the reader URL of any dataset that can be read without credentials.
 
 ## Make a dataset
 
 | Command | What it does |
 | --- | --- |
 | `fdl init` | Creates `datapackage.json`, `README.md` and `.gitignore` in the current folder |
-| `fdl add FILE [--name NAME]` | Imports a CSV, JSON or Parquet file as a table |
+| `fdl add FILE [--name NAME]` | Imports a CSV, JSON or Parquet file as a table. The data file is named after its content |
 | `fdl check` | Validates identifiers, descriptions and table references, and lists the documents that the next commit would distribute |
 | `fdl preview` | Shows titles, column counts, described columns and guides |
 
@@ -30,6 +30,8 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 
 | Command | What it does |
 | --- | --- |
+| `fdl log [--to HOST \| --from URL]` | Lists the published versions, the newest first |
+| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Prints where to read a version, or the SQL that reads it with DuckDB |
 | `fdl diff [--to HOST] OLD NEW` | Shows what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commits the content of an earlier version again |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data of old versions |

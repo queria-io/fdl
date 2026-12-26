@@ -21,6 +21,17 @@ The first version is `1.0.0`. `--minor` and `--major` can only raise the number.
 fdl publish --major
 ```
 
+## List the versions
+
+`fdl log` lists the versions with their commit IDs, times, authors and messages, the newest first. Versions whose data was deleted are marked `(expired)` or `(withdrawn: REASON)`.
+
+```console
+$ fdl log
+1.1.1  019b5cbf-…  2026-12-26T01:20:00Z  Alice
+    Add the December sales
+1.1.0  019b57a1-…  2026-12-25T01:20:00Z  Alice
+```
+
 ## See what changed
 
 `fdl diff` prints the changes behind a number. It takes version numbers, commit IDs and `latest`. The ID of a local commit shows what publishing it would change.

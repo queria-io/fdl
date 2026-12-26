@@ -42,6 +42,7 @@ FDL はトランザクションのあるデータベースではありません�
 
 - [はじめての公開](/ja/getting-started)は、空のフォルダから CSV ファイルを公開し、DuckDB で読みます
 - [公開する](/ja/guides/publishing)は、`fdl init` から `fdl publish` までの各手順、S3 互換ストレージの公開先、説明の書き方を扱います
+- [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
 - [バージョン](/ja/guides/versions)は、バージョン番号、以前のバージョンへの戻し方、バージョンのデータの削除を扱います
 - [読む](/ja/guides/reading)は、DuckDB で最新のバージョンと固定したバージョンを読む方法を扱います
 - [FDL 0.x からの移行](/ja/guides/migrating-from-v1)は、既存のデータセットを新しい配置で公開します

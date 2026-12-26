@@ -14,7 +14,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-このページの手順には `2.0.0-alpha.5` 以降が必要です。
+このページの手順には `2.0.0-alpha.7` 以降が必要です。
 
 このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を、フォルダを配信するために Node.js を使います。
 
@@ -95,7 +95,8 @@ site/
     v1.metadata.json                            Iceberg メタデータ
     snap-1.avro
     data.avro
-  tables/sales/01a2ab73-….parquet               行
+  rest/                                         Iceberg REST カタログ
+  tables/sales/341a3399….parquet                行
   assets/eb881200…                              README.md
   profiles/2386f23f….json                       テーブルの要約
 ```
@@ -112,29 +113,34 @@ npx http-server ../site -p 8000 --cors
 
 ## DuckDB で読む
 
-バージョンの一覧に、バージョンとそのコミットがあります。
+`fdl log` は、公開したバージョンとそのコミットを一覧にします。
 
-```sql
-SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
-FROM (SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/datapackage.json'));
+```sh
+fdl log
 ```
 
 ```
-┌─────────┬──────────────────────────────────────┐
-│ version │                commit                │
-│ varchar │                 uuid                 │
-├─────────┼──────────────────────────────────────┤
-│ 1.0.0   │ 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 │
-└─────────┴──────────────────────────────────────┘
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
+    First sales
 ```
 
-iceberg 拡張でテーブルを読みます。URL には自分のコミット ID を入れてください。
+`fdl url --sql` は、最新のバージョンを DuckDB で読む文を出力します。
+
+```sh
+fdl url --sql
+```
+
+```
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```
+
+DuckDB で iceberg 拡張を読み込み、この文を実行します。
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
+-- fdl url --sql が出力した ATTACH の文をここに貼り付けます
 
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/01a2ab74-24a2-7329-a29c-a9b8f54c74f8/main.sales/metadata/v1.metadata.json')
-ORDER BY date, store;
+SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
 
 ```
@@ -229,5 +235,6 @@ patch  main.sales: data changed, 3 to 4 rows
 ## 次に読むページ
 
 - [公開する](/ja/guides/publishing)は、S3 互換ストレージ、DuckLake で作ったデータセット、定期実行のジョブを扱います
+- [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
 - [バージョン](/ja/guides/versions)は、以前のバージョンへの戻し方とデータの削除を扱います
-- [読む](/ja/guides/reading)は、S3 互換ストレージの公開先が配信するカタログを扱います。このカタログを使うと、DuckDB は 1 つの URL で最新のバージョンを ATTACH できます
+- [読む](/ja/guides/reading)は、バージョンの固定、説明の読み方、ジオメトリの列を扱います

@@ -96,7 +96,9 @@ FDL は、この一覧と `rest/v1/config`・`commits/HEAD` の 3 つのファ�
 
 `fdl push` は、コミットの各テーブルについて、Iceberg v3 のメタデータを `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に書きます。メタデータは、データファイルを公開先の読み取り用 URL の下の完全な URL で指します。そのため、ファイルはその URL から配信する必要があります。
 
-S3 互換のストアでは、`fdl push` は静的な Iceberg REST カタログも書きます。名前空間とテーブルの一覧と読み込みの応答を、`rest/<commit>/v1/` と `rest/v1/<commit>/` の下に置きます。`fdl publish` は `rest/v1/config` を書きます。その `overrides.prefix` が最新のバージョンのコミット ID です。ローカルのフォルダには REST カタログがありません。フォルダでは `namespaces` をファイルとディレクトリの両方にできないためです。
+`fdl push` は静的な Iceberg REST カタログも書きます。名前空間とテーブルの一覧と読み込みの応答を、`rest/<commit>/v1/` と `rest/v1/<commit>/` の下に置きます。`fdl publish` は `rest/v1/config` を書きます。その `overrides.prefix` が最新のバージョンのコミット ID です。
+
+ローカルのフォルダでは `namespaces` をファイルとディレクトリの両方にできないので、一覧は `namespaces/index.html` のように各ディレクトリの `index.html` に書きます。中身は同じ JSON です。Web サーバーは、ディレクトリへのリクエストに、その `index.html` を返す必要があります。末尾に `/` を付ける URL へリダイレクトしてから返してもかまいません。
 
 ## データファイル
 

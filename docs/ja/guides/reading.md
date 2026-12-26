@@ -5,34 +5,20 @@ description: 公開されたデータセットの最新のバージョンか固�
 
 公開されたデータセットは HTTP で読みます。このページでは、公開先の読み取り用 URL（`https://data.example.org/shop` など）を `<url>` と書きます。
 
-## バージョンを確認する
+## データセットを ATTACH する
 
-バージョンの一覧は `<url>/datapackage.json` です。各項目は、バージョン番号を `fdl:version`、コミット ID を `fdl:commit` に持ちます。
+`fdl url --sql` は、データセットを DuckDB に ATTACH する文を出力します。1 つ目のコマンドの文は最新のバージョンを、2 つ目の文はバージョン 1.2.0 を読みます。
 
-```sql
-SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
-FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
+```sh
+fdl url --sql --from <url>
+fdl url --sql --from <url> 1.2.0
 ```
 
-最新のバージョンは、番号が最も大きいものです。
-
-## 1 つのテーブルを読む
-
-コミットの各テーブルは、決まったパスに Iceberg メタデータを持ちます。この方法は、Web サーバーの後ろのローカルのフォルダを含め、どの公開先でも使えます。
+この文は、どの公開先も配信する Iceberg REST カタログに接続します。`fdl` が無い環境では、自分で書いてください。`/rest` が最新のバージョン、`/rest/<commit>` が 1 つのバージョンです。
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
 
-SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metadata.json');
-```
-
-パスは、`catalog/<commit>/` の下の `<schema>.<table>/metadata/v1.metadata.json` です。
-
-## データセットをカタログとして ATTACH する
-
-S3 互換ストレージの公開先は、静的な Iceberg REST カタログも配信します。最新のバージョンを読むには `/rest` を、バージョンを固定するには `/rest/<commit>` を ATTACH します。
-
-```sql
 ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<url>/rest',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none');
 ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<url>/rest/<commit>',
@@ -43,8 +29,26 @@ SELECT * FROM shop_pinned.main.sales;
 ```
 
 - `/rest` は、`ATTACH` した時点の最新のバージョンを指します。リーダーはその応答を 60 秒キャッシュすることがあります。新しいバージョンを読むには、もう一度 ATTACH します
-- DuckDB 2.0 より前では、スキーマ `main` のテーブルを見つけるために、`ATTACH` に `DEFAULT_SCHEMA 'main'` を追加します。`main` スキーマの無いデータセットでは追加しないでください。DuckDB 2.0 は、既定のスキーマが存在しないと ATTACH を拒否します
-- ローカルのフォルダには REST カタログがありません。`iceberg_scan` を使ってください
+- DuckDB 2.0 より前では、スキーマ `main` のテーブルを見つけるために、`ATTACH` に `DEFAULT_SCHEMA 'main'` を追加します。`fdl url --sql` は、`main` にテーブルのあるバージョンならこれを追加します。`main` スキーマの無いデータセットでは追加しないでください。DuckDB 2.0 は、既定のスキーマが存在しないと ATTACH を拒否します
+
+## バージョンを確認する
+
+`fdl log --from <url>` は、バージョンをコミット ID と一緒に一覧にします。同じ内容は `<url>/datapackage.json` の `fdl:version` と `fdl:commit` にもあります。
+
+```sql
+SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
+FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
+```
+
+最新のバージョンは、番号が最も大きいものです。
+
+## カタログを使わずに 1 つのテーブルを読む
+
+コミットの各テーブルは、決まったパス `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に Iceberg メタデータを持ちます。
+
+```sql
+SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metadata.json');
+```
 
 ## 説明を読む
 

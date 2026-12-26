@@ -96,7 +96,9 @@ After `fdl withdraw`, the manifest of a withdrawn version is replaced by a recor
 
 For every table of a commit, `fdl push` writes Iceberg v3 metadata at `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`. It names the data files by their full URL under the host's reader URL, so the files must be served from that URL.
 
-On S3-compatible stores, `fdl push` also writes a static Iceberg REST catalog: the responses for listing and loading namespaces and tables, under `rest/<commit>/v1/` and `rest/v1/<commit>/`. `fdl publish` writes `rest/v1/config`, whose `overrides.prefix` is the commit ID of the latest version. A local folder has no REST catalog, because `namespaces` cannot be both a file and a directory there.
+`fdl push` also writes a static Iceberg REST catalog: the responses for listing and loading namespaces and tables, under `rest/<commit>/v1/` and `rest/v1/<commit>/`. `fdl publish` writes `rest/v1/config`, whose `overrides.prefix` is the commit ID of the latest version.
+
+In a local folder, `namespaces` cannot be both a file and a directory, so the listings are `index.html` files in each directory, such as `namespaces/index.html`. They hold the same JSON. The web server has to answer a request for a directory with its `index.html`, directly or after a redirect that adds the slash.
 
 ## Data files
 

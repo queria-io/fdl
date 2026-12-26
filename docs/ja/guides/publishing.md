@@ -61,6 +61,8 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 - データセットごとに別のプレフィックスを使ってください
 - `--to` で公開先を選びます。指定しないときは、公開先が 1 つならそれを、複数なら `default` という名前のものを使います
 
+公開のデータセットは GitHub Pages でも公開できます。[GitHub Pages で公開する](/ja/guides/github-pages)を見てください。
+
 ### S3 互換ストレージ
 
 先にバケットを作ります。認証情報は環境変数で渡し、`datapackage.json` には書かないでください。

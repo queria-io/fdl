@@ -14,7 +14,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-This page needs `2.0.0-alpha.5` or later.
+This page needs `2.0.0-alpha.7` or later.
 
 This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result, and Node.js to serve the folder.
 
@@ -95,7 +95,8 @@ site/
     v1.metadata.json                            Iceberg metadata
     snap-1.avro
     data.avro
-  tables/sales/01a2ab73-….parquet               the rows
+  rest/                                         Iceberg REST catalog
+  tables/sales/341a3399….parquet                the rows
   assets/eb881200…                              README.md
   profiles/2386f23f….json                       a summary of the table
 ```
@@ -112,29 +113,34 @@ Leave it running and open another terminal for the next steps.
 
 ## Read it with DuckDB
 
-The version list names the versions and their commits:
+`fdl log` lists the published versions and their commits:
 
-```sql
-SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
-FROM (SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/datapackage.json'));
+```sh
+fdl log
 ```
 
 ```
-┌─────────┬──────────────────────────────────────┐
-│ version │                commit                │
-│ varchar │                 uuid                 │
-├─────────┼──────────────────────────────────────┤
-│ 1.0.0   │ 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 │
-└─────────┴──────────────────────────────────────┘
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
+    First sales
 ```
 
-Read the table with the iceberg extension. Put your commit ID into the URL:
+`fdl url --sql` prints the statement that reads the latest version with DuckDB:
+
+```sh
+fdl url --sql
+```
+
+```
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```
+
+In DuckDB, load the iceberg extension and run that statement:
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
+-- Paste the ATTACH statement here.
 
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/01a2ab74-24a2-7329-a29c-a9b8f54c74f8/main.sales/metadata/v1.metadata.json')
-ORDER BY date, store;
+SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
 
 ```
@@ -229,5 +235,6 @@ patch  main.sales: data changed, 3 to 4 rows
 ## Next steps
 
 - [Publishing](/guides/publishing) covers S3-compatible storage, datasets built with DuckLake and scheduled jobs
+- [Publish on GitHub Pages](/guides/github-pages) updates a public dataset every day with GitHub Actions
 - [Versions](/guides/versions) covers going back to an earlier version and deleting data
-- [Reading](/guides/reading) covers the catalog that a host on S3-compatible storage serves, which lets DuckDB attach the latest version by one URL
+- [Reading](/guides/reading) covers pinning a version, reading the descriptions, and geometry columns

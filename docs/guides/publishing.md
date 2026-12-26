@@ -61,6 +61,8 @@ A host is where a dataset is published. Each one has a reader URL and a writable
 - Give each dataset its own prefix
 - `--to` selects a host. Without it, FDL uses the only host, or the one named `default`
 
+A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
+
 ### S3-compatible storage
 
 Create the bucket first. Supply the credentials in the environment, and keep them out of `datapackage.json`:
