@@ -9,7 +9,7 @@ Releases of this crate are previews. The Python CLI at the repository root is th
 Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` has a binary for Linux (x86_64, glibc 2.35 or later) and macOS (Apple silicon):
 
 ```sh
-gh release download cli-v2.0.0-alpha.5 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
+gh release download cli-v2.0.0-alpha.6 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
 shasum -a 256 --ignore-missing -c SHA256SUMS
 tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
