@@ -49,7 +49,7 @@ profiles/<SHA-256>.json                       a summary of one table
 - An entry also carries `created`, `fdl:author`, `fdl:message` and `fdl:published`, and `fdl:restored` if the commit restored an earlier one
 - `fdl:expired` and `fdl:withdrawn` mark versions whose data was deleted. Their numbers are not used again
 
-The list is the only file that FDL replaces. Every other file is written once.
+FDL replaces three files in place: this list, `rest/v1/config` and `commits/HEAD`. `fdl withdraw` also replaces the manifests of the versions that it withdraws. Caches should keep these files, and everything under `commits/`, for a minute at most. Every other file is written once.
 
 ## Publication records
 

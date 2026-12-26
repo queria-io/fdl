@@ -49,7 +49,7 @@ profiles/<SHA-256>.json                       1 つのテーブルの要約
 - 各項目は `created`・`fdl:author`・`fdl:message`・`fdl:published` も持ちます。以前のコミットを復元したコミットは `fdl:restored` も持ちます
 - `fdl:expired` と `fdl:withdrawn` は、データを削除したバージョンに付きます。その番号は再利用しません
 
-FDL が置き換えるファイルは、この一覧だけです。ほかのファイルはすべて 1 度だけ書きます。
+FDL は、この一覧と `rest/v1/config`・`commits/HEAD` の 3 つのファイルを置き換えます。`fdl withdraw` は、取り下げたバージョンの目録も置き換えます。これらのファイルと `commits/` の下のファイルは、キャッシュに 1 分より長く残さないでください。ほかのファイルはすべて 1 度だけ書きます。
 
 ## 公開の記録
 
