@@ -26,7 +26,5 @@ export default defineConfig({
   },
   redirects: [
     { from: "/cli", to: "/reference/cli" },
-    { from: "/concepts/working-catalogs", to: "/concepts/working-metadata" },
-    { from: "/ja/concepts/working-catalogs", to: "/ja/concepts/working-metadata" },
   ],
 });
