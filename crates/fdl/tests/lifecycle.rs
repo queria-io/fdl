@@ -154,7 +154,26 @@ fn lifecycle() {
     assert_eq!(rows(&site, &second, "main.sales"), 1);
     assert_eq!(rows(&site, &first, "main.sales"), 3);
 
-    assert!(!site.join("rest").exists());
+    // Static servers answer a request for a folder with its index.html.
+    let rest = site.join("rest");
+    let config = read_json(&rest.join("v1/config"));
+    assert_eq!(config["overrides"]["prefix"], json!(second));
+    for id in [&first, &second] {
+        for version in [format!("v1/{id}"), format!("{id}/v1")] {
+            let namespaces = rest.join(version).join("namespaces");
+            let listed = |path: &str| read_json(&namespaces.join(path).join("index.html"));
+            assert_eq!(listed("")["namespaces"], json!([["main"]]));
+            assert_eq!(listed("main")["namespace"], json!(["main"]));
+            assert_eq!(
+                listed("main/tables")["identifiers"],
+                json!([{"namespace": ["main"], "name": "sales"}])
+            );
+            assert_eq!(
+                read_json(&namespaces.join("main/tables/sales"))["metadata"],
+                read_json(&site.join(format!("catalog/{id}/main.sales/metadata/v1.metadata.json")))
+            );
+        }
+    }
     let v1 = read_json(&metadata);
     let v2 = read_json(&site.join(format!(
         "catalog/{second}/main.sales/metadata/v1.metadata.json"
@@ -3377,4 +3396,81 @@ fn a_mirror_follows_the_dataset() {
     // Not even a dataset without tables.
     fdl(&tmp.path().join("new"), &["init"]);
     assert!(refused(&["mirror", &url, "new"]).contains("other files"));
+}
+
+#[test]
+fn importing_the_same_rows_again_is_nothing_to_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    let add = ["add", csv.to_str().unwrap()];
+    fdl(&root, &add);
+    fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    // As in a scheduled job, which starts without the files of the last run.
+    fs::remove_dir_all(root.join(".fdl")).unwrap();
+    fs::remove_dir_all(root.join("tables")).unwrap();
+    fdl(&root, &add);
+    let commit = || fdl(&root, &["commit", "--to", "h"]);
+    assert_eq!(commit(), "nothing to commit\n");
+    assert_eq!(fs::read_dir(root.join("tables/t")).unwrap().count(), 1);
+    fs::write(&csv, "a\n2\n").unwrap();
+    fdl(&root, &add);
+    assert_ne!(commit(), "nothing to commit\n");
+}
+
+#[test]
+fn versions_are_listed_and_located() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let from = format!("file://{}/site", tmp.path().display());
+    let refused = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "fdl {args:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(refused(&["log"]).contains("nothing is published"));
+    assert!(refused(&["log", "--from", &from]).contains("nothing is published"));
+    assert!(refused(&["log", "--from", "site"]).contains("must start with https://"));
+
+    let release = |rows: &str, message: &[&str]| -> String {
+        let csv = tmp.path().join("t.csv");
+        fs::write(&csv, rows).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        let id = fdl(&root, &[&["commit"], message].concat());
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+        id.trim().to_owned()
+    };
+    let first = release("a\n1\n", &["-m", "First", "-m", "More"]);
+    let second = release("a\n2\n", &[]);
+
+    let log = fdl(&root, &["log"]);
+    let lines: Vec<_> = log.lines().collect();
+    assert_eq!(lines.len(), 5, "{log}");
+    assert!(lines[0].starts_with(&format!("1.0.1  {second}  2")) && lines[0].ends_with("  Tester"));
+    assert!(lines[1].starts_with(&format!("1.0.0  {first}  2")));
+    assert_eq!(lines[2..], ["    First", "", "    More"]);
+    // Anyone can list them, also without a dataset directory.
+    assert_eq!(fdl(tmp.path(), &["log", "--from", &from]), log);
+
+    let rest = "https://example.com/ds/rest";
+    let pinned = format!("{rest}/{first}");
+    assert_eq!(fdl(&root, &["url"]).trim(), rest);
+    assert_eq!(fdl(&root, &["url", "1.0.0"]).trim(), pinned);
+    let sql = fdl(&root, &["url", "--sql", &first]);
+    assert!(sql.starts_with("ATTACH ") && sql.contains(&format!("ENDPOINT '{pinned}'")));
+    // A REST catalog needs a server.
+    let served = fdl(tmp.path(), &["url", "--from", &from]);
+    assert!(served.starts_with(&format!("{from}/catalog/{second}/main.t/")));
+
+    fdl(tmp.path(), &["mirror", &from, "copy"]);
+    let copy = format!("file://{}/copy", tmp.path().display());
+    assert!(refused(&["url", "--from", &copy]).contains("fdl mirror"));
+
+    fdl(&root, &["expire", "1.0.0", "--yes"]);
+    assert!(fdl(&root, &["log"]).contains("  Tester  (expired)\n"));
+    assert!(refused(&["url", "1.0.0"]).contains("was deleted"));
 }

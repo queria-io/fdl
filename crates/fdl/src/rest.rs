@@ -25,7 +25,7 @@ impl Catalog {
 
     // Write leaves before listings. A reader can discover the catalog only
     // once the config object has been installed.
-    fn responses(self) -> Vec<(String, Value)> {
+    fn responses(self, listing: fn(String) -> String) -> Vec<(String, Value)> {
         let mut objects = Vec::new();
         let mut listings = Vec::new();
         let mut namespaces = Vec::new();
@@ -36,28 +36,32 @@ impl Catalog {
                 objects.push((format!("{dir}/tables/{name}"), response));
                 identifiers.push(json!({"namespace":[ns],"name":name}));
             }
-            listings.push((format!("{dir}/tables"), json!({"identifiers":identifiers})));
-            listings.push((dir, json!({"namespace":[ns],"properties":{}})));
+            let tables = listing(format!("{dir}/tables"));
+            listings.push((tables, json!({"identifiers":identifiers})));
+            listings.push((listing(dir), json!({"namespace":[ns],"properties":{}})));
             namespaces.push([ns]);
         }
         objects.extend(listings);
-        objects.push(("namespaces".into(), json!({"namespaces":namespaces})));
+        let all = listing("namespaces".into());
+        objects.push((all, json!({"namespaces":namespaces})));
         objects.push(("config".into(), config()));
         objects
     }
 
     /// The responses for readers of this version, and again for readers of the
     /// latest one: a client puts the prefix after `v1/`.
-    fn objects(self, id: &str) -> impl Iterator<Item = (String, Value)> {
-        self.responses().into_iter().flat_map(move |(path, value)| {
-            let latest =
-                (path != "config").then(|| (format!("rest/v1/{id}/{path}"), value.clone()));
-            { latest.into_iter() }.chain([(format!("rest/{id}/v1/{path}"), value)])
-        })
+    fn objects(self, store: &Store, id: &str) -> impl Iterator<Item = (String, Value)> {
+        self.responses(listing(store))
+            .into_iter()
+            .flat_map(move |(path, value)| {
+                let latest =
+                    (path != "config").then(|| (format!("rest/v1/{id}/{path}"), value.clone()));
+                { latest.into_iter() }.chain([(format!("rest/{id}/v1/{path}"), value)])
+            })
     }
 
     pub async fn write(self, store: &Store, id: &str) -> Result<()> {
-        for (key, value) in self.objects(id) {
+        for (key, value) in self.objects(store, id) {
             if !store.create(&key, serde_json::to_vec(&value)?).await? {
                 let existing = store
                     .read(&key)
@@ -73,14 +77,24 @@ impl Catalog {
     }
 }
 
+/// Where a listing is stored. An object store can hold both `namespaces` and
+/// `namespaces/main`. A folder cannot, but static servers answer a request for
+/// a folder with its `index.html`.
+fn listing(store: &Store) -> fn(String) -> String {
+    match store {
+        Store::Local(_) => |path| format!("{path}/index.html"),
+        Store::S3(_) => |path| path,
+    }
+}
+
 /// The keys that `Catalog::write` creates for a commit.
-pub fn keys(id: &str, resources: &[Map<String, Value>]) -> Result<Vec<String>> {
+pub fn keys(store: &Store, id: &str, resources: &[Map<String, Value>]) -> Result<Vec<String>> {
     let mut catalog = Catalog::default();
     for resource in resources {
         let name = resource["name"].as_str().context("resource without name")?;
         catalog.add(&qualified(name), String::new(), Value::Null)?;
     }
-    Ok(catalog.objects(id).map(|(key, _)| key).collect())
+    Ok(catalog.objects(store, id).map(|(key, _)| key).collect())
 }
 
 fn config() -> Value {
@@ -109,17 +123,12 @@ fn latest(id: &str) -> Value {
 // config after this read invalidates our conditional write. Read the list again
 // after writing: another version may have been published in between.
 pub async fn sync_latest(store: &Store) -> Result<bool> {
-    if matches!(store, Store::Local(_)) {
-        return Ok(true);
-    }
     const KEY: &str = "rest/v1/config";
     let current = store.read(KEY).await?;
     let id = latest_commit(store).await?;
+    let namespaces = listing(store)(format!("rest/v1/{id}/namespaces"));
     ensure!(
-        store
-            .read(&format!("rest/v1/{id}/namespaces"))
-            .await?
-            .is_some(),
+        store.read(&namespaces).await?.is_some(),
         "missing catalog for the latest commit {id}; run fdl push {id} and try again"
     );
     let bytes = serde_json::to_vec(&latest(&id))?;
@@ -151,7 +160,7 @@ mod tests {
         catalog
             .add("main.t", location.into(), metadata.clone())
             .unwrap();
-        let objects = catalog.responses();
+        let objects = catalog.responses(|path| path);
         assert_eq!(objects.len(), 5);
         assert_eq!(
             objects[0],

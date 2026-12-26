@@ -15,6 +15,7 @@ mod package;
 mod profile;
 mod publish;
 mod push;
+mod read;
 mod releases;
 mod rest;
 mod restore;
@@ -104,6 +105,28 @@ enum Command {
         /// Publish as a major version.
         #[arg(long)]
         major: bool,
+    },
+    /// List the published versions, the newest first.
+    Log {
+        #[arg(long)]
+        to: Option<String>,
+        /// Where the dataset is served from. Needs no dataset directory.
+        #[arg(long, value_name = "URL", conflicts_with = "to")]
+        from: Option<String>,
+    },
+    /// Print where to read a version: its Iceberg REST catalog, or the metadata of each table.
+    Url {
+        #[arg(long)]
+        to: Option<String>,
+        /// Where the dataset is served from. Needs no dataset directory.
+        #[arg(long, value_name = "URL", conflicts_with = "to")]
+        from: Option<String>,
+        /// Print the SQL that reads it with DuckDB.
+        #[arg(long)]
+        sql: bool,
+        /// Version number or commit ID.
+        #[arg(default_value = "latest")]
+        version: String,
     },
     /// Show what changed between two versions.
     Diff {
@@ -288,6 +311,23 @@ async fn run(cli: Cli) -> Result<()> {
             };
             let version = publish::publish(&project, &host, &id, level).await?;
             println!("published {id} as {version}");
+        }
+        Command::Log { to, from } => {
+            let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref())?;
+            for line in dataset.log().await? {
+                println!("{line}");
+            }
+        }
+        Command::Url {
+            to,
+            from,
+            sql,
+            version,
+        } => {
+            let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref())?;
+            for line in dataset.urls(&version, sql).await? {
+                println!("{line}");
+            }
         }
         Command::Diff { to, before, after } => {
             let project = Project::open(&cli.dir)?;

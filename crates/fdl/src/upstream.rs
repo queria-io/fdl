@@ -52,16 +52,25 @@ fn declared(source: &Object) -> Result<BTreeMap<String, String>> {
 }
 
 async fn get(url: &str, key: &str) -> Result<Vec<u8>> {
+    let found = find(url, key).await?;
+    found.with_context(|| format!("{url}{key} not found"))
+}
+
+/// A file of a dataset that is served at `url`, or None if it has no such file.
+pub async fn find(url: &str, key: &str) -> Result<Option<Vec<u8>>> {
     check_key(key)?;
-    let missing = || format!("{url}{key} not found");
     if let Some(dir) = url.strip_prefix("file://") {
-        return fs::read(PathBuf::from(dir).join(key)).with_context(missing);
+        return match fs::read(PathBuf::from(dir).join(key)) {
+            Ok(data) => Ok(Some(data)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("cannot read {url}{key}")),
+        };
     }
     opendal::install_default();
     let site = Operator::new(Http::default().endpoint(url.trim_end_matches('/')))?;
     match site.read(key).await {
-        Ok(data) => Ok(data.to_vec()),
-        Err(e) if e.kind() == ErrorKind::NotFound => bail!(missing()),
+        Ok(data) => Ok(Some(data.to_vec())),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("cannot read {url}{key}")),
     }
 }

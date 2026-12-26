@@ -22,7 +22,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table |
+| `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table. The data file is named after its content |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
@@ -30,6 +30,8 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl pin` | Note the latest version of each upstream dataset for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
+| `fdl log [--to HOST \| --from URL]` | List the published versions, the newest first |
+| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print where to read a version, or the SQL that reads it with DuckDB |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Commit the content of an earlier version again |
 | `fdl repair [--to HOST]` | Make a lost or damaged version list again |
@@ -62,11 +64,11 @@ fdl publish
 npx http-server ../site -p 8000 --cors
 ```
 
-The version list is at `http://localhost:8000/datapackage.json`. Each table can be read with DuckDB:
+The version list is at `http://localhost:8000/datapackage.json`. `fdl url --sql` prints the SQL that reads it with DuckDB:
 
-```sql
-INSTALL iceberg; LOAD iceberg;
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/main.sales/metadata/v1.metadata.json');
+```console
+$ fdl url --sql
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
 ## Publication hosts
@@ -96,11 +98,90 @@ fdl publish --to remote
 
 Both commands accept a commit ID after the host selection. The store needs read and write access, and also list and delete access for `fdl withdraw` and `fdl expire`, and list access for `fdl repair`. On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it. Large files are written with multipart uploads. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
 
+### GitHub Pages
+
+A public dataset can be published on GitHub Pages, without any other service. This workflow imports a file every day and publishes a new version if it changed. The branch `site` holds the published files, and Pages serves a copy of it.
+
+Set `url` to the address of the site, such as `https://<owner>.github.io/<repository>/`, and `store` to a folder beside the checkout:
+
+```json
+"fdl:publish": { "pages": { "url": "https://example.github.io/shop/", "store": "../site" } }
+```
+
+Under Settings > Pages, select GitHub Actions as the source. Create the branch once:
+
+```sh
+git switch --orphan site
+git commit --allow-empty -m "Published files"
+git push -u origin site
+```
+
+Add `.github/workflows/publish.yml` to the default branch:
+
+```yaml
+name: Publish
+on:
+  schedule: [{ cron: "0 3 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: source }
+      - uses: actions/checkout@v5
+        with: { path: site, ref: site }
+      - name: Install fdl
+        run: |
+          gh release download cli-v2.0.0-alpha.7 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          sha256sum --ignore-missing -c SHA256SUMS
+          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publish a version if the data changed
+        working-directory: source
+        env:
+          FDL_AUTHOR_NAME: ${{ github.repository_owner }}
+        run: |
+          # Get the data here, for example with curl.
+          fdl add sales.csv
+          id=$(fdl commit --to pages)
+          if [ "$id" != "nothing to commit" ]; then
+            fdl push "$id"
+            fdl publish "$id"
+          fi
+      - name: Save the published files
+        working-directory: site
+        run: |
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit --amend --allow-empty -m "Published files"
+          git push --force-with-lease origin site
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v5
+```
+
+- The branch keeps a single commit, since FDL has its own versions. Files that `fdl expire` or `fdl withdraw` deletes therefore leave the branch too. GitHub can still serve an old commit to those who know its ID: ask GitHub Support to remove data that must not stay public
+- [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) serves sites of up to 1 GB, with a soft limit of 100 GB of traffic a month, and Git on GitHub takes files of up to 100 MB. Delete the data of old versions with `fdl expire`, or publish larger datasets to S3-compatible storage
+- Pages lets readers cache every file for 10 minutes, so a new version can take that long to appear
+- If the columns of the file change, run `fdl add` in your own checkout too and commit `datapackage.json`: it holds the IDs of the columns
+- Pages allows requests from web pages of other sites (CORS) and Range requests, which readers in a browser need
+
 ### Integrity and concurrent publishing
 
 `fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and only on the host is read there by `fdl commit --to HOST`. Without `--to` it gets no hash, with a warning.
 
-Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version or the parent commit already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog on S3-compatible stores, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
+Push checks existing data against these hashes. It checks only the sizes of files without a hash and of files that the latest version or the parent commit already lists, so that a push does not read the whole dataset again. It writes data first, then Iceberg metadata, the static REST catalog, and finally the commit manifest at `commits/<ID>.json`. Paths in the manifest are relative to the dataset root. Publish compares the hosted manifest's SHA-256 with the local commit before assigning a version. It also checks that the host has every data file, list of deleted rows, profile, document and DuckLake catalog at its recorded size, and the Iceberg metadata of every table and the REST catalog. If something is missing, nothing is published; pushing the commit again brings it back. Publishing a commit already in the list returns its existing version.
 
 Published versions stay in the root `datapackage.json`, so every number in it is reserved. S3 writes use `If-None-Match: *` for creation, except for documents, whose content the store checks against their name, and `If-Match` with the ETag for list replacement. A conflict causes FDL to read the list again and recompute the version, with up to five retries.
 
@@ -138,6 +219,15 @@ The commit ID identifies the content. A version number is its label in the versi
 $ fdl diff 1.1.0 latest
 minor  main.sales.amount: description changed
 patch  main.sales: data changed, 1200 to 1350 rows
+```
+
+`fdl log` lists the versions with their commit IDs, times, authors and messages, the newest first. Versions whose data was deleted are marked `(expired)` or `(withdrawn: REASON)`.
+
+```console
+$ fdl log
+1.1.1  019b5cbf-…  2026-12-26T01:20:00Z  Alice
+    Add the December sales
+1.1.0  019b57a1-…  2026-12-25T01:20:00Z  Alice
 ```
 
 ### Go back to an earlier version
@@ -205,7 +295,16 @@ This copies the latest version, or the one you name, to an S3-compatible store o
 
 ### Read the latest or a pinned version with DuckDB
 
-On S3-compatible stores, use the public reader URL as `<url>`. Attach to `/rest` to read the latest version at connection time. To pin a version, find its `fdl:commit` in the root `datapackage.json` and use that value as `<ID>`.
+`fdl url --sql` prints the statement for a dataset. It takes a host of the dataset directory, or with `--from` the URL of any dataset that can be read without credentials:
+
+```sh
+fdl url --sql --from https://data.example.org/ds/
+fdl url --sql --from https://data.example.org/ds/ 1.2.0
+```
+
+The first statement reads the latest version at connection time, and the second one always reads 1.2.0. Without `--sql`, only the address is printed.
+
+The statements attach to the Iceberg REST catalog at `<url>/rest`, or at `<url>/rest/<ID>` for one version, where `<ID>` is its commit ID in `fdl log`:
 
 ```sql
 ATTACH 'x' AS current_data (TYPE iceberg, ENDPOINT '<url>/rest',
@@ -217,13 +316,15 @@ SELECT * FROM current_data.main.sales;
 SELECT * FROM pinned.main.sales;
 ```
 
-DuckDB 1.5.0 or later can read both. Before 2.0, DuckDB finds the tables of the schema `main` only if you add `DEFAULT_SCHEMA 'main'` to `ATTACH`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist.
+DuckDB 1.5.0 or later can read both. Before 2.0, DuckDB finds the tables of the schema `main` only if you add `DEFAULT_SCHEMA 'main'` to `ATTACH`. `fdl url --sql` adds it if the version has a table in `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist.
 
 Each schema is a single namespace. Both catalogs advertise four GET operations for listing and loading namespaces and tables. Push writes the responses under `rest/<ID>/v1/`, and the same ones under `rest/v1/<ID>/` for readers of the latest version.
 
+In a local folder, `namespaces` cannot be both a file and a directory, so the listings are written as `index.html` in each directory, such as `namespaces/index.html`. They hold the same JSON. The web server has to answer a request for a directory with its `index.html`, directly or after a redirect that adds the slash, as GitHub Pages, `http-server` and `python -m http.server` do. A folder that is not served, with a `file://` URL, has no use for the catalog: for it, `fdl url` prints the metadata path of each table.
+
 After updating the version list, publish conditionally writes `rest/v1/config`. Its `overrides.prefix` is the commit ID of the latest version, which clients put after `v1/`. Readers may cache this config for 60 seconds. Reattach to pick up a new version. If publish stops between the two writes, run it again to synchronize the config with the version list.
 
-Local folders support direct reads only, since `namespaces` cannot be both a file and a directory. On every store, the metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
+Each table can also be read without the catalog, with `iceberg_scan`. The metadata path under the version's `fdl:catalog` directory is `<schema>.<table>/metadata/v1.metadata.json`. Unqualified names use `main`.
 
 ### Commit messages and authors
 
