@@ -119,6 +119,28 @@ def test_no_config_means_no_token(tmp_path, monkeypatch) -> None:
     assert HttpStore("https://data.example.org/towns/").token is None
 
 
+def test_s3_puts_a_body_of_known_length_at_once(monkeypatch) -> None:
+    from botocore.awsrequest import AWSResponse
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setenv("AWS_REGION", "auto")
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://storage.example.org")
+    store = S3Store("lake")
+    sent = []
+
+    def answer(request, **_):
+        sent.append(request)
+        return AWSResponse(request.url, 200, {"ETag": '"etag"'}, None)
+
+    monkeypatch.setattr(AWSResponse, "content", b"")
+    store.client.meta.events.register("before-send.s3.PutObject", answer)
+    store.put("expired.json", b"x" * 100_000, if_none_match="*")
+    headers = {name.lower(): value for name, value in sent[0].headers.items()}
+    assert headers["content-length"] == "100000"
+    assert not {"expect", "transfer-encoding", "content-encoding", "x-amz-trailer"} & headers.keys()
+
+
 def test_s3_without_credentials_says_what_to_set() -> None:
     from botocore.exceptions import NoCredentialsError
 
