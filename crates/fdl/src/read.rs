@@ -82,7 +82,9 @@ impl Dataset {
 
         let url = self.url();
         let pinned = format!("rest/{}", wanted.commit);
-        if self.find(&format!("{pinned}/v1/config")).await?.is_some() {
+        // An Iceberg client needs a server for the catalog, but not for files.
+        let served = !url.starts_with("file://");
+        if served && self.find(&format!("{pinned}/v1/config")).await?.is_some() {
             let endpoint = match version {
                 "latest" => format!("{url}rest"),
                 _ => format!("{url}{pinned}"),

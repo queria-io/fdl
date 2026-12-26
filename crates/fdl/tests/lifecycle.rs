@@ -154,7 +154,26 @@ fn lifecycle() {
     assert_eq!(rows(&site, &second, "main.sales"), 1);
     assert_eq!(rows(&site, &first, "main.sales"), 3);
 
-    assert!(!site.join("rest").exists());
+    // Static servers answer a request for a folder with its index.html.
+    let rest = site.join("rest");
+    let config = read_json(&rest.join("v1/config"));
+    assert_eq!(config["overrides"]["prefix"], json!(second));
+    for id in [&first, &second] {
+        for version in [format!("v1/{id}"), format!("{id}/v1")] {
+            let namespaces = rest.join(version).join("namespaces");
+            let listed = |path: &str| read_json(&namespaces.join(path).join("index.html"));
+            assert_eq!(listed("")["namespaces"], json!([["main"]]));
+            assert_eq!(listed("main")["namespace"], json!(["main"]));
+            assert_eq!(
+                listed("main/tables")["identifiers"],
+                json!([{"namespace": ["main"], "name": "sales"}])
+            );
+            assert_eq!(
+                read_json(&namespaces.join("main/tables/sales"))["metadata"],
+                read_json(&site.join(format!("catalog/{id}/main.sales/metadata/v1.metadata.json")))
+            );
+        }
+    }
     let v1 = read_json(&metadata);
     let v2 = read_json(&site.join(format!(
         "catalog/{second}/main.sales/metadata/v1.metadata.json"
@@ -3380,6 +3399,29 @@ fn a_mirror_follows_the_dataset() {
 }
 
 #[test]
+fn importing_the_same_rows_again_is_nothing_to_commit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    let add = ["add", csv.to_str().unwrap()];
+    fdl(&root, &add);
+    fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    // As in a scheduled job, which starts without the files of the last run.
+    fs::remove_dir_all(root.join(".fdl")).unwrap();
+    fs::remove_dir_all(root.join("tables")).unwrap();
+    fdl(&root, &add);
+    let commit = || fdl(&root, &["commit", "--to", "h"]);
+    assert_eq!(commit(), "nothing to commit\n");
+    assert_eq!(fs::read_dir(root.join("tables/t")).unwrap().count(), 1);
+    fs::write(&csv, "a\n2\n").unwrap();
+    fdl(&root, &add);
+    assert_ne!(commit(), "nothing to commit\n");
+}
+
+#[test]
 fn versions_are_listed_and_located() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
@@ -3414,15 +3456,13 @@ fn versions_are_listed_and_located() {
     // Anyone can list them, also without a dataset directory.
     assert_eq!(fdl(tmp.path(), &["log", "--from", &from]), log);
 
-    // A folder has no REST catalog.
-    let table =
-        |id: &str| format!("https://example.com/ds/catalog/{id}/main.t/metadata/v1.metadata.json");
-    assert_eq!(fdl(&root, &["url"]).trim(), table(&second));
-    assert_eq!(fdl(&root, &["url", "1.0.0"]).trim(), table(&first));
-    assert_eq!(
-        fdl(&root, &["url", "--sql", &first]).trim(),
-        format!("SELECT * FROM iceberg_scan('{}');", table(&first))
-    );
+    let rest = "https://example.com/ds/rest";
+    let pinned = format!("{rest}/{first}");
+    assert_eq!(fdl(&root, &["url"]).trim(), rest);
+    assert_eq!(fdl(&root, &["url", "1.0.0"]).trim(), pinned);
+    let sql = fdl(&root, &["url", "--sql", &first]);
+    assert!(sql.starts_with("ATTACH ") && sql.contains(&format!("ENDPOINT '{pinned}'")));
+    // A REST catalog needs a server.
     let served = fdl(tmp.path(), &["url", "--from", &from]);
     assert!(served.starts_with(&format!("{from}/catalog/{second}/main.t/")));
 
