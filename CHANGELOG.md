@@ -1,6 +1,21 @@
 # CHANGELOG
 
 
+## v0.50.1 (2026-12-26)
+
+### Bug Fixes
+
+- **withdraw**: Finish a withdrawal that stopped half way, and delete from S3 in parallel
+  ([#189](https://github.com/queria-io/fdl/pull/189),
+  [`8a69707`](https://github.com/queria-io/fdl/commit/8a697077351d94fd581905c16bcb16f28f4582b2))
+
+### Chores
+
+- Name the author and the contributors in LICENSE
+  ([#190](https://github.com/queria-io/fdl/pull/190),
+  [`2bbadd5`](https://github.com/queria-io/fdl/commit/2bbadd57bc978c205fded1a30529965c4bcae061))
+
+
 ## v0.50.0 (2026-12-26)
 
 ### Bug Fixes
