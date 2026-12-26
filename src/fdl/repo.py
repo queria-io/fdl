@@ -70,12 +70,28 @@ def init(store: Store) -> Config:
     return read_config(store)
 
 
+#: What a dataset of FDL 2 has at its root instead of `fdl.json`.
+FDL_2_RECORD = "datapackage.json"
+
+
+def _holds(store: Store, key: str) -> bool:
+    try:
+        return store.head(key) is not None
+    except Exception:  # noqa: BLE001 - stores raise their own types
+        return False
+
+
 def read_config(store: Store) -> Config:
     try:
         record = json.loads(store.get(layout.CONFIG))
     except Exception as exc:  # noqa: BLE001 - stores raise their own types
         if is_missing(exc):
-            raise RepoError("not an FDL dataset (no fdl.json)") from exc
+            raise RepoError(
+                "no fdl.json here, but a datapackage.json: a dataset of FDL 2 is read with the fdl command of FDL 2 "
+                "(https://github.com/queria-io/fdl/releases)"
+                if _holds(store, FDL_2_RECORD)
+                else "not an FDL dataset (no fdl.json)"
+            ) from exc
         raise
     major = str(record.get("fdl", "")).split(".")[0]
     if major != layout.FDL_VERSION.split(".")[0]:
@@ -99,6 +115,13 @@ def head(store: Store, name: str = layout.HEAD) -> Version | None:
     return read_version(store, version_id) if version_id else None
 
 
+def unborn(store: Store, name: str) -> RepoError:
+    """The error for a ref that holds no version yet. Raises `RepoError` itself
+    where there is no dataset at all, such as at a mistyped URL."""
+    read_config(store)
+    return RepoError(f"{name} holds no version yet")
+
+
 def readable(store: Store, name: str = layout.HEAD) -> Version:
     """The version a ref holds, checked the way a reader must (Reading, steps 1-3).
 
@@ -110,7 +133,7 @@ def readable(store: Store, name: str = layout.HEAD) -> Version:
     except VersionError as exc:
         raise RepoError(str(exc)) from exc
     if version is None:
-        raise RepoError(f"{name} holds no version yet")
+        raise unborn(store, name)
     if is_expired(store, version.id):
         raise RepoError(f"{version.id} is past retention or withdrawn and has no metadata")
     return version

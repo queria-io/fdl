@@ -106,3 +106,14 @@ def test_no_config_means_no_token(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("FDL_CONFIG", str(tmp_path / "missing.toml"))
     monkeypatch.delenv("FDL_TOKEN", raising=False)
     assert HttpStore("https://data.example.org/towns/").token is None
+
+
+def test_s3_without_credentials_says_what_to_set() -> None:
+    from botocore.exceptions import NoCredentialsError
+
+    class Client:
+        def get_object(self, **_):
+            raise NoCredentialsError()
+
+    with pytest.raises(StoreError, match="AWS_ACCESS_KEY_ID"):
+        S3Store("lake", client=Client()).get("HEAD")
