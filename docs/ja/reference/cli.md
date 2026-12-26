@@ -5,6 +5,8 @@ description: fdl のコマンド、オプション、断られるとき。
 
 `<remote>` はデータセットで、`s3://bucket/prefix/`、`https://host/path/`、またはフォルダです。S3 の認証情報とエンドポイントは boto3 の通常の場所から読みます（`AWS_*` の環境変数、R2 などの S3 互換ストレージには `AWS_ENDPOINT_URL`）。HTTP のデータセットには、`FDL_TOKEN` か credential helper でトークンを渡します（[HTTP のトークン](#http-のトークン)）。
 
+`fdl --version` はコマンドのバージョンを、`fdl <コマンド> --help`（または `-h`）はそのオプションを表示します。
+
 ## HTTP のトークン
 
 fdl はトークンを保存せず、ログインのコマンドもありません。HTTP のデータセットは、手元のマシン（`localhost`）を除いて `https` でなければなりません。fdl はトークンをデータセットと同じオリジンにだけ送り、別のオリジンへのリダイレクトの後には送りません。トークンは次の順に見つけたものを `Authorization: Bearer` で送ります。
@@ -163,7 +165,7 @@ fdl table lake.sqlite docs.files --assets sha256
 fdl log <remote> [--ref HEAD]
 ```
 
-ref が指すバージョンから最初のバージョンまで、最初の親をたどって並べます。`seq`、ID、時刻、作者、メッセージを表示します。保持期間を過ぎたバージョンには `(expired)` が付きます。
+ref が指すバージョンから最初のバージョンまで、最初の親をたどって並べます。`seq`、ID、時刻、作者、メッセージを表示します。保持期間を過ぎたバージョンには `(expired)` が付きます。最初のバージョンの前は、そのことを表示して 0 で終わります。
 
 ## fdl status
 

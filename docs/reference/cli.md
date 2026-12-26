@@ -5,6 +5,8 @@ description: The fdl commands, their options and when they refuse.
 
 `<remote>` is a dataset: `s3://bucket/prefix/`, `https://host/path/` or a folder. Credentials and the endpoint for S3 come from boto3's usual places (`AWS_*` environment variables, `AWS_ENDPOINT_URL` for R2 and other S3-compatible stores). A dataset over HTTP takes a token from `FDL_TOKEN` or a credential helper (see [Tokens for HTTP](#tokens-for-http)).
 
+`fdl --version` prints the version of the command, and `fdl <command> --help` (or `-h`) its options.
+
 ## Tokens for HTTP
 
 fdl keeps no tokens and has no login. A dataset over HTTP has to be `https`, except on this machine (`localhost`). fdl sends the token only to the dataset's origin, never after a redirect to another one, as `Authorization: Bearer`:
@@ -162,7 +164,7 @@ fdl table lake.sqlite docs.files --assets sha256
 fdl log <remote> [--ref HEAD]
 ```
 
-Versions from the one the ref holds back to the first, by first parent. Each shows `seq`, ID, time, author and message. Versions past retention are marked `(expired)`.
+Versions from the one the ref holds back to the first, by first parent. Each shows `seq`, ID, time, author and message. Versions past retention are marked `(expired)`. Before the first version, it says so and exits 0.
 
 ## fdl status
 
