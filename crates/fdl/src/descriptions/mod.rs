@@ -1170,6 +1170,13 @@ mod tests {
             let checked = read(&p, None).unwrap();
             assert_eq!(checked.tables["main.t"]["source_path"], expected);
         }
+        // Outside a repository, the path stays as dbt gives it.
+        fs::remove_dir_all(tmp.path().join(".git")).unwrap();
+        let manifest = fs::read_to_string(p.root.join("dbt.json")).unwrap();
+        let manifest = manifest.replace("models/gone.sql", "own/t.sql");
+        fs::write(p.root.join("dbt.json"), manifest).unwrap();
+        let checked = read(&p, None).unwrap();
+        assert_eq!(checked.tables["main.t"]["source_path"], "own/t.sql");
     }
     #[test]
     fn a_register_lists_the_identifiers_that_the_dataset_defines() {
