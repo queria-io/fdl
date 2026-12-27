@@ -218,7 +218,7 @@ fn description_files(root: &Path) -> Result<Vec<PathBuf>> {
         }
         if target.is_dir() {
             walk(root, &link, &mut files, &mut links, &mut seen)?;
-        } else if described(&link) && seen.insert(target) {
+        } else if described(&link) && described(&target) && seen.insert(target) {
             files.push(link);
         }
     }
@@ -1111,6 +1111,17 @@ mod tests {
         // dbt reads the same file under `models`.
         fs::write(p.root.join("dbt_project.yml"), "").unwrap();
         assert!(errors(&p).contains(".dbtignore"));
+        // Also when the link is inside the model path.
+        let project = p.root.join("dbt_project.yml");
+        fs::write(&project, "model-paths: [unused]").unwrap();
+        read(&p, None).unwrap();
+        fs::create_dir(p.root.join("real")).unwrap();
+        fs::remove_file(p.root.join("again")).unwrap();
+        fs::remove_file(p.root.join("models")).unwrap();
+        fs::remove_file(p.root.join("own/models")).unwrap();
+        std::os::unix::fs::symlink("../../../models", p.root.join("real/shared")).unwrap();
+        fs::write(&project, "model-paths: [real]").unwrap();
+        assert!(errors(&p).contains(".dbtignore"));
     }
     #[test]
     fn a_linked_guide_is_distributed_but_not_what_is_outside_beside_it() {
@@ -1131,9 +1142,13 @@ mod tests {
         fs::write(mart.join("t.fdl.ja.md"), "[メモ](memo.txt)").unwrap();
         assert!(errors(&p).contains("memo.txt is hidden or outside"));
         fs::remove_file(mart.join("t.fdl.ja.md")).unwrap();
-        fs::write(tmp.path().join("secret"), "").unwrap();
-        std::os::unix::fs::symlink("../../secret", mart.join("t.fdl.ja.md")).unwrap();
-        assert!(errors(&p).contains("t.fdl.ja.md is hidden or outside"));
+        for target in ["../../one.fdl.ja.md", ".t.fdl.ja.md", "memo.txt"] {
+            fs::write(mart.join(target), "").unwrap();
+            std::os::unix::fs::symlink(target, mart.join("t.fdl.ja.md")).unwrap();
+            let e = errors(&p);
+            assert!(e.contains("t.fdl.ja.md is hidden or outside"), "{e}");
+            fs::remove_file(mart.join("t.fdl.ja.md")).unwrap();
+        }
     }
     #[test]
     fn source_paths_start_at_the_top_of_the_repository() {
