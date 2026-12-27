@@ -142,12 +142,19 @@ pub fn with_descriptions(
         }
         // A key with a column that the restored data lacks does not hold for it.
         let fields = table["schema"]["fields"].as_array().into_iter().flatten();
-        let columns: Vec<_> = fields.map(|f| &f["name"]).collect();
+        let columns: Vec<_> = fields.map(|f| f["name"].clone()).collect();
         let key = table.get("primary_key").and_then(Value::as_array);
-        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(&c))) {
+        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(c))) {
             table.shift_remove("primary_key");
             table.extend(own.clone().map(|key| ("primary_key".to_owned(), key)));
             table.insert("schema".into(), own_schema);
+        }
+        // Nor does a relation of such a column.
+        if let Some(relations) = table.get_mut("relations").and_then(Value::as_array_mut) {
+            relations.retain(|r| columns.contains(&r["subject"]) && columns.contains(&r["object"]));
+            if relations.is_empty() {
+                table.shift_remove("relations");
+            }
         }
         // Nothing has checked the latest key against the restored data.
         match table.get("primary_key") {
@@ -485,6 +492,19 @@ mod tests {
             let latest = package(&columns, latest);
             let restored = with_descriptions(package(&columns, old), &latest).unwrap();
             assert_eq!(restored, package(&columns, expected));
+        }
+        // Nor does a relation of a column that the old data lacks hold for it.
+        let relation = |object: &str| json!({"subject": "x", "property": "p", "object": object});
+        let latest = package(
+            &["x", "y", "z"],
+            json!({"relations": [relation("y"), relation("z")]}),
+        );
+        for (columns, expected) in [
+            (&["x", "y"][..], json!({"relations": [relation("y")]})),
+            (&["x"], json!({})),
+        ] {
+            let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
+            assert_eq!(restored, package(columns, expected));
         }
     }
 }
