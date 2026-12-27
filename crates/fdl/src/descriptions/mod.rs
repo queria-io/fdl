@@ -782,6 +782,27 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
             }
         }
     }
+    for entity in dataset["entities"].as_array_mut().into_iter().flatten() {
+        let Some(register) = entity.get_mut("register").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let actual = |name: &str| sources.spelling.get(&name.to_lowercase()).cloned();
+        let Some(table) = register
+            .get("table")
+            .and_then(Value::as_str)
+            .and_then(actual)
+        else {
+            continue;
+        };
+        for key in ["column", "label"] {
+            if let Some(column) = register.get(key).and_then(Value::as_str)
+                && let Some(column) = actual(&format!("{table}.{column}"))
+            {
+                register.insert(key.into(), json!(column));
+            }
+        }
+        register.insert("table".into(), json!(table));
+    }
     inline(&source, &mut sources);
     sources.files(&root)?;
     if let Some(config) = dataset.as_object_mut().unwrap().remove("fdl:dbt") {
@@ -974,6 +995,8 @@ mod tests {
         write(json!({"table":"main.t","column":"id","label":"file"}));
         let entity = read(&p, None).unwrap().dataset["entities"][0].clone();
         assert_eq!(entity["title"], json!({"und":"Item"}));
+        write(json!({"table":"Main.T","column":"ID","label":"File"}));
+        assert_eq!(read(&p, None).unwrap().dataset["entities"][0], entity);
         for (register, error) in [
             (
                 json!({"table":"main.x","column":"id"}),

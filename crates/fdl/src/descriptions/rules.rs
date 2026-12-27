@@ -95,6 +95,17 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
                 ));
             }
         }
+        // Readers could not tell which of two descriptions holds.
+        if let Some(name) = entity["name"].as_str()
+            && ENTITIES.get(name).is_some()
+        {
+            let keys = entity.as_object().into_iter().flat_map(|e| e.keys());
+            for key in keys.filter(|k| !matches!(k.as_str(), "name" | "register")) {
+                errors.push(format!(
+                    "/entities/{i}/{key}: FDL describes {name}, so only its register can be given"
+                ));
+            }
+        }
         if let Some(pattern) = entity["pattern"].as_str()
             && regex::Regex::new(pattern).is_err()
         {
@@ -385,6 +396,11 @@ mod tests {
                     "entities",
                     json!([{"name":"a","register":{"table":"s.t","column":"id"}}]),
                     json!([{"name":"a","register":{"table":"t","column":"id"}}]),
+                ),
+                (
+                    "entities",
+                    json!([{"name":"jp.city","register":{"table":"s.t","column":"id"}}]),
+                    json!([{"name":"jp.city","title":"City"}]),
                 ),
                 (
                     "entities",
