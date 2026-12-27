@@ -177,6 +177,12 @@ jobs:
 - If the columns of the file change, run `fdl add` in your own checkout too and commit `datapackage.json`: it holds the IDs of the columns
 - Pages allows requests from web pages of other sites (CORS) and Range requests, which readers in a browser need
 
+### The page of a folder
+
+`fdl publish` writes `index.html` at the root of a local folder, so that people who open the site in a browser can read about the dataset: its description, guides and license, the SQL that reads it with DuckDB, and the columns, first rows and Parquet files of each table. It shows the latest version in the language of the dataset. Hidden tables are left out.
+
+The page has no scripts. Text from the dataset is escaped, and HTML in guides is left out. To use a page of your own, put another `index.html` there: FDL replaces only the pages that it wrote. Stores on S3 get no page.
+
 ### Integrity and concurrent publishing
 
 `fdl commit` records the SHA-256 hash of every data file, and of every file that lists deleted rows, as `hash` in `fdl:files`, so that anyone can tell whether a file is what the author published. A file of the previous commit keeps its hash. A DuckLake data file that is new and only on the host is read there by `fdl commit --to HOST`. Without `--to` it gets no hash, with a warning.

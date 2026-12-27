@@ -92,6 +92,8 @@ fdl url --sql --from https://example.github.io/shop/
 
 Run the printed statement in DuckDB. Pages lets readers cache every file for 10 minutes, so a new version can take that long to appear. Pages also allows Range requests and requests from web pages of other sites (CORS), which readers in a browser need.
 
+The URL also opens in a browser: `fdl publish` writes [a page about the dataset](/guides/publishing#the-page-of-a-folder) there.
+
 ## Limits
 
 - [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) serves sites of up to 1 GB, with a soft limit of 100 GB of traffic a month. Git on GitHub takes files of up to 100 MB. Delete the data of old versions with `fdl expire`, or publish larger datasets to [S3-compatible storage](/guides/publishing#s3-compatible-storage)

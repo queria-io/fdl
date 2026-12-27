@@ -132,7 +132,7 @@ fn describe(version: &Listed, entry: &Value) -> Vec<String> {
 
 /// Before 2.0, DuckDB finds the tables of `main` only if it is the default
 /// schema, and 2.0 refuses a default schema that does not exist.
-fn attach(endpoint: &str, name: &str, tables: &[String]) -> String {
+pub fn attach(endpoint: &str, name: &str, tables: &[String]) -> String {
     let main = tables.iter().any(|table| table.starts_with("main."));
     format!(
         "ATTACH 'x' AS \"{}\" (TYPE iceberg, ENDPOINT '{}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none'{});",
