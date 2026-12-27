@@ -239,6 +239,7 @@ patch  main.sales: data changed, 3 to 4 rows
 
 ## Next steps
 
+- The [tutorial](/tutorials/census) publishes two tables, updates them over five versions and undoes a mistake
 - [Publishing](/guides/publishing) covers S3-compatible storage, datasets built with DuckLake and scheduled jobs
 - [Publish on GitHub Pages](/guides/github-pages) updates a public dataset every day with GitHub Actions
 - [Versions](/guides/versions) covers going back to an earlier version and deleting data

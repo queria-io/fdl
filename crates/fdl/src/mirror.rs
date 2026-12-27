@@ -5,9 +5,7 @@
 //! what is new.
 
 use crate::host::{Host, absent, place};
-use crate::manifest::{
-    self, KEPT, PROFILE, WITHDRAWN, all_paths, files, manifest_name, with_deletes,
-};
+use crate::manifest::{self, StoredFile, WITHDRAWN, all_paths, manifest_name};
 use crate::project::SOURCE;
 use crate::store::{Store, check_key};
 use crate::versions::{Listed, parse_list, retry_conflicts, write_list};
@@ -155,7 +153,7 @@ pub async fn mirror(url: &str, store: Store, version: &str, per_minute: u32) -> 
         let there = host.store.read(&key).await?.context("manifest is gone")?;
         ensure!(there.bytes == raw, "{key} of the mirror differs");
     }
-    let keys = { entries.iter() }.map(|(path, entry)| (path.clone(), size(entry)));
+    let keys = { entries.iter() }.map(|(_, file)| file.clone().key());
     let missing = absent(&host.store, keys.collect()).await?;
     let folder = tempfile::tempdir()?;
     let file = folder.path().join("file");
@@ -181,7 +179,7 @@ async fn wanted<'a>(
     origin: &mut Origin,
     versions: &'a [Listed],
     version: &str,
-) -> Result<(&'a Listed, Vec<u8>, BTreeMap<String, Object>)> {
+) -> Result<(&'a Listed, Vec<u8>, BTreeMap<String, StoredFile>)> {
     let wanted = Listed::find(versions, version)?;
     if let Some(reason) = &wanted.withdrawn {
         bail!("version {} was withdrawn: {reason}", wanted.number);
@@ -225,17 +223,10 @@ async fn held(store: &Store) -> Result<(Option<crate::store::Object>, Vec<Listed
 }
 
 /// The files that a manifest names, by path.
-fn entries(manifest: &Object) -> Result<BTreeMap<String, Object>> {
-    let mut found = manifest::documents(manifest)?;
-    for table in manifest::tables(manifest)? {
-        found.extend(with_deletes(&files(&table)?).cloned());
-        found.extend(table.get(PROFILE).and_then(Value::as_object).cloned());
-    }
-    found.extend(manifest.get(KEPT).and_then(Value::as_object).cloned());
-    let named = found.into_iter().map(|entry| {
-        let path = entry.get("path").and_then(Value::as_str);
-        let path = path.context("file entry without path")?.to_owned();
-        ensure!(size(&entry).is_some(), "{path} has no size");
+fn entries(manifest: &Object) -> Result<BTreeMap<String, StoredFile>> {
+    let named = manifest::all_files(manifest)?.into_iter().map(|file| {
+        let path = file.path.clone();
+        file.bytes()?;
         let metadata = ["releases/", "rest/", "catalog/"];
         ensure!(
             path != SOURCE
@@ -243,13 +234,9 @@ fn entries(manifest: &Object) -> Result<BTreeMap<String, Object>> {
                 && !metadata.iter().any(|dir| path.starts_with(dir)),
             "{path} cannot be a file of a version"
         );
-        Ok((path, entry))
+        Ok((path, file))
     });
     named.collect()
-}
-
-fn size(entry: &Object) -> Option<u64> {
-    entry.get("bytes").and_then(Value::as_u64)
 }
 
 /// Delete the files of versions that the origin withdrew or expired since they

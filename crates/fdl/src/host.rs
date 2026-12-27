@@ -2,7 +2,7 @@
 
 use crate::checksum;
 use crate::disk;
-use crate::manifest::manifest_name;
+use crate::manifest::{StoredFile, manifest_name};
 use crate::project::{self, Project, STATE_DIR};
 use crate::store::Store;
 
@@ -194,19 +194,12 @@ pub async fn absent(store: &Store, keys: Vec<(String, Option<u64>)>) -> Result<V
 /// files whose hash is in `checked`, the size is enough.
 pub async fn place(
     host: &Host,
-    file: &Map<String, Value>,
+    file: &StoredFile,
     local: &Path,
     checked: &HashMap<String, String>,
 ) -> Result<()> {
-    let path = file
-        .get("path")
-        .and_then(Value::as_str)
-        .context("file entry without path")?;
-    let bytes = file
-        .get("bytes")
-        .and_then(Value::as_u64)
-        .context("file entry without bytes")?;
-    let hash = file.get("hash").and_then(Value::as_str);
+    let (path, bytes) = (file.path.as_str(), file.bytes()?);
+    let (hash, mediatype) = (file.hash.as_deref(), file.mediatype.as_deref());
     // Servers check the kept catalog too, whose hash is only in the manifest.
     let kept = path.starts_with("commits/") && path.ends_with(".db");
     let kept = hash
@@ -224,7 +217,6 @@ pub async fn place(
                 if disk::sha256_file(local)? != name {
                     bail!("{path} in the dataset differs from the commit");
                 }
-                let mediatype = file.get("mediatype").and_then(Value::as_str);
                 return checksum::upload(op, path, local, name, mediatype).await;
             }
             None => {}
@@ -243,7 +235,6 @@ pub async fn place(
         if !valid {
             bail!("{path} in the dataset differs from the commit");
         }
-        let mediatype = file.get("mediatype").and_then(Value::as_str);
         if host.store.upload(path, local, mediatype).await? {
             return Ok(());
         }

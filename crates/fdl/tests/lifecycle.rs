@@ -3467,6 +3467,26 @@ fn add_takes_or_finds_the_name_and_the_types() {
 }
 
 #[test]
+fn imported_tables_with_a_schema_stand_beside_a_ducklake_catalog() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE SCHEMA l.shop; CREATE TABLE l.shop.made AS SELECT 1 AS x";
+    let root = ducklake(tmp.path(), 0, sql);
+    let csv = tmp.path().join("added.csv");
+    fs::write(&csv, "a\n1\n2\n").unwrap();
+    let name = ["--name", "shop.added"];
+    fdl(
+        &root,
+        &[&["add", csv.to_str().unwrap()][..], &name].concat(),
+    );
+    let id = fdl(&root, &["commit"]);
+    let commit = root.join(".fdl/commits").join(id.trim());
+    let manifest = read_json(&commit.join("datapackage.json"));
+    for table in ["shop.made", "shop.added"] {
+        assert!(resource(&manifest, table)["fdl:profile"].is_object());
+    }
+}
+
+#[test]
 fn serve_answers_at_the_url_of_the_host() {
     use std::io::{BufRead, BufReader, Read, Write};
     let tmp = tempfile::tempdir().unwrap();
