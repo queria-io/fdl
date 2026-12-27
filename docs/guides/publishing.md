@@ -63,6 +63,12 @@ A host is where a dataset is published. Each one has a reader URL and a writable
 
 A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
 
+### The page of a folder
+
+`fdl publish` writes `index.html` at the root of a local folder, so that people who open the site in a browser can read about the dataset: its description, guides and license, the SQL that reads it with DuckDB, and the columns, first rows and Parquet files of each table. It shows the latest version in the language of the dataset. Hidden tables are left out.
+
+The page has no scripts. Text from the dataset is escaped, and HTML in guides is left out. To use a page of your own, put another `index.html` there: FDL replaces only the pages that it wrote. Stores on S3 get no page.
+
 ### S3-compatible storage
 
 Create the bucket first. Supply the credentials in the environment, and keep them out of `datapackage.json`:
@@ -276,7 +282,7 @@ FDL distributes these files with the data, as resources of the commit manifest:
 - the files listed in `documents` of the dataset, a schema or a table, and the `image` of the dataset
 - the files in the dataset directory that these Markdown files link to
 
-`fdl check` prints every document that the next commit would distribute. Look through the list before you publish. FDL does not render documents: a page that shows Markdown, HTML or SVG from a dataset has to sanitize it.
+`fdl check` prints every document that the next commit would distribute. Look through the list before you publish. FDL distributes documents as they are: a page of your own that shows Markdown, HTML or SVG from a dataset has to sanitize it.
 
 ### Translations of guides
 

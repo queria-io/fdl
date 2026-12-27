@@ -38,5 +38,6 @@ opendal = { version = "0.58", default-features = false, features = ["services-ht
 
 serde_yaml = "0.9"
 regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 language-tags = "0.3"
 jsonschema = { version = "0.33", default-features = false }

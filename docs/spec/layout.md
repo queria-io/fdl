@@ -18,6 +18,7 @@ rest/<commit>/v1/…                            REST responses for readers of on
 tables/…                                      data files
 assets/<SHA-256>                              documents and files that tables name
 profiles/<SHA-256>.json                       a summary of one table
+index.html                                    a page for people, in local folders only
 ```
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a label that the version list gives to a commit.

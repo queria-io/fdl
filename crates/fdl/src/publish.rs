@@ -53,11 +53,17 @@ pub async fn publish(
     Ok(version)
 }
 
-/// Send readers of the REST catalog to the latest version of the list.
+/// Send readers of the REST catalog and of the page to the latest version of
+/// the list.
 pub async fn sync_latest(host: &Host) -> Result<()> {
     retry_conflicts(|| async { Ok(crate::rest::sync_latest(&host.store).await?.then_some(())) })
         .await
-        .context("version list updated but catalog update failed; run the command again")
+        .context("version list updated but catalog update failed; run the command again")?;
+    // The data can be read without it.
+    if let Err(e) = crate::page::write(host).await {
+        eprintln!("warning: cannot write the page of the dataset: {e:#}");
+    }
+    Ok(())
 }
 
 /// A version in the list of a host.

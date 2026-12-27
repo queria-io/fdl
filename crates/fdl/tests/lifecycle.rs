@@ -3556,6 +3556,34 @@ fn importing_the_same_rows_again_is_nothing_to_commit() {
 }
 
 #[test]
+fn a_folder_gets_a_page_of_the_latest_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let page = tmp.path().join("site/index.html");
+    let release = |rows: &str| {
+        let csv = tmp.path().join("t.csv");
+        fs::write(&csv, rows).unwrap();
+        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["commit"]);
+        fdl(&root, &["push"]);
+        fdl(&root, &["publish"]);
+    };
+    fs::write(root.join("README.md"), "# Ds\n\nAbout **this**.\n").unwrap();
+    release("a\nfirst\n");
+    let html = fs::read_to_string(&page).unwrap();
+    for shown in ["1.0.0", "<strong>this</strong>", "main.t", "<td>first"] {
+        assert!(html.contains(shown), "{shown}: {html}");
+    }
+    release("a\nsecond\n");
+    let html = fs::read_to_string(&page).unwrap();
+    assert!(html.contains("1.0.1") && html.contains("<td>second") && !html.contains("<td>first"));
+    // The author's own page stays.
+    fs::write(&page, "mine").unwrap();
+    release("a\nthird\n");
+    assert_eq!(fs::read_to_string(&page).unwrap(), "mine");
+}
+
+#[test]
 fn versions_are_listed_and_located() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());

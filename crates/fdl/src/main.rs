@@ -12,6 +12,7 @@ mod geometry;
 mod keys;
 mod mirror;
 mod package;
+mod page;
 mod profile;
 mod publish;
 mod push;
