@@ -85,6 +85,24 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
             errors.push(format!("/contributors/{i}/id: duplicate contributor {id} (also /contributors/{previous}/id)"));
         }
     }
+    let mut names = BTreeMap::new();
+    for (i, entity) in items(value, "entities").iter().enumerate() {
+        let former = items(entity, "former_names").iter();
+        for name in former.chain([&entity["name"]]).filter_map(Value::as_str) {
+            if let Some(previous) = names.insert(name, i) {
+                errors.push(format!(
+                    "/entities/{i}: duplicate entity {name} (also /entities/{previous})"
+                ));
+            }
+        }
+        if let Some(pattern) = entity["pattern"].as_str()
+            && regex::Regex::new(pattern).is_err()
+        {
+            errors.push(format!(
+                "/entities/{i}/pattern: not a regular expression: {pattern}"
+            ));
+        }
+    }
     for (i, metric) in items(value, "metrics").iter().enumerate() {
         if metric.get("agg").is_none() {
             warnings.push(format!(
@@ -95,15 +113,14 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
     }
 }
 
-pub fn notes(value: &Value) -> Vec<String> {
+/// The identifiers that neither FDL nor the dataset, with its `defined` ones, describes.
+pub fn notes(value: &Value, defined: &[&str]) -> Vec<String> {
     items(value, "columns")
         .iter()
         .enumerate()
         .filter_map(|(i, col)| {
             let name = col["entity"].as_str()?;
-            ENTITIES
-                .get(name)
-                .is_none()
+            (ENTITIES.get(name).is_none() && !defined.contains(&name))
                 .then(|| format!("/columns/{i}/entity: unknown entity {name}"))
         })
         .collect()
@@ -140,6 +157,13 @@ pub fn normalize(kind: &str, value: &mut Value, language: &str) {
     {
         for column in columns {
             normalize_fields(column, language);
+        }
+    }
+    if kind == "dataset"
+        && let Some(entities) = value.get_mut("entities").and_then(Value::as_array_mut)
+    {
+        for entity in entities {
+            normalize_fields(entity, language);
         }
     }
 }
@@ -347,6 +371,26 @@ mod tests {
                     json!({"start":"2020-11","end":null}),
                     json!({"start":"2020-13"}),
                 ),
+                (
+                    "entities",
+                    json!([{"name":"a.b","title":"B","former_names":["b"],"pattern":"[0-9]{3}"}]),
+                    json!([{"title":"B"}]),
+                ),
+                (
+                    "entities",
+                    json!([{"name":"a"},{"name":"b"}]),
+                    json!([{"name":"a"},{"name":"b","former_names":["a"]}]),
+                ),
+                (
+                    "entities",
+                    json!([{"name":"a","register":{"table":"s.t","column":"id"}}]),
+                    json!([{"name":"a","register":{"table":"t","column":"id"}}]),
+                ),
+                (
+                    "entities",
+                    json!([{"name":"a","pattern":"[0-9]"}]),
+                    json!([{"name":"a","pattern":"[0-9"}]),
+                ),
                 ("documents", json!(["a.md"]), json!([""])),
                 ("image", json!("a.png"), json!("")),
                 (
@@ -417,6 +461,21 @@ mod tests {
                     json!([{"name":"a","title_reading":"x"}]),
                 ),
                 (
+                    "relations",
+                    json!([{"subject":"a","property":"p","object":"b"}]),
+                    json!([]),
+                ),
+                (
+                    "relations",
+                    json!([{"subject":"a","property":"p","object":"b"}]),
+                    json!([{"subject":"a","property":"p","object":"b","note":"x"}]),
+                ),
+                (
+                    "relations",
+                    json!([{"subject":"a","property":"p","object":"b"}]),
+                    json!([{"subject":"a","object":"b"}]),
+                ),
+                (
                     "metrics",
                     json!([{"name":"n","agg":"count"}]),
                     json!([{"name":"n","agg":"avg"}]),
@@ -482,7 +541,8 @@ mod tests {
         validate("table", &record, &mut errors, &mut warnings);
         assert!(errors.is_empty());
         assert_eq!(warnings.len(), 1);
-        assert_eq!(notes(&record).len(), 1);
+        assert_eq!(notes(&record, &[]).len(), 1);
+        assert_eq!(notes(&record, &["custom"]).len(), 0);
         assert_eq!(
             check(
                 "dataset",

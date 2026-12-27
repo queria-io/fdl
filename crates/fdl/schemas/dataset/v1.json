@@ -74,6 +74,14 @@
       "$ref": "#/$defs/paths",
       "description": "Paths of the dataset's documents, relative to the root. The root README.md is included automatically."
     },
+    "entities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/entity"
+      },
+      "minItems": 1,
+      "description": "The identifiers that this dataset defines, which columns of any dataset can name as their entity."
+    },
     "annotations": {
       "$ref": "#/$defs/annotations"
     },
@@ -117,6 +125,69 @@
     }
   },
   "$defs": {
+    "entity": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What columns write as their entity, such as example.customer."
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        },
+        "synonyms": {
+          "$ref": "#/$defs/texts"
+        },
+        "former_names": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "Names that columns used before."
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A regular expression that a whole value matches."
+        },
+        "register": {
+          "type": "object",
+          "required": [
+            "table",
+            "column"
+          ],
+          "additionalProperties": false,
+          "description": "The table of this dataset that lists the identifiers.",
+          "properties": {
+            "table": {
+              "type": "string",
+              "pattern": "^[^.]+\\.[^.]+$"
+            },
+            "column": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The column with the identifiers."
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The column with the name of what each one identifies."
+            }
+          }
+        }
+      }
+    },
     "name": {
       "type": "string",
       "pattern": "^[a-z0-9_-](?:[a-z0-9._-]*[a-z0-9_-])?$"

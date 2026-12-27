@@ -352,7 +352,7 @@ The parent is then that version, files and tables that did not change keep their
 
 A scheduled job that updates the data should not undo descriptions edited elsewhere, and an edit of a description should not need the data. Each of these commits takes one part from the dataset directory and the other from the latest version on the host.
 
-The metadata is what authors write: titles, descriptions, licenses, keys, semantic properties, metrics and which tables are hidden. Columns with their types and profiles belong to the data, since FDL reads them from it.
+The metadata is what authors write: titles, descriptions, licenses, keys, semantic properties, relations, metrics and which tables are hidden. Columns with their types and profiles belong to the data, since FDL reads them from it.
 
 ```sh
 fdl commit --data-only
@@ -440,7 +440,7 @@ With `fdl:dbt`, each table also gets `fdl:dependsOn`: the other tables of the da
 
 With `"sql": true` in `fdl:dbt`, each table also gets `fdl:sql`, the compiled SQL of its model, so that readers can see how it was made. It is as public as the data, and dbt puts variables and paths of the build into it, so look at `compiled_code` in the dbt manifest first. Only SQL models that dbt compiled have it. A change of the SQL alone is not a change to commit: it goes out with the next one.
 
-Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. Neither check nor preview writes project state.
+Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. A table that is not hidden and has no `licenses`, neither its own nor the dataset's, gives a warning, because others cannot tell whether they may reuse it. Neither check nor preview writes project state.
 
 `fdl commit` also checks the declared primary keys against the data, and stops if a key repeats or has an empty column. It names the table, the number of rows and some of the keys. It reads only tables whose data, columns or key changed since the previous commit. A table that it cannot read, such as one whose files are only on a host that `--to` does not name, is not checked, and `--meta-only` reads only files in the dataset directory: the commit says so and marks the table with `"fdl:unchecked": ["primary_key"]`, and the next commit with a change checks it if it can read the table. `fdl restore --data-only` does not read the data, and marks a table whose key differs from that of the restored version. Test the other rules of your data in the build, for example with dbt.
 
@@ -457,6 +457,48 @@ SELECT r.name, r.title FROM (
 Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
 
 FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
+
+### Identifiers
+
+`entity` on a column names what its values identify, so that it joins columns with the same `entity` in any dataset. A dataset can define such identifiers with `entities` in the root `datapackage.json`:
+
+```json
+"entities": [
+  {
+    "name": "example.customer",
+    "title": "Customer",
+    "synonyms": ["client"],
+    "pattern": "C[0-9]{6}",
+    "register": { "table": "main.customers", "column": "customer_id", "label": "name" }
+  }
+]
+```
+
+- Only `name` is required. Start it with a name of your own, such as that of your organization, so that it does not clash with the identifiers of others
+- `register` is the table of the dataset that lists the identifiers. `label` is the column with the name of each. Leave `register` out if no table lists them. The column has to have this `entity`
+- `pattern` is a regular expression that a whole value matches. FDL does not check the data against it
+- After renaming an identifier, list its old names in `former_names`
+
+FDL knows some [common identifiers](schemas/entities.json). For any other that the dataset does not define, it prints a note.
+
+### Relations
+
+`entity` on a column says what its values identify. `relations` says how two such columns of a table relate, so a reader can follow the relation without knowing the table:
+
+```yaml
+table: main.companies
+columns:
+  - { name: company_id, entity: example.company }
+  - { name: parent_id, entity: example.company }
+relations:
+  - { subject: company_id, property: parentOrganization, object: parent_id }
+```
+
+It reads: in each row where both columns have a value, the company in `company_id` has the parent organization in `parent_id`. Leave a column empty in the rows where the relation does not hold.
+
+- `subject` and `object` are columns of the same table, and both need an `entity`. Use one column per identifier. To relate things of two tables, put both identifiers in one table
+- `property` is the name of the relation. FDL does not check it against a list. Prefer a term of a public vocabulary, such as [schema.org](https://schema.org/)
+- Write each relation once, in one place: `relations` can be in a `*.fdl.yml` or `*.fdl.md` file, on the resource in the root `datapackage.json`, or in `config.meta` of a dbt model. The same relation twice in the list, or `relations` for one table in two places, is an error
 
 ### Documents
 

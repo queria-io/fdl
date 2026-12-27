@@ -142,12 +142,19 @@ pub fn with_descriptions(
         }
         // A key with a column that the restored data lacks does not hold for it.
         let fields = table["schema"]["fields"].as_array().into_iter().flatten();
-        let columns: Vec<_> = fields.map(|f| &f["name"]).collect();
+        let columns: Vec<_> = fields.map(|f| f["name"].clone()).collect();
         let key = table.get("primary_key").and_then(Value::as_array);
-        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(&c))) {
+        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(c))) {
             table.shift_remove("primary_key");
             table.extend(own.clone().map(|key| ("primary_key".to_owned(), key)));
             table.insert("schema".into(), own_schema);
+        }
+        // Nor does a relation of such a column.
+        if let Some(relations) = table.get_mut("relations").and_then(Value::as_array_mut) {
+            relations.retain(|r| columns.contains(&r["subject"]) && columns.contains(&r["object"]));
+            if relations.is_empty() {
+                table.shift_remove("relations");
+            }
         }
         // Nothing has checked the latest key against the restored data.
         match table.get("primary_key") {
@@ -162,6 +169,27 @@ pub fn with_descriptions(
     }
     let mut manifest = new.clone();
     crate::upstream::copy(Some(&old), &mut manifest);
+    // A register that the restored data lacks lists nothing.
+    for entity in manifest
+        .get_mut("entities")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        let register = &entity.get("register").cloned().unwrap_or_default();
+        let kept = resources.iter().any(|table| {
+            let fields = table["schema"]["fields"].as_array().into_iter().flatten();
+            let columns: Vec<_> = fields.map(|f| &f["name"]).collect();
+            table["name"].as_str().map(qualified).as_deref() == register["table"].as_str()
+                && ["column", "label"]
+                    .iter()
+                    .all(|key| register.get(key).is_none_or(|c| columns.contains(&c)))
+        });
+        if !kept {
+            entity.shift_remove("register");
+        }
+    }
     let list = |m: &Map<String, Value>| {
         let schemas = m.get(SCHEMAS).and_then(Value::as_array);
         schemas.cloned().unwrap_or_default()
@@ -485,6 +513,33 @@ mod tests {
             let latest = package(&columns, latest);
             let restored = with_descriptions(package(&columns, old), &latest).unwrap();
             assert_eq!(restored, package(&columns, expected));
+        }
+        // Nor does a relation of a column that the old data lacks hold for it.
+        let relation = |object: &str| json!({"subject": "x", "property": "p", "object": object});
+        let latest = package(
+            &["x", "y", "z"],
+            json!({"relations": [relation("y"), relation("z")]}),
+        );
+        for (columns, expected) in [
+            (&["x", "y"][..], json!({"relations": [relation("y")]})),
+            (&["x"], json!({})),
+        ] {
+            let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
+            assert_eq!(restored, package(columns, expected));
+        }
+        // A register needs its table and its columns.
+        let register = json!({"table": "main.t", "column": "x", "label": "y"});
+        let mut latest = package(&["x", "y"], json!({}));
+        latest.insert(
+            "entities".into(),
+            json!([{"name": "e", "register": register}]),
+        );
+        for (columns, expected) in [
+            (&["x", "y"][..], latest["entities"].clone()),
+            (&["x"], json!([{"name": "e"}])),
+        ] {
+            let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
+            assert_eq!(restored["entities"], expected);
         }
     }
 }
