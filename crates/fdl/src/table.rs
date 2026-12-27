@@ -32,7 +32,7 @@ pub fn table_keys(
     table: &str,
     resource: &Map<String, Value>,
 ) -> Result<Vec<(String, Option<u64>)>> {
-    let deletes = files(resource)?.iter().any(|f| f.contains_key("deletes"));
+    let deletes = files(resource)?.iter().any(|f| f.deletes.is_some());
     let names = METADATA
         .iter()
         .filter(|name| deletes || !name.contains("deletes"));
@@ -76,38 +76,19 @@ pub async fn write_table(
     let mut total_rows = 0u64;
     let mut total_bytes = 0u64;
     for file in &data_files {
-        let path = file
-            .get("path")
-            .and_then(Value::as_str)
-            .context("file entry without path")?;
-        let rows = file
-            .get("rows")
-            .and_then(Value::as_u64)
-            .context("file entry without rows")?;
-        let bytes = file
-            .get("bytes")
-            .and_then(Value::as_u64)
-            .context("file entry without bytes")?;
+        let (path, bytes, rows) = (&file.file.path, file.file.bytes()?, file.row_count()?);
         total_rows += rows;
         // Null counts of top-level columns; their value counts are the file's rows.
         let nulls: HashMap<i32, u64> = file
-            .get("nulls")
-            .and_then(Value::as_object)
-            .map(|counts| {
-                counts
-                    .iter()
-                    .filter_map(|(id, n)| {
-                        let id: i32 = id.parse().ok()?;
-                        let n = n.as_u64().filter(|n| *n <= rows)?;
-                        schema
-                            .field_by_id(id)?
-                            .field_type
-                            .is_primitive()
-                            .then_some((id, n))
-                    })
-                    .collect()
+            .nulls
+            .iter()
+            .filter_map(|(id, n)| {
+                let id: i32 = id.parse().ok()?;
+                let n = n.as_u64().filter(|n| *n <= rows)?;
+                let field = schema.field_by_id(id)?;
+                field.field_type.is_primitive().then_some((id, n))
             })
-            .unwrap_or_default();
+            .collect();
         total_bytes += bytes;
         let data = DataFileBuilder::default()
             .file_path(format!("{}{path}", host.url))
@@ -116,8 +97,8 @@ pub async fn write_table(
             .record_count(rows)
             .file_size_in_bytes(bytes)
             .partition_spec_id(0)
-            .lower_bounds(bounds(&schema, file.get("lower"), false))
-            .upper_bounds(bounds(&schema, file.get("upper"), true))
+            .lower_bounds(bounds(&schema, file.lower.as_ref(), false))
+            .upper_bounds(bounds(&schema, file.upper.as_ref(), true))
             .null_value_counts(nulls.clone())
             .value_counts(nulls.keys().map(|id| (*id, rows)).collect())
             .build()?;
@@ -130,14 +111,9 @@ pub async fn write_table(
 
     // Deleted rows become deletion vectors in one Puffin file per table.
     // The vectors name data files by URL, so they are generated for each host.
-    let deletes: Vec<(String, Map<String, Value>)> = data_files
+    let deletes: Vec<_> = data_files
         .iter()
-        .filter_map(|f| {
-            Some((
-                f.get("path")?.as_str()?.to_string(),
-                f.get("deletes")?.as_object()?.clone(),
-            ))
-        })
+        .filter_map(|data| Some((&data.file.path, data.deletes.as_ref()?)))
         .collect();
     let mut deleted_rows = 0u64;
     if !deletes.is_empty() {
@@ -158,14 +134,7 @@ pub async fn write_table(
         let mut offset = 4u64;
         let mut vectors = Vec::new();
         for (data_path, delete) in &deletes {
-            let path = delete
-                .get("path")
-                .and_then(Value::as_str)
-                .context("delete entry without path")?;
-            let rows = delete
-                .get("rows")
-                .and_then(Value::as_u64)
-                .context("delete entry without rows")?;
+            let (path, rows) = (&delete.file.path, delete.row_count()?);
             let object = host.store.read(path).await?;
             let object = object.with_context(|| format!("missing {path}"))?;
             let file = staging.path().join("positions.parquet");
@@ -243,16 +212,10 @@ pub async fn write_table(
     list.close().await?;
 
     let mut summary = HashMap::from([
-        (
-            "added-data-files".to_string(),
-            files(resource)?.len().to_string(),
-        ),
+        ("added-data-files".to_string(), data_files.len().to_string()),
         ("added-records".to_string(), total_rows.to_string()),
         ("added-files-size".to_string(), total_bytes.to_string()),
-        (
-            "total-data-files".to_string(),
-            files(resource)?.len().to_string(),
-        ),
+        ("total-data-files".to_string(), data_files.len().to_string()),
         ("total-records".to_string(), total_rows.to_string()),
         ("total-files-size".to_string(), total_bytes.to_string()),
     ]);

@@ -6,14 +6,16 @@ Releases of this crate are previews. The Python CLI at the repository root is th
 
 ## Install
 
-Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` has a binary for Linux (x86_64, glibc 2.35 or later) and macOS (Apple silicon):
+With [uv](https://docs.astral.sh/uv/), on Linux (glibc 2.35 or later) and macOS, x86_64 and ARM:
 
 ```sh
-gh release download cli-v2.0.0-alpha.8 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
-shasum -a 256 --ignore-missing -c SHA256SUMS
-tar -xzf fdl-aarch64-apple-darwin.tar.gz
-./fdl --version
+uv tool install --prerelease allow fdl-cli
+fdl --version
 ```
+
+On Windows, use it in WSL with Ubuntu 22.04 or later.
+
+Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` also has the binaries as archives, with their hashes in `SHA256SUMS`.
 
 To make a release, set the version in `Cargo.toml`, merge the change, then push the tag `cli-v<version>`.
 

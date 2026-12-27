@@ -309,10 +309,9 @@ impl Page<'_> {
         if files.len() > MAX_FILES {
             write!(out, "{}", files.len())?;
         } else {
-            let links = files.iter().enumerate().filter_map(|(i, file)| {
-                let path = string(file, "path")?;
-                let size = file.get("bytes")?.as_u64()?;
-                let path = escape(path);
+            let links = files.iter().enumerate().filter_map(|(i, data)| {
+                let size = data.file.bytes().ok()?;
+                let path = escape(&data.file.path);
                 let size = thousands(size.div_ceil(1000));
                 Some(format!("<a href=\"{path}\">{}</a> ({size} kB)", i + 1))
             });

@@ -2,6 +2,7 @@
 //! documents, and where its files are on a host.
 
 use anyhow::{Context, Result, bail};
+use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap};
 
@@ -137,52 +138,99 @@ pub fn paths(resource: &Map<String, Value>) -> Result<Vec<String>> {
     Ok(list)
 }
 
-pub fn files(resource: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
-    resource
-        .get("fdl:files")
-        .and_then(Value::as_array)
-        .context("resource has no fdl:files; was it committed?")?
-        .iter()
-        .map(|f| {
-            f.as_object()
-                .cloned()
-                .context("file entry must be an object")
-        })
-        .collect()
+/// A file that a commit refers to: data, deleted rows, a profile, a document or
+/// a catalog.
+#[derive(Clone, Deserialize)]
+pub struct StoredFile {
+    pub path: String,
+    bytes: Option<u64>,
+    pub hash: Option<String>,
+    pub mediatype: Option<String>,
 }
 
-/// Data files and the files that list their deleted rows.
-pub fn with_deletes(files: &[Map<String, Value>]) -> impl Iterator<Item = &Map<String, Value>> {
-    files.iter().flat_map(|file| {
-        let deletes = file.get("deletes").and_then(Value::as_object);
-        std::iter::once(file).chain(deletes)
-    })
+impl StoredFile {
+    fn read(entry: &Value) -> Result<Self> {
+        Self::deserialize(entry).context("invalid file entry")
+    }
+
+    pub fn bytes(&self) -> Result<u64> {
+        { self.bytes }.with_context(|| format!("{} has no size", self.path))
+    }
+
+    /// The path, and the size if the manifest says.
+    pub fn key(self) -> (String, Option<u64>) {
+        (self.path, self.bytes)
+    }
+}
+
+/// An entry of `fdl:files`, or its deleted rows.
+#[derive(Deserialize)]
+pub struct DataFile {
+    #[serde(flatten)]
+    pub file: StoredFile,
+    pub rows: Option<u64>,
+    /// Null counts by column ID.
+    #[serde(default)]
+    pub nulls: Map<String, Value>,
+    pub lower: Option<Value>,
+    pub upper: Option<Value>,
+    pub deletes: Option<Box<DataFile>>,
+}
+
+impl DataFile {
+    pub fn row_count(&self) -> Result<u64> {
+        { self.rows }.with_context(|| format!("{} has no row count", self.file.path))
+    }
+}
+
+/// The data files of a table.
+pub fn files(resource: &Map<String, Value>) -> Result<Vec<DataFile>> {
+    let files = resource
+        .get("fdl:files")
+        .context("resource has no fdl:files; was it committed?")?;
+    Vec::deserialize(files).context("invalid fdl:files")
+}
+
+/// The data files, the files that list their deleted rows and the profile.
+pub fn table_files(resource: &Map<String, Value>) -> Result<Vec<StoredFile>> {
+    let data = files(resource)?.into_iter().flat_map(|data| {
+        let deletes = data.deletes.map(|deletes| deletes.file);
+        std::iter::once(data.file).chain(deletes)
+    });
+    let profile = resource.get(PROFILE).map(StoredFile::read).transpose()?;
+    Ok(data.chain(profile).collect())
+}
+
+/// The documents and assets of a manifest.
+pub fn document_files(manifest: &Map<String, Value>) -> Result<Vec<StoredFile>> {
+    let documents = documents(manifest)?.into_iter();
+    documents.map(|d| StoredFile::read(&d.into())).collect()
+}
+
+/// The copy of the DuckLake catalog, which holds bounds of columns.
+pub fn catalog_file(manifest: &Map<String, Value>) -> Result<Option<StoredFile>> {
+    manifest.get(KEPT).map(StoredFile::read).transpose()
+}
+
+/// All files that a commit refers to. Commits share them.
+pub fn all_files(manifest: &Map<String, Value>) -> Result<Vec<StoredFile>> {
+    let mut all = document_files(manifest)?;
+    for table in tables(manifest)? {
+        all.extend(table_files(&table)?);
+    }
+    all.extend(catalog_file(manifest)?);
+    Ok(all)
 }
 
 /// The hashes of the files that a commit refers to, by path.
 pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> {
-    let mut out = HashMap::new();
-    for document in documents(manifest)? {
-        if let (Some(path), Some(hash)) = (document["path"].as_str(), document["hash"].as_str()) {
-            out.insert(path.to_owned(), hash.to_owned());
-        }
-    }
-    for resource in tables(manifest)? {
-        let files = resource.get("fdl:files").and_then(Value::as_array);
-        let files = files.into_iter().flatten();
-        let files = files.flat_map(|file| std::iter::once(file).chain(file.get("deletes")));
-        let profile = resource.get(PROFILE);
-        for file in files.chain(profile) {
-            if let (Some(path), Some(hash)) = (file["path"].as_str(), file["hash"].as_str()) {
-                out.insert(path.to_owned(), hash.to_owned());
-            }
-        }
-    }
-    let kept = manifest.get(KEPT);
-    if let Some((path, hash)) = kept.and_then(|k| k["path"].as_str().zip(k["hash"].as_str())) {
-        out.insert(path.to_owned(), hash.to_owned());
-    }
-    Ok(out)
+    let files = all_files(manifest)?.into_iter();
+    Ok(files.filter_map(|f| Some((f.path, f.hash?))).collect())
+}
+
+pub fn all_paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
+    let files = all_files(manifest)?.into_iter();
+    Ok(files.map(|file| file.path).collect())
 }
 
 /// Where a commit manifest is written on a host. Paths in it are relative to
@@ -226,32 +274,6 @@ pub fn assets(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> 
 /// Descriptions of schemas in the manifest. Those of tables and columns are in
 /// the resources.
 pub const SCHEMAS: &str = "fdl:schemas";
-
-/// The shared files that a commit reads: data, deletions, profiles, documents
-/// and the DuckLake catalog, which holds bounds of columns.
-pub fn all_paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
-    let mut out = BTreeSet::new();
-    for document in documents(manifest)? {
-        out.insert(
-            document["path"]
-                .as_str()
-                .context("missing path")?
-                .to_owned(),
-        );
-    }
-    for resource in tables(manifest)? {
-        for file in with_deletes(&files(&resource)?) {
-            out.insert(file["path"].as_str().context("missing path")?.to_owned());
-        }
-        if let Some(path) = resource.get(PROFILE).and_then(|p| p["path"].as_str()) {
-            out.insert(path.to_owned());
-        }
-    }
-    if let Some(path) = manifest.get(KEPT).and_then(|kept| kept["path"].as_str()) {
-        out.insert(path.to_owned());
-    }
-    Ok(out)
-}
 
 #[cfg(test)]
 mod tests {

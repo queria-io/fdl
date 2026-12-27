@@ -2,8 +2,8 @@
 //! is what `fdl diff` prints.
 
 use crate::manifest::{
-    self, CIRCUMSTANCES, DEFINITIONS, DEPENDS_ON, PROFILE, SQL, UNCHECKED, UPSTREAMS, files,
-    qualified,
+    self, CIRCUMSTANCES, DEFINITIONS, DEPENDS_ON, DataFile, PROFILE, SQL, UNCHECKED, UPSTREAMS,
+    files, qualified,
 };
 use anyhow::Result;
 use serde_json::{Map, Value};
@@ -306,10 +306,10 @@ fn values(resource: &Map<String, Value>) -> Result<BTreeMap<String, bool>> {
         };
         // None if the file does not count the nulls of the column, or if all of
         // its values may be in deleted rows.
-        let some = |file: &Map<String, Value>| {
-            let nulls = file.get("nulls")?.get(&id)?.as_u64()?;
-            let values = file.get("rows")?.as_u64()?.saturating_sub(nulls);
-            let deletes = file.get("deletes").and_then(|d| d["rows"].as_u64());
+        let some = |file: &DataFile| {
+            let nulls = file.nulls.get(&id)?.as_u64()?;
+            let values = file.rows?.saturating_sub(nulls);
+            let deletes = file.deletes.as_ref().and_then(|d| d.rows);
             (values == 0 || values > deletes.unwrap_or(0)).then_some(values > 0)
         };
         let each: Vec<_> = files.iter().map(some).collect();
@@ -334,12 +334,11 @@ impl Data {
             rows: 0,
         };
         for file in files(resource)? {
-            data.rows += file["rows"].as_u64().unwrap_or_default();
-            data.paths.extend(file["path"].as_str().map(str::to_owned));
-            if let Some(deletes) = file.get("deletes") {
-                data.rows -= deletes["rows"].as_u64().unwrap_or_default().min(data.rows);
-                data.paths
-                    .extend(deletes["path"].as_str().map(str::to_owned));
+            data.rows += file.rows.unwrap_or_default();
+            data.paths.insert(file.file.path);
+            if let Some(deletes) = file.deletes {
+                data.rows -= deletes.rows.unwrap_or_default().min(data.rows);
+                data.paths.insert(deletes.file.path);
             }
         }
         Ok(data)

@@ -41,6 +41,7 @@ It is not a transactional database. Two publishers at once are settled by the st
 ## How the documentation is organized
 
 - [Getting started](/getting-started) publishes a CSV file from an empty folder and reads it with DuckDB
+- The [tutorial](/tutorials/census) publishes two tables, updates them over five versions and undoes a mistake
 - [Publishing](/guides/publishing) covers each step from `fdl init` to `fdl publish`, hosts on S3-compatible storage and descriptions
 - [Publish on GitHub Pages](/guides/github-pages) updates a public dataset every day with GitHub Actions
 - [Versions](/guides/versions) covers version numbers, going back, and deleting the data of versions

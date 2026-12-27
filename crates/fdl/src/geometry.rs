@@ -1,4 +1,5 @@
 //! Preserve Parquet geometry types across the iceberg-rust serialization boundary.
+use crate::manifest::DataFile;
 use crate::store::{Store, check_key};
 use anyhow::{Context, Result, bail, ensure};
 use apache_avro::{Schema, from_avro_datum, to_avro_datum, types::Value as Avro};
@@ -80,7 +81,7 @@ impl Geometry {
         schema: &iceberg::spec::Schema,
         resource: &Map<String, Value>,
         store: &Store,
-        files: &[Map<String, Value>],
+        files: &[DataFile],
     ) -> Result<Self> {
         let mut ids = Vec::new();
         for f in resource["schema"]["fields"]
@@ -93,15 +94,8 @@ impl Geometry {
         }
         let mut types = BTreeMap::new();
         for file in files.iter().filter(|_| !ids.is_empty()) {
-            let key = file
-                .get("path")
-                .and_then(Value::as_str)
-                .context("missing Parquet path")?;
-            let size = file
-                .get("bytes")
-                .and_then(Value::as_u64)
-                .context("missing Parquet size")?;
-            let bytes = footer(store, key, size)
+            let key = file.file.path.as_str();
+            let bytes = footer(store, key, file.file.bytes()?)
                 .await
                 .with_context(|| format!("reading footer of {key}"))?;
             let schema = ParquetMetaDataReader::decode_schema(&bytes)?;

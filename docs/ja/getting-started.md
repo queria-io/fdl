@@ -7,12 +7,16 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 ## インストール
 
-FDL 2 はプレビューです。タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)に、Linux（x86_64、glibc 2.35 以降）と macOS（Apple シリコン）のバイナリがあります。自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
+FDL 2 はプレビューです。Linux（glibc 2.35 以降）と macOS の、x86_64 と ARM で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
 
 ```sh
-tar -xzf fdl-aarch64-apple-darwin.tar.gz
-./fdl --version
+uv tool install --prerelease allow fdl-cli
+fdl --version
 ```
+
+Windows では、[WSL](https://learn.microsoft.com/ja-jp/windows/wsl/install) の Ubuntu 22.04 以降で、同じコマンドを使ってインストールします。
+
+uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
 
 このページの手順には `2.0.0-alpha.8` 以降が必要です。
 
@@ -239,6 +243,7 @@ patch  main.sales: data changed, 3 to 4 rows
 
 ## 次に読むページ
 
+- [チュートリアル](/ja/tutorials/census)では、2 つのテーブルを公開し、5 つのバージョンにわたって更新し、間違いを元に戻します
 - [公開する](/ja/guides/publishing)は、S3 互換ストレージ、DuckLake で作ったデータセット、定期実行のジョブを扱います
 - [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
 - [バージョン](/ja/guides/versions)は、以前のバージョンへの戻し方とデータの削除を扱います
