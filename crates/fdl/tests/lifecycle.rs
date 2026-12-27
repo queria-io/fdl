@@ -757,6 +757,22 @@ fn a_geometry_table_without_rows_is_pushed() {
 }
 
 #[test]
+fn a_geometry_column_that_no_file_has_blocks_push() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.g (id INTEGER); INSERT INTO l.g VALUES (1);
+         ALTER TABLE l.g ADD COLUMN shape GEOMETRY",
+    );
+    fdl(&root, &["commit", "-m", "Update"]);
+    let push = run(&root, &["push"]);
+    let error = String::from_utf8_lossy(&push.stderr).into_owned();
+    assert!(!push.status.success());
+    assert!(error.contains("cannot determine CRS"), "{error}");
+}
+
+#[test]
 fn conflicting_geometry_files_block_push() {
     use parquet::basic::{LogicalType, Type as Physical};
     use parquet::file::writer::SerializedFileWriter;
