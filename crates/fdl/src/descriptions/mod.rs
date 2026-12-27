@@ -1069,10 +1069,8 @@ mod tests {
         assert!(parse("title: x\ntitle: y", false).is_err());
     }
 
-    #[test]
-    fn follows_linked_folders() {
-        use std::os::unix::fs::symlink;
-        // Two datasets of one repository share a folder of models.
+    /// A dataset in `sets/a` of a repository, whose `models` leads to a shared folder.
+    fn linked() -> (tempfile::TempDir, Project) {
         let (tmp, _) = fixture();
         let top = tmp.path();
         let root = top.join("sets/a");
@@ -1081,39 +1079,82 @@ mod tests {
         for file in ["datapackage.json", "data.parquet"] {
             fs::rename(top.join(file), root.join(file)).unwrap();
         }
-        fs::write(top.join("models/mart/t.sql"), "select 1").unwrap();
-        fs::write(top.join("models/mart/t.fdl.yml"), "table: main.t\ntitle: T").unwrap();
-        fs::write(top.join("one.fdl.yml"), "schema: main\ntitle: Main").unwrap();
+        std::os::unix::fs::symlink("../../models", root.join("models")).unwrap();
+        let mut git = Command::new("git");
+        git.args(["init", "-q"]).current_dir(top);
+        assert!(git.status().unwrap().success());
+        let root = root.canonicalize().unwrap();
+        (tmp, Project { root })
+    }
+    #[test]
+    fn follows_linked_folders() {
+        let (tmp, p) = linked();
+        let top = tmp.path();
+        fs::write(top.join("models/mart/t.fdl.yml"), "table: main.t").unwrap();
+        fs::write(top.join("one.fdl.yml"), "schema: main").unwrap();
         fs::write(top.join("sets/other.fdl.yml"), "garbage").unwrap();
+        fs::write(p.root.join("own/x.fdl.yml"), "schema: main").unwrap();
         for (target, link) in [
-            ("../../models", "models"),
             ("../../models/mart", "again"),
-            ("../../../models", "own/loop"),
+            ("../../../models", "own/models"),
+            ("../../sets/a", "../../models/back"),
             ("own", "alias"),
             ("../../one.fdl.yml", "one.fdl.yml"),
             ("..", "sets"),
             ("missing", "broken"),
         ] {
-            symlink(target, root.join(link)).unwrap();
+            std::os::unix::fs::symlink(target, p.root.join(link)).unwrap();
         }
-        let root = root.canonicalize().unwrap();
-        let files = description_files(&root).unwrap();
-        assert_eq!(files, ["again/t.fdl.yml", "one.fdl.yml"].map(PathBuf::from));
-
-        let mut git = Command::new("git");
-        git.args(["init", "-q"]).current_dir(top);
-        assert!(git.status().unwrap().success());
-        let manifest = json!({"nodes":{"model.a.t":{"resource_type":"model","schema":"main","name":"t",
-            "original_file_path":"models/mart/t.sql","config":{"materialized":"table"}}}});
-        fs::write(root.join("dbt.json"), manifest.to_string()).unwrap();
-        let project = Project { root };
-        let mut data = project.source().unwrap();
-        data.insert("fdl:dbt".into(), json!({"manifest": "dbt.json"}));
-        project.write_source(&data).unwrap();
-        let checked = read(&project, None).unwrap();
-        assert_eq!(checked.tables["main.t"]["title"]["und"], "T");
-        assert_eq!(checked.tables["main.t"]["source_path"], "models/mart/t.sql");
-        assert_eq!(checked.schemas["main"]["title"]["und"], "Main");
+        let files = description_files(&p.root).unwrap();
+        let expected = ["again/t.fdl.yml", "one.fdl.yml", "own/x.fdl.yml"];
+        assert_eq!(files, expected.map(PathBuf::from));
+        // dbt reads the same file under `models`.
+        fs::write(p.root.join("dbt_project.yml"), "").unwrap();
+        assert!(errors(&p).contains(".dbtignore"));
+    }
+    #[test]
+    fn a_linked_guide_is_distributed_but_not_what_is_outside_beside_it() {
+        let (tmp, p) = linked();
+        let mart = tmp.path().join("models/mart");
+        fs::write(mart.join("t.fdl.md"), "---\ntable: main.t\n---\nGuide").unwrap();
+        fs::write(mart.join("t.fdl.ja.md"), "ガイド").unwrap();
+        let paths = |checked: Checked| -> Vec<_> {
+            { checked.documents.iter() }
+                .map(|d| d.path.display().to_string())
+                .collect()
+        };
+        assert_eq!(
+            paths(read(&p, None).unwrap()),
+            ["models/mart/t.fdl.ja.md", "models/mart/t.fdl.md"]
+        );
+        fs::write(mart.join("memo.txt"), "").unwrap();
+        fs::write(mart.join("t.fdl.ja.md"), "[メモ](memo.txt)").unwrap();
+        assert!(errors(&p).contains("memo.txt is hidden or outside"));
+        fs::remove_file(mart.join("t.fdl.ja.md")).unwrap();
+        fs::write(tmp.path().join("secret"), "").unwrap();
+        std::os::unix::fs::symlink("../../secret", mart.join("t.fdl.ja.md")).unwrap();
+        assert!(errors(&p).contains("t.fdl.ja.md is hidden or outside"));
+    }
+    #[test]
+    fn source_paths_start_at_the_top_of_the_repository() {
+        let (tmp, p) = linked();
+        std::os::unix::fs::symlink("../../models/mart", p.root.join("again")).unwrap();
+        fs::write(tmp.path().join("models/mart/t.sql"), "").unwrap();
+        fs::write(p.root.join("own/t.sql"), "").unwrap();
+        let mut source = p.source().unwrap();
+        source.insert("fdl:dbt".into(), json!({"manifest": "dbt.json"}));
+        p.write_source(&source).unwrap();
+        for (path, expected) in [
+            ("own/t.sql", "sets/a/own/t.sql"),
+            ("again/t.sql", "models/mart/t.sql"),
+            ("models/gone.sql", "models/gone.sql"),
+        ] {
+            let manifest = json!({"nodes":{"model.a.t":{"resource_type":"model","schema":"main",
+                "name":"t","original_file_path":path,"config":{"materialized":"table"}}}});
+            fs::write(p.root.join("dbt.json"), manifest.to_string()).unwrap();
+            let checked = read(&p, None).unwrap();
+            assert_eq!(checked.tables["main.t"]["source_path"], expected);
+        }
     }
     #[test]
     fn a_register_lists_the_identifiers_that_the_dataset_defines() {

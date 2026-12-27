@@ -191,7 +191,19 @@ impl Documents {
                 continue;
             }
             let file = root.join(&path);
+            // Datasets can share a folder of guides through a link, unlike other files. A
+            // translation has to be in the folder that its guide is really in.
+            let shared = self.bodies.contains_key(&path)
+                || translations.get(&path).is_some_and(|(guide, _)| {
+                    let real = |path: &Path| root.join(path).canonicalize().ok();
+                    (self.bodies.contains_key(guide)
+                        || found.get(guide).is_some_and(|d| d.body.is_some()))
+                        && real(guide)
+                            .zip(real(&path))
+                            .is_some_and(|(a, b)| a.parent() == b.parent())
+                });
             if let Ok(abs) = file.canonicalize()
+                && !shared
                 && abs.strip_prefix(root).ok().and_then(relative).is_none()
             {
                 report.errors.push(format!(

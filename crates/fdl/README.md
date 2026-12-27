@@ -429,7 +429,7 @@ columns:
 Each row represents one sale.
 ```
 
-The Markdown body is the guide. For a description without a guide, use just the YAML in a `*.fdl.yml` file. FDL searches recursively, skipping hidden directories, `target`, `dbt_packages`, `node_modules` and `tables`. It follows symbolic links, so datasets can share a folder of descriptions, and reads each file once. Moving a file does not change its subject.
+The Markdown body is the guide. For a description without a guide, use just the YAML in a `*.fdl.yml` file. FDL searches recursively, skipping hidden directories, `target`, `dbt_packages`, `node_modules` and `tables`. It follows symbolic links, so datasets can share a folder of descriptions, and reads each file once. Other documents, and files that a shared guide links to, have to be in the dataset directory. Moving a file does not change its subject.
 
 Tables without descriptions are visible by default. To hide them from listings, add `"fdl:undescribed": "hidden"` to the root `datapackage.json`. Omit the setting to keep them visible. Any other value is an error. The commit manifest holds the outcome: a table left out of listings has `"hidden": true`. Hidden tables remain queryable.
 
