@@ -177,17 +177,20 @@ pub fn with_descriptions(
         .flatten()
         .filter_map(Value::as_object_mut)
     {
-        let register = &entity.get("register").cloned().unwrap_or_default();
-        let kept = resources.iter().any(|table| {
-            let fields = table["schema"]["fields"].as_array().into_iter().flatten();
-            let columns: Vec<_> = fields.map(|f| &f["name"]).collect();
-            table["name"].as_str().map(qualified).as_deref() == register["table"].as_str()
-                && ["column", "label"]
-                    .iter()
-                    .all(|key| register.get(key).is_none_or(|c| columns.contains(&c)))
-        });
-        if !kept {
+        let Some(register) = entity.get_mut("register").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        let table = resources
+            .iter()
+            .find(|t| t["name"].as_str().map(qualified).as_deref() == register["table"].as_str());
+        let has = |column: Option<&Value>| {
+            let fields = table.and_then(|t| t["schema"]["fields"].as_array());
+            fields.is_some_and(|f| f.iter().any(|f| Some(&f["name"]) == column))
+        };
+        if !has(register.get("column")) {
             entity.shift_remove("register");
+        } else if !has(register.get("label")) {
+            register.shift_remove("label");
         }
     }
     let list = |m: &Map<String, Value>| {
@@ -527,7 +530,7 @@ mod tests {
             let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
             assert_eq!(restored, package(columns, expected));
         }
-        // A register needs its table and its columns.
+        // A register needs its table and its column, and loses a label that is gone.
         let register = json!({"table": "main.t", "column": "x", "label": "y"});
         let mut latest = package(&["x", "y"], json!({}));
         latest.insert(
@@ -536,7 +539,11 @@ mod tests {
         );
         for (columns, expected) in [
             (&["x", "y"][..], latest["entities"].clone()),
-            (&["x"], json!([{"name": "e"}])),
+            (
+                &["x"],
+                json!([{"name": "e", "register": {"table": "main.t", "column": "x"}}]),
+            ),
+            (&["y"], json!([{"name": "e"}])),
         ] {
             let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
             assert_eq!(restored["entities"], expected);

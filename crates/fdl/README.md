@@ -9,7 +9,7 @@ Releases of this crate are previews. The Python CLI at the repository root is th
 Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` has a binary for Linux (x86_64, glibc 2.35 or later) and macOS (Apple silicon):
 
 ```sh
-gh release download cli-v2.0.0-alpha.6 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
+gh release download cli-v2.0.0-alpha.7 -R queria-io/fdl -p 'fdl-aarch64-apple-darwin.tar.gz' -p SHA256SUMS
 shasum -a 256 --ignore-missing -c SHA256SUMS
 tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
@@ -476,10 +476,10 @@ FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
 
 - Only `name` is required. Start it with a name of your own, such as that of your organization, so that it does not clash with the identifiers of others
 - `register` is the table of the dataset that lists the identifiers. `label` is the column with the name of each. Leave `register` out if no table lists them. The column has to have this `entity`
-- `pattern` is a regular expression that a whole value matches. FDL does not check the data against it
+- `pattern` is a regular expression that a whole value matches. FDL does not check the data against it. Readers in other languages use it too, so avoid what only some of them support, such as `(?i)` and `(?P<name>)`
 - After renaming an identifier, list its old names in `former_names`
 
-FDL knows some [common identifiers](schemas/entities.json). For any other that the dataset does not define, it prints a note.
+FDL knows some [common identifiers](schemas/entities.json). For one of these, a dataset can give only `name` and `register`. For any other that the dataset does not define, FDL prints a note.
 
 ### Relations
 
