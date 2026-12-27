@@ -740,6 +740,23 @@ fn geometry_preserves_field_ids_and_manifest_schema() {
 }
 
 #[test]
+fn a_geometry_table_without_rows_is_pushed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.g (id INTEGER, shape GEOMETRY)",
+    );
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let metadata = read_json(&tmp.path().join(format!(
+        "site/catalog/{id}/main.g/metadata/v1.metadata.json"
+    )));
+    let shape = &metadata["schemas"][0]["fields"][1];
+    assert_eq!(shape["type"], "geometry(OGC:CRS84)");
+}
+
+#[test]
 fn conflicting_geometry_files_block_push() {
     use parquet::basic::{LogicalType, Type as Physical};
     use parquet::file::writer::SerializedFileWriter;
