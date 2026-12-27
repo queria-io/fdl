@@ -352,7 +352,7 @@ The parent is then that version, files and tables that did not change keep their
 
 A scheduled job that updates the data should not undo descriptions edited elsewhere, and an edit of a description should not need the data. Each of these commits takes one part from the dataset directory and the other from the latest version on the host.
 
-The metadata is what authors write: titles, descriptions, licenses, keys, semantic properties, metrics and which tables are hidden. Columns with their types and profiles belong to the data, since FDL reads them from it.
+The metadata is what authors write: titles, descriptions, licenses, keys, semantic properties, relations, metrics and which tables are hidden. Columns with their types and profiles belong to the data, since FDL reads them from it.
 
 ```sh
 fdl commit --data-only
@@ -457,6 +457,25 @@ SELECT r.name, r.title FROM (
 Push also writes the title and description of each table and column to the Iceberg metadata, for tools that show them: the `comment` property of the table and the `doc` of the column. Iceberg has no translations, so FDL writes the dataset's language, or the first language of a text that lacks it.
 
 FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
+
+### Relations
+
+`entity` on a column says what its values identify. `relations` says how two such columns of a table relate, so a reader can follow the relation without knowing the table:
+
+```yaml
+table: main.companies
+columns:
+  - { name: company_id, entity: example.company }
+  - { name: parent_id, entity: example.company }
+relations:
+  - { subject: company_id, property: parentOrganization, object: parent_id }
+```
+
+It reads: in each row where both columns have a value, the company in `company_id` has the parent organization in `parent_id`. Leave a column empty in the rows where the relation does not hold.
+
+- `subject` and `object` are columns of the same table, and both need an `entity`. Use one column per identifier. To relate things of two tables, put both identifiers in one table
+- `property` is the name of the relation. FDL does not check it against a list. Prefer a term of a public vocabulary, such as [schema.org](https://schema.org/)
+- Write each relation once, in one place: `relations` can be in a `*.fdl.yml` or `*.fdl.md` file, on the resource in the root `datapackage.json`, or in `config.meta` of a dbt model. The same relation twice in the list, or `relations` for one table in two places, is an error
 
 ### Documents
 

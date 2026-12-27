@@ -9,6 +9,7 @@ const TABLE_META: &[&str] = &[
     "synonyms",
     "hidden",
     "primary_key",
+    "relations",
     "licenses",
     "sources",
     "temporal_coverage",
