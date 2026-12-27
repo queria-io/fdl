@@ -207,9 +207,30 @@ fdl preview
 
 ライセンスの無いテーブルがあると、`fdl check` と `fdl commit` が警告します。非表示のテーブルは対象外です。ライセンスが無いと、ほかの人はデータを使ってよいか判断できません。
 
+### 識別子
+
+列の `entity` は、値が何を識別するかを表す名前です。`entity` が同じ列は、別のデータセットの列とも結合できます。独自の識別子は `datapackage.json` で定義します。
+
+```json
+{
+  "entities": [
+    {
+      "name": "example.company",
+      "title": "Company",
+      "pattern": "C[0-9]{6}",
+      "register": { "table": "main.companies", "column": "company_id", "label": "name" }
+    }
+  ]
+}
+```
+
+必須の項目は `name` だけです。組織の名前など、自分の名前で始めてください。`register` は識別子の一覧を持つテーブルで、`label` はそれぞれの名前が入った列です。`register` の `column` に書く列には、この `entity` が必要です。`pattern` は、値の全体が一致する正規表現です。FDL はデータと照合しません。
+
+`jp.city` など、FDL がすでに説明を持つ識別子もあります。その場合は `name` と `register` だけを書きます。
+
 ### 列どうしの関係
 
-`entity` は、列の値が何を識別するかを表します。`relations` は、同じテーブルにあるそのような 2 つの列の関係を表します。
+`relations` は、同じテーブルにある、`entity` を持つ 2 つの列の関係を表します。
 
 ```yaml
 table: main.companies

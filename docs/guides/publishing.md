@@ -207,9 +207,30 @@ Write an [SPDX identifier](https://spdx.org/licenses/). For other terms, write a
 
 `fdl check` and `fdl commit` warn about a table without a license, unless the table is hidden. Without one, others cannot tell whether they may use the data.
 
+### Identifiers
+
+`entity` on a column names what its values identify. Columns with the same `entity` can be joined, in any dataset. Define an identifier of your own in `datapackage.json`:
+
+```json
+{
+  "entities": [
+    {
+      "name": "example.company",
+      "title": "Company",
+      "pattern": "C[0-9]{6}",
+      "register": { "table": "main.companies", "column": "company_id", "label": "name" }
+    }
+  ]
+}
+```
+
+Only `name` is required. Start it with a name of your own, such as that of your organization. `register` is the table that lists the identifiers, and `label` is its column with the name of each. The register's column must have this `entity`. `pattern` is a regular expression that a whole value matches. FDL does not check the data against it.
+
+FDL already describes some identifiers, such as `jp.city`. For these, give only `name` and `register`.
+
 ### Relations
 
-`entity` says what the values of a column identify. `relations` says how two such columns of a table relate:
+`relations` says how two columns with an `entity` relate, in the same table:
 
 ```yaml
 table: main.companies
