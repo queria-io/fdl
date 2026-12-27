@@ -239,10 +239,16 @@ pub fn check_ignore(root: &std::path::Path, files: &[std::path::PathBuf]) -> any
     if dirs.is_empty() {
         dirs.push(root.join("models"));
     }
-    if files.iter().any(|p| {
-        p.extension().is_some_and(|e| e == "yml")
-            && dirs.iter().any(|d| root.join(p).starts_with(d))
-    }) {
+    // dbt follows links, and a file goes by only one of the paths to it.
+    let real = |path: &std::path::Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let inside = |file: &std::path::Path| {
+        let target = real(file);
+        { dirs.iter() }.any(|dir| file.starts_with(dir) || target.starts_with(real(dir)))
+    };
+    if files
+        .iter()
+        .any(|p| p.extension().is_some_and(|e| e == "yml") && inside(&root.join(p)))
+    {
         let ignored = std::fs::read_to_string(root.join(".dbtignore")).unwrap_or_default();
         anyhow::ensure!(
             ignored.lines().any(|line| matches!(
