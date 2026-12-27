@@ -14,6 +14,8 @@ uv tool install --prerelease allow fdl-cli
 fdl --version
 ```
 
+On Windows, use FDL in [WSL](https://learn.microsoft.com/windows/wsl/install) with Ubuntu 22.04 or later, and install it with the same command.
+
 Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
 
 This page needs `2.0.0-alpha.8` or later.

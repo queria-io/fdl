@@ -13,6 +13,8 @@ uv tool install --prerelease allow fdl-cli
 fdl --version
 ```
 
+On Windows, use it in WSL with Ubuntu 22.04 or later.
+
 Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` also has the binaries as archives, with their hashes in `SHA256SUMS`.
 
 To make a release, set the version in `Cargo.toml`, merge the change, then push the tag `cli-v<version>`.
