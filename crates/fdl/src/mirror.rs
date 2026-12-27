@@ -4,13 +4,13 @@
 //! that is not all there. Files never change, so a repeated run only copies
 //! what is new.
 
-use crate::fetch::KEPT;
-use crate::package::{self, SOURCE};
-use crate::profile::PROFILE;
-use crate::publish::{Listed, parse_list, retry_conflicts, write_list};
-use crate::push::{Host, absent, files, manifest_name, place, with_deletes};
+use crate::host::{Host, absent, place};
+use crate::manifest::{
+    self, KEPT, PROFILE, WITHDRAWN, all_paths, files, manifest_name, with_deletes,
+};
+use crate::project::SOURCE;
 use crate::store::{Store, check_key};
-use crate::withdraw::{WITHDRAWN, paths};
+use crate::versions::{Listed, parse_list, retry_conflicts, write_list};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -226,8 +226,8 @@ async fn held(store: &Store) -> Result<(Option<crate::store::Object>, Vec<Listed
 
 /// The files that a manifest names, by path.
 fn entries(manifest: &Object) -> Result<BTreeMap<String, Object>> {
-    let mut found = package::documents(manifest)?;
-    for table in package::tables(manifest)? {
+    let mut found = manifest::documents(manifest)?;
+    for table in manifest::tables(manifest)? {
         found.extend(with_deletes(&files(&table)?).cloned());
         found.extend(table.get(PROFILE).and_then(Value::as_object).cloned());
     }
@@ -277,7 +277,7 @@ async fn follow(
         let Some(id) = name.strip_suffix(".json") else {
             continue;
         };
-        let manifest = crate::withdraw::manifest(store, id).await?;
+        let manifest = crate::versions::stored_manifest(store, id).await?;
         let version = versions.iter().find(|v| v.commit == id);
         let version = version.with_context(|| format!("commit {id} is not at {}", origin.url))?;
         if manifest.contains_key(WITHDRAWN) {
@@ -285,7 +285,7 @@ async fn follow(
         }
         let before = listed.iter().find(|v| v.commit == id);
         if version.withdrawn.is_none() && version.expired.is_none() {
-            live.extend(paths(&manifest)?);
+            live.extend(all_paths(&manifest)?);
         } else if version.withdrawn.is_some() || before.is_none_or(|v| v.expired.is_none()) {
             ended.push((version, before.is_some(), manifest));
         }
@@ -304,7 +304,7 @@ async fn follow(
             );
             record = Some(bytes);
         }
-        for path in paths(&manifest)?.difference(&live) {
+        for path in all_paths(&manifest)?.difference(&live) {
             store.delete(path).await?;
             deleted += 1;
         }

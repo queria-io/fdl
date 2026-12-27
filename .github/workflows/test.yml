@@ -2,8 +2,17 @@ name: Test
 
 on:
   pull_request:
+    # The Rust CLI and the site have checks of their own.
+    paths-ignore:
+      - "crates/**"
+      - "docs/**"
   push:
     branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push to a pull request makes the older run useless.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

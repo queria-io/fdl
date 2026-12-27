@@ -1,8 +1,10 @@
 //! The published datasets that this one is built from.
 
-use crate::package::{Part, Project, SOURCE, STATE_DIR, read_object, write_json};
-use crate::publish::Listed;
-use crate::{descriptions::qualified, store::check_key};
+use crate::disk::{read_object, write_json};
+use crate::manifest::{DEFINITIONS, DEPENDS_ON, Part, SQL, UPSTREAMS, qualified};
+use crate::project::{Project, SOURCE, STATE_DIR};
+use crate::store::check_key;
+use crate::versions::Listed;
 use anyhow::{Context, Result, bail, ensure};
 use opendal::{ErrorKind, Operator, services::Http};
 use serde_json::{Map, Value, json};
@@ -10,17 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-/// In the source, a map from names to URLs. In a commit manifest, the versions
-/// at its root and the tables that were read in each resource.
-pub const UPSTREAMS: &str = "fdl:upstreams";
-/// The datasets that define identifiers of columns: a map from names to URLs in
-/// the source, and the versions in a commit manifest.
-pub const DEFINITIONS: &str = "fdl:definitions";
 const ENTITIES: &str = "entities";
-/// On a table, the other tables of the dataset that it is built from.
-pub const DEPENDS_ON: &str = "fdl:dependsOn";
-/// On a table, the compiled SQL of its model, if the source asks for it.
-pub const SQL: &str = "fdl:sql";
 
 type Object = Map<String, Value>;
 
@@ -33,7 +25,7 @@ fn declared(source: &Object, key: &str) -> Result<BTreeMap<String, String>> {
             let url = url.as_str().unwrap_or_default().trim_end_matches('/');
             let at = format!("{SOURCE}/{key}/{name}");
             ensure!(
-                crate::package::identifier(name),
+                crate::project::identifier(name),
                 "{at}: use lowercase letters, digits and '_' in the name"
             );
             let (scheme, rest) = url.split_once("://").unwrap_or_default();
@@ -290,7 +282,7 @@ pub fn attach(
     let resources = manifest["resources"].as_array_mut();
     let mut tables: Vec<_> = { resources.into_iter().flatten() }
         .filter_map(Value::as_object_mut)
-        .filter(|table| !crate::package::is_document(table))
+        .filter(|table| !crate::manifest::is_document(table))
         .collect();
     let key = |table: &Object| table["name"].as_str().map(qualified).unwrap_or_default();
     let names = { tables.iter() }

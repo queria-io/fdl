@@ -1,6 +1,6 @@
 //! `fdl serve`: answer requests for the folder of a host at its reader URL.
 
-use crate::push::Host;
+use crate::host::Host;
 use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use axum::Router;

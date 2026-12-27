@@ -1,23 +1,22 @@
 //! Primary keys: whether the data keeps what the author declared.
 
-use crate::add::sql_ident;
+use crate::manifest::UNCHECKED;
 use crate::profile::{Source, Sources, data};
+use crate::sql::sql_ident;
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 
 const KEY: &str = "primary_key";
-/// On a table whose primary key was not checked, so that a later commit checks it.
-pub const UNCHECKED: &str = "fdl:unchecked";
 /// Repeated keys that an error shows.
 const EXAMPLES: usize = 3;
 
 /// Refuse a table whose primary key repeats or is empty. A table that has the
 /// files, columns and key of the parent was checked before. A table that cannot
 /// be read, such as one whose files are only on the host, is marked.
-pub fn check(
+pub async fn check(
     resources: &mut [Value],
     parent: Option<&Map<String, Value>>,
-    sources: &mut Sources,
+    sources: &mut Sources<'_>,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
@@ -39,7 +38,7 @@ pub fn check(
             continue;
         }
         let name = resource["name"].as_str().unwrap_or_default();
-        match { sources.of(resource) }.and_then(|source| violations(source, resource)) {
+        match { sources.of(resource).await }.and_then(|source| violations(source, resource)) {
             Ok(found) => errors.extend(found.into_iter().map(|e| format!("{name}: {e}"))),
             Err(e) => {
                 eprintln!("warning: primary key of table {name} not checked: {e:#}");

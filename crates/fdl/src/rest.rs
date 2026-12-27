@@ -1,5 +1,8 @@
 //! Static responses for the read-only, single-level Iceberg REST catalog.
-use crate::{descriptions::qualified, package::identifier, store::Store};
+
+use crate::manifest::qualified;
+use crate::project::identifier;
+use crate::store::Store;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -142,10 +145,10 @@ pub async fn sync_latest(store: &Store) -> Result<bool> {
 
 async fn latest_commit(store: &Store) -> Result<String> {
     let list = store
-        .read(crate::package::SOURCE)
+        .read(crate::project::SOURCE)
         .await?
         .context("missing version list")?;
-    crate::publish::latest_commit(&serde_json::from_slice(&list.bytes)?)
+    crate::versions::latest_commit(&serde_json::from_slice(&list.bytes)?)
 }
 
 #[cfg(test)]

@@ -1,12 +1,13 @@
 //! The DuckLake catalog that each commit keeps, so that the next build can
 //! write on where the last one ended.
 
-use crate::add::sql_ident;
+use crate::disk::{sha256_file, write_json};
 use crate::ducklake::{self, sql_string};
-use crate::package::{Project, SOURCE, STATE_DIR, sha256_file, write_json};
-use crate::publish::{Listed, retry_conflicts, version_list};
-use crate::push::{Host, manifest_name};
-use crate::withdraw::{DELETED, WITHDRAWN};
+use crate::host::Host;
+use crate::manifest::{DATA_PATH, DELETED, HEAD, KEPT, WITHDRAWN, manifest_name};
+use crate::project::{Project, SOURCE, STATE_DIR};
+use crate::sql::sql_ident;
+use crate::versions::{Listed, retry_conflicts, version_list};
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
 use serde::{Deserialize, Serialize};
@@ -15,11 +16,6 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-
-/// The file in a commit manifest.
-pub const KEPT: &str = "fdl:ducklakeCatalog";
-/// The full URL of the data path in the copy, if it has one.
-pub const DATA_PATH: &str = "dataPath";
 
 /// Where the file of a commit is, on a host and under `.fdl/`.
 fn name(id: &str) -> String {
@@ -51,7 +47,7 @@ pub fn keep(project: &Project, host: Option<&Host>) -> Result<Option<Value>> {
     // With the full URL, readers can attach the copy as it is. Elsewhere, as in
     // a mirror, the path has to be given.
     let url = host.map(|host| host.url.clone());
-    let url = url.or_else(|| crate::push::default_url(&source));
+    let url = url.or_else(|| crate::host::default_url(&source));
     // A `file://` URL would tell where the dataset is on this machine.
     let url = url.filter(|url| !url.starts_with("file://"));
     let url = url.map(|url| format!("{url}{}", config.path));
@@ -260,10 +256,6 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
     db.execute_batch("DETACH c")?;
     Ok(None)
 }
-
-/// The commit whose catalog was pushed last, published or not. Stores need not
-/// allow writers to list them.
-pub const HEAD: &str = "commits/HEAD";
 /// In the entry of a catalog, the pushed one that it was built on.
 const BASE: &str = "base";
 

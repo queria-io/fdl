@@ -85,8 +85,18 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 | --- | --- |
 | `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY` | 認証情報 |
 | `AWS_SESSION_TOKEN` | 一時的な認証情報の場合 |
+| `AWS_PROFILE` | 上の変数を設定しないときに使う、AWS の設定ファイルのプロファイル |
 | `AWS_REGION` | リージョン。Cloudflare R2 では `auto` |
 | `AWS_ENDPOINT_URL` | Amazon S3 では設定しません。ほかのプロバイダーでは、バケットとプレフィックスを含めない S3 API のエンドポイント（`https://<account-id>.r2.cloudflarestorage.com` など） |
+
+環境変数のキーは、コマンドが終わるまで変わりません。長い push の途中で一時的な認証情報の期限が切れる場合は、`AWS_ACCESS_KEY_ID` を設定せず、新しい認証情報を出力するコマンドを `~/.aws/config` に書きます。FDL は期限の前にこのコマンドを実行し直します。
+
+```ini
+[default]
+credential_process = /path/to/print-credentials
+```
+
+コマンドは、AWS CLI の場合と同じく `Version`（`1`）、`AccessKeyId`、`SecretAccessKey`、`SessionToken`、`Expiration` を含む JSON を出力します。
 
 ```sh
 fdl publish --to remote

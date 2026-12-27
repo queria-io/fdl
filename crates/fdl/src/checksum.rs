@@ -6,11 +6,12 @@
 //! is what its name says without reading it. A store has no such checksum of an
 //! object that was sent in parts.
 
+use crate::credentials::Current;
 use crate::store::environment;
 use anyhow::{Context, Result, bail, ensure};
 use base64::prelude::{BASE64_STANDARD, Engine};
 use opendal::Operator;
-use reqsign_aws_v4::{Credential, RequestSigner, StaticCredentialProvider};
+use reqsign_aws_v4::{Credential, RequestSigner};
 use reqsign_core::Signer;
 use reqwest::{Client, Method, Request, StatusCode, Url};
 use std::path::Path;
@@ -95,15 +96,8 @@ async fn request(op: &Operator, method: Method, key: &str) -> Result<Request> {
 }
 
 async fn send(request: Request) -> Result<reqwest::Response> {
-    let mut credentials = StaticCredentialProvider::new(
-        &environment("AWS_ACCESS_KEY_ID")?,
-        &environment("AWS_SECRET_ACCESS_KEY")?,
-    );
-    if let Ok(token) = environment("AWS_SESSION_TOKEN") {
-        credentials = credentials.with_session_token(&token);
-    }
     let signer = RequestSigner::new("s3", &environment("AWS_REGION")?);
-    let signer = Signer::<Credential>::new(reqsign_core::Context::new(), credentials, signer);
+    let signer = Signer::<Credential>::new(reqsign_core::Context::new(), Current, signer);
     let (mut parts, body) = http::Request::try_from(request)?.into_parts();
     signer.sign(&mut parts, None).await?;
     let request = http::Request::from_parts(parts, body);

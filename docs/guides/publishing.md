@@ -84,8 +84,18 @@ Create the bucket first. Supply the credentials in the environment, and keep the
 | --- | --- |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The credentials |
 | `AWS_SESSION_TOKEN` | For temporary credentials |
+| `AWS_PROFILE` | Without the above, the profile of the AWS configuration to use |
 | `AWS_REGION` | The region. `auto` for Cloudflare R2 |
 | `AWS_ENDPOINT_URL` | Unset for Amazon S3. For another provider, the S3 API endpoint without the bucket or prefix, such as `https://<account-id>.r2.cloudflarestorage.com` |
+
+Keys in the environment stay the same until the command ends. If temporary credentials can expire during a long push, leave `AWS_ACCESS_KEY_ID` unset and name a command that prints new ones in `~/.aws/config`. FDL runs it again before they expire:
+
+```ini
+[default]
+credential_process = /path/to/print-credentials
+```
+
+The command prints JSON with `Version` (`1`), `AccessKeyId`, `SecretAccessKey`, `SessionToken` and `Expiration`, as for the AWS CLI.
 
 ```sh
 fdl publish --to remote

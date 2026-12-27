@@ -3,22 +3,17 @@
 //! The version list says so first. Each manifest is replaced last, because it
 //! names the files to delete: an interrupted run can be repeated.
 
-use crate::fetch::KEPT;
-use crate::package;
-use crate::profile::PROFILE;
-use crate::publish::{Listed, read_list, retry_conflicts, write_list};
-use crate::push::{Host, catalog_dir, files, manifest_name, with_deletes};
+use crate::host::Host;
+use crate::manifest::{self, DELETED, WITHDRAWN, all_paths, catalog_dir, manifest_name};
 use crate::releases::{self, Recorded};
 use crate::store::Store;
+use crate::versions::{
+    Listed, check_expired, read_list, retry_conflicts, stored_manifest, write_list,
+};
 use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-
-/// The reason, in the entry of the version list and in the record that
-/// replaces the manifest.
-pub const WITHDRAWN: &str = "fdl:withdrawn";
-pub const DELETED: &str = "fdl:deleted";
 
 /// What withdrawing versions does.
 #[derive(Clone, Default)]
@@ -61,7 +56,7 @@ pub async fn withdraw(host: &Host, targets: &[Version], reason: Option<&str>) ->
                 // Neither is true once the files are gone.
                 entry.shift_remove("hash");
                 entry.shift_remove("fdl:catalog");
-                entry.shift_remove(crate::expire::EXPIRING);
+                entry.shift_remove(crate::manifest::EXPIRING);
             }
         }
         let done = list == before || write_list(store, Some(current), &list).await?;
@@ -108,9 +103,9 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
             if *version == latest.number {
                 bail!("version {version} is the latest: publish a version without the data first");
             }
-            let manifest = manifest(store, id).await?;
+            let manifest = stored_manifest(store, id).await?;
             if manifest.get(WITHDRAWN).is_none() {
-                plan.delete.extend(paths(&manifest)?);
+                plan.delete.extend(all_paths(&manifest)?);
                 plan.versions.push((version.clone(), id.to_owned()));
             }
         } else if entry.withdrawn.is_none() && entry.expired.is_none() {
@@ -119,7 +114,7 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     }
     let mut read = BTreeMap::new();
     for (version, id) in remaining {
-        for path in paths(&manifest(store, id).await?)? {
+        for path in all_paths(&stored_manifest(store, id).await?)? {
             read.insert(path, version.clone());
         }
     }
@@ -132,7 +127,7 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
             && !targets.contains(&entry.number)
             && !plan
                 .delete
-                .is_disjoint(&paths(&manifest(store, &entry.commit).await?)?)
+                .is_disjoint(&all_paths(&stored_manifest(store, &entry.commit).await?)?)
         {
             plan.expired.push(entry.number.clone());
         }
@@ -148,7 +143,7 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
         if listed.contains(id) || uuid::Uuid::parse_str(id).is_err() {
             continue;
         }
-        let manifest = manifest(store, id).await?;
+        let manifest = stored_manifest(store, id).await?;
         if let Some(deleted) = manifest.get(DELETED).and_then(Value::as_array) {
             // An interrupted run got this far: record the same files again.
             let deleted = deleted.iter().filter_map(Value::as_str);
@@ -157,7 +152,7 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
             }
             continue;
         }
-        let paths = paths(&manifest)?;
+        let paths = all_paths(&manifest)?;
         if plan.delete.is_disjoint(&paths) {
             untouched.extend(paths);
         } else {
@@ -172,47 +167,13 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     Ok(plan)
 }
 
-pub async fn manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {
-    let object = store
-        .read(&manifest_name(id))
-        .await?
-        .with_context(|| format!("missing manifest of commit {id}"))?;
-    serde_json::from_slice(&object.bytes).with_context(|| format!("invalid manifest of {id}"))
-}
-
-/// The shared files that a commit reads: data, deletions, profiles, documents
-/// and the DuckLake catalog, which holds bounds of columns.
-pub fn paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
-    let mut out = BTreeSet::new();
-    for document in package::documents(manifest)? {
-        out.insert(
-            document["path"]
-                .as_str()
-                .context("missing path")?
-                .to_owned(),
-        );
-    }
-    for resource in package::tables(manifest)? {
-        for file in with_deletes(&files(&resource)?) {
-            out.insert(file["path"].as_str().context("missing path")?.to_owned());
-        }
-        if let Some(path) = resource.get(PROFILE).and_then(|p| p["path"].as_str()) {
-            out.insert(path.to_owned());
-        }
-    }
-    if let Some(path) = manifest.get(KEPT).and_then(|kept| kept["path"].as_str()) {
-        out.insert(path.to_owned());
-    }
-    Ok(out)
-}
-
 /// Delete the metadata of a commit.
 pub async fn delete_catalog(store: &Store, id: &str) -> Result<()> {
     store.delete_dir(&catalog_dir(id)).await?;
     // Name the responses: `tables` is an object and also the prefix of others,
     // and some stores leave such objects out of a listing.
-    let manifest = manifest(store, id).await?;
-    for key in crate::rest::keys(store, id, &package::tables(&manifest)?)? {
+    let manifest = stored_manifest(store, id).await?;
+    for key in crate::rest::keys(store, id, &manifest::tables(&manifest)?)? {
         store.delete(&key).await?;
     }
     Ok(())
@@ -248,15 +209,15 @@ pub async fn check(store: &Store, manifest: &Map<String, Value>) -> Result<()> {
     let Some(list) = releases::current(store).await? else {
         return Ok(());
     };
-    let list = crate::publish::parse_list(&list.bytes)?;
+    let list = crate::versions::parse_list(&list.bytes)?;
     let versions = Listed::read(&list)?;
-    crate::expire::check(&versions, manifest.get("fdl:commit"))?;
-    let wanted = paths(manifest)?;
+    check_expired(&versions, manifest.get("fdl:commit"))?;
+    let wanted = all_paths(manifest)?;
     for version in versions {
         let Some(reason) = &version.withdrawn else {
             continue;
         };
-        let record = self::manifest(store, &version.commit).await?;
+        let record = stored_manifest(store, &version.commit).await?;
         ensure!(
             record.contains_key(WITHDRAWN),
             "withdrawing version {} did not finish: run `fdl withdraw {} --yes -m <reason>` again",

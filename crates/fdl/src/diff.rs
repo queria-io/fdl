@@ -1,12 +1,10 @@
 //! What changed between two commit manifests. Decides the version number and
 //! is what `fdl diff` prints.
 
-use crate::descriptions::qualified;
-use crate::keys::UNCHECKED;
-use crate::package::{self, CIRCUMSTANCES};
-use crate::profile::PROFILE;
-use crate::push::files;
-use crate::upstream::{DEFINITIONS, DEPENDS_ON, SQL, UPSTREAMS};
+use crate::manifest::{
+    self, CIRCUMSTANCES, DEFINITIONS, DEPENDS_ON, PROFILE, SQL, UNCHECKED, UPSTREAMS, files,
+    qualified,
+};
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,9 +127,9 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
     }
 
     let documents = |manifest: &Map<String, Value>| -> Result<Named> {
-        let documents = package::documents(manifest)?.into_iter();
+        let documents = manifest::documents(manifest)?.into_iter();
         // Assets change with the column that names them.
-        let documents = documents.filter(|d| !crate::assets::is_asset(d));
+        let documents = documents.filter(|d| !crate::manifest::is_asset(d));
         let name = |d: &Map<String, Value>| d["name"].as_str().unwrap_or_default().to_owned();
         Ok(documents.map(|d| (name(&d), d)).collect())
     };
@@ -267,7 +265,7 @@ fn find<'a>(list: &'a Named, name: &str) -> Option<&'a Map<String, Value>> {
 }
 
 fn tables(manifest: &Map<String, Value>) -> Result<Named> {
-    let resources = package::tables(manifest)?.into_iter();
+    let resources = manifest::tables(manifest)?.into_iter();
     Ok(resources
         .map(|r| (qualified(r["name"].as_str().unwrap_or_default()), r))
         .collect())

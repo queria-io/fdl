@@ -1,4 +1,5 @@
 //! Source description vocabulary and package-wide identifier resolution.
+
 use jsonschema::{Resource, Validator, error::ValidationErrorKind};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -430,7 +431,7 @@ mod tests {
 
     #[test]
     fn manifest_file_layout() {
-        let mut v = json!({"$schema":crate::package::MANIFEST_PROFILE,"name":"d","fdl:id":uuid::Uuid::now_v7().to_string(),
+        let mut v = json!({"$schema":crate::manifest::MANIFEST_PROFILE,"name":"d","fdl:id":uuid::Uuid::now_v7().to_string(),
         "fdl:commit":uuid::Uuid::now_v7().to_string(),"created":"2026-01-01T00:00:00Z",
         "resources":[{"name":"t","schema":{"fields":[{"name":"id","type":"integer"}]},"fdl:files":[{"path":"t.parquet","rows":1,"bytes":123}]}]});
         assert!(check("manifest", &v).is_empty());

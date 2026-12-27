@@ -4,23 +4,13 @@
 //! its content. FDL carries them and leaves it to readers how to show them.
 
 use crate::descriptions::Document;
-use crate::package::{Project, STATE_DIR};
+use crate::manifest::{ABOUT, LANGUAGE, LINKS, ROLE, TRANSLATION_OF};
+use crate::project::{Project, STATE_DIR};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// The schemas and tables that a document is about, and "" for the dataset.
-pub const ABOUT: &str = "fdl:about";
-/// `guide` or `image`, and `asset` for a file that a table names.
-pub const ROLE: &str = "fdl:role";
-/// The names of the documents that a document links to.
-pub const LINKS: &str = "fdl:links";
-/// The name of the guide that a document translates.
-pub const TRANSLATION_OF: &str = "fdl:translationOf";
-/// The BCP 47 tag of the language of a translation.
-pub const LANGUAGE: &str = "fdl:language";
 
 /// Where a document is kept on the author's machine until it is pushed.
 pub fn local(project: &Project, path: &str) -> PathBuf {

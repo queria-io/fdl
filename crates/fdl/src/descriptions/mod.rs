@@ -1,9 +1,7 @@
 //! Collect and validate the same inputs for check, preview and commit.
-mod dbt;
-mod documents;
-mod rules;
 
-use crate::package::{Project, SOURCE};
+use crate::manifest::{SCHEMAS, qualified};
+use crate::project::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
 pub use documents::Document;
 use documents::Documents;
@@ -13,6 +11,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+
+mod dbt;
+mod documents;
+mod rules;
 
 type Object = Map<String, Value>;
 type Records = BTreeMap<String, Value>;
@@ -52,14 +54,6 @@ pub struct Checked {
     /// Data files that the source names and that are not here, as in a checkout
     /// from Git.
     pub missing: Vec<String>,
-}
-
-pub(crate) fn qualified(name: &str) -> String {
-    if name.contains('.') {
-        name.into()
-    } else {
-        format!("main.{name}")
-    }
 }
 
 fn array(v: &Value) -> &[Value] {
@@ -137,8 +131,8 @@ impl Checked {
             "fdl:undescribed",
             "image",
             "documents",
-            crate::upstream::UPSTREAMS,
-            crate::upstream::DEFINITIONS,
+            crate::manifest::UPSTREAMS,
+            crate::manifest::DEFINITIONS,
         ] {
             root.remove(key);
         }
@@ -179,10 +173,6 @@ impl Checked {
         Ok(dataset.as_object().unwrap().clone())
     }
 }
-
-/// Descriptions of schemas in the manifest. Those of tables and columns are in
-/// the resources.
-pub const SCHEMAS: &str = "fdl:schemas";
 
 fn described_schema((name, mut record): (String, Value)) -> Value {
     let record = record.as_object_mut().unwrap();
@@ -579,7 +569,7 @@ impl Sources {
             self.report.validate("resource", r, &label);
             let (schema, table_name) = name.split_once('.').unwrap();
             for (kind, value) in [("schema", schema), ("table", table_name)] {
-                if !crate::package::identifier(value) {
+                if !crate::project::identifier(value) {
                     self.report.errors.push(format!(
                         "{label}/name: invalid {kind} name {value:?} in {name:?}, expected [a-z_][a-z0-9_]*"
                     ));
@@ -592,7 +582,7 @@ impl Sources {
             }
             schemas.insert(schema.to_owned());
             if r.get("fdl:files").is_none() {
-                match crate::package::paths(r.as_object().unwrap()) {
+                match crate::manifest::paths(r.as_object().unwrap()) {
                     Ok(paths) => {
                         for path in paths {
                             if !root.join(&path).is_file() {
@@ -761,7 +751,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     obj.remove("fdl:publish");
     let ducklake = obj.remove("fdl:ducklake");
     if let Some(published) = published {
-        crate::restore::use_tables(obj, published)?;
+        crate::parts::use_tables(obj, published)?;
     } else if let Some(config) = ducklake
         && let Err(e) = crate::ducklake::merge(&root, &config, obj)
     {

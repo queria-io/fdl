@@ -1,0 +1,112 @@
+//! The dataset directory: the source datapackage.json and FDL's own files.
+
+use crate::disk::{read_object, write_json};
+use anyhow::{Context, Result, bail};
+use serde_json::{Map, Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const SOURCE: &str = "datapackage.json";
+pub const STATE_DIR: &str = ".fdl";
+const PROFILE: &str = "https://fdl.queria.io/schemas/dataset/v1.json";
+
+/// A dataset directory on the author's machine.
+pub struct Project {
+    pub root: PathBuf,
+}
+
+impl Project {
+    pub fn open(root: &Path) -> Result<Self> {
+        if !root.join(SOURCE).is_file() {
+            bail!(
+                "{} not found in {}; run `fdl init` first",
+                SOURCE,
+                root.display()
+            );
+        }
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
+    }
+
+    pub fn source(&self) -> Result<Map<String, Value>> {
+        read_object(&self.root.join(SOURCE))
+    }
+
+    pub fn write_source(&self, source: &Map<String, Value>) -> Result<()> {
+        write_json(&self.root.join(SOURCE), &Value::Object(source.clone()))
+    }
+
+    pub fn commit_dir(&self, id: &str) -> PathBuf {
+        self.root.join(STATE_DIR).join("commits").join(id)
+    }
+
+    /// The latest commit, if any.
+    pub fn head(&self) -> Result<Option<String>> {
+        let path = self.root.join(STATE_DIR).join("HEAD");
+        if !path.exists() {
+            return Ok(None);
+        }
+        Ok(Some(fs::read_to_string(path)?.trim().to_string()))
+    }
+
+    pub fn commit_manifest(&self, id: &str) -> Result<Map<String, Value>> {
+        read_object(&self.commit_dir(id).join(SOURCE))
+            .with_context(|| format!("commit {id} not found"))
+    }
+}
+
+/// `fdl init`: create datapackage.json, README.md and .gitignore.
+pub fn init(root: &Path, name: Option<&str>) -> Result<()> {
+    let source = root.join(SOURCE);
+    if source.exists() {
+        bail!("{} already exists", source.display());
+    }
+    fs::create_dir_all(root)?;
+    let name = match name {
+        Some(n) => n.to_string(),
+        None => root
+            .canonicalize()?
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("dataset")
+            .to_lowercase(),
+    };
+    check_name(&name)?;
+    write_json(
+        &source,
+        &json!({
+            "$schema": PROFILE,
+            "name": name,
+            "fdl:id": uuid::Uuid::now_v7().to_string(),
+            "resources": []
+        }),
+    )?;
+    let readme = root.join("README.md");
+    if !readme.exists() {
+        fs::write(&readme, format!("# {name}\n"))?;
+    }
+    let ignore = root.join(".gitignore");
+    if !ignore.exists() {
+        fs::write(&ignore, ".fdl/\ntables/\n")?;
+    }
+    Ok(())
+}
+
+/// Names of datasets, tables and hosts: lowercase letters, digits, `_` and `-`.
+pub fn check_name(name: &str) -> Result<()> {
+    let ok = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    if !ok {
+        bail!("invalid name {name:?}: use lowercase letters, digits, '_' and '-'");
+    }
+    Ok(())
+}
+
+pub fn identifier(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
+        && bytes.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}

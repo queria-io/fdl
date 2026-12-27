@@ -17,6 +17,11 @@ on:
       - "rust-toolchain.toml"
       - ".github/workflows/rust.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push to a pull request makes the older run useless.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
