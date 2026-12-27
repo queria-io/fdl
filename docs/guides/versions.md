@@ -5,6 +5,8 @@ description: How FDL numbers versions, how to go back to an earlier one, and how
 
 A commit ID identifies content. A version number is the label that `fdl publish` gives a commit in the version list. The latest version is the one with the highest number. Versions are only added: a number is never given twice, and a published version is never replaced.
 
+Copy the local `shop` folder from [Getting started](/getting-started) after publishing `1.1.1`. Include the hidden `.fdl` folder. Keep the original `shop` for [Reading](/guides/reading). Run these commands in the copy. The deletion examples permanently remove files from `site`.
+
 ## Version numbers
 
 `fdl publish` compares the commit with the latest version and chooses the number:
@@ -17,28 +19,28 @@ A commit ID identifies content. A version number is the label that `fdl publish`
 
 The first version is `1.0.0`. `--minor` and `--major` can only raise the number. Use `--major` when values change their meaning while the columns stay the same.
 
-```sh
-fdl publish --major
-```
-
 ## List the versions
 
 `fdl status` shows the last commit, whether the host has it, and what the next commit would change. It commits nothing:
 
-```
-commit 01a2ab74-24a2-7329-a29c-a9b8f54c74f8  First sales
-host default: published as 1.0.0, the latest
-changes not committed:
-  minor  main.sales.region: column added
+```console
+$ fdl status
+warning: datapackage.json/licenses: the dataset has no license
+commit 01a2ab74-b478-7769-9ffd-311d87e296d5  Add Ueno on December 2
+host default: published as 1.1.1, the latest
+nothing to commit
 ```
 
 `fdl log` lists the versions with their commit IDs, times, authors and messages, the newest first. Versions whose data was deleted are marked `(expired)` or `(withdrawn: REASON)`.
 
 ```console
 $ fdl log
-1.1.1  019b5cbf-…  2026-12-26T01:20:00Z  Alice
-    Add the December sales
-1.1.0  019b57a1-…  2026-12-25T01:20:00Z  Alice
+1.1.1  01a2ab74-b478-7769-9ffd-311d87e296d5  2026-12-25T00:42:47Z  Alice
+    Add Ueno on December 2
+1.1.0  01a2ab74-b108-76e0-8eb6-9311025c0484  2026-12-25T00:42:40Z  Alice
+    Describe the sales table
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
+    First sales
 ```
 
 ## See what changed
@@ -47,8 +49,7 @@ $ fdl log
 
 ```console
 $ fdl diff 1.1.0 latest
-minor  main.sales.amount: description changed
-patch  main.sales: data changed, 1200 to 1350 rows
+patch  main.sales: data changed, 3 to 4 rows
 ```
 
 ## Go back to an earlier version
@@ -56,12 +57,13 @@ patch  main.sales: data changed, 1200 to 1350 rows
 To undo a bad version, publish the earlier content again under a new number:
 
 ```sh
-fdl restore 1.2.0 -m "1.3.0 lost the rows of Hokkaido"
+fdl restore 1.1.0 -m "Remove the extra row in 1.1.1"
 fdl publish
 ```
 
 `fdl restore` makes a commit that reuses the data files on the host. It needs a reason, and records the restored commit as `fdl:restored`. `fdl publish` copies both to the version list, so that a page can tell readers about the versions in between.
 
+- The example publishes `1.1.2` with the three rows of `1.1.0`
 - With `--data-only`, the descriptions stay those of the latest version
 - The dataset directory does not change. Fix the source before the next `fdl commit`, which would otherwise bring the bad content back
 
@@ -70,8 +72,8 @@ fdl publish
 A host keeps every version until you decide otherwise. To save storage, `fdl expire` deletes the data of versions that nobody needs any more:
 
 ```sh
-fdl expire 1.2.0 1.2.1
-fdl expire 1.2.0 1.2.1 --yes
+fdl expire 1.0.0
+fdl expire 1.0.0 --yes
 ```
 
 The first command only prints what would be deleted. Deletion cannot be undone.
@@ -88,8 +90,8 @@ Manifests hold the minimum and maximum of columns. If the data must not stay pub
 `fdl withdraw` deletes the files of published versions, such as ones with personal data published by mistake. The latest version cannot be withdrawn, so first publish a version without the data. Then name every version that holds it:
 
 ```sh
-fdl withdraw 1.2.0 1.3.0
-fdl withdraw 1.2.0 1.3.0 -m "Personal data published by mistake" --yes
+fdl withdraw 1.1.1
+fdl withdraw 1.1.1 -m "Personal data published by mistake" --yes
 ```
 
 The first command only prints what would be deleted. Files that a remaining version reads are kept and listed with that version: if they hold the data, withdraw that version too.

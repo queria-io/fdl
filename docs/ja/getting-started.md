@@ -7,24 +7,18 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 ## インストール
 
-FDL 2 はプレビューです。Linux（glibc 2.35 以降）と macOS の、x86_64 と ARM で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
+FDL 2 はプレビューです。この手順では `2.0.0-alpha.8` を使います。Linux または macOS で Git、[Rust](https://rustup.rs/) 1.100.1、C++ コンパイラを用意します。Windows では [WSL](https://learn.microsoft.com/ja-jp/windows/wsl/install) の Ubuntu を使います。
 
 ```sh
-uv tool install --prerelease allow fdl-cli
+cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
 fdl --version
 ```
 
-Windows では、[WSL](https://learn.microsoft.com/ja-jp/windows/wsl/install) の Ubuntu 22.04 以降で、同じコマンドを使ってインストールします。
-
-uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
-
-このページの手順には `2.0.0-alpha.8` 以降が必要です。
-
-このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を使います。
+`fdl 2.0.0-alpha.8` と表示されることを確認します。別のバージョンが表示されたら、`PATH` で `$HOME/.cargo/bin` を先に指定します。結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降も用意します。
 
 ## データセットを作る
 
-次の内容を `sales.csv` として保存します。
+空のフォルダに次の内容を `sales.csv` として保存します。最後の行の末尾にも改行を入れます。
 
 ```csv
 date,store,amount
@@ -77,7 +71,10 @@ FDL は公開先を `datapackage.json` に書き、フォルダを `.gitignore` 
 
 ## コミットして公開する
 
+コミットには作者名が必要です。FDL は `FDL_AUTHOR_NAME`、次に Git の `user.name` を使います。ここでは例として Alice を指定します。
+
 ```sh
+export FDL_AUTHOR_NAME=Alice
 fdl commit -m "First sales"
 fdl publish
 ```
@@ -97,22 +94,23 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 
 ```
 site/
-  datapackage.json                              バージョンの一覧
+  index.html                                    the dataset page
+  datapackage.json                              the version list
   releases/1.0.0.json
-  commits/01a2ab74-….json                       コミットの目録
+  commits/01a2ab74-….json                       the commit manifest
   catalog/01a2ab74-…/main.sales/metadata/
-    v1.metadata.json                            Iceberg メタデータ
+    v1.metadata.json                            Iceberg metadata
     snap-1.avro
     data.avro
-  rest/                                         Iceberg REST カタログ
-  tables/sales/341a3399….parquet                行
+  rest/                                         Iceberg REST catalog
+  tables/sales/341a3399….parquet                the rows
   assets/eb881200…                              README.md
-  profiles/2386f23f….json                       テーブルの要約
+  profiles/2386f23f….json                       a summary of the table
 ```
 
 ## フォルダを配信する
 
-読む人は、HTTP でファイルを取得します。`fdl serve` は、公開先のフォルダを、公開先の URL で自分のコンピューターから配信します。
+別のターミナルで同じ `shop` ディレクトリに移動します。次のコマンドを実行したままにして、ファイルを HTTP で配信します。
 
 ```sh
 fdl serve
@@ -120,7 +118,7 @@ fdl serve
 
 ブラウザで http://localhost:8000/ を開くと、データセットの説明のページが表示されます。
 
-これを動かしたまま、次の手順は別のターミナルで実行します。
+以降のコマンドは元のターミナルの `shop` で実行します。
 
 ## DuckDB で読む
 
@@ -145,11 +143,11 @@ fdl url --sql
 ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
-DuckDB で iceberg 拡張を読み込み、この文を実行します。
+`duckdb` を起動し、次の SQL を実行します。DuckDB 2 では `endpoint` が非推奨だという警告が出ます。クエリは 3 行を返します。
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
--- fdl url --sql が出力した ATTACH の文をここに貼り付けます
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
@@ -167,7 +165,7 @@ SELECT * FROM shop.main.sales ORDER BY date, store;
 
 ## テーブルを説明する
 
-読む人には列と型が見えますが、その意味は見えません。データセットのディレクトリに `docs/sales.fdl.md` を作ります。
+`.quit` で DuckDB を終了します。データセットのディレクトリに `docs` を作り、次の内容を `docs/sales.fdl.md` に保存します。
 
 ```markdown
 ---
@@ -186,15 +184,16 @@ fdl preview
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
 table	title	columns	described	guide
 main.sales	Sales	3	1	yes
 ```
 
-コミットし、公開する前に、公開で変わる内容を確認します。
+コミット ID を `id` に保存します。どちらのコマンドも同じ変更を表示します。下の出力例は `fdl diff` のものです。
 
 ```sh
-fdl commit -m "Describe the sales table"
-fdl diff latest 01a2ab74-b108-76e0-8eb6-9311025c0484
+id=$(fdl commit -m "Describe the sales table")
+fdl diff latest "$id"
 ```
 
 ```
@@ -210,6 +209,7 @@ fdl publish
 ```
 
 ```
+pushed 01a2ab74-b108-76e0-8eb6-9311025c0484 to http://localhost:8000/
 published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 ```
 
@@ -225,6 +225,14 @@ fdl publish
 ```
 
 ```
+replaced table main.sales
+  date    date
+  store   string
+  amount  integer
+warning: datapackage.json/licenses: the dataset has no license
+patch  main.sales: data changed, 3 to 4 rows
+01a2ab74-b478-7769-9ffd-311d87e296d5
+pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/
 published 01a2ab74-b478-7769-9ffd-311d87e296d5 as 1.1.1
 ```
 
@@ -240,6 +248,8 @@ minor  main.sales.amount: description changed
 minor  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
+
+別のデータセットでポート 8000 を使う前に、Ctrl+C で `fdl serve` を停止します。
 
 ## 次に読むページ
 

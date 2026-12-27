@@ -23,11 +23,12 @@ FDL 2 has no branches, tags or merges.
 ## 1. Make a dataset directory
 
 ```sh
+export FDL_AUTHOR_NAME=Alice
 mkdir towns-src && cd towns-src
 fdl init --name towns
 ```
 
-Use the name that the dataset has today.
+Use your own author name and the existing dataset name. This example uses a local dataset named `towns` with a table `main.towns` containing a code, a name and a population, in that order. It starts with one row.
 
 ## 2. Take the current catalog
 
@@ -64,6 +65,9 @@ fdl publish
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
+first commit: 1 table
+01a2ab75-30bd-7242-bcaa-7d560bef1618
 pushed 01a2ab75-30bd-7242-bcaa-7d560bef1618 to http://localhost:8001/
 published 01a2ab75-30bd-7242-bcaa-7d560bef1618 as 1.0.0
 ```
@@ -74,15 +78,16 @@ The host now has both layouts. The files of FDL 0.x are untouched:
 towns/
   fdl.json  HEAD  refs/  refs.json  versions/     FDL 0.x
   datapackage.json  releases/  commits/  catalog/  FDL 2
-  assets/  profiles/                               FDL 2
+  assets/  profiles/  rest/  index.html            FDL 2
   tables/main/towns/ducklake-….parquet             read by both
 ```
 
 ## 5. Build the next version
 
-From now on, a build starts from the catalog of the latest version instead of `fdl clone`:
+Move the local copy aside. Choose an unused name for the backup. `fdl fetch` writes the latest published catalog to `metadata.db` and stops if that file already exists.
 
 ```sh
+mv metadata.db ../towns-original.db
 fdl fetch
 ```
 
@@ -90,7 +95,7 @@ fdl fetch
 fetched the DuckLake catalog of 1.0.0
 ```
 
-Attach `metadata.db` with the data path of the host, write with DuckLake, and publish:
+Start DuckDB in `towns-src`. Replace `/abs/path/towns/tables/` with the absolute path of `../towns/tables/`. Insert a row and exit with `.quit` before you run the shell commands.
 
 ```sql
 ATTACH 'ducklake:metadata.db' AS lake (
@@ -107,6 +112,9 @@ fdl publish "$id"
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
+patch  main.towns: data changed, 1 to 2 rows
+pushed 01a2ab75-7a68-75ac-997b-b50437d7fd3f to http://localhost:8001/
 published 01a2ab75-7a68-75ac-997b-b50437d7fd3f as 1.0.1
 ```
 
@@ -129,3 +137,16 @@ See [Describe the dataset](/guides/publishing#describe-the-dataset).
 - `fdl expire` refuses the host, because a version under `versions/` may read the same data files
 - `fdl withdraw` warns that it does not check the versions under `versions/`. Withdraw those with the Python CLI
 - A version written by FDL 2 does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with the Python CLI as well
+
+## Attach the DuckLake catalog
+
+Run `fdl serve` in `towns-src`. In a second terminal, run `fdl log` in the same directory. Replace `<towns-commit>` with the commit ID of `1.0.1` and run this SQL in DuckDB.
+
+```sql
+ATTACH 'ducklake:http://localhost:8001/commits/<towns-commit>.db' AS towns (READ_ONLY);
+SELECT * FROM towns.main.towns;
+```
+
+The entry `fdl:ducklakeCatalog` of the commit manifest names the copy. It holds the latest snapshot only.
+
+DuckDB 1.5 and later can open the copy of a catalog in version 1.0 of the DuckLake format, also when DuckDB 2.0 wrote the catalog. A catalog that DuckDB 2.0 created has version 1.1, and reading it needs DuckDB 2.0.

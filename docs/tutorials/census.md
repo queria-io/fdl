@@ -9,7 +9,7 @@ This tutorial publishes the population of three Japanese cities. You start with 
 
 ## 1. Prepare the data
 
-Make a folder for the tutorial, and save two files in it. `cities.csv` lists the cities:
+Make a folder for the tutorial, and save two files in it. End each file with a newline. `cities.csv` lists the cities:
 
 ```csv
 code,name
@@ -30,6 +30,7 @@ code,year,population
 ## 2. Import the tables
 
 ```sh
+export FDL_AUTHOR_NAME=Alice
 mkdir census && cd census
 fdl init
 fdl add ../cities.csv
@@ -51,7 +52,7 @@ added table main.population
 
 ## 3. Say what the data means
 
-A reader who finds the column `population` cannot tell on which day it was counted. Write that down, in one file for each table. Save this as `docs/cities.fdl.md`:
+A reader who finds the column `population` cannot tell on which day it was counted. Write that down, in one file for each table. Make a `docs` directory in `census` and save this as `docs/cities.fdl.md`.
 
 ```markdown
 ---
@@ -137,7 +138,7 @@ pushed 01a2b551-4afb-778f-8d4c-46e6aec6109b to http://localhost:8000/
 published 01a2b551-4afb-778f-8d4c-46e6aec6109b as 1.0.0
 ```
 
-The files are in `site`. Serve them, and leave this running in a second terminal:
+The files are in `site`. In a second terminal, change to the same `census` folder and leave this running.
 
 ```sh
 fdl serve
@@ -166,18 +167,19 @@ ORDER BY code, year;
 ```
 
 ```
-┌─────────┬──────┬────────────┐
-│  name   │ year │ population │
-├─────────┼──────┼────────────┤
-│ Sapporo │ 2020 │ 1973395    │
-│ Tsukuba │ 2020 │ 241656     │
-│ Naha    │ 2020 │ 317625     │
-└─────────┴──────┴────────────┘
+┌─────────┬───────┬────────────┐
+│  name   │ year  │ population │
+│ varchar │ int64 │   int64    │
+├─────────┼───────┼────────────┤
+│ Sapporo │  2020 │    1973395 │
+│ Tsukuba │  2020 │     241656 │
+│ Naha    │  2020 │     317625 │
+└─────────┴───────┴────────────┘
 ```
 
 ## 6. Add the next census
 
-Append the results of 2025. Here the command runs twice by accident, as it can in a script:
+Exit DuckDB with `.quit`. Append the results of 2025. Here the command runs twice by accident, as it can in a script:
 
 ```sh
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
@@ -219,7 +221,7 @@ Only the data changed, so the version is `1.0.1`. Queries that readers wrote for
 
 ## 7. Add a column
 
-The census counts households too. Replace `population.csv`:
+The census counts households too. Replace `../population.csv` with these rows.
 
 ```csv
 code,year,population,households
@@ -345,6 +347,8 @@ fdl diff 1.0.0 latest
 minor  main.population.households: column added
 patch  main.population: data changed, 3 to 6 rows
 ```
+
+Stop `fdl serve` with Ctrl+C in the second terminal.
 
 ## Next steps
 

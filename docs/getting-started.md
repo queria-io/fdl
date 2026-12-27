@@ -7,24 +7,18 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 ## Install
 
-FDL 2 is a preview. Install it with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later) or macOS, x86_64 or ARM:
+FDL 2 is a preview. This guide uses `2.0.0-alpha.8`. Install Git, [Rust](https://rustup.rs/) 1.100.1 and a C++ compiler on Linux or macOS. On Windows, use Ubuntu in [WSL](https://learn.microsoft.com/windows/wsl/install).
 
 ```sh
-uv tool install --prerelease allow fdl-cli
+cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
 fdl --version
 ```
 
-On Windows, use FDL in [WSL](https://learn.microsoft.com/windows/wsl/install) with Ubuntu 22.04 or later, and install it with the same command.
-
-Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
-
-This page needs `2.0.0-alpha.8` or later.
-
-This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result.
+Check that the output is `fdl 2.0.0-alpha.8`. If you see another version, put `$HOME/.cargo/bin` first on your `PATH`. Install the [DuckDB CLI](https://duckdb.org/) 1.5 or later to read the result.
 
 ## Make a dataset
 
-Save this as `sales.csv`:
+Start in an empty folder. Save this as `sales.csv` with a newline after the last row.
 
 ```csv
 date,store,amount
@@ -77,7 +71,10 @@ FDL writes the host to `datapackage.json` and adds the folder to `.gitignore`. T
 
 ## Commit and publish
 
+A commit needs an author. FDL reads `FDL_AUTHOR_NAME` first, then Git’s `user.name`. Use Alice for this example.
+
 ```sh
+export FDL_AUTHOR_NAME=Alice
 fdl commit -m "First sales"
 fdl publish
 ```
@@ -97,6 +94,7 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 
 ```
 site/
+  index.html                                    the dataset page
   datapackage.json                              the version list
   releases/1.0.0.json
   commits/01a2ab74-….json                       the commit manifest
@@ -112,7 +110,7 @@ site/
 
 ## Serve the folder
 
-Readers get the files over HTTP. `fdl serve` serves the folder on your computer, at the URL of the host:
+Open a second terminal and change to the same `shop` directory. Leave this command running to serve the files over HTTP.
 
 ```sh
 fdl serve
@@ -120,7 +118,7 @@ fdl serve
 
 Open http://localhost:8000/ in a browser to see the page about the dataset.
 
-Leave it running and open another terminal for the next steps.
+Run the remaining commands in the original terminal, in `shop`.
 
 ## Read it with DuckDB
 
@@ -145,11 +143,11 @@ fdl url --sql
 ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
-In DuckDB, load the iceberg extension and run that statement:
+Start `duckdb` and run the following SQL. DuckDB 2 warns that `endpoint` is deprecated. The query still returns the three rows.
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
--- Paste the ATTACH statement here.
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
@@ -167,7 +165,7 @@ SELECT * FROM shop.main.sales ORDER BY date, store;
 
 ## Describe the table
 
-Readers see columns and types, but not what they mean. Create `docs/sales.fdl.md` in the dataset directory:
+Exit DuckDB with `.quit`. Make a `docs` directory and save this as `docs/sales.fdl.md` in the dataset directory:
 
 ```markdown
 ---
@@ -186,15 +184,16 @@ fdl preview
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
 table	title	columns	described	guide
 main.sales	Sales	3	1	yes
 ```
 
-Commit it, and look at what publishing would change before you publish:
+Save the commit ID in `id`. Both commands print the same changes. The output of `fdl diff` is shown below.
 
 ```sh
-fdl commit -m "Describe the sales table"
-fdl diff latest 01a2ab74-b108-76e0-8eb6-9311025c0484
+id=$(fdl commit -m "Describe the sales table")
+fdl diff latest "$id"
 ```
 
 ```
@@ -210,6 +209,7 @@ fdl publish
 ```
 
 ```
+pushed 01a2ab74-b108-76e0-8eb6-9311025c0484 to http://localhost:8000/
 published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 ```
 
@@ -225,6 +225,14 @@ fdl publish
 ```
 
 ```
+replaced table main.sales
+  date    date
+  store   string
+  amount  integer
+warning: datapackage.json/licenses: the dataset has no license
+patch  main.sales: data changed, 3 to 4 rows
+01a2ab74-b478-7769-9ffd-311d87e296d5
+pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/
 published 01a2ab74-b478-7769-9ffd-311d87e296d5 as 1.1.1
 ```
 
@@ -240,6 +248,8 @@ minor  main.sales.amount: description changed
 minor  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
+
+Stop `fdl serve` with Ctrl+C before using port 8000 for another dataset.
 
 ## Next steps
 

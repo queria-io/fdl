@@ -5,11 +5,11 @@ description: Update a public dataset every day with GitHub Actions and serve it 
 
 GitHub Pages can serve a public dataset, and GitHub Actions can update it. The workflow on this page imports a file every day and publishes a new version if it changed. The branch `site` holds the published files, and Pages serves a copy of it.
 
-Make the dataset first, as in [Getting started](/getting-started), and keep its directory in a public repository.
+Use a copy of the `shop` directory from [Getting started](/getting-started) as the root of a public repository. Copy `sales.csv` into it. Keep the original directory for the local examples.
 
 ## Name the site as the host
 
-Set `url` to the address of the site, such as `https://<owner>.github.io/<repository>/`, and `store` to a folder beside the checkout:
+Replace `fdl:publish` in `datapackage.json`. Set `url` to the address of the site, such as `https://<owner>.github.io/<repository>/`, and `store` to a folder beside the checkout:
 
 ```json
 "fdl:publish": { "pages": { "url": "https://example.github.io/shop/", "store": "../site" } }
@@ -17,17 +17,21 @@ Set `url` to the address of the site, such as `https://<owner>.github.io/<reposi
 
 ## Prepare the repository
 
+Commit `sales.csv`, `datapackage.json`, `README.md`, `.gitignore` and the table descriptions to the default branch and push it. Start with a clean working tree.
+
 Under Settings > Pages, select GitHub Actions as the source. Create the branch once:
 
 ```sh
+default_branch=$(git branch --show-current)
 git switch --orphan site
 git commit --allow-empty -m "Published files"
 git push -u origin site
+git switch "$default_branch"
 ```
 
 ## Add the workflow
 
-Add `.github/workflows/publish.yml` to the default branch:
+Save this as `.github/workflows/publish.yml`, commit it to the default branch and push it. Run Publish manually from Actions for the first publication. To fetch a new file every day, add a download step before `fdl add`.
 
 ```yaml
 name: Publish
@@ -51,23 +55,17 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        run: |
-          gh release download cli-v2.0.0-alpha.8 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
-          sha256sum --ignore-missing -c SHA256SUMS
-          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
       - name: Publish a version if the data changed
         working-directory: source
         env:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
-          # Get the data here, for example with curl.
           fdl add sales.csv
           id=$(fdl commit --to pages)
           if [ "$id" != "nothing to commit" ]; then
-            fdl push "$id"
-            fdl publish "$id"
+            fdl push --to pages "$id"
+            fdl publish --to pages "$id"
           fi
       - name: Save the published files
         working-directory: site
@@ -90,7 +88,7 @@ If the columns of the file change, run `fdl add` in your own checkout too and co
 fdl url --sql --from https://example.github.io/shop/
 ```
 
-Run the printed statement in DuckDB. Pages lets readers cache every file for 10 minutes, so a new version can take that long to appear. Pages also allows Range requests and requests from web pages of other sites (CORS), which readers in a browser need.
+In DuckDB, run `INSTALL iceberg; LOAD iceberg;` and then the printed statement. Pages lets readers cache every file for 10 minutes, so a new version can take that long to appear. Pages also allows Range requests and requests from web pages of other sites (CORS), which readers in a browser need.
 
 The URL also opens in a browser: `fdl publish` writes [a page about the dataset](/guides/publishing#the-page-of-a-folder) there.
 

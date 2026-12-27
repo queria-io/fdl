@@ -5,21 +5,21 @@ description: FDL が公開先に書くファイルと、読む人が最初に読
 
 公開先は、バケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、その下のファイルの一覧です。形式は、プレビューのリリースの間で変わることがあります。
 
-```
-datapackage.json                              バージョンの一覧
-releases/<version>.json                       公開ごとの記録
-commits/<commit>.json                         コミットの目録
-commits/<commit>.db                           DuckLake カタログのコピー（データセットにカタログがある場合）
-commits/HEAD                                  DuckLake カタログを最後に push したコミット
-catalog/<commit>/<schema>.<table>/metadata/   1 つのテーブルの Iceberg メタデータ
-rest/v1/config                                Iceberg REST カタログ。最新のバージョンを指します
-rest/v1/<commit>/…                            最新のバージョンを読む人への REST の応答
-rest/<commit>/v1/…                            1 つのコミットを読む人への REST の応答
-tables/…                                      データファイル
-assets/<SHA-256>                              文書と、テーブルが名前を挙げるファイル
-profiles/<SHA-256>.json                       1 つのテーブルの要約
-index.html                                    人が読むページ（ローカルのフォルダだけ）
-```
+| パス | 内容 |
+| --- | --- |
+| `datapackage.json` | バージョンの一覧 |
+| `releases/<version>.json` | 公開ごとの記録 |
+| `commits/<commit>.json` | コミットの目録 |
+| `commits/<commit>.db` | DuckLake カタログのコピー（データセットにカタログがある場合） |
+| `commits/HEAD` | DuckLake カタログを最後に push したコミット |
+| `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg メタデータ |
+| `rest/v1/config` | Iceberg REST カタログ。最新のバージョンを指します |
+| `rest/v1/<commit>/…` | 最新のバージョンを読む人への REST の応答 |
+| `rest/<commit>/v1/…` | 1 つのコミットを読む人への REST の応答 |
+| `tables/…` | データファイル |
+| `assets/<SHA-256>` | 文書と、テーブルが名前を挙げるファイル |
+| `profiles/<SHA-256>.json` | 1 つのテーブルの要約 |
+| `index.html` | 人が読むページ（ローカルのフォルダだけ） |
 
 `<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付けるラベルです。
 
@@ -37,7 +37,7 @@ index.html                                    人が読むページ（ローカ�
       "profile": "data-package",
       "format": "json",
       "path": "commits/<commit>.json",
-      "hash": "sha256:<目録の SHA-256>",
+      "hash": "sha256:<SHA-256>",
       "fdl:version": "1.0.0",
       "fdl:commit": "<commit>",
       "fdl:catalog": "catalog/<commit>/"
@@ -47,10 +47,10 @@ index.html                                    人が読むページ（ローカ�
 ```
 
 - 最新のバージョンは、番号が最も大きいものです
-- 各項目は `created`・`fdl:author`・`fdl:message`・`fdl:published` も持ちます。以前のコミットを復元したコミットは `fdl:restored` も持ちます
+- 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます
 - `fdl:expired` と `fdl:withdrawn` は、データを削除したバージョンに付きます。その番号は再利用しません
 
-FDL は、この一覧と `rest/v1/config`・`commits/HEAD` の 3 つのファイルを置き換えます。`fdl withdraw` は、取り下げたバージョンの目録も置き換えます。これらのファイルと `commits/` の下のファイルは、キャッシュに 1 分より長く残さないでください。ほかのファイルはすべて 1 度だけ書きます。
+バージョンの一覧、`rest/v1/config`、`commits/` 以下のファイルのキャッシュ期間は最長 1 分にします。FDL は一覧、設定、`commits/HEAD` を更新します。公開を取り下げると対象の目録を置き換えます。ローカルのフォルダでは、FDL が生成した `index.html` も最新のバージョンに合わせて更新します。
 
 ## 公開の記録
 
@@ -60,16 +60,16 @@ FDL は、この一覧と `rest/v1/config`・`commits/HEAD` の 3 つのファ�
 
 `commits/<commit>.json` は、1 つのコミットを記述する Data Package です。ルートにデータセットの題名・説明・ライセンス、`fdl:schemas` にスキーマ、resource にテーブルと文書を 1 つずつ持ちます。
 
-テーブルの resource の名前は `<schema>.<table>` です。`fdl add` でスキーマ `main` に取り込んだテーブルは、名前がテーブル名だけです。テーブルの resource は、`schema.fields` に列、`fdl:files` にデータファイル、`fdl:profile` に要約への参照を持ちます。パスはデータセットのルートからの相対パスです。各ファイルは `path` と `bytes` を持ち、FDL が読めた場合は `hash` も持ちます。
+テーブルの resource の名前は `<schema>.<table>` です。`fdl add` でスキーマ `main` に取り込んだテーブルは、名前がテーブル名だけです。テーブルの resource は、`schema.fields` に列、`fdl:files` にデータファイル、要約がある場合は `fdl:profile` にその参照を持ちます。パスはデータセットのルートからの相対パスです。各ファイルは `path` と `bytes` を持ち、FDL が読めた場合は `hash` も持ちます。
 
 文書の resource は、`fdl:files` の代わりに `assets/` の下の `path` を持ちます。
 
 ```json
 {
   "name": "README.md",
-  "path": "assets/<内容の SHA-256>",
-  "bytes": 34,
-  "hash": "sha256:<内容の SHA-256>",
+  "path": "assets/<SHA-256>",
+  "bytes": 7,
+  "hash": "sha256:<SHA-256>",
   "mediatype": "text/markdown",
   "fdl:about": [""],
   "fdl:role": "guide"
@@ -90,6 +90,7 @@ FDL は、この一覧と `rest/v1/config`・`commits/HEAD` の 3 つのファ�
 | `fdl:base` | `--data-only` と `--meta-only` で、もう一方の部分を取った元のコミット |
 | `fdl:ducklakeCatalog` | DuckLake カタログのコピー（データセットにカタログがある場合） |
 | `fdl:upstreams` | データを作るのに読んだデータセットのバージョン（ある場合） |
+| `fdl:definitions` | 識別子の定義を参照したデータセットのバージョンと識別子名 |
 
 `fdl withdraw` の後、取り下げたバージョンの目録は、理由と削除したパス（`fdl:deleted`）の記録に置き換わります。
 

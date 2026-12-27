@@ -5,21 +5,21 @@ description: The files that FDL writes to a host, and which of them readers star
 
 A host is a prefix of a bucket or a folder, served over HTTP. This page lists the files under it. The format can still change between preview releases.
 
-```
-datapackage.json                              the version list
-releases/<version>.json                       one record per publication
-commits/<commit>.json                         the commit manifest
-commits/<commit>.db                           a copy of the DuckLake catalog, if the dataset has one
-commits/HEAD                                  the commit whose DuckLake catalog was pushed last
-catalog/<commit>/<schema>.<table>/metadata/   Iceberg metadata of one table
-rest/v1/config                                Iceberg REST catalog: points at the latest version
-rest/v1/<commit>/…                            REST responses for readers of the latest version
-rest/<commit>/v1/…                            REST responses for readers of one commit
-tables/…                                      data files
-assets/<SHA-256>                              documents and files that tables name
-profiles/<SHA-256>.json                       a summary of one table
-index.html                                    a page for people, in local folders only
-```
+| Path | Contents |
+| --- | --- |
+| `datapackage.json` | the version list |
+| `releases/<version>.json` | one record per publication |
+| `commits/<commit>.json` | the commit manifest |
+| `commits/<commit>.db` | a copy of the DuckLake catalog, if the dataset has one |
+| `commits/HEAD` | the commit whose DuckLake catalog was pushed last |
+| `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg metadata of one table |
+| `rest/v1/config` | Iceberg REST catalog: points at the latest version |
+| `rest/v1/<commit>/…` | REST responses for readers of the latest version |
+| `rest/<commit>/v1/…` | REST responses for readers of one commit |
+| `tables/…` | data files |
+| `assets/<SHA-256>` | documents and files that tables name |
+| `profiles/<SHA-256>.json` | a summary of one table |
+| `index.html` | a page for people, in local folders only |
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a label that the version list gives to a commit.
 
@@ -37,7 +37,7 @@ index.html                                    a page for people, in local folder
       "profile": "data-package",
       "format": "json",
       "path": "commits/<commit>.json",
-      "hash": "sha256:<SHA-256 of the manifest>",
+      "hash": "sha256:<SHA-256>",
       "fdl:version": "1.0.0",
       "fdl:commit": "<commit>",
       "fdl:catalog": "catalog/<commit>/"
@@ -47,10 +47,10 @@ index.html                                    a page for people, in local folder
 ```
 
 - The latest version is the one with the highest number
-- An entry also carries `created`, `fdl:author`, `fdl:message` and `fdl:published`, and `fdl:restored` if the commit restored an earlier one
+- Each entry includes `created`, `fdl:author` and `fdl:published`. It includes `fdl:message` if the author supplied a message and `fdl:restored` for a restore
 - `fdl:expired` and `fdl:withdrawn` mark versions whose data was deleted. Their numbers are not used again
 
-FDL replaces three files in place: this list, `rest/v1/config` and `commits/HEAD`. `fdl withdraw` also replaces the manifests of the versions that it withdraws. Caches should keep these files, and everything under `commits/`, for a minute at most. Every other file is written once.
+Keep the version list, `rest/v1/config` and everything under `commits/` in caches for at most a minute. FDL updates the list, the config and `commits/HEAD`. A withdrawal replaces the affected manifests. In a local folder, FDL also updates the `index.html` it generates for the latest version.
 
 ## Publication records
 
@@ -60,16 +60,16 @@ FDL replaces three files in place: this list, `rest/v1/config` and `commits/HEAD
 
 `commits/<commit>.json` is a Data Package that describes one commit: the dataset's title, description and licenses at the root, schemas in `fdl:schemas`, and one resource per table and per document.
 
-A table resource is named `<schema>.<table>`. A table that `fdl add` imported into the schema `main` is named by the table name alone. A table resource has the columns in `schema.fields`, the data files in `fdl:files` and a reference to its profile in `fdl:profile`. Paths are relative to the dataset root. Each file has `path`, `bytes` and, when FDL could read it, `hash`.
+A table resource is named `<schema>.<table>`. A table that `fdl add` imported into the schema `main` is named by the table name alone. A table resource has the columns in `schema.fields`, the data files in `fdl:files` and, when available, a reference to its profile in `fdl:profile`. Paths are relative to the dataset root. Each file has `path`, `bytes` and, when FDL could read it, `hash`.
 
 A document resource has a `path` under `assets/` instead of `fdl:files`:
 
 ```json
 {
   "name": "README.md",
-  "path": "assets/<SHA-256 of the content>",
-  "bytes": 34,
-  "hash": "sha256:<SHA-256 of the content>",
+  "path": "assets/<SHA-256>",
+  "bytes": 7,
+  "hash": "sha256:<SHA-256>",
   "mediatype": "text/markdown",
   "fdl:about": [""],
   "fdl:role": "guide"
@@ -90,6 +90,7 @@ Other properties of a manifest:
 | `fdl:base` | The commit that the other part was taken from, for `--data-only` and `--meta-only` |
 | `fdl:ducklakeCatalog` | The copy of the DuckLake catalog, if the dataset has one |
 | `fdl:upstreams` | The versions of the datasets that the data was built from, if any |
+| `fdl:definitions` | Versions of datasets that define identifiers and the names used from each |
 
 After `fdl withdraw`, the manifest of a withdrawn version is replaced by a record of the reason and of the deleted paths (`fdl:deleted`).
 

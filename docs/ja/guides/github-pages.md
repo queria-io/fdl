@@ -5,11 +5,11 @@ description: GitHub Actions で公開のデータセットを毎日更新し、�
 
 公開のデータセットは、GitHub Pages で配信し、GitHub Actions で更新できます。このページのワークフローは、ファイルを毎日取り込み、変わっていれば新しいバージョンを公開します。公開したファイルは `site` ブランチが持ち、Pages はそのコピーを配信します。
 
-先に[はじめての公開](/ja/getting-started)の手順でデータセットを作り、そのディレクトリを公開リポジトリに入れてください。
+[はじめての公開](/ja/getting-started)の `shop` ディレクトリをコピーし、コピーを公開リポジトリのルートにします。`sales.csv` をそこに置きます。元のディレクトリはローカルの例で使うために残します。
 
 ## サイトを公開先にする
 
-`url` にはサイトのアドレス（`https://<owner>.github.io/<repository>/` など）、`store` にはチェックアウトの隣のフォルダを書きます。
+`url` にはサイトのアドレス（`https://<owner>.github.io/<repository>/` など）、`store` にはチェックアウトの隣のフォルダを書きます。`datapackage.json` の `fdl:publish` を次の値に置き換えます。
 
 ```json
 "fdl:publish": { "pages": { "url": "https://example.github.io/shop/", "store": "../site" } }
@@ -17,17 +17,21 @@ description: GitHub Actions で公開のデータセットを毎日更新し、�
 
 ## リポジトリを準備する
 
+`sales.csv`、`datapackage.json`、`README.md`、`.gitignore`、テーブルの説明を既定のブランチにコミットし、push します。作業ツリーに変更がない状態で実行してください。
+
 Settings > Pages で、ソースに GitHub Actions を選びます。ブランチは最初に 1 度だけ作ります。
 
 ```sh
+default_branch=$(git branch --show-current)
 git switch --orphan site
 git commit --allow-empty -m "Published files"
 git push -u origin site
+git switch "$default_branch"
 ```
 
 ## ワークフローを追加する
 
-`.github/workflows/publish.yml` を既定のブランチに追加します。
+次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、`fdl add` の前にダウンロードの手順を追加します。
 
 ```yaml
 name: Publish
@@ -51,23 +55,17 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        run: |
-          gh release download cli-v2.0.0-alpha.8 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
-          sha256sum --ignore-missing -c SHA256SUMS
-          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
       - name: Publish a version if the data changed
         working-directory: source
         env:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
-          # Get the data here, for example with curl.
           fdl add sales.csv
           id=$(fdl commit --to pages)
           if [ "$id" != "nothing to commit" ]; then
-            fdl push "$id"
-            fdl publish "$id"
+            fdl push --to pages "$id"
+            fdl publish --to pages "$id"
           fi
       - name: Save the published files
         working-directory: site
@@ -90,7 +88,7 @@ jobs:
 fdl url --sql --from https://example.github.io/shop/
 ```
 
-出力された文を DuckDB で実行します。Pages は、すべてのファイルを 10 分間キャッシュすることをリーダーに許可します。そのため、新しいバージョンが読めるまで 10 分ほどかかることがあります。ブラウザのリーダーに必要な Range リクエストと、ほかのサイトのページからのリクエスト（CORS）も使えます。
+DuckDB で `INSTALL iceberg; LOAD iceberg;` を実行し、出力された文を実行します。Pages は、すべてのファイルを 10 分間キャッシュすることをリーダーに許可します。そのため、新しいバージョンが読めるまで 10 分ほどかかることがあります。ブラウザのリーダーに必要な Range リクエストと、ほかのサイトのページからのリクエスト（CORS）も使えます。
 
 この URL はブラウザでも開けます。`fdl publish` が[データセットのページ](/ja/guides/publishing#フォルダのページ)を書き出します。
 
