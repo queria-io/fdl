@@ -239,6 +239,7 @@ patch  main.sales: data changed, 3 to 4 rows
 
 ## 次に読むページ
 
+- [チュートリアル](/ja/tutorials/census)では、2 つのテーブルを公開し、5 つのバージョンにわたって更新し、間違いを元に戻します
 - [公開する](/ja/guides/publishing)は、S3 互換ストレージ、DuckLake で作ったデータセット、定期実行のジョブを扱います
 - [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
 - [バージョン](/ja/guides/versions)は、以前のバージョンへの戻し方とデータの削除を扱います
