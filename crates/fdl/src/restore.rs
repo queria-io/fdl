@@ -169,6 +169,27 @@ pub fn with_descriptions(
     }
     let mut manifest = new.clone();
     crate::upstream::copy(Some(&old), &mut manifest);
+    // A register that the restored data lacks lists nothing.
+    for entity in manifest
+        .get_mut("entities")
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+    {
+        let register = &entity.get("register").cloned().unwrap_or_default();
+        let kept = resources.iter().any(|table| {
+            let fields = table["schema"]["fields"].as_array().into_iter().flatten();
+            let columns: Vec<_> = fields.map(|f| &f["name"]).collect();
+            table["name"].as_str().map(qualified).as_deref() == register["table"].as_str()
+                && ["column", "label"]
+                    .iter()
+                    .all(|key| register.get(key).is_none_or(|c| columns.contains(&c)))
+        });
+        if !kept {
+            entity.shift_remove("register");
+        }
+    }
     let list = |m: &Map<String, Value>| {
         let schemas = m.get(SCHEMAS).and_then(Value::as_array);
         schemas.cloned().unwrap_or_default()
@@ -505,6 +526,20 @@ mod tests {
         ] {
             let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
             assert_eq!(restored, package(columns, expected));
+        }
+        // A register needs its table and its columns.
+        let register = json!({"table": "main.t", "column": "x", "label": "y"});
+        let mut latest = package(&["x", "y"], json!({}));
+        latest.insert(
+            "entities".into(),
+            json!([{"name": "e", "register": register}]),
+        );
+        for (columns, expected) in [
+            (&["x", "y"][..], latest["entities"].clone()),
+            (&["x"], json!([{"name": "e"}])),
+        ] {
+            let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
+            assert_eq!(restored["entities"], expected);
         }
     }
 }

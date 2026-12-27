@@ -671,6 +671,43 @@ impl Sources {
                 }
             }
         }
+        for (i, entity) in array(&dataset["entities"]).iter().enumerate() {
+            let register = &entity["register"];
+            let at = format!("{SOURCE}/entities/{i}/register");
+            let Some(name) = register["table"].as_str() else {
+                continue;
+            };
+            let Some(resource) = array(&dataset["resources"])
+                .iter()
+                .find(|r| r["name"].as_str().map(qualified).as_deref() == Some(name))
+            else {
+                self.report
+                    .errors
+                    .push(format!("{at}/table: unknown table {name}"));
+                continue;
+            };
+            let fields = array(&resource["schema"]["fields"]);
+            for key in ["column", "label"] {
+                if let Some(column) = register[key].as_str()
+                    && !fields.iter().any(|f| f["name"] == column)
+                {
+                    self.report
+                        .errors
+                        .push(format!("{at}/{key}: unknown column {name}.{column}"));
+                }
+            }
+            if let Some(column) = fields.iter().find(|f| f["name"] == register["column"])
+                && !array(&self.tables[name]["columns"])
+                    .iter()
+                    .any(|c| c["name"] == column["name"] && c["entity"] == entity["name"])
+            {
+                self.report.errors.push(format!(
+                    "{at}/column: column {name}.{} does not have the entity {}",
+                    column["name"].as_str().unwrap_or_default(),
+                    entity["name"].as_str().unwrap_or_default()
+                ));
+            }
+        }
         for (kind, records, actual) in [
             ("table", &self.tables, &names),
             ("schema", &self.schemas, &schemas),
@@ -776,10 +813,14 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     );
     let language = dataset["language"].as_str().unwrap_or("und").to_owned();
     rules::normalize("dataset", &mut dataset, &language);
+    let defined: Vec<_> = array(&dataset["entities"])
+        .iter()
+        .filter_map(|e| e["name"].as_str())
+        .collect();
     for (kind, records) in [("schema", &mut schemas), ("table", &mut tables)] {
         for (name, v) in records.iter_mut() {
             rules::normalize(kind, v, &language);
-            for note in rules::notes(v) {
+            for note in rules::notes(v, &defined) {
                 eprintln!("info: {name}{note}");
             }
         }
@@ -914,6 +955,43 @@ mod tests {
             assert!(parse(bad, true).is_err());
         }
         assert!(parse("title: x\ntitle: y", false).is_err());
+    }
+
+    #[test]
+    fn a_register_lists_the_identifiers_that_the_dataset_defines() {
+        let (_tmp, p) = fixture();
+        fs::write(
+            p.root.join("t.fdl.yml"),
+            "table: main.t\ncolumns: [{name: id, entity: a.item}]",
+        )
+        .unwrap();
+        let write = |register: Value| {
+            let mut source = p.source().unwrap();
+            let entities = json!([{"name":"a.item","title":"Item","register":register}]);
+            source.insert("entities".into(), entities);
+            p.write_source(&source).unwrap();
+        };
+        write(json!({"table":"main.t","column":"id","label":"file"}));
+        let entity = read(&p, None).unwrap().dataset["entities"][0].clone();
+        assert_eq!(entity["title"], json!({"und":"Item"}));
+        for (register, error) in [
+            (
+                json!({"table":"main.x","column":"id"}),
+                "/table: unknown table main.x",
+            ),
+            (
+                json!({"table":"main.t","column":"id","label":"x"}),
+                "/label: unknown column main.t.x",
+            ),
+            (
+                json!({"table":"main.t","column":"file"}),
+                "/column: column main.t.file does not have the entity a.item",
+            ),
+        ] {
+            write(register);
+            let e = errors(&p);
+            assert!(e.contains(&format!("entities/0/register{error}")), "{e}");
+        }
     }
 
     #[test]
