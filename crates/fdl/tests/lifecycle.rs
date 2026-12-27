@@ -2987,6 +2987,11 @@ fn definitions_of_other_datasets_are_recorded() {
     assert_eq!(fdl(&shop, &["commit"]).trim(), "nothing to commit");
     release(&other, &["commit"]);
 
+    // A manifest has at least one resource.
+    fs::remove_file(other.join("README.md")).unwrap();
+    let out = run(&other, &["check"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("add README.md"));
+    fs::write(other.join("README.md"), "# Other").unwrap();
     // An empty catalog is a failed build.
     set(&other, &|doc| {
         doc["fdl:ducklake"] = json!({"catalog": "none.ducklake"});
@@ -3002,15 +3007,16 @@ fn definitions_of_other_datasets_are_recorded() {
     };
     column("acme.customer");
     set(&down, &|doc| {
-        doc["fdl:upstreams"] = json!({"shop": url("shop"), "other": url("other")});
+        doc["fdl:definitions"] = json!({"shop": url("shop"), "other": url("other")});
     });
     let said = |args: &[&str]| String::from_utf8(run(&down, args).stderr).unwrap();
     assert!(said(&["check"]).contains("unknown entity acme.customer"));
-    // There is no catalog to read.
+    assert!(said(&["commit"]).contains("definitions of other, shop is unknown: run `fdl pin`"));
+    // Nothing is built from them.
     assert_eq!(fdl(&down, &["pin"]), "");
     assert!(said(&["commit"]).contains("other and shop define the entity acme.customer"));
     set(&down, &|doc| {
-        doc["fdl:upstreams"] = json!({"shop": url("shop")});
+        doc["fdl:definitions"] = json!({"shop": url("shop")});
     });
     assert!(!said(&["check"]).contains("unknown entity"));
     let (_, one) = release(&down, &["commit"]);
@@ -3031,7 +3037,9 @@ fn definitions_of_other_datasets_are_recorded() {
     let csv = tmp.path().join("down/t.csv");
     fs::write(&csv, "a\n1\n2\n").unwrap();
     fdl(&down, &["add", csv.to_str().unwrap()]);
+    fs::remove_file(down.join(".fdl/upstreams.json")).unwrap();
     let (version, data) = release(&down, &["commit", "--data-only"]);
+    fdl(&down, &["pin"]);
     assert_eq!(version, "1.0.1");
     assert_eq!(data["fdl:definitions"], one["fdl:definitions"]);
     set(&down, &|doc| doc["title"] = json!("Down"));

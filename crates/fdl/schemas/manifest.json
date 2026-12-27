@@ -3,10 +3,6 @@
   "$id": "https://fdl.queria.io/profiles/2/datapackage.json",
   "title": "FDL commit manifest",
   "type": "object",
-  "anyOf": [
-    { "required": ["entities"] },
-    { "properties": { "resources": { "minItems": 1 } } }
-  ],
   "required": [
     "$schema",
     "name",
@@ -150,6 +146,7 @@
     },
     "resources": {
       "type": "array",
+      "minItems": 1,
       "items": {
         "type": "object",
         "if": { "required": ["path"] },

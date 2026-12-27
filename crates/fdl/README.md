@@ -27,7 +27,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
-| `fdl pin` | Note the latest version of each upstream dataset for the next commit |
+| `fdl pin` | Note the latest version of each dataset that this one is built from or takes definitions from, for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
 | `fdl log [--to HOST \| --from URL]` | List the published versions, the newest first |
@@ -484,10 +484,10 @@ FDL knows some [common identifiers](schemas/entities.json). For one of these, a 
 
 #### Use the definitions of another dataset
 
-Name the dataset that defines the identifier in [`fdl:upstreams`](#build-on-other-datasets), run `fdl pin`, and write the name as `entity` of the column:
+Name the dataset that defines the identifier in the root `datapackage.json`, run `fdl pin`, and write the name as `entity` of the column:
 
 ```json
-"fdl:upstreams": { "acme": "https://example.com/acme" }
+"fdl:definitions": { "acme": "https://example.com/acme" }
 ```
 
 The commit manifest records which version was used and for which names. The definitions themselves are not copied:
@@ -504,10 +504,11 @@ The commit manifest records which version was used and for which names. The defi
 }]
 ```
 
-- A dataset can consist of definitions alone: with `entities`, it needs no tables. `fdl pin` prints no catalog for it, and it is not in `fdl:upstreams` of the manifest, since nothing is built from it. An empty DuckLake catalog is still an error
-- A definition of the dataset itself comes first. If two upstreams define a name that a column uses, `fdl check` reports an error, unless FDL knows the identifier
+- A dataset can consist of definitions alone: with `entities` and a `README.md`, it needs no tables. An empty DuckLake catalog is still an error
+- `fdl:definitions` is separate from [`fdl:upstreams`](#build-on-other-datasets): `fdl pin` notes the versions of both, but prints catalogs only for the upstreams. If the data is built from the same dataset, name it in both
+- A definition of the dataset itself comes first. If two of the datasets define a name that a column uses, `fdl check` reports an error, unless FDL knows the identifier
 - Former names count too, so a column keeps its definition when the other dataset renames the identifier
-- The definitions belong to the metadata: `--data-only` keeps the versions of the latest version. `--meta-only` takes those of the last `fdl pin`, or without one, those of the latest version
+- The definitions belong to the metadata: `--data-only` keeps those of the latest version and needs no `fdl pin`. `--meta-only` takes those of the last `fdl pin`, or without one, those of the latest version
 - A newer version of the definitions alone is nothing to commit
 
 ### Relations

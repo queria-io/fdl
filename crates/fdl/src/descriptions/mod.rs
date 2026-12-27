@@ -135,6 +135,7 @@ impl Checked {
             "image",
             "documents",
             crate::upstream::UPSTREAMS,
+            crate::upstream::DEFINITIONS,
         ] {
             root.remove(key);
         }
@@ -809,10 +810,13 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         sources.dbt(&root, &config);
     }
     // An empty DuckLake catalog is a failed build, not a dataset of definitions.
-    let defines = !array(&dataset["entities"]).is_empty() && source.get("fdl:ducklake").is_none();
+    // Without the README, the manifest would have no resources, which Data Packages need.
+    let defines = !array(&dataset["entities"]).is_empty()
+        && source.get("fdl:ducklake").is_none()
+        && root.join("README.md").is_file();
     if array(&dataset["resources"]).is_empty() && !defines {
         sources.report.errors.push(format!(
-            "{SOURCE}/resources: nothing to commit: add a table or define `entities` first"
+            "{SOURCE}/resources: nothing to commit: add a table, or define `entities` and add README.md"
         ));
     }
     sources.check_targets(&root, &dataset);
@@ -840,7 +844,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         .iter()
         .filter_map(|e| e["name"].as_str())
         .collect();
-    let upstream = { source.as_object() }
+    let elsewhere = { source.as_object() }
         .map(|source| crate::upstream::defined(project, source, published))
         .transpose()
         .unwrap_or_else(|e| {
@@ -849,7 +853,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         })
         .unwrap_or_default();
     let mut defined = own.clone();
-    defined.extend(upstream.keys().map(String::as_str));
+    defined.extend(elsewhere.keys().map(String::as_str));
     let mut clashes = BTreeMap::new();
     for (kind, records) in [("schema", &mut schemas), ("table", &mut tables)] {
         for (name, v) in records.iter_mut() {
@@ -858,16 +862,16 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
                 eprintln!("info: {name}{note}");
             }
             for entity in rules::foreign(v, &own) {
-                if let Some(upstreams) = upstream.get(entity).filter(|u| u.len() > 1) {
-                    clashes.insert(entity.to_owned(), upstreams);
+                if let Some(datasets) = elsewhere.get(entity).filter(|u| u.len() > 1) {
+                    clashes.insert(entity.to_owned(), datasets);
                 }
             }
         }
     }
-    for (entity, upstreams) in clashes {
+    for (entity, datasets) in clashes {
         report.errors.push(format!(
-            "{SOURCE}/fdl:upstreams: {} define the entity {entity}: keep one of them",
-            upstreams.join(" and ")
+            "{SOURCE}/fdl:definitions: {} define the entity {entity}: keep one of them",
+            datasets.join(" and ")
         ));
     }
     for key in ["licenses", "sources"] {

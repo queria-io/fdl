@@ -13,10 +13,9 @@ use std::path::PathBuf;
 /// In the source, a map from names to URLs. In a commit manifest, the versions
 /// at its root and the tables that were read in each resource.
 pub const UPSTREAMS: &str = "fdl:upstreams";
-/// The versions that the identifiers of columns were taken from.
+/// The datasets that define identifiers of columns: a map from names to URLs in
+/// the source, and the versions in a commit manifest.
 pub const DEFINITIONS: &str = "fdl:definitions";
-/// In the notes of `fdl pin` only: whether the version has tables to read.
-const TABLES: &str = "tables";
 const ENTITIES: &str = "entities";
 /// On a table, the other tables of the dataset that it is built from.
 pub const DEPENDS_ON: &str = "fdl:dependsOn";
@@ -26,13 +25,13 @@ pub const SQL: &str = "fdl:sql";
 type Object = Map<String, Value>;
 
 /// Names and URLs of the source. The URLs end with a slash.
-fn declared(source: &Object) -> Result<BTreeMap<String, String>> {
-    let entries = source.get(UPSTREAMS).and_then(Value::as_object);
+fn declared(source: &Object, key: &str) -> Result<BTreeMap<String, String>> {
+    let entries = source.get(key).and_then(Value::as_object);
     let entries = entries.into_iter().flatten();
     entries
         .map(|(name, url)| {
             let url = url.as_str().unwrap_or_default().trim_end_matches('/');
-            let at = format!("{SOURCE}/{UPSTREAMS}/{name}");
+            let at = format!("{SOURCE}/{key}/{name}");
             ensure!(
                 crate::package::identifier(name),
                 "{at}: use lowercase letters, digits and '_' in the name"
@@ -84,83 +83,102 @@ fn pins(project: &Project) -> PathBuf {
     project.root.join(STATE_DIR).join("upstreams.json")
 }
 
-/// `fdl pin`: note the latest version of each upstream for the next commit.
-/// Returns the URL of the Iceberg catalog of each version with tables, by name.
+/// `fdl pin`: note the latest version of each upstream and of each dataset that
+/// defines identifiers for the next commit.
+/// Returns the URL of the Iceberg catalog of each upstream, by name.
 pub async fn pin(project: &Project) -> Result<Vec<(String, String)>> {
-    let declared = declared(&project.source()?)?;
-    if declared.is_empty() {
-        bail!("no upstreams: add them under \"{UPSTREAMS}\" in {SOURCE}");
+    let source = project.source()?;
+    let upstreams = declared(&source, UPSTREAMS)?;
+    let definitions = declared(&source, DEFINITIONS)?;
+    if upstreams.is_empty() && definitions.is_empty() {
+        bail!(
+            "nothing to pin: add datasets under \"{UPSTREAMS}\" or \"{DEFINITIONS}\" in {SOURCE}"
+        );
     }
     let mut pinned = Object::new();
     let mut catalogs = Vec::new();
-    for (name, url) in declared {
-        let entry = latest(&name, &url)
+    for (name, url) in upstreams {
+        let (entry, _) = latest(&name, &url, true)
             .await
             .with_context(|| format!("upstream {name}"))?;
         let commit = entry["fdl:commit"].as_str().unwrap_or_default();
-        if entry[TABLES] == true {
-            catalogs.push((name.clone(), format!("{url}rest/{commit}")));
-        }
+        catalogs.push((name.clone(), format!("{url}rest/{commit}")));
         pinned.insert(name, entry);
+    }
+    let mut definers = Object::new();
+    for (name, url) in definitions {
+        let (mut entry, manifest) = latest(&name, &url, false)
+            .await
+            .with_context(|| format!("definitions of {name}"))?;
+        let entities = manifest.get(ENTITIES).and_then(Value::as_array);
+        let names = entities.into_iter().flatten().flat_map(|entity| {
+            let former = entity["former_names"].as_array().into_iter().flatten();
+            std::iter::once(&entity["name"]).chain(former)
+        });
+        entry[ENTITIES] = names.cloned().collect();
+        definers.insert(name, entry);
+    }
+    if !definers.is_empty() {
+        // No upstream has this name.
+        pinned.insert(DEFINITIONS.into(), Value::Object(definers));
     }
     write_json(&pins(project), &Value::Object(pinned))?;
     Ok(catalogs)
 }
 
-async fn latest(name: &str, url: &str) -> Result<Value> {
+/// An entry for the latest version, and its manifest.
+async fn latest(name: &str, url: &str, with_data: bool) -> Result<(Value, Object)> {
     let list = serde_json::from_slice(&get(url, SOURCE).await?).context("invalid version list")?;
     let versions = Listed::read(&list).context("it has no versions written by this CLI")?;
     let version = Listed::latest(&versions)?;
-    version.has_data()?;
+    if with_data {
+        version.has_data()?;
+    }
     // It goes to the environment of the build, and the list is not ours.
     uuid::Uuid::parse_str(&version.commit).context("invalid commit ID")?;
     let manifest = version.verified(&get(url, &version.path).await?)?;
     let id = manifest.get("fdl:id").context("it has no \"fdl:id\"")?;
-    let entities = manifest.get(ENTITIES).and_then(Value::as_array);
-    let names = entities.into_iter().flatten().flat_map(|entity| {
-        let former = entity["former_names"].as_array().into_iter().flatten();
-        std::iter::once(&entity["name"]).chain(former)
-    });
-    Ok(json!({
-        TABLES: !crate::package::tables(&manifest)?.is_empty(),
-        ENTITIES: names.collect::<Vec<_>>(),
+    let entry = json!({
         "name": name,
         "url": url,
         "fdl:id": id,
         "fdl:version": version.number.to_string(),
         "fdl:commit": version.commit,
         "hash": version.hash,
-    }))
-}
-
-/// What `fdl pin` noted about the upstreams that the source still names.
-fn pinned(project: &Project, declared: &BTreeMap<String, String>) -> Result<Object> {
-    let path = pins(project);
-    let mut pinned = if path.is_file() {
-        read_object(&path)?
-    } else {
-        Object::new()
-    };
-    pinned.retain(|name, pin| {
-        { declared.get(name) }.is_some_and(|url| pin["url"].as_str() == Some(url))
     });
-    Ok(pinned)
+    Ok((entry, manifest))
 }
 
-/// The versions with the names that each defines. A commit of the metadata alone
-/// can do without `fdl pin`: it goes on with the versions of `published`.
-fn definers(project: &Project, source: &Object, published: Option<&Object>) -> Result<Vec<Object>> {
-    let declared = declared(source)?;
-    let pinned = pinned(project, &declared)?;
+/// What `fdl pin` noted.
+fn noted(project: &Project) -> Result<Object> {
+    let path = pins(project);
+    if path.is_file() {
+        read_object(&path)
+    } else {
+        Ok(Object::new())
+    }
+}
+
+/// The versions with the names that each defines: those of the last `fdl pin`, or
+/// else those of `published`. The second list names the datasets without either.
+fn definers(
+    project: &Project,
+    source: &Object,
+    published: Option<&Object>,
+) -> Result<(Vec<Object>, Vec<String>)> {
+    let noted = noted(project)?;
     let earlier = published.and_then(|p| p.get(DEFINITIONS)?.as_array());
-    let earlier = |name: &str, url: &str| {
-        let mut entries = earlier.into_iter().flatten();
-        entries.find(|e| e["name"] == name && e["url"] == url)
-    };
-    let entries = declared
-        .iter()
-        .filter_map(|(name, url)| pinned.get(name).or_else(|| earlier(name, url)));
-    Ok(entries.filter_map(|e| e.as_object().cloned()).collect())
+    let mut found = Vec::new();
+    let mut unknown = Vec::new();
+    for (name, url) in declared(source, DEFINITIONS)? {
+        let pin = noted.get(DEFINITIONS).and_then(|pins| pins.get(&name));
+        let mut entries = pin.into_iter().chain(earlier.into_iter().flatten());
+        match entries.find(|e| e["name"] == name && e["url"] == url) {
+            Some(entry) => found.extend(entry.as_object().cloned()),
+            None => unknown.push(name),
+        }
+    }
+    Ok((found, unknown))
 }
 
 fn names(definer: &Object) -> impl Iterator<Item = &str> {
@@ -168,18 +186,18 @@ fn names(definer: &Object) -> impl Iterator<Item = &str> {
     names.into_iter().flatten().filter_map(Value::as_str)
 }
 
-/// The identifiers that the upstreams define, with the names of those upstreams.
+/// The identifiers that other datasets define, with the names of those datasets.
 pub fn defined(
     project: &Project,
     source: &Object,
     published: Option<&Object>,
 ) -> Result<BTreeMap<String, Vec<String>>> {
     let mut out = BTreeMap::<_, Vec<_>>::new();
-    for definer in definers(project, source, published)? {
-        let upstream = definer["name"].as_str().unwrap_or_default();
+    for definer in definers(project, source, published)?.0 {
+        let dataset = definer["name"].as_str().unwrap_or_default();
         for name in names(&definer).collect::<BTreeSet<_>>() {
-            let upstreams = out.entry(name.to_owned()).or_default();
-            upstreams.push(upstream.to_owned());
+            let datasets = out.entry(name.to_owned()).or_default();
+            datasets.push(dataset.to_owned());
         }
     }
     Ok(out)
@@ -200,8 +218,16 @@ fn define(
             let entries = entries.into_iter().flatten();
             entries.filter_map(|e| e.as_object().cloned()).collect()
         }
-        Some(Part::Meta) => definers(project, source, published)?,
-        None => definers(project, source, None)?,
+        Some(Part::Meta) => definers(project, source, published)?.0,
+        None => {
+            let (found, unknown) = definers(project, source, None)?;
+            ensure!(
+                unknown.is_empty(),
+                "the version of the definitions of {} is unknown: run `fdl pin`",
+                unknown.join(", ")
+            );
+            found
+        }
     };
     write_definitions(manifest, definers);
     Ok(())
@@ -224,7 +250,6 @@ pub fn write_definitions(manifest: &mut Object, definers: Vec<Object>) {
             .filter(|name| used.contains(*name))
             .map(str::to_owned)
             .collect();
-        definer.shift_remove(TABLES);
         definer.insert(ENTITIES.into(), json!(names));
         (!names.is_empty()).then_some(definer)
     });
@@ -249,19 +274,14 @@ pub fn attach(
         copy(published, manifest);
         return Ok(());
     }
-    let declared = declared(&source)?;
-    let pinned = pinned(project, &declared)?;
+    let declared = declared(&source, UPSTREAMS)?;
+    let noted = noted(project)?;
     let mut entries = Vec::new();
-    for name in declared.keys() {
-        let entry = pinned.get(name).and_then(Value::as_object);
-        let mut entry = entry.cloned().with_context(|| {
+    for (name, url) in &declared {
+        let entry = noted.get(name).filter(|p| p["url"] == json!(url));
+        entries.push(entry.cloned().with_context(|| {
             format!("the version of upstream {name} is unknown: run `fdl pin` before the build")
-        })?;
-        entry.shift_remove(ENTITIES);
-        // Nothing is built from a dataset without tables.
-        if entry.shift_remove(TABLES) != Some(json!(false)) {
-            entries.push(entry);
-        }
+        })?);
     }
     manifest.shift_remove(UPSTREAMS);
     if !entries.is_empty() {
@@ -396,8 +416,12 @@ mod tests {
 
     #[test]
     fn urls_that_must_not_be_public_are_refused() {
-        let read =
-            |name: &str, url: &str| declared(json!({UPSTREAMS: {name: url}}).as_object().unwrap());
+        let read = |name: &str, url: &str| {
+            declared(
+                json!({UPSTREAMS: {name: url}}).as_object().unwrap(),
+                UPSTREAMS,
+            )
+        };
         let ok = read("shop", "https://example.com/shop").unwrap();
         assert_eq!(ok["shop"], "https://example.com/shop/");
         for (name, url) in [
