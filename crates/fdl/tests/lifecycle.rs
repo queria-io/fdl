@@ -2947,6 +2947,129 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
 }
 
 #[test]
+fn definitions_of_other_datasets_are_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let set = |root: &Path, change: &dyn Fn(&mut Value)| {
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        change(&mut doc);
+        fs::write(&source, doc.to_string()).unwrap();
+    };
+    let release = |root: &Path, args: &[&str]| {
+        let id = fdl(root, args).trim().to_owned();
+        assert_ne!(id, "nothing to commit");
+        fdl(root, &["push"]);
+        let version = fdl(root, &["publish"]);
+        let version = version.trim().rsplit(' ').next().unwrap().to_owned();
+        let site = root.parent().unwrap().join("site");
+        (version, read_json(&site.join(format!("commits/{id}.json"))))
+    };
+    // Datasets of definitions alone.
+    let define = |name: &str, entities: Value| {
+        let root = tmp.path().join(name).join("ds");
+        fdl(&root, &["init"]);
+        set(&root, &|doc| {
+            doc["entities"] = entities.clone();
+            doc["fdl:publish"] =
+                json!({"h": {"url": "https://example.com/ds/", "store": "../site"}});
+        });
+        root
+    };
+    let shop = define(
+        "shop",
+        json!([{"name": "acme.customer", "title": "Client"}]),
+    );
+    let other = define("other", json!([{"name": "acme.customer"}]));
+    let (version, first) = release(&shop, &["commit"]);
+    assert_eq!(version, "1.0.0");
+    let mut resources = first["resources"].as_array().unwrap().iter();
+    assert!(resources.all(|r| r["name"] == "README.md"));
+    assert_eq!(fdl(&shop, &["commit"]).trim(), "nothing to commit");
+    release(&other, &["commit"]);
+
+    // A manifest has at least one resource.
+    fs::remove_file(other.join("README.md")).unwrap();
+    let out = run(&other, &["check"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("add README.md"));
+    fs::write(other.join("README.md"), "# Other").unwrap();
+    // An empty catalog is a failed build.
+    set(&other, &|doc| {
+        doc["fdl:ducklake"] = json!({"catalog": "none.ducklake"});
+    });
+    assert!(!run(&other, &["check"]).status.success());
+
+    fs::create_dir(tmp.path().join("down")).unwrap();
+    let down = project(&tmp.path().join("down"));
+    let url = |name: &str| format!("file://{}/{name}/site", tmp.path().display());
+    let column = |entity: &str| {
+        let text = format!("table: main.t\ncolumns:\n  - {{name: a, entity: {entity}}}\n");
+        fs::write(down.join("t.fdl.yml"), text).unwrap();
+    };
+    column("acme.customer");
+    set(&down, &|doc| {
+        doc["fdl:definitions"] = json!({"shop": url("shop"), "other": url("other")});
+    });
+    let said = |args: &[&str]| String::from_utf8(run(&down, args).stderr).unwrap();
+    assert!(said(&["check"]).contains("unknown entity acme.customer"));
+    assert!(said(&["commit"]).contains("definitions of other, shop is unknown: run `fdl pin`"));
+    // Nothing is built from them.
+    assert_eq!(fdl(&down, &["pin"]), "");
+    assert!(said(&["commit"]).contains("other and shop define the entity acme.customer"));
+    set(&down, &|doc| {
+        doc["fdl:definitions"] = json!({"shop": url("shop")});
+    });
+    assert!(!said(&["check"]).contains("unknown entity"));
+    let (_, one) = release(&down, &["commit"]);
+    assert!(one.get("fdl:upstreams").is_none());
+    let entry = &one["fdl:definitions"][0];
+    assert_eq!(entry["entities"], json!(["acme.customer"]));
+    assert_eq!(entry["fdl:commit"], first["fdl:commit"]);
+    assert_eq!(one["fdl:definitions"].as_array().unwrap().len(), 1);
+
+    // A new version goes out with the next change of the metadata, not of the data.
+    set(&shop, &|doc| {
+        doc["entities"] = json!([{"name": "acme.client", "former_names": ["acme.customer"]}]);
+    });
+    let (version, second) = release(&shop, &["commit"]);
+    assert_eq!(version, "1.1.0");
+    fdl(&down, &["pin"]);
+    assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
+    let csv = tmp.path().join("down/t.csv");
+    fs::write(&csv, "a\n1\n2\n").unwrap();
+    fdl(&down, &["add", csv.to_str().unwrap()]);
+    fs::remove_file(down.join(".fdl/upstreams.json")).unwrap();
+    let (version, data) = release(&down, &["commit", "--data-only"]);
+    fdl(&down, &["pin"]);
+    assert_eq!(version, "1.0.1");
+    assert_eq!(data["fdl:definitions"], one["fdl:definitions"]);
+    set(&down, &|doc| doc["title"] = json!("Down"));
+    let (_, meta) = release(&down, &["commit", "--meta-only"]);
+    let commit = |m: &Value| m["fdl:definitions"][0]["fdl:commit"].clone();
+    assert_eq!(commit(&meta), second["fdl:commit"]);
+    let diff = fdl(&down, &["diff", "1.0.1", "1.1.0"]);
+    assert!(
+        diff.contains("patch  definitions of shop: version 1.0.0 to 1.1.0"),
+        "{diff}"
+    );
+
+    // Whoever edits descriptions elsewhere need not pin.
+    fs::remove_file(down.join(".fdl/upstreams.json")).unwrap();
+    set(&down, &|doc| doc["title"] = json!("Elsewhere"));
+    let (_, kept) = release(&down, &["commit", "--meta-only"]);
+    assert_eq!(kept["fdl:definitions"], meta["fdl:definitions"]);
+
+    // An own definition comes first, and unused ones are not recorded.
+    set(&down, &|doc| {
+        doc["entities"] = json!([{"name": "acme.customer"}])
+    });
+    let (_, own) = release(&down, &["commit", "--meta-only"]);
+    assert!(own.get("fdl:definitions").is_none());
+    let back = ["restore", "1.0.1", "--data-only", "-m", "Wrong rows"];
+    let (_, back) = release(&down, &back);
+    assert!(back.get("fdl:definitions").is_none());
+}
+
+#[test]
 fn versions_of_upstreams_are_recorded() {
     let tmp = tempfile::tempdir().unwrap();
     let release = |root: &Path, args: &[&str]| {

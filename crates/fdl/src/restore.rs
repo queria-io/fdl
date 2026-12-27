@@ -9,6 +9,7 @@ use crate::package::{self, Authorship, BASE, CIRCUMSTANCES, Project};
 use crate::profile::PROFILE;
 use crate::publish::{Listed, version_list};
 use crate::push::Host;
+use crate::upstream::{DEFINITIONS, write_definitions};
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
@@ -233,6 +234,11 @@ pub fn with_descriptions(
     resources.extend(merged_documents(&old, new, &resources, &schemas)?);
     resources.extend(crate::assets::of(&old)?);
     manifest.insert("resources".into(), json!(resources));
+    // Columns that are gone use no definition.
+    let definers = new.get(DEFINITIONS).and_then(Value::as_array);
+    let definers = definers.into_iter().flatten();
+    let definers = definers.filter_map(|d| d.as_object().cloned()).collect();
+    write_definitions(&mut manifest, definers);
     Ok(manifest)
 }
 

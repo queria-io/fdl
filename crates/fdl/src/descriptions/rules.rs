@@ -137,6 +137,16 @@ pub fn notes(value: &Value, defined: &[&str]) -> Vec<String> {
         .collect()
 }
 
+/// The identifiers of columns that neither FDL nor the dataset, with its `own`
+/// ones, describes.
+pub fn foreign<'a>(value: &'a Value, own: &[&str]) -> Vec<&'a str> {
+    items(value, "columns")
+        .iter()
+        .filter_map(|col| col["entity"].as_str())
+        .filter(|name| ENTITIES.get(name).is_none() && !own.contains(name))
+        .collect()
+}
+
 fn present(value: &Value) -> bool {
     !value.is_null() && value.as_str() != Some("") && !value.as_array().is_some_and(Vec::is_empty)
 }

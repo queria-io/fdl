@@ -107,6 +107,12 @@
       "propertyNames": { "pattern": "^[a-z_][a-z0-9_]*$" },
       "additionalProperties": { "type": "string", "minLength": 1 }
     },
+    "fdl:definitions": {
+      "type": "object",
+      "description": "Published datasets that define identifiers of columns here: a name for each, and its URL.",
+      "propertyNames": { "pattern": "^[a-z_][a-z0-9_]*$" },
+      "additionalProperties": { "type": "string", "minLength": 1 }
+    },
     "fdl:dbt": {
       "type": "object",
       "additionalProperties": false,
