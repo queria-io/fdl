@@ -195,6 +195,35 @@ fdl preview
 
 説明の無いテーブルも、既定では一覧に表示されます。一覧から外すには、`datapackage.json` に `"fdl:undescribed": "hidden"` を追加します。非表示のテーブルにも問い合わせはできます。
 
+### ライセンス
+
+ほかの人がどのライセンスでデータを使えるかを、`datapackage.json` かテーブルの説明に書きます。
+
+```json
+{ "licenses": ["CC-BY-4.0"] }
+```
+
+[SPDX の識別子](https://spdx.org/licenses/)で書きます。それ以外の利用条件は、自分で決めた `id` と、条件のページの `url` を持つオブジェクトで書きます（`{ "id": "city-terms", "url": "https://example.org/terms" }`）。テーブルの説明に書いたライセンスは、そのテーブルではデータセットのライセンスの代わりになります。
+
+ライセンスの無いテーブルがあると、`fdl check` と `fdl commit` が警告します。非表示のテーブルは対象外です。ライセンスが無いと、ほかの人はデータを使ってよいか判断できません。
+
+### 列どうしの関係
+
+`entity` は、列の値が何を識別するかを表します。`relations` は、同じテーブルにあるそのような 2 つの列の関係を表します。
+
+```yaml
+table: main.companies
+columns:
+  - { name: company_id, entity: example.company }
+  - { name: parent_id, entity: example.company }
+relations:
+  - { subject: company_id, property: parentOrganization, object: parent_id }
+```
+
+両方の列に値がある行では、`company_id` の会社の親組織が `parent_id` の会社です。
+
+`subject` と `object` には、同じテーブルの列を 1 つずつ書きます。どちらの列にも `entity` が必要です。FDL は `property` の名前を一覧と照合しません。[schema.org](https://schema.org/) など、公開された語彙の名前を使ってください。
+
 ### 範囲
 
 データが対象とする場所と期間を、`datapackage.json` かテーブルの説明に書きます。

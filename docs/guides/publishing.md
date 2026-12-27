@@ -195,6 +195,35 @@ fdl preview
 
 Tables without descriptions are listed by default. To leave them out of listings, add `"fdl:undescribed": "hidden"` to `datapackage.json`. Hidden tables can still be queried.
 
+### Licenses
+
+Say under which license others may use the data, in `datapackage.json` or in the description of a table:
+
+```json
+{ "licenses": ["CC-BY-4.0"] }
+```
+
+Write an [SPDX identifier](https://spdx.org/licenses/). For other terms, write an object with an `id` of your own and the `url` of the terms, such as `{ "id": "city-terms", "url": "https://example.org/terms" }`. The licenses in the description of a table replace those of the dataset for that table.
+
+`fdl check` and `fdl commit` warn about a table without a license, unless the table is hidden. Without one, others cannot tell whether they may use the data.
+
+### Relations
+
+`entity` says what the values of a column identify. `relations` says how two such columns of a table relate:
+
+```yaml
+table: main.companies
+columns:
+  - { name: company_id, entity: example.company }
+  - { name: parent_id, entity: example.company }
+relations:
+  - { subject: company_id, property: parentOrganization, object: parent_id }
+```
+
+In each row where both columns have a value, the company in `company_id` has the parent organization in `parent_id`.
+
+`subject` and `object` are one column each, of the same table, and both need an `entity`. FDL does not check `property` against a list. Prefer a term of a public vocabulary, such as [schema.org](https://schema.org/).
+
 ### Coverage
 
 Say which places and which period the data covers, in `datapackage.json` or in the description of a table:
