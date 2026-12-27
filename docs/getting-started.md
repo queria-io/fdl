@@ -7,14 +7,12 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 ## Install
 
-FDL 2 is a preview. Install it with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later) or macOS, x86_64 or ARM:
+FDL 2 is a preview. Install it with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later), macOS or Windows:
 
 ```sh
 uv tool install --prerelease allow fdl-cli
 fdl --version
 ```
-
-On Windows, use FDL in [WSL](https://learn.microsoft.com/windows/wsl/install) with Ubuntu 22.04 or later, and install it with the same command.
 
 Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
 
