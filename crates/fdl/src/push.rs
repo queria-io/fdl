@@ -1,7 +1,7 @@
 //! `fdl push`: copy a commit to a host and write Iceberg metadata with the host's URL.
 
 use crate::host::{Host, absent, place};
-use crate::manifest::{self, KEPT, WITHDRAWN, catalog_dir, files, manifest_name, with_deletes};
+use crate::manifest::{self, StoredFile, WITHDRAWN, catalog_dir, manifest_name};
 use crate::profile;
 use crate::project::{Project, SOURCE};
 use crate::table::{table_keys, verify_table, write_table};
@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::PathBuf;
 
 pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let sequence = manifest::commit_ms(id).context("invalid commit ID")?;
@@ -64,41 +65,34 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let checked = &checked;
     let mut entries = Vec::new();
     for resource in &resources {
-        for file in with_deletes(&files(resource)?) {
-            let path = file["path"].as_str().unwrap_or_default();
-            entries.push((file.clone(), project.root.join(path)));
-        }
-        if let Some(profile) = resource.get(manifest::PROFILE).and_then(Value::as_object) {
-            let path = profile["path"].as_str().unwrap_or_default();
-            entries.push((profile.clone(), profile::local(project, path)));
+        for file in manifest::table_files(resource)? {
+            let local = match resource.get(manifest::PROFILE) {
+                Some(profile) if profile["path"] == file.path => {
+                    profile::local(project, &file.path)
+                }
+                _ => project.root.join(&file.path),
+            };
+            entries.push((file, local));
         }
     }
     // Tables with the same content share a profile.
-    let mut seen = HashSet::new();
-    entries.retain(|(file, _)| seen.insert(file["path"].clone()));
-    let placed = entries
-        .iter()
-        .map(async |(file, local)| place(host, file, local, checked).await);
-    let placed = futures::stream::iter(placed).buffer_unordered(8);
-    placed.try_collect::<()>().await?;
-    let mut documents = manifest::documents(&manifest)?;
+    place_all(host, entries, checked).await?;
+    let assets = crate::assets::local(project)?;
+    let listed = manifest::assets(&manifest)?;
+    let documents = manifest::document_files(&manifest)?
+        .into_iter()
+        .map(|file| {
+            let local = match assets.get(&file.path) {
+                Some(local) if listed.iter().any(|a| a["path"] == file.path) => local.clone(),
+                _ => crate::documents::local(project, &file.path),
+            };
+            (file, local)
+        });
     // Documents with the same content share a file.
-    let mut seen = HashSet::new();
-    documents.retain(|d| seen.insert(d["path"].clone()));
-    let assets = &crate::assets::local(project)?;
-    let placed = documents.iter().map(async |document| {
-        let path = document["path"].as_str().unwrap_or_default();
-        let local = match assets.get(path) {
-            Some(local) if crate::manifest::is_asset(document) => local.clone(),
-            _ => crate::documents::local(project, path),
-        };
-        place(host, document, &local, checked).await
-    });
-    let placed = futures::stream::iter(placed).buffer_unordered(8);
-    placed.try_collect::<()>().await?;
-    if let Some(kept) = manifest.get(KEPT).and_then(Value::as_object) {
-        let path = kept["path"].as_str().unwrap_or_default();
-        place(host, kept, &crate::fetch::local(project, path), checked).await?;
+    place_all(host, documents.collect(), checked).await?;
+    if let Some(kept) = manifest::catalog_file(&manifest)? {
+        let local = crate::fetch::local(project, &kept.path);
+        place(host, &kept, &local, checked).await?;
     }
     // A repeated push can fill in a catalog that an interrupted push left out.
     let write_catalog = {
@@ -157,6 +151,21 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     crate::fetch::pushed(project, host, id, &manifest).await
 }
 
+/// Place each file and its local copy, once for each path.
+async fn place_all(
+    host: &Host,
+    mut files: Vec<(StoredFile, PathBuf)>,
+    checked: &HashMap<String, String>,
+) -> Result<()> {
+    let mut seen = HashSet::new();
+    files.retain(|(file, _)| seen.insert(file.path.clone()));
+    let placed = files
+        .iter()
+        .map(async |(file, local)| place(host, file, local, checked).await);
+    let placed = futures::stream::iter(placed).buffer_unordered(8);
+    placed.try_collect().await
+}
+
 /// The hashes of the files of the latest version.
 async fn published_hashes(host: &Host) -> Result<HashMap<String, String>> {
     let Some(list) = host.store.read(SOURCE).await? else {
@@ -169,25 +178,12 @@ async fn published_hashes(host: &Host) -> Result<HashMap<String, String>> {
 
 /// The files that readers of a commit need and the host lacks.
 pub async fn missing(host: &Host, id: &str, manifest: &Map<String, Value>) -> Result<Vec<String>> {
-    // Path, and size if the manifest says.
-    let mut needed = Vec::new();
+    let files = manifest::all_files(manifest)?.into_iter();
+    let mut needed: Vec<_> = files.map(StoredFile::key).collect();
     for resource in manifest::tables(manifest)? {
-        let profile = resource.get(manifest::PROFILE).and_then(Value::as_object);
-        for file in with_deletes(&files(&resource)?).chain(profile) {
-            let path = file["path"].as_str().context("file entry without path")?;
-            needed.push((path.to_owned(), file["bytes"].as_u64()));
-        }
         let name = resource["name"].as_str().context("resource without name")?;
         let table = format!("{}{}", catalog_dir(id), crate::manifest::qualified(name));
         needed.extend(table_keys(&table, &resource)?);
-    }
-    for document in manifest::documents(manifest)? {
-        let path = document["path"].as_str().context("document without path")?;
-        needed.push((path.to_owned(), document["bytes"].as_u64()));
-    }
-    if let Some(kept) = manifest.get(KEPT) {
-        let path = kept["path"].as_str().context("catalog without path")?;
-        needed.push((path.to_owned(), kept["bytes"].as_u64()));
     }
     let keys = crate::rest::keys(&host.store, id, &manifest::tables(manifest)?)?;
     needed.extend(keys.into_iter().map(|key| (key, None)));

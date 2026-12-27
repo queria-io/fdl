@@ -304,9 +304,10 @@ impl<'a> Source<'a> {
     /// What a query reads the table from.
     pub fn relation(&self, resource: &Value) -> Result<String> {
         let name = resource["name"].as_str().context("resource without name")?;
-        // Tables added with `fdl add` have no schema in their name.
+        // Tables that `fdl add` imported are not in the catalog.
         if self.ducklake
             && let Some((schema, table)) = name.split_once('.')
+            && self.in_catalog(schema, table)?
         {
             return Ok(format!("lake.{}.{}", sql_ident(schema), sql_ident(table)));
         }
@@ -322,6 +323,11 @@ impl<'a> Source<'a> {
             paths.push(sql_string(&path.display().to_string()));
         }
         Ok(format!("read_parquet([{}])", paths.join(", ")))
+    }
+
+    fn in_catalog(&self, schema: &str, table: &str) -> Result<bool> {
+        let sql = "SELECT count(*) > 0 FROM duckdb_tables() WHERE database_name = 'lake' AND schema_name = ? AND table_name = ?";
+        Ok(self.db.query_row(sql, [schema, table], |r| r.get(0))?)
     }
 
     pub fn json(&self, sql: &str) -> Result<Value> {
