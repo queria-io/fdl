@@ -776,7 +776,9 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
             }
         }
     }
-    for entity in dataset["entities"].as_array_mut().into_iter().flatten() {
+    // Indexing would add a null to a dataset that defines none.
+    let entities = dataset.get_mut("entities").and_then(Value::as_array_mut);
+    for entity in entities.into_iter().flatten() {
         let Some(register) = entity.get_mut("register").and_then(Value::as_object_mut) else {
             continue;
         };
@@ -1002,6 +1004,13 @@ mod tests {
         assert!(parse("title: x\ntitle: y", false).is_err());
     }
 
+    #[test]
+    fn a_manifest_has_only_what_the_source_gives() {
+        let (_tmp, p) = fixture();
+        let manifest = read(&p, None).unwrap().manifest().unwrap();
+        let source = p.source().unwrap();
+        assert!(manifest.keys().eq(source.keys()), "{manifest:?}");
+    }
     #[test]
     fn a_register_lists_the_identifiers_that_the_dataset_defines() {
         let (_tmp, p) = fixture();
