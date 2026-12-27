@@ -23,6 +23,15 @@ fdl publish --major
 
 ## List the versions
 
+`fdl status` shows the last commit, whether the host has it, and what the next commit would change. It commits nothing:
+
+```
+commit 01a2ab74-24a2-7329-a29c-a9b8f54c74f8  First sales
+host default: published as 1.0.0, the latest
+changes not committed:
+  minor  main.sales.region: column added
+```
+
 `fdl log` lists the versions with their commit IDs, times, authors and messages, the newest first. Versions whose data was deleted are marked `(expired)` or `(withdrawn: REASON)`.
 
 ```console

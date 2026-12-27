@@ -49,24 +49,27 @@ fdl add ../sales.csv
 ```
 
 ```
-added table sales
+added table main.sales
+  date    date
+  store   string
+  amount  integer
 ```
 
-FDL copies the rows to a Parquet file under `tables/` and lists the table with its columns in `datapackage.json`. The table is `main.sales`.
+FDL copies the rows to a Parquet file under `tables/` and lists the table with its columns in `datapackage.json`. The table is `main.sales`: it takes the name of the file, in the schema `main`. To choose the name, the schema or the type of a column, see [Add a table](/guides/publishing#tables).
 
 ## Name a host
 
-A host is where the dataset is published. Start with a folder on your computer:
+A host is where the dataset is published. Start with a folder on your computer. Without an argument, it is `site` in the dataset directory:
 
 ```sh
-fdl host add ../site
+fdl host add
 ```
 
 ```
-added host default: files in ../site, read at http://localhost:8000/
+added host default: files in site, read at http://localhost:8000/
 ```
 
-FDL writes the host to `datapackage.json`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
+FDL writes the host to `datapackage.json` and adds the folder to `.gitignore`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
 
 ## Commit and publish
 
@@ -84,9 +87,9 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
 - `fdl commit` freezes the table and prints the ID of the commit. Yours differs
-- `fdl publish` copies the commit to `../site`, writes the Iceberg metadata of the table, and gives the commit the version `1.0.0` and adds it to the version list
+- `fdl publish` copies the commit to `site`, writes the Iceberg metadata of the table, and gives the commit the version `1.0.0` and adds it to the version list
 
-`../site` now holds everything a reader needs:
+`site` now holds everything a reader needs:
 
 ```
 site/

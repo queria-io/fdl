@@ -93,7 +93,26 @@ pub fn init(root: &Path, name: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Names of datasets, tables and hosts: lowercase letters, digits, `_` and `-`.
+/// Keep files that are made again from the source out of Git.
+pub fn ignore(project: &Project, line: &str) -> Result<()> {
+    let path = project.root.join(".gitignore");
+    let mut text = match path.exists() {
+        true => fs::read_to_string(&path)?,
+        false => String::new(),
+    };
+    if !text
+        .lines()
+        .any(|l| l.trim_matches('/') == line.trim_matches('/'))
+    {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        fs::write(path, format!("{text}{line}\n"))?;
+    }
+    Ok(())
+}
+
+/// Names of datasets and hosts: lowercase letters, digits, `_` and `-`.
 pub fn check_name(name: &str) -> Result<()> {
     let ok = !name.is_empty()
         && name
