@@ -49,8 +49,8 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 公開先は、データセットを公開する場所です。それぞれ、読み取り用の URL と書き込めるストアを持ちます。`fdl host add` が、`datapackage.json` の `fdl:publish` の下に書きます。
 
 ```sh
-fdl host add local http://localhost:8000/ ../site
-fdl host add remote https://data.example.org/samples/shop/ s3://example-bucket/samples/shop/
+fdl host add ../site --name local
+fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
 ```json
@@ -63,6 +63,7 @@ fdl host add remote https://data.example.org/samples/shop/ s3://example-bucket/s
 }
 ```
 
+- `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで `fdl serve` を使って読むためのものです
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
 - `store` は、FDL が書き込む場所です。相対パスのフォルダは、データセットのディレクトリから解決します
 - データセットごとに別のプレフィックスを使ってください

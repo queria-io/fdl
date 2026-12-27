@@ -56,17 +56,17 @@ FDL copies the rows to a Parquet file under `tables/` and lists the table with i
 
 ## Name a host
 
-A host is where the dataset is published. Name it `local`, with the URL where readers will get the files and the folder where FDL writes them:
+A host is where the dataset is published. Start with a folder on your computer:
 
 ```sh
-fdl host add local http://localhost:8000/ ../site
+fdl host add ../site
 ```
 
 ```
-added host local
+added host default: files in ../site, read at http://localhost:8000/
 ```
 
-FDL writes the host to `datapackage.json`.
+FDL writes the host to `datapackage.json`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
 
 ## Commit and publish
 
@@ -105,7 +105,7 @@ site/
 
 ## Serve the folder
 
-Readers get the files over HTTP. `fdl serve` serves the folder on your computer, at the URL that you named:
+Readers get the files over HTTP. `fdl serve` serves the folder on your computer, at the URL of the host:
 
 ```sh
 fdl serve

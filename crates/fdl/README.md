@@ -24,7 +24,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
 | `fdl add FILE [--name NAME] [--encoding ENCODING]` | Import a CSV, JSON or Parquet file as a table. The data file is named after its content |
 | `fdl remove TABLE` | Take a table out of the next commit. Published versions keep it |
-| `fdl host add NAME URL STORE` | Add a place to publish the dataset to |
+| `fdl host add STORE [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
 | `fdl host list` | List the hosts with their URLs and stores |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
@@ -55,10 +55,10 @@ fdl init
 fdl add ../sales.csv
 ```
 
-Name a host by the URL where the files will be served and the store where FDL writes them. Then commit and publish:
+Name the folder to publish to. Then commit and publish:
 
 ```sh
-fdl host add local http://localhost:8000/ ../site
+fdl host add ../site
 fdl commit -m "Update the tables"
 fdl publish
 fdl serve
@@ -73,7 +73,7 @@ ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHO
 
 ## Publication hosts
 
-`fdl host add` writes `fdl:publish` in the source `datapackage.json`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
+`fdl host add STORE --url URL` writes `fdl:publish` in the source `datapackage.json`. A folder without `--url` gets `http://localhost:8000/`, for `fdl serve`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
 
 ```json
 "fdl:publish": {

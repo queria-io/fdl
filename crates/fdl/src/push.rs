@@ -60,21 +60,33 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     })
 }
 
-/// `fdl host add`: name a host in the source datapackage.json.
-pub fn add_host(project: &Project, name: &str, url: &str, store: &str) -> Result<()> {
+/// Where `fdl serve` answers unless the host has another URL.
+const LOCAL_URL: &str = "http://localhost:8000/";
+
+/// `fdl host add`: name a host in the source datapackage.json. Returns its URL.
+pub fn add_host(project: &Project, name: &str, url: Option<&str>, store: &str) -> Result<String> {
     package::check_name(name)?;
-    let url = root(url)?;
     crate::store::check_location(store)?;
+    let url = match url {
+        Some(url) => root(url)?,
+        None if store.contains("://") => {
+            bail!("say where readers get the files, with --url https://...")
+        }
+        None => LOCAL_URL.to_owned(),
+    };
     let mut source = project.source()?;
     let hosts = source.entry("fdl:publish").or_insert_with(|| json!({}));
     let hosts = hosts
         .as_object_mut()
         .context("\"fdl:publish\" in datapackage.json must be an object")?;
     if hosts.contains_key(name) {
-        bail!("host {name:?} is already in \"fdl:publish\" of datapackage.json: edit it there");
+        bail!(
+            "host {name:?} is already in \"fdl:publish\" of datapackage.json: edit it there, or add another one with --name"
+        );
     }
     hosts.insert(name.into(), json!({"url": url, "store": store}));
-    project.write_source(&source)
+    project.write_source(&source)?;
+    Ok(url)
 }
 
 /// Name, URL and store of each host.
@@ -100,7 +112,7 @@ fn config<'a>(
     let hosts = source
         .get("fdl:publish")
         .and_then(Value::as_object)
-        .context("no hosts: add one with `fdl host add <NAME> <URL> <STORE>`")?;
+        .context("no hosts: add one with `fdl host add <FOLDER>`")?;
     Ok(match name {
         Some(n) => (
             n,

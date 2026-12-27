@@ -21,7 +21,7 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 
 | コマンド | すること |
 | --- | --- |
-| `fdl host add NAME URL STORE` | データセットの公開先を追加します。`URL` は読む人がファイルを取得する場所、`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスです |
+| `fdl host add STORE [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスです。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は、公開先が複数あるときに `--to` で選ぶための名前です |
 | `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg メタデータを書きます |

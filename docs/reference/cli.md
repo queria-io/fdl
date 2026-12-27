@@ -21,7 +21,7 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 
 | Command | What it does |
 | --- | --- |
-| `fdl host add NAME URL STORE` | Adds a place to publish the dataset to. `URL` is where readers get the files, `STORE` is the folder or `s3://` address where FDL writes them |
+| `fdl host add STORE [--url URL] [--name NAME]` | Adds a place to publish the dataset to. `STORE` is the folder or `s3://` address where FDL writes the files. `URL` is where readers get them: `http://localhost:8000/` for a folder if you leave it out. `NAME` is for `--to`, if there are several hosts |
 | `fdl host list` | Lists the hosts with their URLs and stores |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID. What changed since the previous commit goes to the standard error |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg metadata |

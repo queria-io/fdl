@@ -273,13 +273,14 @@ fn hosts_and_tables_are_edited_with_commands() {
     };
     fdl(&root, &["init"]);
     assert!(err(&["log"]).contains("fdl host add"));
-    let host = ["host", "add", "local", "http://localhost:8000", "../site"];
+    let host = ["host", "add", "../site"];
     fdl(&root, &host);
     assert!(err(&host).contains("already"));
-    assert!(err(&["host", "add", "x", "http://x/", "ftp://x"]).contains("folder"));
+    assert!(err(&["host", "add", "ftp://x", "--name", "x"]).contains("folder"));
+    assert!(err(&["host", "add", "s3://b/x/", "--name", "x"]).contains("--url"));
     assert_eq!(
         fdl(&root, &["host", "list"]),
-        "local\thttp://localhost:8000/\t../site\n"
+        "default\thttp://localhost:8000/\t../site\n"
     );
 
     // 番号,名 in Shift_JIS.
@@ -3283,14 +3284,30 @@ fn serve_answers_at_the_url_of_the_host() {
     fdl(&root, &["init"]);
     fdl(&root, &["add", tmp.path().join("t.csv").to_str().unwrap()]);
     let url = format!("http://{address}/shop/");
-    fdl(&root, &["host", "add", "default", &url, "../site"]);
+    fdl(&root, &["host", "add", "../site", "--url", &url]);
     fdl(
         &root,
-        &["host", "add", "far", "https://example.com/", "../far"],
+        &[
+            "host",
+            "add",
+            "../far",
+            "--url",
+            "https://example.com/",
+            "--name",
+            "far",
+        ],
     );
     fdl(
         &root,
-        &["host", "add", "bucket", "http://localhost/", "s3://b/x/"],
+        &[
+            "host",
+            "add",
+            "s3://b/x/",
+            "--url",
+            "http://localhost/",
+            "--name",
+            "bucket",
+        ],
     );
     fdl(&root, &["commit"]);
     fdl(&root, &["publish"]);

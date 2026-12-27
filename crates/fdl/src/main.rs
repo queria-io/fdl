@@ -218,13 +218,14 @@ enum Command {
 enum HostAction {
     /// Add a host.
     Add {
-        /// A name for `--to`.
-        name: String,
-        /// Where readers get the files.
-        url: String,
-        /// Where FDL writes them: a folder, relative to the dataset directory, or s3://<bucket>/<prefix>/.
-        #[arg(allow_hyphen_values = false)]
+        /// Where FDL writes the files: a folder, relative to the dataset directory, or s3://<bucket>/<prefix>/.
         store: String,
+        /// Where readers get the files. A folder without it is for `fdl serve`, at http://localhost:8000/.
+        #[arg(long)]
+        url: Option<String>,
+        /// A name for `--to`, if there are several hosts.
+        #[arg(long, default_value = "default")]
+        name: String,
     },
     /// List the hosts.
     List,
@@ -260,9 +261,9 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Host { action } => {
             let project = Project::open(&cli.dir)?;
             match action {
-                HostAction::Add { name, url, store } => {
-                    push::add_host(&project, &name, &url, &store)?;
-                    println!("added host {name}");
+                HostAction::Add { store, url, name } => {
+                    let url = push::add_host(&project, &name, url.as_deref(), &store)?;
+                    println!("added host {name}: files in {store}, read at {url}");
                 }
                 HostAction::List => {
                     for (name, url, store) in push::hosts(&project)? {

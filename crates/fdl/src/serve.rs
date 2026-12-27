@@ -29,7 +29,7 @@ pub async fn serve(host: &Host, ready: impl FnOnce()) -> Result<()> {
     let address = url.host_str().unwrap_or_default();
     if url.scheme() != "http" || !matches!(address, "localhost" | "127.0.0.1" | "[::1]") {
         bail!(
-            "{} is not on this computer, and the published files name that URL. Add a host for local use: fdl host add local http://localhost:8000/ <STORE>",
+            "{} is not on this computer, and the published files name that URL. Add a host for local use: fdl host add <FOLDER> --name local",
             host.url
         );
     }

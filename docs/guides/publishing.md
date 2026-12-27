@@ -49,8 +49,8 @@ A dataset built with [DuckLake](https://ducklake.select/) can be committed as it
 A host is where a dataset is published. Each one has a reader URL and a writable store. `fdl host add` writes them under `fdl:publish` in `datapackage.json`:
 
 ```sh
-fdl host add local http://localhost:8000/ ../site
-fdl host add remote https://data.example.org/samples/shop/ s3://example-bucket/samples/shop/
+fdl host add ../site --name local
+fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
 ```json
@@ -63,10 +63,10 @@ fdl host add remote https://data.example.org/samples/shop/ s3://example-bucket/s
 }
 ```
 
-- `url` is where readers get the files. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
+- `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
 - Give each dataset its own prefix
-- `--to` selects a host. Without it, FDL uses the only host, or the one named `default`
+- `--to` selects a host. With a single host you need neither `--to` nor `--name`: the name is then `default`
 
 A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
 

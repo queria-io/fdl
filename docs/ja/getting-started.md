@@ -56,17 +56,17 @@ FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テ�
 
 ## 公開先を登録する
 
-公開先は、データセットを公開する場所です。読む人がファイルを取得する URL と、FDL がファイルを書くフォルダを、`local` という名前で登録します。
+公開先は、データセットを公開する場所です。まず、自分のコンピューターのフォルダを登録します。
 
 ```sh
-fdl host add local http://localhost:8000/ ../site
+fdl host add ../site
 ```
 
 ```
-added host local
+added host default: files in ../site, read at http://localhost:8000/
 ```
 
-FDL は公開先を `datapackage.json` に書きます。
+FDL は公開先を `datapackage.json` に書きます。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
 
 ## コミットして公開する
 
@@ -105,7 +105,7 @@ site/
 
 ## フォルダを配信する
 
-読む人は、HTTP でファイルを取得します。`fdl serve` は、公開先のフォルダを、登録した URL で自分のコンピューターから配信します。
+読む人は、HTTP でファイルを取得します。`fdl serve` は、公開先のフォルダを、公開先の URL で自分のコンピューターから配信します。
 
 ```sh
 fdl serve
