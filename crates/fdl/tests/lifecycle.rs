@@ -3358,6 +3358,57 @@ fn credentials_come_from_the_aws_configuration() {
 }
 
 #[test]
+fn status_shows_what_is_left_to_do() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let status = || fdl(&root, &["status"]);
+    fdl(&root, &["init"]);
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    let add = ["add", csv.to_str().unwrap()];
+    fdl(&root, &add);
+    let said = status();
+    assert!(said.starts_with("no commit here yet\nno host"), "{said}");
+    assert!(said.contains("  first commit: 1 table"), "{said}");
+
+    fdl(&root, &["host", "add", "../site"]);
+    let id = fdl(&root, &["commit", "-m", "First\n\nMore"]);
+    let id = id.trim();
+    let first = format!("commit {id}  First\n");
+    assert_eq!(
+        status(),
+        format!("{first}host default: not published, no version yet\nnothing to commit\n")
+    );
+    fdl(&root, &["push"]);
+    assert!(status().contains("default: pushed, not published, no version yet\n"));
+    fdl(&root, &["publish"]);
+    let said = status();
+    assert!(said.contains("published as 1.0.0, the latest\nnothing"));
+
+    fs::write(&csv, "a,b\n1,2\n").unwrap();
+    fdl(&root, &add);
+    let before = fs::read(root.join(".fdl/HEAD")).unwrap();
+    let said = status();
+    assert!(said.contains("changes not committed:\n  "), "{said}");
+    // It prints what the commit prints, and commits nothing.
+    assert_eq!(fs::read(root.join(".fdl/HEAD")).unwrap(), before);
+    let out = run(&root, &["commit"]);
+    let printed = String::from_utf8(out.stderr).unwrap();
+    for line in printed.lines().filter(|line| !line.starts_with("warning")) {
+        assert!(said.contains(&format!("  {line}\n")), "{line} {said}");
+    }
+
+    // A checkout without the data still shows the host.
+    let other = tmp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    for file in ["datapackage.json", "README.md"] {
+        fs::copy(root.join(file), other.join(file)).unwrap();
+    }
+    let said = fdl(&other, &["status"]);
+    assert!(said.contains("host default: the latest version is 1.0.0\ncannot commit yet"));
+}
+
+#[test]
 fn serve_answers_at_the_url_of_the_host() {
     use std::io::{BufRead, BufReader, Read, Write};
     let tmp = tempfile::tempdir().unwrap();

@@ -15,6 +15,7 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 | `fdl add FILE [--name NAME] [--encoding ENCODING]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます。データファイルの名前は中身から決まります。UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します |
 | `fdl remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
 | `fdl check` | 識別子、説明、テーブルの参照を検証し、次のコミットが配る文書を一覧にします |
+| `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
 | `fdl preview` | 題名、列の数、説明のある列、ガイドを表示します |
 
 ## 公開する

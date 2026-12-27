@@ -23,6 +23,15 @@ fdl publish --major
 
 ## バージョンの一覧を見る
 
+`fdl status` は、最後のコミット、そのコミットが公開先にあるか、次のコミットで何が変わるかを表示します。コミットはしません。
+
+```
+commit 01a2ab74-24a2-7329-a29c-a9b8f54c74f8  First sales
+host default: published as 1.0.0, the latest
+changes not committed:
+  minor  main.sales.region: column added
+```
+
 `fdl log` は、バージョンをコミット ID・時刻・作者・メッセージと一緒に新しい順に表示します。データを削除したバージョンには `(expired)` か `(withdrawn: 理由)` が付きます。
 
 ```console

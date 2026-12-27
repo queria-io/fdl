@@ -27,6 +27,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl host add STORE [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
 | `fdl host list` | List the hosts with their URLs and stores |
 | `fdl check` | Validate identifiers, descriptions and table references |
+| `fdl status [--to HOST]` | Show what is not committed, pushed or published yet |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |

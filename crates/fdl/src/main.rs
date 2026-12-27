@@ -28,6 +28,7 @@ mod rest;
 mod restore;
 mod serve;
 mod sql;
+mod status;
 mod store;
 mod table;
 mod upstream;
@@ -79,6 +80,12 @@ enum Command {
     Check,
     /// List tables and their descriptions before committing.
     Preview,
+    /// Show what is not committed, pushed or published yet.
+    Status {
+        /// Host name from "fdl:publish".
+        #[arg(long)]
+        to: Option<String>,
+    },
     /// Freeze the dataset into an immutable commit.
     Commit {
         /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
@@ -303,6 +310,12 @@ async fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 println!("descriptions checked");
+            }
+        }
+        Command::Status { to } => {
+            let project = Project::open(&cli.dir)?;
+            for line in status::status(&project, to.as_deref()).await? {
+                println!("{line}");
             }
         }
         Command::Commit {

@@ -15,6 +15,7 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 | `fdl add FILE [--name NAME] [--encoding ENCODING]` | Imports a CSV, JSON or Parquet file as a table. The data file is named after its content. `--encoding` takes the encoding of text that is not UTF-8, such as `shift_jis` |
 | `fdl remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Validates identifiers, descriptions and table references, and lists the documents that the next commit would distribute |
+| `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
 | `fdl preview` | Shows titles, column counts, described columns and guides |
 
 ## Publish

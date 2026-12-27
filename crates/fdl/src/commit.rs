@@ -40,6 +40,60 @@ pub struct Authorship {
     pub git_head: Option<String>,
 }
 
+/// What the next commit would hold, before its keys and values are read.
+struct Draft {
+    manifest: Map<String, Value>,
+    /// The manifest that the changes are relative to.
+    previous: Option<Map<String, Value>>,
+    parent: Option<String>,
+    /// The version that one part was taken from.
+    base: Option<String>,
+    known: Option<Map<String, Value>>,
+    /// How many files have no hash.
+    unknown: usize,
+}
+
+impl Draft {
+    fn is_unchanged(&self) -> bool {
+        { self.previous.as_ref() }.is_some_and(|p| content(p) == content(&self.manifest))
+    }
+
+    /// A line for each change, or one about the first commit.
+    fn changes(&self) -> Result<Vec<String>> {
+        Ok(match &self.previous {
+            Some(previous) => {
+                let changes = crate::diff::compare(previous, &self.manifest)?;
+                let more = changes.len().saturating_sub(SHOWN);
+                { changes.iter().take(SHOWN).map(ToString::to_string) }
+                    .chain((more > 0).then(|| format!("and {more} more changes")))
+                    .collect()
+            }
+            None => match crate::manifest::tables(&self.manifest)?.len() {
+                1 => vec!["first commit: 1 table".into()],
+                count => vec![format!("first commit: {count} tables")],
+            },
+        })
+    }
+}
+
+/// The changes since the last commit, or since `latest` if it is given. Empty if
+/// there is nothing to commit.
+pub async fn uncommitted(
+    project: &Project,
+    latest: Option<Published>,
+    host: Option<&Host>,
+    files: &dyn Fn(&Path) -> Result<FileInfo>,
+) -> Result<Vec<String>> {
+    let ducklake = crate::ducklake::catalog(project)?;
+    let store = host.map(|host| &host.store);
+    let mut sources = crate::profile::Sources::new(project, ducklake.as_ref(), store);
+    let draft = draft(project, None, latest, host, files, &mut sources).await?;
+    if draft.is_unchanged() {
+        return Ok(Vec::new());
+    }
+    draft.changes()
+}
+
 /// `fdl commit`: freeze the source into an immutable manifest. `latest` is the
 /// latest version, which a commit of one part needs. Without it, the commit
 /// follows the last one made here.
@@ -53,7 +107,73 @@ pub async fn commit(
     files: &dyn Fn(&Path) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
+    // The catalog may hold other rows than the published files.
+    let ducklake = match part {
+        Some(Part::Meta) => None,
+        _ => crate::ducklake::catalog(project)?,
+    };
     let store = host.map(|host| &host.store);
+    let mut sources = crate::profile::Sources::new(project, ducklake.as_ref(), store);
+    let mut draft = draft(project, part, latest, host, files, &mut sources).await?;
+    let mut kept = None;
+    if draft.is_unchanged() {
+        let entry = draft.previous.as_ref().and_then(|p| p.get(KEPT));
+        // An earlier FDL kept no catalog, or one that does not open by its URL.
+        if part == Some(Part::Meta) || entry.is_some_and(|k| k.get(DATA_PATH).is_some()) {
+            return Ok(None);
+        }
+        kept = crate::fetch::keep(project, host)?;
+        let gains = |kept: &Value| entry.is_none() || kept.get(DATA_PATH).is_some();
+        if !kept.as_ref().is_some_and(gains) {
+            return Ok(None);
+        }
+    }
+    if draft.unknown > 0 {
+        eprintln!(
+            "warning: {} data files are not in the dataset directory: committed without a hash. Name the host that has them with --to",
+            draft.unknown
+        );
+    }
+    // Asked for only when there is something to commit, as Git does.
+    let authorship = authorship()?;
+    let kept = match part {
+        Some(Part::Meta) => { draft.previous.as_ref() }.and_then(|p| p.get(KEPT).cloned()),
+        _ if kept.is_some() => kept,
+        _ => crate::fetch::keep(project, host)?,
+    };
+    if let Some(previous) = &draft.previous {
+        for loss in crate::diff::losses(previous, &draft.manifest)? {
+            eprintln!("warning: {loss}");
+        }
+    }
+    let known = draft.known.as_ref();
+    let resources = draft.manifest["resources"].as_array_mut().unwrap();
+    crate::keys::check(resources, known, &mut sources).await?;
+    crate::profile::attach(project, resources, known, &mut sources).await?;
+    for key in CIRCUMSTANCES {
+        draft.manifest.remove(key);
+    }
+    if let Some(base) = draft.base.take() {
+        draft.manifest.insert(BASE.into(), json!(base));
+    }
+    if let Some(kept) = kept {
+        draft.manifest.insert(KEPT.into(), kept);
+    }
+    // On stderr, since scripts read the commit ID from stdout.
+    for line in draft.changes()? {
+        eprintln!("{line}");
+    }
+    record(project, draft.manifest, draft.parent, authorship).map(Some)
+}
+
+async fn draft(
+    project: &Project,
+    part: Option<Part>,
+    latest: Option<Published>,
+    host: Option<&Host>,
+    files: &dyn Fn(&Path) -> Result<FileInfo>,
+    sources: &mut crate::profile::Sources<'_>,
+) -> Result<Draft> {
     if part.is_some() && latest.is_none() {
         bail!("nothing is published: make the first commit without --data-only or --meta-only");
     }
@@ -132,14 +252,8 @@ pub async fn commit(
     // What earlier commits found out about the same data holds for this one.
     let earlier: Vec<_> = previous.iter().chain(&head).collect();
     let known = known(&earlier);
-    // The catalog may hold other rows than the published files.
-    let ducklake = match part {
-        Some(Part::Meta) => None,
-        _ => crate::ducklake::catalog(project)?,
-    };
     let resources = manifest["resources"].as_array_mut().unwrap();
-    let mut sources = crate::profile::Sources::new(project, ducklake.as_ref(), store);
-    crate::assets::attach(project, resources, &earlier, part, &mut sources).await?;
+    crate::assets::attach(project, resources, &earlier, part, sources).await?;
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),
@@ -147,67 +261,14 @@ pub async fn commit(
         host,
     )
     .await?;
-    let mut kept = None;
-    if let Some(previous) = &previous
-        && content(previous) == content(&manifest)
-    {
-        let entry = previous.get(KEPT);
-        // An earlier FDL kept no catalog, or one that does not open by its URL.
-        if part == Some(Part::Meta) || entry.is_some_and(|k| k.get(DATA_PATH).is_some()) {
-            return Ok(None);
-        }
-        kept = crate::fetch::keep(project, host)?;
-        let gains = |kept: &Value| entry.is_none() || kept.get(DATA_PATH).is_some();
-        if !kept.as_ref().is_some_and(gains) {
-            return Ok(None);
-        }
-    }
-    if unknown > 0 {
-        eprintln!(
-            "warning: {unknown} data files are not in the dataset directory: committed without a hash. Name the host that has them with --to"
-        );
-    }
-    // Asked for only when there is something to commit, as Git does.
-    let authorship = authorship()?;
-    let kept = match part {
-        Some(Part::Meta) => previous.as_ref().and_then(|p| p.get(KEPT).cloned()),
-        _ if kept.is_some() => kept,
-        _ => crate::fetch::keep(project, host)?,
-    };
-    if let Some(previous) = &previous {
-        for loss in crate::diff::losses(previous, &manifest)? {
-            eprintln!("warning: {loss}");
-        }
-    }
-    let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::keys::check(resources, known.as_ref(), &mut sources).await?;
-    crate::profile::attach(project, resources, known.as_ref(), &mut sources).await?;
-    for key in CIRCUMSTANCES {
-        manifest.remove(key);
-    }
-    if let Some(base) = base {
-        manifest.insert(BASE.into(), json!(base));
-    }
-    if let Some(kept) = kept {
-        manifest.insert(KEPT.into(), kept);
-    }
-    // On stderr, since scripts read the commit ID from stdout.
-    match &previous {
-        Some(previous) => {
-            let changes = crate::diff::compare(previous, &manifest)?;
-            for change in changes.iter().take(SHOWN) {
-                eprintln!("{change}");
-            }
-            if changes.len() > SHOWN {
-                eprintln!("and {} more changes", changes.len() - SHOWN);
-            }
-        }
-        None => match crate::manifest::tables(&manifest)?.len() {
-            1 => eprintln!("first commit: 1 table"),
-            count => eprintln!("first commit: {count} tables"),
-        },
-    }
-    record(project, manifest, parent, authorship).map(Some)
+    Ok(Draft {
+        manifest,
+        previous,
+        parent,
+        base,
+        known,
+        unknown,
+    })
 }
 
 /// How many changes a commit prints.
