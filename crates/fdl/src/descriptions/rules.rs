@@ -417,6 +417,21 @@ mod tests {
                     json!([{"name":"a","title_reading":"x"}]),
                 ),
                 (
+                    "relations",
+                    json!([{"subject":"a","property":"p","object":"b"}]),
+                    json!([]),
+                ),
+                (
+                    "relations",
+                    json!([{"subject":"a","property":"p","object":"b"}]),
+                    json!([{"subject":"a","property":"p","object":"b","note":"x"}]),
+                ),
+                (
+                    "relations",
+                    json!([{"subject":"a","property":"p","object":"b"}]),
+                    json!([{"subject":"a","object":"b"}]),
+                ),
+                (
                     "metrics",
                     json!([{"name":"n","agg":"count"}]),
                     json!([{"name":"n","agg":"avg"}]),

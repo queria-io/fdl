@@ -308,6 +308,18 @@ impl Sources {
                     }
                 }
             }
+            if let Some(relations) = value.get_mut("relations").and_then(Value::as_array_mut) {
+                for relation in relations {
+                    for end in ["subject", "object"] {
+                        if let Some(c) = relation[end].as_str()
+                            && let Some(actual) =
+                                self.spelling.get(&format!("{name}.{c}").to_lowercase())
+                        {
+                            relation[end] = json!(actual);
+                        }
+                    }
+                }
+            }
         }
         let mut validation = value.clone();
         if dbt {
@@ -627,6 +639,37 @@ impl Sources {
                     ));
                 }
             }
+            let relations = array(&table["relations"]);
+            for (i, relation) in relations.iter().enumerate() {
+                let at = format!("{}/{i}", self.origins[&(name.clone(), "relations".into())]);
+                if let Some(first) = relations[..i].iter().position(|r| r == relation) {
+                    self.report.errors.push(format!(
+                        "{at}: duplicate relation (also /relations/{first})"
+                    ));
+                }
+                for end in ["subject", "object"] {
+                    let Some(column) = relation[end].as_str() else {
+                        continue;
+                    };
+                    if !fields.iter().any(|f| f["name"] == column) {
+                        self.report
+                            .errors
+                            .push(format!("{at}/{end}: unknown column {name}.{column}"));
+                    } else if !array(&table["columns"])
+                        .iter()
+                        .any(|c| c["name"] == column && c["entity"].is_string())
+                    {
+                        self.report
+                            .errors
+                            .push(format!("{at}/{end}: column {name}.{column} has no entity"));
+                    }
+                }
+                if relation["subject"].is_string() && relation["subject"] == relation["object"] {
+                    self.report
+                        .errors
+                        .push(format!("{at}: subject and object are the same column"));
+                }
+            }
         }
         for (kind, records, actual) in [
             ("table", &self.tables, &names),
@@ -871,6 +914,42 @@ mod tests {
             assert!(parse(bad, true).is_err());
         }
         assert!(parse("title: x\ntitle: y", false).is_err());
+    }
+
+    #[test]
+    fn relations_name_two_identifiers_of_the_table() {
+        let (_tmp, p) = fixture();
+        let path = p.root.join("t.fdl.yml");
+        let columns = "table: main.t\ncolumns: [{name: id, entity: a}, {name: file, entity: b}]\n";
+        let write = |text: &str| fs::write(&path, text).unwrap();
+        write(columns);
+        let table = read(&p, None).unwrap().tables["main.t"].clone();
+        assert!(table.get("relations").is_none());
+
+        write(&format!(
+            "{columns}relations: [{{subject: ID, property: owner, object: File}}]"
+        ));
+        assert_eq!(
+            read(&p, None).unwrap().tables["main.t"]["relations"],
+            json!([{"subject":"id","property":"owner","object":"file"}])
+        );
+
+        write(&format!(
+            "{columns}relations: [{{subject: id, property: owner, object: oops}}, {{subject: id, property: owner, object: id}}, {{subject: id, property: owner, object: id}}]"
+        ));
+        let e = errors(&p);
+        for s in [
+            "t.fdl.yml/relations/0/object: unknown column main.t.oops",
+            "t.fdl.yml/relations/1: subject and object are the same column",
+            "t.fdl.yml/relations/2: duplicate relation (also /relations/1)",
+        ] {
+            assert!(e.contains(s), "{s}\n{e}");
+        }
+
+        write(
+            "table: main.t\ncolumns: [{name: id, entity: a}]\nrelations: [{subject: id, property: owner, object: file}]",
+        );
+        assert!(errors(&p).contains("relations/0/object: column main.t.file has no entity"));
     }
 
     #[test]
