@@ -26,6 +26,7 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg メタデータを書きます |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | コミットにバージョン番号を付け、最新のバージョンにします。公開先にまだ無いコミットは、先に push します |
+| `fdl serve [--to HOST]` | 公開先のフォルダを、その URL で配信します。URL は `http://localhost:8000/` のような、このコンピューターのものに限ります |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 | `fdl pin` | 上流の各データセットの最新のバージョンを、次のコミットのために記録します |
 

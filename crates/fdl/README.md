@@ -33,6 +33,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl pin` | Note the latest version of each upstream dataset for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a commit a version and make it the latest, and push it first if the host does not have it |
+| `fdl serve [--to HOST]` | Serve the local folder of a host at its URL on this computer |
 | `fdl log [--to HOST \| --from URL]` | List the published versions, the newest first |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print where to read a version, or the SQL that reads it with DuckDB |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -60,7 +61,7 @@ Name a host by the URL where the files will be served and the store where FDL wr
 fdl host add local http://localhost:8000/ ../site
 fdl commit -m "Update the tables"
 fdl publish
-npx http-server ../site -p 8000 --cors
+fdl serve
 ```
 
 The version list is at `http://localhost:8000/datapackage.json`. `fdl url --sql` prints the SQL that reads it with DuckDB:

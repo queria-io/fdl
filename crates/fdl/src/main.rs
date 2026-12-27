@@ -19,6 +19,7 @@ mod read;
 mod releases;
 mod rest;
 mod restore;
+mod serve;
 mod store;
 mod upstream;
 mod withdraw;
@@ -115,6 +116,11 @@ enum Command {
         /// Publish as a major version.
         #[arg(long)]
         major: bool,
+    },
+    /// Serve the local folder of a host at its URL, to read it on this computer.
+    Serve {
+        #[arg(long)]
+        to: Option<String>,
     },
     /// List the published versions, the newest first.
     Log {
@@ -369,6 +375,14 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let version = publish::publish(&project, &host, &id, level).await?;
             println!("published {id} as {version}");
+        }
+        Command::Serve { to } => {
+            let project = Project::open(&cli.dir)?;
+            let host = push::host(&project, to.as_deref())?;
+            serve::serve(&host, || {
+                println!("serving {} (stop with Ctrl-C)", host.url);
+            })
+            .await?;
         }
         Command::Log { to, from } => {
             let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref())?;

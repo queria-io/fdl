@@ -23,7 +23,7 @@ sha2 = "0.10"
 hex = "0.4"
 roaring = "0.11"
 crc32fast = "1"
-tokio = { version = "1", features = ["fs", "macros", "rt", "time"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt", "time"] }
 uuid = { version = "1", features = ["v5", "v7"] }
 semver = "1"
 chrono = "0.4"
@@ -39,5 +39,8 @@ opendal = { version = "0.58", default-features = false, features = ["services-ht
 serde_yaml = "0.9"
 regex = "1"
 encoding_rs = "0.8"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
 language-tags = "0.3"
 jsonschema = { version = "0.33", default-features = false }

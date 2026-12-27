@@ -16,7 +16,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 
 このページの手順には `2.0.0-alpha.8` 以降が必要です。
 
-このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を、フォルダを配信するために Node.js を使います。
+このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を使います。
 
 ## データセットを作る
 
@@ -105,10 +105,10 @@ site/
 
 ## フォルダを配信する
 
-読む人は、HTTP の Range リクエストでファイルを取得します。フォルダを、公開先に書いた URL で配信します。
+読む人は、HTTP でファイルを取得します。`fdl serve` は、公開先のフォルダを、登録した URL で自分のコンピューターから配信します。
 
 ```sh
-npx http-server ../site -p 8000 --cors
+fdl serve
 ```
 
 これを動かしたまま、次の手順は別のターミナルで実行します。

@@ -16,7 +16,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 
 This page needs `2.0.0-alpha.8` or later.
 
-This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result, and Node.js to serve the folder.
+This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result.
 
 ## Make a dataset
 
@@ -105,10 +105,10 @@ site/
 
 ## Serve the folder
 
-Readers get the files over HTTP, with Range requests. Serve the folder at the URL that you named:
+Readers get the files over HTTP. `fdl serve` serves the folder on your computer, at the URL that you named:
 
 ```sh
-npx http-server ../site -p 8000 --cors
+fdl serve
 ```
 
 Leave it running and open another terminal for the next steps.

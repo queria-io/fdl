@@ -26,6 +26,7 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID. What changed since the previous commit goes to the standard error |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Gives a commit a version number and makes it the latest. Pushes the commit first if the host does not have it |
+| `fdl serve [--to HOST]` | Serves the local folder of a host at its URL, which must be on this computer, such as `http://localhost:8000/` |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
 | `fdl pin` | Notes the latest version of each upstream dataset for the next commit |
 

@@ -3148,6 +3148,100 @@ fn versions_of_upstreams_are_recorded() {
 }
 
 #[test]
+fn serve_answers_at_the_url_of_the_host() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap().to_string();
+    drop(free);
+    fs::write(tmp.path().join("t.csv"), "a\n1\n").unwrap();
+    fs::write(tmp.path().join("secret"), "x").unwrap();
+    fdl(&root, &["init"]);
+    fdl(&root, &["add", tmp.path().join("t.csv").to_str().unwrap()]);
+    let url = format!("http://{address}/shop/");
+    fdl(&root, &["host", "add", "default", &url, "../site"]);
+    fdl(
+        &root,
+        &["host", "add", "far", "https://example.com/", "../far"],
+    );
+    fdl(
+        &root,
+        &["host", "add", "bucket", "http://localhost/", "s3://b/x/"],
+    );
+    fdl(&root, &["commit"]);
+    fdl(&root, &["publish"]);
+    for (host, reason) in [
+        ("far", "not on this computer"),
+        ("bucket", "not a local folder"),
+    ] {
+        let mut serve = Command::new(env!("CARGO_BIN_EXE_fdl"));
+        serve.args(["-C", root.to_str().unwrap(), "serve", "--to", host]);
+        let keys = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"];
+        let out = serve.envs(keys.map(|key| (key, "x"))).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason));
+    }
+
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fdl"))
+        .args(["-C", root.to_str().unwrap(), "serve"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    let get = |path: &str, range: &str| {
+        let mut stream = std::net::TcpStream::connect(&address).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nOrigin: https://a.example\r\n{range}Connection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        String::from_utf8_lossy(&answer).into_owned()
+    };
+    let list = get("/shop/datapackage.json", "");
+    let part = get("/shop/datapackage.json", "Range: bytes=0-0\r\n");
+    let commit = read_json(&tmp.path().join("site/datapackage.json"))["resources"][0]["fdl:commit"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tables = get(
+        &format!("/shop/rest/{commit}/v1/namespaces/main/tables"),
+        "",
+    );
+    let root_only = get("/shop", "");
+    let outside = [
+        "/",
+        "/shop/../secret",
+        "/shop/%2e%2e/secret",
+        "/shop//etc/passwd",
+    ]
+    .map(|path| get(path, ""));
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    assert!(said.contains(&url), "{said}");
+    assert!(list.starts_with("HTTP/1.1 200") && list.contains("1.0.0"));
+    assert!(list.contains("access-control-allow-origin: *"), "{list}");
+    assert!(list.contains("cache-control: no-cache"));
+    assert!(
+        part.starts_with("HTTP/1.1 206") && part.ends_with("\r\n\r\n{"),
+        "{part}"
+    );
+    assert!(
+        tables.starts_with("HTTP/1.1 200") && tables.contains("identifiers"),
+        "{tables}"
+    );
+    assert!(root_only.contains("location: /shop/"), "{root_only}");
+    for answer in outside {
+        assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+    }
+}
+
+#[test]
 fn upstreams_are_read_over_http() {
     use std::io::{BufRead, BufReader, Write};
     let tmp = tempfile::tempdir().unwrap();
