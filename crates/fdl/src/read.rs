@@ -1,10 +1,10 @@
 //! `fdl log` and `fdl url`: which versions a dataset has, and where to read one.
 
-use crate::descriptions::qualified;
-use crate::package::{self, Project, SOURCE};
-use crate::publish::{Listed, parse_list};
-use crate::push::{self, Host};
+use crate::host::{self, Host};
+use crate::manifest::{self, qualified};
+use crate::project::{Project, SOURCE};
 use crate::upstream;
+use crate::versions::{Listed, parse_list};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::path::Path;
@@ -19,8 +19,8 @@ impl Dataset {
     /// `from` is a URL and needs no dataset directory. `to` names a host.
     pub fn open(dir: &Path, to: Option<&str>, from: Option<&str>) -> Result<Self> {
         Ok(match from {
-            Some(url) => Self::Served(push::root(url)?),
-            None => Self::Host(push::host(&Project::open(dir)?, to)?),
+            Some(url) => Self::Served(host::root(url)?),
+            None => Self::Host(host::host(&Project::open(dir)?, to)?),
         })
     }
 
@@ -73,7 +73,7 @@ impl Dataset {
         )?;
         let manifest = self.find(&wanted.path).await?;
         let manifest = manifest.with_context(|| format!("missing {}", wanted.path))?;
-        let tables = package::tables(&wanted.verified(&manifest)?)?;
+        let tables = manifest::tables(&wanted.verified(&manifest)?)?;
         let names = tables
             .iter()
             .filter_map(|table| table.get("name").and_then(Value::as_str))

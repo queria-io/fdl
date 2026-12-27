@@ -4,8 +4,8 @@
 //! DuckLake specification defines, so no DuckLake extension is involved.
 //! Data files are referenced where DuckLake wrote them; nothing is copied.
 
-use crate::add::sql_ident;
-use crate::package::Project;
+use crate::project::Project;
+use crate::sql::sql_ident;
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};

@@ -6,13 +6,11 @@
 //! which can hold what others wrote: text is escaped, HTML in guides is left
 //! out, and links lead only to the web, to mail and to files of the version.
 
-use crate::descriptions::qualified;
-use crate::documents::{ABOUT, ROLE, TRANSLATION_OF};
-use crate::package::{self, SOURCE};
-use crate::profile::PROFILE;
-use crate::publish::{Listed, version_list};
-use crate::push::{Host, files};
+use crate::host::Host;
+use crate::manifest::{self, ABOUT, PROFILE, ROLE, TRANSLATION_OF, files, qualified};
+use crate::project::SOURCE;
 use crate::store::Store;
+use crate::versions::{Listed, version_list};
 use anyhow::{Context, Result};
 use pulldown_cmark::{CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd, html};
 use serde_json::{Map, Value};
@@ -114,7 +112,7 @@ pub async fn write(host: &Host) -> Result<()> {
             .get("language")
             .and_then(Value::as_str)
             .unwrap_or("und"),
-        documents: package::documents(&manifest)?,
+        documents: manifest::documents(&manifest)?,
         manifest: &manifest,
         read,
     };
@@ -130,9 +128,9 @@ fn is_guide(document: &Object) -> bool {
 
 /// The files whose content is on the page.
 fn shown(manifest: &Object) -> Result<Vec<String>> {
-    let guides = package::documents(manifest)?;
+    let guides = manifest::documents(manifest)?;
     let guides = guides.into_iter().filter(is_guide);
-    let tables = package::tables(manifest)?;
+    let tables = manifest::tables(manifest)?;
     let profiles = tables
         .iter()
         .filter_map(|table| table.get(PROFILE)?.get("path"));
@@ -161,7 +159,7 @@ impl Page<'_> {
         } else {
             &ENGLISH
         };
-        let tables = package::tables(self.manifest)?;
+        let tables = manifest::tables(self.manifest)?;
         let visible = tables.iter().filter(|table| !table.contains_key("hidden"));
         let visible: Vec<_> = visible.collect();
         let name = string(self.manifest, "name").unwrap_or("dataset");
@@ -508,7 +506,7 @@ mod tests {
             published: "2026-12-01T00:00:00Z",
             language: "ja",
             manifest,
-            documents: package::documents(manifest).unwrap(),
+            documents: manifest::documents(manifest).unwrap(),
             read: HashMap::from([("assets/g".to_owned(), guide.into_bytes())]),
         };
         let html = page.html().unwrap();

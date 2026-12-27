@@ -1,6 +1,7 @@
 //! Relative object keys shared by push and publish. Only a local store needs
 //! a lock: object stores compare the version list's ETag on the server.
-use crate::add::sql_string;
+
+use crate::sql::sql_string;
 use anyhow::{Context, Result, bail, ensure};
 use futures::TryStreamExt;
 use opendal::{ErrorKind, Operator, services::S3};
@@ -19,7 +20,7 @@ pub enum Store {
 
 fn json_cache_control(key: &str) -> &'static str {
     match key {
-        "datapackage.json" | crate::fetch::HEAD => "no-cache",
+        "datapackage.json" | crate::manifest::HEAD => "no-cache",
         // Named after their content.
         _ if key.starts_with("profiles/") => "max-age=31536000, immutable",
         // `fdl withdraw` replaces or deletes manifests and metadata.
@@ -361,7 +362,7 @@ impl Store {
                 if !path.try_exists()? {
                     return Ok(None);
                 }
-                let hash = crate::package::sha256_file(&path)?;
+                let hash = crate::disk::sha256_file(&path)?;
                 Ok(Some(format!("sha256:{hash}")))
             }
             Self::S3(op) => {

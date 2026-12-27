@@ -4,14 +4,13 @@
 //! which versions exist. The records are written after it, so that
 //! `fdl repair` can make the list again if it is lost or damaged.
 
-use crate::expire::{EXPIRED, EXPIRING};
-use crate::package::SOURCE;
-use crate::publish::{
-    Listed, next, parse_list, read_list, retry_conflicts, sync_latest, write_list,
-};
-use crate::push::Host;
+use crate::host::Host;
+use crate::manifest::{EXPIRED, EXPIRING, WITHDRAWN};
+use crate::project::SOURCE;
 use crate::store::{Object, Store};
-use crate::withdraw::{WITHDRAWN, manifest};
+use crate::versions::{
+    Listed, next, parse_list, read_list, retry_conflicts, stored_manifest, write_list,
+};
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
 use semver::Version;
@@ -245,11 +244,24 @@ async fn rebuild(host: &Host, old: Option<&Value>) -> Result<Value> {
         None => {
             let latest = entries.values().next_back().context("no version")?;
             let id = latest["fdl:commit"].as_str().context("invalid record")?;
-            let name = manifest(store, id).await?.get("name").cloned();
+            let name = stored_manifest(store, id).await?.get("name").cloned();
             json!({"name": name.unwrap_or(json!("dataset")), "profile": "data-package-catalog"})
         }
     };
     list["resources"] = entries.into_values().collect();
     Listed::read(&list)?;
     Ok(list)
+}
+
+/// Send readers of the REST catalog and of the page to the latest version of
+/// the list.
+pub async fn sync_latest(host: &Host) -> Result<()> {
+    retry_conflicts(|| async { Ok(crate::rest::sync_latest(&host.store).await?.then_some(())) })
+        .await
+        .context("version list updated but catalog update failed; run the command again")?;
+    // The data can be read without it.
+    if let Err(e) = crate::page::write(host).await {
+        eprintln!("warning: cannot write the page of the dataset: {e:#}");
+    }
+    Ok(())
 }

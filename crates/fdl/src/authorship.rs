@@ -1,6 +1,7 @@
 //! The author, message and source commit recorded by `fdl commit`.
 
-use crate::package::{Authorship, Project};
+use crate::commit::Authorship;
+use crate::project::Project;
 use anyhow::{Context, Result};
 use std::process::Command;
 

@@ -1,13 +1,12 @@
 //! Primary keys: whether the data keeps what the author declared.
 
-use crate::add::sql_ident;
+use crate::manifest::UNCHECKED;
 use crate::profile::{Source, Sources, data};
+use crate::sql::sql_ident;
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 
 const KEY: &str = "primary_key";
-/// On a table whose primary key was not checked, so that a later commit checks it.
-pub const UNCHECKED: &str = "fdl:unchecked";
 /// Repeated keys that an error shows.
 const EXAMPLES: usize = 3;
 

@@ -3,21 +3,16 @@
 //! Unlike a withdrawal, nothing was wrong with the data: the manifests stay,
 //! so that pages and `fdl diff` can still describe the versions.
 
-use crate::package;
-use crate::publish::{Listed, read_list, retry_conflicts, write_list};
-use crate::push::Host;
+use crate::host::Host;
+use crate::manifest::{self, EXPIRED, EXPIRING, WITHDRAWN, all_paths};
 use crate::releases::{self, Recorded};
-use crate::withdraw::{WITHDRAWN, delete_catalog, manifest, paths};
+use crate::versions::{Listed, read_list, retry_conflicts, stored_manifest, write_list};
+use crate::withdraw::delete_catalog;
 use anyhow::{Result, bail, ensure};
 use futures::{StreamExt, TryStreamExt};
 use semver::Version;
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeSet;
-
-/// When the data was deleted, in the entry of the version list.
-pub const EXPIRED: &str = "fdl:expired";
-/// Set while the files are being deleted, so that no publication relies on them.
-pub const EXPIRING: &str = "fdl:expiring";
 
 #[derive(Default)]
 pub struct Plan {
@@ -49,7 +44,7 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
         if !delete || plan.versions.is_empty() {
             return Ok(Some(plan));
         }
-        let now = package::now_rfc3339();
+        let now = manifest::now_rfc3339();
         let before = list.clone();
         for version in &versions {
             if plan.versions.iter().any(|(n, _)| *n == version.number) && !version.expiring {
@@ -78,7 +73,7 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
         .await?;
     for (_, id) in &plan.versions {
         // A withdrawal that ran meanwhile deleted it.
-        if !manifest(store, id).await?.contains_key(WITHDRAWN) {
+        if !stored_manifest(store, id).await?.contains_key(WITHDRAWN) {
             delete_catalog(store, id).await?;
         }
     }
@@ -141,12 +136,12 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     }
     let read = async |ids: Vec<&String>| -> Result<BTreeSet<String>> {
         let read = ids.into_iter().map(async |id| {
-            let manifest = manifest(store, id).await?;
+            let manifest = stored_manifest(store, id).await?;
             // Nothing is left of a withdrawn commit.
             if manifest.contains_key(WITHDRAWN) {
                 return Ok(BTreeSet::new());
             }
-            paths(&manifest)
+            all_paths(&manifest)
         });
         let read: Vec<_> = futures::stream::iter(read)
             .buffered(16)
@@ -162,20 +157,4 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     plan.kept = old.intersection(&needed).count();
     plan.delete = old.difference(&needed).cloned().collect();
     Ok(plan)
-}
-
-/// Refuse to write while files are being deleted, and to bring back an expired
-/// version.
-pub fn check(versions: &[Listed], commit: Option<&Value>) -> Result<()> {
-    if let Some(version) = versions.iter().find(|v| v.expiring) {
-        bail!(
-            "the data of version {0} is being deleted: try again later, or run `fdl expire {0} --resume --yes` if that was interrupted",
-            version.number
-        );
-    }
-    let same = |v: &&Listed| commit.is_some_and(|id| *id == v.commit);
-    match versions.iter().find(same) {
-        Some(version) => version.has_data(),
-        None => Ok(()),
-    }
 }

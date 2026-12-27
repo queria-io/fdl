@@ -4,9 +4,10 @@
 //! and, for a table with a geometry column, a sample of its shapes. It is made
 //! from the data, which wins where the two differ, and readers work without it.
 
-use crate::add::{sql_ident, sql_string};
 use crate::ducklake::Catalog;
-use crate::package::{Project, STATE_DIR};
+use crate::manifest::PROFILE;
+use crate::project::{Project, STATE_DIR};
+use crate::sql::{sql_ident, sql_string};
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
@@ -15,9 +16,6 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
-
-/// The property of a resource that refers to its profile.
-pub const PROFILE: &str = "fdl:profile";
 
 const HEAD_ROWS: usize = 10;
 /// Shapes sampled from the whole table.

@@ -4,26 +4,22 @@
 //! files in `data/assets/<SHA-256>.<extension>`, and a commit lists each one as
 //! a resource about the tables that name it. They belong to the data.
 
-use crate::add::sql_ident;
 use crate::checksum;
-use crate::descriptions::qualified;
-use crate::documents::{ABOUT, ROLE, mediatype};
-use crate::package::{self, Part, Project, sha256_file};
+use crate::disk::sha256_file;
+use crate::documents::mediatype;
+use crate::manifest::{ABOUT, ASSET, Part, ROLE, is_asset, qualified};
 use crate::profile::{Source, Sources, data};
+use crate::project::Project;
+use crate::sql::sql_ident;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::PathBuf;
 
-pub const ASSET: &str = "asset";
 const DIR: &str = "data/assets";
 /// Missing files that an error shows.
 const EXAMPLES: usize = 3;
-
-pub fn is_asset(resource: &Map<String, Value>) -> bool {
-    resource.get(ROLE).is_some_and(|role| role == ASSET)
-}
 
 /// The files in the dataset directory by their path on a host.
 pub fn local(project: &Project) -> Result<HashMap<String, PathBuf>> {
@@ -198,11 +194,4 @@ fn read(source: &Source, resource: &Value, columns: &[&str]) -> Result<Vec<Strin
         }
     }
     Ok(paths)
-}
-
-/// The assets of a manifest.
-pub fn of(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
-    let mut assets = package::documents(manifest)?;
-    assets.retain(is_asset);
-    Ok(assets)
 }

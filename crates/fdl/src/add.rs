@@ -1,6 +1,9 @@
 //! `fdl add`: import a single file as a table with DuckDB.
 
-use crate::package::{self, FileInfo, Project};
+use crate::commit::FileInfo;
+use crate::disk;
+use crate::project::{self, Project};
+use crate::sql::{sql_ident, sql_string};
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
@@ -38,7 +41,7 @@ pub fn add(
             .to_lowercase()
             .replace(['.', ' '], "_"),
     };
-    package::check_name(&name)?;
+    project::check_name(&name)?;
 
     let db = Connection::open_in_memory()?;
     let decoded = encoding.map(|label| decode(file, label)).transpose()?;
@@ -123,7 +126,7 @@ pub fn add(
     ))
     .map_err(|e| explain(e.into()))?;
     // Named after its content, so importing the same rows again changes nothing.
-    let relative = format!("tables/{name}/{}.parquet", package::sha256_file(&output)?);
+    let relative = format!("tables/{name}/{}.parquet", disk::sha256_file(&output)?);
     fs::rename(&output, project.root.join(&relative))?;
 
     let mut resource = match existing {
@@ -147,12 +150,12 @@ pub fn add(
 /// `fdl remove`: take a table out of the source. Its files stay, since commits
 /// that are not pushed yet may need them.
 pub fn remove(project: &Project, table: &str) -> Result<String> {
-    let name = crate::descriptions::qualified(table);
+    let name = crate::manifest::qualified(table);
     let mut source = project.source()?;
     let resources = source.get_mut("resources").and_then(Value::as_array_mut);
     let resources = resources.context("datapackage.json has no resources array")?;
     let position = resources.iter().position(|r| {
-        { r["name"].as_str() }.is_some_and(|r| crate::descriptions::qualified(r) == name)
+        { r["name"].as_str() }.is_some_and(|r| crate::manifest::qualified(r) == name)
     });
     let position = position.with_context(|| {
         format!(
@@ -211,7 +214,7 @@ pub fn file_info(path: &Path) -> Result<FileInfo> {
     )?;
     Ok(FileInfo {
         bytes,
-        sha256: package::sha256_file(path)?,
+        sha256: disk::sha256_file(path)?,
         rows: rows as u64,
     })
 }
@@ -287,14 +290,6 @@ fn field_ids(resource: &Value) -> Vec<(String, i64)> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-pub fn sql_string(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
-}
-
-pub fn sql_ident(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
 }
 
 #[cfg(test)]
