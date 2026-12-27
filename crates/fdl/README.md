@@ -737,9 +737,9 @@ A table whose data files and columns equal the previous commit's keeps its profi
 
 FDL publishes top-level DuckLake geometry columns and geometry columns imported with `fdl add` as Iceberg v3 geometry. For example, a reader with the DuckDB `iceberg` and `spatial` extensions loaded can use `ST_Area(shape)` directly on a geometry column named `shape`. Binary columns and geometry inside DuckLake lists, structs and maps keep their binary representation.
 
-The commit records `"fdl:type": "geometry"`. On push, FDL reads the Parquet footers by field ID and writes the coordinate reference system (CRS) into the Iceberg schema, for example `geometry(EPSG:4612)`. Existing DuckLake data files stay unchanged. A Parquet GEOMETRY annotation without a CRS means `OGC:CRS84`. FDL does not reproject coordinates.
+The commit records `"fdl:type": "geometry"`. On push, FDL reads the Parquet footers by field ID and writes the coordinate reference system (CRS) into the Iceberg schema, for example `geometry(EPSG:4612)`. Existing DuckLake data files stay unchanged. A Parquet GEOMETRY annotation without a CRS means `OGC:CRS84`, and so does a table without data files. FDL does not reproject coordinates.
 
-Push fails if a geometry column has no annotated file, if a matching field lacks the GEOMETRY annotation, if the CRS has no usable authority and code, or if files disagree on the CRS. To migrate a previously published binary column, commit the DuckLake dataset again and publish the new commit. The change from binary to geometry triggers a major version bump.
+Push fails if a table has data files but none has the geometry column, if a matching field lacks the GEOMETRY annotation, if the CRS has no usable authority and code, or if files disagree on the CRS. To migrate a previously published binary column, commit the DuckLake dataset again and publish the new commit. The change from binary to geometry triggers a major version bump.
 
 ## Run the MinIO integration test
 

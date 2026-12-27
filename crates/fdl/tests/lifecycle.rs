@@ -740,6 +740,39 @@ fn geometry_preserves_field_ids_and_manifest_schema() {
 }
 
 #[test]
+fn a_geometry_table_without_rows_is_pushed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.g (id INTEGER, shape GEOMETRY)",
+    );
+    let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
+    fdl(&root, &["push"]);
+    let metadata = read_json(&tmp.path().join(format!(
+        "site/catalog/{id}/main.g/metadata/v1.metadata.json"
+    )));
+    let shape = &metadata["schemas"][0]["fields"][1];
+    assert_eq!(shape["type"], "geometry(OGC:CRS84)");
+}
+
+#[test]
+fn a_geometry_column_that_no_file_has_blocks_push() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.g (id INTEGER); INSERT INTO l.g VALUES (1);
+         ALTER TABLE l.g ADD COLUMN shape GEOMETRY",
+    );
+    fdl(&root, &["commit", "-m", "Update"]);
+    let push = run(&root, &["push"]);
+    let error = String::from_utf8_lossy(&push.stderr).into_owned();
+    assert!(!push.status.success());
+    assert!(error.contains("cannot determine CRS"), "{error}");
+}
+
+#[test]
 fn conflicting_geometry_files_block_push() {
     use parquet::basic::{LogicalType, Type as Physical};
     use parquet::file::writer::SerializedFileWriter;

@@ -123,6 +123,10 @@ impl Geometry {
             }
         }
         for id in ids {
+            // No file names a CRS in a table without rows, so it gets the default of Iceberg.
+            if files.is_empty() {
+                types.insert(id, format!("geometry({})", crs_name(None)?));
+            }
             ensure!(
                 types.contains_key(&id),
                 "cannot determine CRS for geometry field ID {id} from Parquet"
