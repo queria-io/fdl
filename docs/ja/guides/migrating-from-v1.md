@@ -79,12 +79,12 @@ towns/
   fdl.json  HEAD  refs/  refs.json  versions/     FDL 0.x
   datapackage.json  releases/  commits/  catalog/  FDL 2
   assets/  profiles/  rest/  index.html            FDL 2
-  tables/main/towns/ducklake-….parquet             read by both
+  tables/main/towns/ducklake-….parquet             両方が読みます
 ```
 
 ## 5. 次のバージョンをビルドする
 
-手元のコピーを未使用のファイル名で別の場所に移します。`fdl fetch` は最新の公開済みカタログを `metadata.db` に書き込みます。同名のファイルがあると停止します。
+これ以降のビルドは、`fdl clone` の代わりに `fdl fetch` で取得した最新の公開済みカタログから始めます。手元のコピーを未使用のファイル名で別の場所に移します。`fdl fetch` は最新の公開済みカタログを `metadata.db` に書き込みます。同名のファイルがあると停止します。
 
 ```sh
 mv metadata.db ../towns-original.db
@@ -95,7 +95,7 @@ fdl fetch
 fetched the DuckLake catalog of 1.0.0
 ```
 
-`towns-src` で DuckDB を起動し、`/abs/path/towns/tables/` を `../towns/tables/` の絶対パスに置き換えます。行を追加したら `.quit` で終了し、シェルのコマンドを実行します。
+公開先のデータパスを指定して `metadata.db` を ATTACH し、DuckLake で変更を書き込んで公開します。`towns-src` で DuckDB を起動し、`/abs/path/towns/tables/` を `../towns/tables/` の絶対パスに置き換えます。行を追加したら `.quit` で終了し、シェルのコマンドを実行します。
 
 ```sql
 ATTACH 'ducklake:metadata.db' AS lake (
@@ -138,15 +138,4 @@ primary_key: [code]
 - `fdl withdraw` は、`versions/` の下のバージョンを確認しないことを警告します。それらは Python CLI で取り下げてください
 - FDL 2 で書いたバージョンは、`refs/heads/main` を動かしません。以前の配置を読む人に最新のデータを届けるには、Python CLI でも公開してください
 
-## DuckLake カタログを ATTACH する
-
-`towns-src` で `fdl serve` を実行します。別のターミナルで同じディレクトリに移動し、`fdl log` を実行します。`<towns-commit>` を `1.0.1` のコミット ID に置き換えて、DuckDB で次の SQL を実行します。
-
-```sql
-ATTACH 'ducklake:http://localhost:8001/commits/<towns-commit>.db' AS towns (READ_ONLY);
-SELECT * FROM towns.main.towns;
-```
-
-コミットの目録の `fdl:ducklakeCatalog` が、このコピーを指します。コピーは最新のスナップショットだけを持ちます。
-
-DuckLake の形式のバージョン 1.0 のカタログなら、DuckDB 2.0 で書いた場合でも、DuckDB 1.5 以降でコピーを開けます。DuckDB 2.0 で新しく作ったカタログはバージョン 1.1 になり、読むには DuckDB 2.0 が必要です。
+公開したコピーの読み方は、[DuckLake カタログを ATTACH する](/ja/guides/reading#ducklake-カタログを-attach-する)を参照してください。

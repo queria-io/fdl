@@ -3,14 +3,14 @@ title: Commands
 description: Every command of the fdl CLI, with what it reads and writes.
 ---
 
-Run commands in the directory with the source `datapackage.json`. Use `-C DIR` or `--dir DIR` to select another directory. Add `-h` for a summary or `--help` for full help on any command. Use `fdl -V` or `fdl --version` to print the CLI version.
+Run commands in the directory with the source `datapackage.json`. To run a command from elsewhere, such as in a script, put `-C DIR` or `--dir DIR` before the command, as with `git -C`. Add `-h` for a summary or `--help` for full help on any command. Use `fdl -V` or `fdl --version` to print the CLI version.
 
 | Command | What it does |
 | --- | --- |
 | `fdl help [COMMAND]` | Shows help for FDL or a command |
 | `fdl host help [COMMAND]` | Shows help for host commands |
 
-Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log` and `fdl url` read a public dataset without a local project.
+Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log` and `fdl url` read a dataset without a local project. Use the host’s reader URL, accessible without credentials.
 
 ## Make a dataset
 

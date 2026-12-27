@@ -9,12 +9,13 @@ FDL publishes a dataset from any place that serves static files: a bucket behind
 
 ```
 https://data.example.org/shop/
-  datapackage.json
-  commits/<commit>.json
+  datapackage.json                  the version list
+  commits/<commit>.json             what one commit holds: tables, files, descriptions
   catalog/<commit>/main.sales/metadata/v1.metadata.json
-  tables/…
-  assets/<SHA-256>
-  profiles/<SHA-256>.json
+                                    Iceberg metadata of one table
+  tables/…                          data files (Parquet)
+  assets/<SHA-256>                  documents, such as README.md
+  profiles/<SHA-256>.json           a summary of each table
 ```
 
 FDL 2 is a preview. The commands and the files on the host can still change between releases.
@@ -25,7 +26,7 @@ FDL 2 is a preview. The commands and the files on the host can still change betw
 - `fdl push` copies the commit to a host and writes Iceberg metadata for every table
 - `fdl publish` gives the commit a version number, such as `1.2.0`, and makes it the latest. It pushes the commit first if the host does not have it
 
-Readers can pin a version by its URL. The host keeps it until the publisher expires or withdraws it. [Version numbers](/guides/versions) tell readers whether the data, descriptions or tables changed.
+Readers can pin a version by its URL. The host keeps it until the publisher expires or withdraws it. [Version numbers](/guides/versions) indicate the change. By default, removing a table or column or changing a type raises the major version. Adding a table or column or editing a description raises the minor version. A data-only change raises the patch version.
 
 ## Who it is for
 
@@ -35,7 +36,7 @@ FDL is meant for data that is published, read by many and written by few:
 - a dataset that a scheduled job rebuilds and publishes
 - a dataset whose readers need to cite the exact version they used
 
-When two publishers try to use the same version number, one gets it. The other reads the list again and chooses the next number.
+FDL publishes snapshots and does not process database transactions. When two publishers try to use the same version number, one gets it. The other reads the list again and chooses the next number.
 
 ## How the documentation is organized
 

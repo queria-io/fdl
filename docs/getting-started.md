@@ -7,14 +7,20 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 ## Install
 
-FDL 2 is a preview. This guide uses `2.0.0-alpha.8`. Install Git, [Rust](https://rustup.rs/) 1.100.1 and a C++ compiler on Linux or macOS. On Windows, use Ubuntu in [WSL](https://learn.microsoft.com/windows/wsl/install).
+FDL 2 is a preview. Install it with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later) or macOS, x86_64 or ARM:
 
 ```sh
-cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
+uv tool install --prerelease allow fdl-cli
 fdl --version
 ```
 
-Check that the output is `fdl 2.0.0-alpha.8`. If you see another version, put `$HOME/.cargo/bin` first on your `PATH`. Install the [DuckDB CLI](https://duckdb.org/) 1.5 or later to read the result.
+On Windows, use FDL in [WSL](https://learn.microsoft.com/windows/wsl/install) with Ubuntu 22.04 or later, and install it with the same command.
+
+Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
+
+This page needs `2.0.0-alpha.8` or later.
+
+This page also uses [DuckDB CLI](https://duckdb.org/) 1.5 or later to read the result.
 
 ## Make a dataset
 
@@ -110,7 +116,7 @@ site/
 
 ## Serve the folder
 
-Open a second terminal and change to the same `shop` directory. Leave this command running to serve the files over HTTP.
+Readers get the files over HTTP at the host URL. Open a second terminal and change to the same `shop` directory. Leave this command running to serve the files over HTTP.
 
 ```sh
 fdl serve
@@ -143,7 +149,7 @@ fdl url --sql
 ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
-Start `duckdb` and run the following SQL. DuckDB 2 warns that `endpoint` is deprecated. The query still returns the three rows.
+Start `duckdb`, load the iceberg extension and run the printed statement as shown below. DuckDB 2 warns that `endpoint` is deprecated. The query still returns the three rows.
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
@@ -165,7 +171,7 @@ SELECT * FROM shop.main.sales ORDER BY date, store;
 
 ## Describe the table
 
-Exit DuckDB with `.quit`. Make a `docs` directory and save this as `docs/sales.fdl.md` in the dataset directory:
+A table description tells readers what the columns mean. Exit DuckDB with `.quit`. Make a `docs` directory and save this as `docs/sales.fdl.md` in the dataset directory:
 
 ```markdown
 ---
@@ -189,7 +195,7 @@ table	title	columns	described	guide
 main.sales	Sales	3	1	yes
 ```
 
-Save the commit ID in `id`. Both commands print the same changes. The output of `fdl diff` is shown below.
+Check what publishing would change before you publish. Save the commit ID in `id`. Both commands print the same changes. The output of `fdl diff` is shown below.
 
 ```sh
 id=$(fdl commit -m "Describe the sales table")

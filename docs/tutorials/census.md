@@ -95,6 +95,8 @@ Add a title and a license to `datapackage.json`, beside `name`:
 "licenses": ["CC-BY-4.0"]
 ```
 
+If you write the title and descriptions in Japanese, add `"language": "ja"` beside `name`.
+
 See what readers will get:
 
 ```sh

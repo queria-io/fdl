@@ -5,7 +5,7 @@ description: Update a public dataset every day with GitHub Actions and serve it 
 
 GitHub Pages can serve a public dataset, and GitHub Actions can update it. The workflow on this page imports a file every day and publishes a new version if it changed. The branch `site` holds the published files, and Pages serves a copy of it.
 
-Use a copy of the `shop` directory from [Getting started](/getting-started) as the root of a public repository. Copy `sales.csv` into it. Keep the original directory for the local examples.
+Keep the dataset directory at the root of a public repository. For the example from [Getting started](/getting-started), use a copy of `shop` and put `sales.csv` in it. Keep the original directory for the local examples.
 
 ## Name the site as the host
 
@@ -55,12 +55,18 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        run: cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
+        run: |
+          gh release download cli-v2.0.0-alpha.8 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          sha256sum --ignore-missing -c SHA256SUMS
+          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Publish a version if the data changed
         working-directory: source
         env:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
+          # Get the data here, for example with curl.
           fdl add sales.csv
           id=$(fdl commit --to pages)
           if [ "$id" != "nothing to commit" ]; then

@@ -95,6 +95,8 @@ Each row is the population of a city in a census.
 "licenses": ["CC-BY-4.0"]
 ```
 
+題名や説明を日本語で書く場合は、`name` の隣に `"language": "ja"` も追加します。
+
 読む人に見える内容を確かめます。
 
 ```sh

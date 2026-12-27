@@ -31,13 +31,13 @@ fdl init --name shop
 
 ## Tables
 
-`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
+`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
 ```sh
 fdl add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
-- `--name` takes `TABLE` or `SCHEMA.TABLE`. Choose it before you publish: to readers, another name is another table
+- `--name` takes `TABLE` or `SCHEMA.TABLE`. For example, `shop.sales` puts the table in the `shop` schema. Choose it before you publish: to readers, another name is another table
 - `--type` takes `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `time` or a type of DuckDB, such as `decimal(10,2)`
 - A column of a CSV file with numbers that start with 0, such as `01100`, is text. A column that is text stays text when you import the table again
 
@@ -47,7 +47,7 @@ For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Columns keep their source names, including uppercase and Japanese characters.
 
-To build tables with dbt, see [Publish a dbt model](/guides/dbt).
+You can [commit DuckLake tables directly](/guides/publishing#build-on-a-ducklake-catalog). To build tables with dbt, see [Publish a dbt model](/guides/dbt).
 
 ## Hosts
 
@@ -78,6 +78,7 @@ With both hosts, this part of `datapackage.json` looks like this:
 - `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
 - Give each dataset its own prefix
+- `fdl host add` names the host `default` if you omit `--name`
 - `--to` selects a host. FDL uses the only host or, with several hosts, the one named `default` if you omit `--to`
 
 A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
@@ -161,7 +162,9 @@ fdl commit --to local
 
 ### Commit only the data or only the descriptions
 
-Choose one command. The first takes new data from the dataset directory and keeps the published descriptions. The second takes new descriptions and keeps the published data.
+Use `--data-only` in a scheduled job to update the data and keep descriptions edited elsewhere. With `--meta-only`, you can edit descriptions without the data files.
+
+Choose one command. Each takes the part you change from the dataset directory and the other part from the latest version on the host.
 
 ```sh
 fdl commit --to local --data-only
@@ -313,10 +316,10 @@ FDL distributes these files with the data, as resources of the commit manifest:
 Write a guide in the dataset's `language`. To translate it, put a file beside it with the BCP 47 language tag before `.md`:
 
 ```
-README.md
-README.ja.md
-docs/sales.fdl.md
-docs/sales.fdl.ja.md
+README.md              the guide to the dataset
+README.ja.md           its Japanese translation
+docs/sales.fdl.md      the description of main.sales, with the guide as its body
+docs/sales.fdl.ja.md   the Japanese translation of that guide
 ```
 
 The tag starts with a language of two letters, so `README.old.md` is not a translation. A translation of a `*.fdl.md` file holds the text of the guide only, without front matter. A translation that Git ignores is left out with a warning.
@@ -334,6 +337,10 @@ document docs/sales.fdl.ja.md (ja of docs/sales.fdl.md)
 document docs/sales.fdl.md
 descriptions checked
 ```
+
+### Descriptions from dbt
+
+To import descriptions from dbt, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to `datapackage.json` and generate the manifest before `fdl check`. FDL matches models by schema and alias, and imports model and column descriptions and primary keys. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ## Build on a DuckLake catalog
 
@@ -370,13 +377,19 @@ fdl commit --to remote
 fdl publish --to remote
 ```
 
-Each commit can keep a copy of the catalog on the host. This copy is public, including the SQL of views and macros. Copy `datapackage.json` and `README.md` to another empty folder and run this there:
+### Build on the published version
+
+A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit can keep a copy of the catalog on the host. The copy is as public as the data, including the SQL of views and macros.
+
+`fdl fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
 
 ```sh
 fdl fetch --to remote
 ```
 
-`fdl fetch` retrieves the latest catalog by default. It leaves an existing catalog alone. If nothing is published yet, it says so and succeeds. In DuckDB, set up the S3 secret again and add a row.
+`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
+
+The data files stay on the host, and the build may write new ones straight there. DuckDB reads and writes those files with its own credentials. Set up the S3 secret again in DuckDB. Attach the fetched catalog with the URL of the host's data path and add a row.
 
 ```sql
 ATTACH 'ducklake:metadata.db' AS lake

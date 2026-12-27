@@ -7,14 +7,20 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 ## インストール
 
-FDL 2 はプレビューです。この手順では `2.0.0-alpha.8` を使います。Linux または macOS で Git、[Rust](https://rustup.rs/) 1.100.1、C++ コンパイラを用意します。Windows では [WSL](https://learn.microsoft.com/ja-jp/windows/wsl/install) の Ubuntu を使います。
+FDL 2 はプレビューです。Linux（glibc 2.35 以降）と macOS の、x86_64 と ARM で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
 
 ```sh
-cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
+uv tool install --prerelease allow fdl-cli
 fdl --version
 ```
 
-`fdl 2.0.0-alpha.8` と表示されることを確認します。別のバージョンが表示されたら、`PATH` で `$HOME/.cargo/bin` を先に指定します。結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降も用意します。
+Windows では、[WSL](https://learn.microsoft.com/ja-jp/windows/wsl/install) の Ubuntu 22.04 以降で、同じコマンドを使ってインストールします。
+
+uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
+
+このページの手順には `2.0.0-alpha.8` 以降が必要です。
+
+このページでは、結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降を使います。
 
 ## データセットを作る
 
@@ -94,23 +100,23 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 
 ```
 site/
-  index.html                                    the dataset page
-  datapackage.json                              the version list
+  index.html                                    データセットのページ
+  datapackage.json                              バージョンの一覧
   releases/1.0.0.json
-  commits/01a2ab74-….json                       the commit manifest
+  commits/01a2ab74-….json                       コミットの目録
   catalog/01a2ab74-…/main.sales/metadata/
-    v1.metadata.json                            Iceberg metadata
+    v1.metadata.json                            Iceberg メタデータ
     snap-1.avro
     data.avro
-  rest/                                         Iceberg REST catalog
-  tables/sales/341a3399….parquet                the rows
+  rest/                                         Iceberg REST カタログ
+  tables/sales/341a3399….parquet                行
   assets/eb881200…                              README.md
-  profiles/2386f23f….json                       a summary of the table
+  profiles/2386f23f….json                       テーブルの要約
 ```
 
 ## フォルダを配信する
 
-別のターミナルで同じ `shop` ディレクトリに移動します。次のコマンドを実行したままにして、ファイルを HTTP で配信します。
+読む人は公開先の URL から HTTP でファイルを取得します。別のターミナルで同じ `shop` ディレクトリに移動します。次のコマンドを実行したままにして、ファイルを HTTP で配信します。
 
 ```sh
 fdl serve
@@ -143,7 +149,7 @@ fdl url --sql
 ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
-`duckdb` を起動し、次の SQL を実行します。DuckDB 2 では `endpoint` が非推奨だという警告が出ます。クエリは 3 行を返します。
+`duckdb` を起動し、次のように iceberg 拡張を読み込んで、出力された文を実行します。DuckDB 2 では `endpoint` が非推奨だという警告が出ます。クエリは 3 行を返します。
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
@@ -165,7 +171,7 @@ SELECT * FROM shop.main.sales ORDER BY date, store;
 
 ## テーブルを説明する
 
-`.quit` で DuckDB を終了します。データセットのディレクトリに `docs` を作り、次の内容を `docs/sales.fdl.md` に保存します。
+テーブルの説明で、列の意味を読む人に伝えます。`.quit` で DuckDB を終了します。データセットのディレクトリに `docs` を作り、次の内容を `docs/sales.fdl.md` に保存します。
 
 ```markdown
 ---
@@ -189,7 +195,7 @@ table	title	columns	described	guide
 main.sales	Sales	3	1	yes
 ```
 
-コミット ID を `id` に保存します。どちらのコマンドも同じ変更を表示します。下の出力例は `fdl diff` のものです。
+公開で何が変わるかを事前に確認します。コミット ID を `id` に保存します。どちらのコマンドも同じ変更を表示します。下の出力例は `fdl diff` のものです。
 
 ```sh
 id=$(fdl commit -m "Describe the sales table")

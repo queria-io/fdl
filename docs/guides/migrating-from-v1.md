@@ -84,7 +84,7 @@ towns/
 
 ## 5. Build the next version
 
-Move the local copy aside. Choose an unused name for the backup. `fdl fetch` writes the latest published catalog to `metadata.db` and stops if that file already exists.
+For each new build, use `fdl fetch` to start from the latest published catalog in place of `fdl clone`. Move the local copy aside. Choose an unused name for the backup. `fdl fetch` writes the latest published catalog to `metadata.db` and stops if that file already exists.
 
 ```sh
 mv metadata.db ../towns-original.db
@@ -95,7 +95,7 @@ fdl fetch
 fetched the DuckLake catalog of 1.0.0
 ```
 
-Start DuckDB in `towns-src`. Replace `/abs/path/towns/tables/` with the absolute path of `../towns/tables/`. Insert a row and exit with `.quit` before you run the shell commands.
+Attach `metadata.db` with the host’s data path, write the changes with DuckLake and publish them. Start DuckDB in `towns-src`. Replace `/abs/path/towns/tables/` with the absolute path of `../towns/tables/`. Insert a row and exit with `.quit` before you run the shell commands.
 
 ```sql
 ATTACH 'ducklake:metadata.db' AS lake (
@@ -138,15 +138,4 @@ See [Describe the dataset](/guides/publishing#describe-the-dataset).
 - `fdl withdraw` warns that it does not check the versions under `versions/`. Withdraw those with the Python CLI
 - A version written by FDL 2 does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with the Python CLI as well
 
-## Attach the DuckLake catalog
-
-Run `fdl serve` in `towns-src`. In a second terminal, run `fdl log` in the same directory. Replace `<towns-commit>` with the commit ID of `1.0.1` and run this SQL in DuckDB.
-
-```sql
-ATTACH 'ducklake:http://localhost:8001/commits/<towns-commit>.db' AS towns (READ_ONLY);
-SELECT * FROM towns.main.towns;
-```
-
-The entry `fdl:ducklakeCatalog` of the commit manifest names the copy. It holds the latest snapshot only.
-
-DuckDB 1.5 and later can open the copy of a catalog in version 1.0 of the DuckLake format, also when DuckDB 2.0 wrote the catalog. A catalog that DuckDB 2.0 created has version 1.1, and reading it needs DuckDB 2.0.
+See [Attach the DuckLake catalog](/guides/reading#attach-the-ducklake-catalog) to read the published copy.

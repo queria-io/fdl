@@ -37,7 +37,7 @@ A host is a prefix of a bucket or a folder, served over HTTP. This page lists th
       "profile": "data-package",
       "format": "json",
       "path": "commits/<commit>.json",
-      "hash": "sha256:<SHA-256>",
+      "hash": "sha256:<SHA-256 of the manifest>",
       "fdl:version": "1.0.0",
       "fdl:commit": "<commit>",
       "fdl:catalog": "catalog/<commit>/"
@@ -50,7 +50,7 @@ A host is a prefix of a bucket or a folder, served over HTTP. This page lists th
 - Each entry includes `created`, `fdl:author` and `fdl:published`. It includes `fdl:message` if the author supplied a message and `fdl:restored` for a restore
 - `fdl:expired` and `fdl:withdrawn` mark versions whose data was deleted. Their numbers are not used again
 
-Keep the version list, `rest/v1/config` and everything under `commits/` in caches for at most a minute. FDL updates the list, the config and `commits/HEAD`. A withdrawal replaces the affected manifests. In a local folder, FDL also updates the `index.html` it generates for the latest version.
+Keep the version list, `rest/v1/config` and everything under `commits/` in caches for at most a minute. FDL updates the list, the config and `commits/HEAD`. A withdrawal replaces the affected manifests. In a local folder, FDL also updates the `index.html` it generates for the latest version. Other published files are written once.
 
 ## Publication records
 
@@ -67,9 +67,9 @@ A document resource has a `path` under `assets/` instead of `fdl:files`:
 ```json
 {
   "name": "README.md",
-  "path": "assets/<SHA-256>",
+  "path": "assets/<SHA-256 of the content>",
   "bytes": 7,
-  "hash": "sha256:<SHA-256>",
+  "hash": "sha256:<SHA-256 of the content>",
   "mediatype": "text/markdown",
   "fdl:about": [""],
   "fdl:role": "guide"

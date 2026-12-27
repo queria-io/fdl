@@ -3,26 +3,28 @@ title: Reading
 description: Read the latest or a pinned version of a published dataset with DuckDB, and find its tables and descriptions.
 ---
 
-Use the `shop` dataset from [Getting started](/getting-started) through version `1.1.1`. Run `fdl serve` in `shop` and leave it running. Open another terminal for the commands below.
+A published dataset is read over HTTP. This page uses `<url>` for the reader URL of the host, such as `https://data.example.org/shop`. Replace it with the dataset URL without a trailing slash. For `shop` from [Getting started](/getting-started), run `fdl serve` in `shop` and use `http://localhost:8000` for `<url>` in a second terminal.
 
 ## Attach the dataset
 
-`fdl url --sql` prints the statement that attaches a dataset to DuckDB. List the versions, then print the SQL for the latest version and for version `1.1.0`.
+`fdl url --sql` prints the statement that attaches a dataset to DuckDB. List the versions, then print the SQL for the latest version and for version `1.1.0`. For another dataset, choose a version from the list and use its schema and table names in the queries.
 
 ```sh
-fdl log --from http://localhost:8000
-fdl url --sql --from http://localhost:8000
-fdl url --sql --from http://localhost:8000 1.1.0
+fdl log --from <url>
+fdl url --sql --from <url>
+fdl url --sql --from <url> 1.1.0
 ```
 
-Start DuckDB. Replace `<commit>` throughout this page with the ID of `1.1.0` from `fdl log`. Use separate names to attach both Iceberg REST catalogs in one session. The first query returns four rows, the second three. DuckDB 2 warns that `endpoint` is deprecated.
+The statements connect to the host’s Iceberg REST catalog. You can also write them directly in DuckDB without `fdl`. Use `/rest` for the latest version and `/rest/<commit>` for a specific version. Replace `<commit>` with the commit ID from `fdl log` or the [version list](#find-the-versions).
+
+Start DuckDB. Attach the two catalogs under separate names in the same session. For `shop` at `1.1.1` with `1.1.0` pinned, the first query returns four rows and the second returns three. DuckDB 2 warns that `endpoint` is deprecated.
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
 
-ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest',
+ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<url>/rest',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
-ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/<commit>',
+ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<url>/rest/<commit>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales;
@@ -34,11 +36,11 @@ SELECT * FROM shop_pinned.main.sales;
 
 ## Find the versions
 
-`fdl log --from http://localhost:8000` lists the versions with their commit IDs. They are also in `http://localhost:8000/datapackage.json`, as `fdl:version` and `fdl:commit`:
+`fdl log --from <url>` lists the versions with their commit IDs. They are also in `<url>/datapackage.json`, as `fdl:version` and `fdl:commit`:
 
 ```sql
 SELECT r."fdl:version" AS version, r."fdl:commit" AS commit
-FROM (SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/datapackage.json'));
+FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
 ```
 
 The latest version is the one with the highest number.
@@ -48,7 +50,7 @@ The latest version is the one with the highest number.
 Every table of a commit has Iceberg metadata at a fixed path, `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`:
 
 ```sql
-SELECT * FROM iceberg_scan('http://localhost:8000/catalog/<commit>/main.sales/metadata/v1.metadata.json');
+SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metadata.json');
 ```
 
 ## Read the descriptions
@@ -57,7 +59,7 @@ The commit manifest holds the titles and descriptions of the dataset, its schema
 
 ```sql
 SELECT r.name, r.title
-FROM (SELECT unnest(resources) AS r FROM read_json('http://localhost:8000/commits/<commit>.json'))
+FROM (SELECT unnest(resources) AS r FROM read_json('<url>/commits/<commit>.json'))
 WHERE r."fdl:files" IS NOT NULL;
 ```
 
@@ -67,17 +69,17 @@ The query fails if no table of the commit has a title, because the column `title
 
 ## Profiles
 
-A profile lets you preview a table without downloading its Parquet files. The table's `fdl:profile` in the commit manifest gives the path from the host root, the size in bytes and the SHA-256 hash. Read the row count and the first rows of the sales table:
+A profile lets you preview a table without downloading its Parquet files. The table's `fdl:profile` in the commit manifest gives the path from the host root, the size in bytes and the SHA-256 hash. Use the resource name from the manifest in the filter. This example reads the row count and first rows of the sales table.
 
 ```sql
 SET VARIABLE profile_path = (
     SELECT r."fdl:profile".path
     FROM (SELECT unnest(resources) AS r
-          FROM read_json('http://localhost:8000/commits/<commit>.json'))
+          FROM read_json('<url>/commits/<commit>.json'))
     WHERE r.name = 'sales'
 );
 SELECT "rows", head
-FROM read_json('http://localhost:8000/' || getvariable('profile_path'));
+FROM read_json('<url>/' || getvariable('profile_path'));
 ```
 
 | Key | Contents |
@@ -97,4 +99,14 @@ Geometry columns are published as Iceberg v3 geometry. With the DuckDB `iceberg`
 
 ## Attach the DuckLake catalog
 
-For datasets built with DuckLake, see [Attach the DuckLake catalog](/guides/migrating-from-v1#attach-the-ducklake-catalog).
+For a dataset built with DuckLake, check the commit manifest for `fdl:ducklakeCatalog`. It names the copy of the catalog for that commit. The copy holds only the latest snapshot. Use the URL and commit ID of the DuckLake dataset. The CSV example has no DuckLake catalog.
+
+For the [migration example](/guides/migrating-from-v1), run `fdl serve` in `towns-src`, use `http://localhost:8001` for `<url>` and get the ID of `1.0.1` from `fdl log` in that directory. Attach the copy directly in DuckDB.
+
+```sql
+ATTACH 'ducklake:<url>/commits/<commit>.db' AS lake (READ_ONLY);
+```
+
+DuckDB 1.5 and later can open the copy of a catalog in version 1.0 of the DuckLake format, also when DuckDB 2.0 wrote the catalog. A catalog that DuckDB 2.0 created has version 1.1, and reading it needs DuckDB 2.0.
+
+For the migration example, run `SELECT * FROM lake.main.towns;` to read both rows.

@@ -37,7 +37,7 @@ description: FDL が公開先に書くファイルと、読む人が最初に読
       "profile": "data-package",
       "format": "json",
       "path": "commits/<commit>.json",
-      "hash": "sha256:<SHA-256>",
+      "hash": "sha256:<SHA-256 of the manifest>",
       "fdl:version": "1.0.0",
       "fdl:commit": "<commit>",
       "fdl:catalog": "catalog/<commit>/"
@@ -50,7 +50,7 @@ description: FDL が公開先に書くファイルと、読む人が最初に読
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます
 - `fdl:expired` と `fdl:withdrawn` は、データを削除したバージョンに付きます。その番号は再利用しません
 
-バージョンの一覧、`rest/v1/config`、`commits/` 以下のファイルのキャッシュ期間は最長 1 分にします。FDL は一覧、設定、`commits/HEAD` を更新します。公開を取り下げると対象の目録を置き換えます。ローカルのフォルダでは、FDL が生成した `index.html` も最新のバージョンに合わせて更新します。
+バージョンの一覧、`rest/v1/config`、`commits/` 以下のファイルのキャッシュ期間は最長 1 分にします。FDL は一覧、設定、`commits/HEAD` を更新します。公開を取り下げると対象の目録を置き換えます。ローカルのフォルダでは、FDL が生成した `index.html` も最新のバージョンに合わせて更新します。ほかの公開ファイルは一度だけ書き込みます。
 
 ## 公開の記録
 
@@ -67,9 +67,9 @@ description: FDL が公開先に書くファイルと、読む人が最初に読
 ```json
 {
   "name": "README.md",
-  "path": "assets/<SHA-256>",
+  "path": "assets/<SHA-256 of the content>",
   "bytes": 7,
-  "hash": "sha256:<SHA-256>",
+  "hash": "sha256:<SHA-256 of the content>",
   "mediatype": "text/markdown",
   "fdl:about": [""],
   "fdl:role": "guide"

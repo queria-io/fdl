@@ -31,13 +31,13 @@ fdl init --name shop
 
 ## テーブル
 
-`fdl add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
+`fdl add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。名前や型を指定せずに取り込めます。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
 
 ```sh
 fdl add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
-- `--name` には `TABLE` か `SCHEMA.TABLE` を渡します。公開する前に決めてください。名前を変えると、読む人には別のテーブルになります
+- `--name` には `TABLE` か `SCHEMA.TABLE` を渡します。たとえば `shop.sales` を指定すると、テーブルは `shop` スキーマに入ります。公開する前に決めてください。名前を変えると、読む人には別のテーブルになります
 - `--type` には、`string`・`integer`・`number`・`boolean`・`date`・`datetime`・`time` か、`decimal(10,2)` のような DuckDB の型を渡します
 - CSV の列に `01100` のような 0 で始まる数字があると、文字列にします。文字列の列は、テーブルを取り込み直しても文字列のままです
 
@@ -47,7 +47,7 @@ UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文
 
 スキーマとテーブルの名前は `[a-z_][a-z0-9_]*` に一致する必要があります。列は、大文字や日本語を含め、ソースの名前のままです。
 
-dbt でテーブルを作る場合は、[dbt のモデルを公開する](/ja/guides/dbt)を見てください。
+DuckLake のテーブルは[カタログから直接コミットできます](/ja/guides/publishing#ducklake-カタログの続きをビルドする)。dbt でテーブルを作る場合は、[dbt のモデルを公開する](/ja/guides/dbt)を見てください。
 
 ## 公開先
 
@@ -79,6 +79,7 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
 - `store` は、FDL が書き込む場所です。相対パスのフォルダは、データセットのディレクトリから解決します
 - データセットごとに別のプレフィックスを使ってください
+- `fdl host add` で `--name` を省くと、公開先の名前は `default` になります
 - `--to` で公開先を選びます。指定しないときは、公開先が 1 つならそれを、複数なら `default` という名前のものを使います
 
 公開のデータセットは GitHub Pages でも公開できます。[GitHub Pages で公開する](/ja/guides/github-pages)を見てください。
@@ -162,7 +163,9 @@ fdl commit --to local
 
 ### データだけ、または説明だけをコミットする
 
-どちらか一方を選びます。最初のコマンドはデータセットのディレクトリの新しいデータと公開済みの説明を使います。次のコマンドは新しい説明と公開済みのデータを使います。
+データを定期的に更新するジョブに `--data-only` を指定すると、別の場所で編集した説明を引き継げます。説明を編集するときは、手元にデータファイルがなくても `--meta-only` でコミットできます。
+
+どちらか一方を選びます。変更する部分はデータセットのディレクトリから、もう一方は公開先の最新のバージョンから取得します。
 
 ```sh
 fdl commit --to local --data-only
@@ -314,10 +317,10 @@ FDL は、次のファイルをデータと一緒に、コミットの目録の 
 ガイドは、データセットの `language` の言語で書きます。翻訳するには、ガイドの隣に、`.md` の前に BCP 47 の言語タグを入れた名前のファイルを置きます。
 
 ```
-README.md
-README.ja.md
-docs/sales.fdl.md
-docs/sales.fdl.ja.md
+README.md              データセットのガイド
+README.ja.md           その日本語訳
+docs/sales.fdl.md      main.sales の説明。本文がガイドです
+docs/sales.fdl.ja.md   そのガイドの日本語訳
 ```
 
 言語タグは 2 文字の言語で始まるものに限ります。`README.old.md` は翻訳として扱いません。`*.fdl.md` の翻訳のファイルには、ガイドの本文だけを書きます。フロントマターは書きません。Git が無視している翻訳は、警告を出して配布しません。
@@ -335,6 +338,10 @@ document docs/sales.fdl.ja.md (ja of docs/sales.fdl.md)
 document docs/sales.fdl.md
 descriptions checked
 ```
+
+### dbt の説明
+
+dbt から説明を取り込むには、`datapackage.json` に `"fdl:dbt": {"manifest": "target/manifest.json"}` を追加し、`fdl check` の前に manifest を生成します。FDL は、スキーマとエイリアスでモデルを対応させ、モデルと列の説明、主キーを取り込みます。`*.fdl.yml` のファイルが dbt のモデルのパスの下にある場合は、`.dbtignore` に `*.fdl.yml` を追加してください。
 
 ## DuckLake カタログの続きをビルドする
 
@@ -371,13 +378,19 @@ fdl commit --to remote
 fdl publish --to remote
 ```
 
-各コミットはカタログのコピーを公開先に保存できます。ビューやマクロの SQL も含めて公開されます。`datapackage.json` と `README.md` を別の空のフォルダにコピーし、そこで次のコマンドを実行します。
+### 公開済みのバージョンの続きをビルドする
+
+一部の行だけを追加または置き換えるビルドには、前のビルドが残した DuckLake カタログが必要です。各コミットはカタログのコピーを公開先に保存できます。コピーは、ビューとマクロの SQL を含め、データと同じ範囲に公開されます。
+
+`fdl fetch` は、コピーを `fdl:ducklake` が指すカタログの場所に置くので、CI などの新しいチェックアウトから続きを書けます。この例では `datapackage.json` と `README.md` を別の空のフォルダにコピーし、そこで次のコマンドを実行します。
 
 ```sh
 fdl fetch --to remote
 ```
 
-`fdl fetch` は既定で最新のカタログを取得します。既存のカタログは上書きしません。公開済みのバージョンがなければ、そのことを表示して成功します。DuckDB で S3 シークレットをもう一度設定し、行を追加します。
+`fdl fetch` は、指定が無ければ最新のバージョンを取得します。すでにあるカタログは上書きしません。まだ何も公開されていない場合は、そのことを表示して成功します。
+
+データファイルは公開先に残り、ビルドは新しいファイルを公開先に直接書けます。DuckDB は自身の認証情報でファイルを読み書きします。DuckDB で S3 シークレットをもう一度設定します。公開先のデータパスの URL を指定して、取得したカタログを ATTACH し、行を追加します。
 
 ```sql
 ATTACH 'ducklake:metadata.db' AS lake

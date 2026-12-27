@@ -5,7 +5,7 @@ description: How FDL numbers versions, how to go back to an earlier one, and how
 
 A commit ID identifies content. A version number is the label that `fdl publish` gives a commit in the version list. The latest version is the one with the highest number. Versions are only added: a number is never given twice, and a published version is never replaced.
 
-Copy the local `shop` folder from [Getting started](/getting-started) after publishing `1.1.1`. Include the hidden `.fdl` folder. Keep the original `shop` for [Reading](/guides/reading). Run these commands in the copy. The deletion examples permanently remove files from `site`.
+Run the commands in the dataset directory with version numbers from your host. To follow the examples, copy the local `shop` folder from [Getting started](/getting-started) after publishing `1.1.1`. Include the hidden `.fdl` folder. Keep the original `shop` for [Reading](/guides/reading). Run these commands in the copy. The deletion examples permanently remove files from `site`.
 
 ## Version numbers
 
@@ -17,7 +17,7 @@ Copy the local `shop` folder from [Getting started](/getting-started) after publ
 | Minor | A table or column was added, or a description or document changed | Queries keep working |
 | Patch | Only the data changed | Queries keep working |
 
-The first version is `1.0.0`. `--minor` and `--major` can only raise the number. Use `--major` when values change their meaning while the columns stay the same.
+The first version is `1.0.0`. `--minor` and `--major` can only raise the number. If the meaning of a column changes but its type stays the same, publish the new commit with `fdl publish --major`.
 
 ## List the versions
 
@@ -30,6 +30,8 @@ commit 01a2ab74-b478-7769-9ffd-311d87e296d5  Add Ueno on December 2
 host default: published as 1.1.1, the latest
 nothing to commit
 ```
+
+When you add a column such as `region` to `main.sales`, `fdl status` shows `minor  main.sales.region: column added` under `changes not committed:`.
 
 `fdl log` lists the versions with their commit IDs, times, authors and messages, the newest first. Versions whose data was deleted are marked `(expired)` or `(withdrawn: REASON)`.
 
@@ -52,6 +54,8 @@ $ fdl diff 1.1.0 latest
 patch  main.sales: data changed, 3 to 4 rows
 ```
 
+Each line gives the level of one change. For example, if you also change the description of `amount`, the output includes `minor  main.sales.amount: description changed`. FDL uses the highest level unless you request a larger increase.
+
 ## Go back to an earlier version
 
 To undo a bad version, publish the earlier content again under a new number:
@@ -69,7 +73,7 @@ fdl publish
 
 ## Delete the data of old versions
 
-A host keeps every version until you decide otherwise. To save storage, `fdl expire` deletes the data of versions that nobody needs any more:
+A host keeps every version until you decide otherwise. To save storage, use `fdl expire` to delete the data of old versions. To expire several versions at once, separate their numbers with spaces.
 
 ```sh
 fdl expire 1.0.0
@@ -87,7 +91,7 @@ Manifests hold the minimum and maximum of columns. If the data must not stay pub
 
 ## Delete data that must not stay public
 
-`fdl withdraw` deletes the files of published versions, such as ones with personal data published by mistake. The latest version cannot be withdrawn, so first publish a version without the data. Then name every version that holds it:
+`fdl withdraw` deletes the files of published versions, such as ones with personal data published by mistake. The latest version cannot be withdrawn, so first publish a version without the data. Then list the numbers of all versions that hold it, separated by spaces.
 
 ```sh
 fdl withdraw 1.1.1

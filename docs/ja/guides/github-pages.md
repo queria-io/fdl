@@ -5,7 +5,7 @@ description: GitHub Actions で公開のデータセットを毎日更新し、�
 
 公開のデータセットは、GitHub Pages で配信し、GitHub Actions で更新できます。このページのワークフローは、ファイルを毎日取り込み、変わっていれば新しいバージョンを公開します。公開したファイルは `site` ブランチが持ち、Pages はそのコピーを配信します。
 
-[はじめての公開](/ja/getting-started)の `shop` ディレクトリをコピーし、コピーを公開リポジトリのルートにします。`sales.csv` をそこに置きます。元のディレクトリはローカルの例で使うために残します。
+データセットのディレクトリを公開リポジトリのルートにします。[はじめての公開](/ja/getting-started)の例では、`shop` のコピーを使い、そこに `sales.csv` を置きます。元のディレクトリはローカルの例で使うために残します。
 
 ## サイトを公開先にする
 
@@ -55,12 +55,18 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        run: cargo install --debug --locked --git https://github.com/queria-io/fdl.git --rev 8bf80a6e230f72bfaa0bce280ef01a4c9edcfcb8 fdl
+        run: |
+          gh release download cli-v2.0.0-alpha.8 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          sha256sum --ignore-missing -c SHA256SUMS
+          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Publish a version if the data changed
         working-directory: source
         env:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
+          # Get the data here, for example with curl.
           fdl add sales.csv
           id=$(fdl commit --to pages)
           if [ "$id" != "nothing to commit" ]; then
