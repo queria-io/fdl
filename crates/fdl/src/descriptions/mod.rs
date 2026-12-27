@@ -49,6 +49,9 @@ pub struct Checked {
     tables: Records,
     guides: BTreeSet<String>,
     pub documents: Vec<Document>,
+    /// Data files that the source names and that are not here, as in a checkout
+    /// from Git.
+    pub missing: Vec<String>,
 }
 
 pub(crate) fn qualified(name: &str) -> String {
@@ -261,6 +264,7 @@ struct Sources {
     spelling: BTreeMap<String, String>,
     origins: BTreeMap<(String, String), String>,
     documents: Documents,
+    missing: Vec<String>,
     report: Report,
 }
 
@@ -591,8 +595,7 @@ impl Sources {
                     Ok(paths) => {
                         for path in paths {
                             if !root.join(&path).is_file() {
-                                self.report
-                                    .errors
+                                self.missing
                                     .push(format!("{label}/path: missing file {path}"));
                             }
                         }
@@ -819,6 +822,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         mut tables,
         documents,
         origins,
+        missing,
         mut report,
         ..
     } = sources;
@@ -866,6 +870,7 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         tables,
         guides,
         documents,
+        missing,
     };
     report.warnings.extend(checked.unlicensed());
     report.finish()?;
@@ -930,6 +935,7 @@ mod tests {
                 tables: Records::from([("main.a".into(), a), ("main.b".into(), b)]),
                 guides: BTreeSet::new(),
                 documents: vec![],
+                missing: vec![],
             };
             checked.unlicensed()
         };

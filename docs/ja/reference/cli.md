@@ -12,7 +12,8 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 | コマンド | すること |
 | --- | --- |
 | `fdl init` | 現在のフォルダに `datapackage.json`・`README.md`・`.gitignore` を作ります |
-| `fdl add FILE [--name NAME]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます。データファイルの名前は中身から決まります |
+| `fdl add FILE [--name NAME] [--encoding ENCODING]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます。データファイルの名前は中身から決まります。UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します |
+| `fdl remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
 | `fdl check` | 識別子、説明、テーブルの参照を検証し、次のコミットが配る文書を一覧にします |
 | `fdl preview` | 題名、列の数、説明のある列、ガイドを表示します |
 
@@ -20,9 +21,11 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 
 | コマンド | すること |
 | --- | --- |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します |
+| `fdl host add NAME URL STORE` | データセットの公開先を追加します。`URL` は読む人がファイルを取得する場所、`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスです |
+| `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg メタデータを書きます |
-| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | push したコミットにバージョン番号を付け、最新のバージョンにします |
+| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | コミットにバージョン番号を付け、最新のバージョンにします。公開先にまだ無いコミットは、先に push します |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 | `fdl pin` | 上流の各データセットの最新のバージョンを、次のコミットのために記録します |
 

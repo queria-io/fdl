@@ -251,13 +251,73 @@ fn push_preserves_source_column_names_in_qualified_local_metadata() {
 }
 
 #[test]
-fn publish_needs_push() {
+fn publish_pushes_first() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     fdl(&root, &["commit", "-m", "Update"]);
-    let out = run(&root, &["publish"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("fdl push"));
+    assert!(!run(&root, &["push", "../x"]).status.success());
+    let out = fdl(&root, &["publish"]);
+    assert!(out.contains("pushed") && out.contains("as 1.0.0"), "{out}");
+    // What is there is not sent again.
+    assert!(!fdl(&root, &["publish"]).contains("pushed"));
+}
+
+#[test]
+fn hosts_and_tables_are_edited_with_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let err = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    fdl(&root, &["init"]);
+    assert!(err(&["log"]).contains("fdl host add"));
+    let host = ["host", "add", "local", "http://localhost:8000", "../site"];
+    fdl(&root, &host);
+    assert!(err(&host).contains("already"));
+    assert!(err(&["host", "add", "x", "http://x/", "ftp://x"]).contains("folder"));
+    assert_eq!(
+        fdl(&root, &["host", "list"]),
+        "local\thttp://localhost:8000/\t../site\n"
+    );
+
+    // 番号,名 in Shift_JIS.
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, b"\x94\xd4\x8d\x86,\x96\xbc\n1,a\n").unwrap();
+    let csv = csv.to_str().unwrap();
+    let said = err(&["add", csv]);
+    assert!(
+        said.contains("--encoding") && said.lines().count() == 1,
+        "{said}"
+    );
+    assert!(err(&["add", csv, "--encoding", "nope"]).contains("nope"));
+    fdl(&root, &["add", csv, "--encoding", "shift_jis"]);
+    let doc = read_json(&root.join("datapackage.json"));
+    assert_eq!(doc["resources"][0]["schema"]["fields"][0]["name"], "番号");
+    let empty = tmp.path().join("e.csv");
+    fs::write(&empty, "").unwrap();
+    assert!(err(&["add", empty.to_str().unwrap()]).contains("is empty"));
+
+    let out = run(&root, &["commit"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("first commit: 1 table"));
+    fdl(
+        &root,
+        &["add", csv, "--encoding", "shift_jis", "--name", "u"],
+    );
+    let out = run(&root, &["commit"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("minor  main.u: table added"));
+    // The commit ID is alone on stdout.
+    assert_eq!(out.stdout.len(), 37);
+    fdl(&root, &["remove", "u"]);
+    assert!(err(&["remove", "u"]).contains("no table u"));
+
+    // Git has no data files, and descriptions can be checked without them.
+    fs::remove_dir_all(root.join("tables")).unwrap();
+    let out = run(&root, &["check"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("1 data files are not here"));
+    assert!(err(&["commit"]).contains("missing file"));
 }
 
 #[test]

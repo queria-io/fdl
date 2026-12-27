@@ -53,6 +53,16 @@ enum Command {
         /// Table name. Defaults to the file name.
         #[arg(long)]
         name: Option<String>,
+        /// Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.
+        #[arg(long)]
+        encoding: Option<String>,
+    },
+    /// Remove a table that `fdl add` made. Published versions keep it.
+    Remove { table: String },
+    /// Add a host to publish to, or list the hosts.
+    Host {
+        #[command(subcommand)]
+        action: HostAction,
     },
     /// Check table and column descriptions without committing.
     Check,
@@ -94,7 +104,7 @@ enum Command {
         /// Commit ID. Defaults to the latest commit.
         commit: Option<String>,
     },
-    /// Give a pushed commit a version and make it the latest.
+    /// Give a commit a version and make it the latest. Pushes it first if needed.
     Publish {
         #[arg(long)]
         to: Option<String>,
@@ -197,6 +207,22 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum HostAction {
+    /// Add a host.
+    Add {
+        /// A name for `--to`.
+        name: String,
+        /// Where readers get the files.
+        url: String,
+        /// Where FDL writes them: a folder, relative to the dataset directory, or s3://<bucket>/<prefix>/.
+        #[arg(allow_hyphen_values = false)]
+        store: String,
+    },
+    /// List the hosts.
+    List,
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     if let Err(e) = run(Cli::parse()).await {
@@ -211,14 +237,42 @@ async fn run(cli: Cli) -> Result<()> {
             package::init(&cli.dir, name.as_deref())?;
             println!("created {}", cli.dir.join(package::SOURCE).display());
         }
-        Command::Add { file, name } => {
+        Command::Add {
+            file,
+            name,
+            encoding,
+        } => {
             let project = Project::open(&cli.dir)?;
-            let name = add::add(&project, &file, name.as_deref())?;
+            let name = add::add(&project, &file, name.as_deref(), encoding.as_deref())?;
             println!("added table {name}");
+        }
+        Command::Remove { table } => {
+            let name = add::remove(&Project::open(&cli.dir)?, &table)?;
+            println!("removed table {name}");
+        }
+        Command::Host { action } => {
+            let project = Project::open(&cli.dir)?;
+            match action {
+                HostAction::Add { name, url, store } => {
+                    push::add_host(&project, &name, &url, &store)?;
+                    println!("added host {name}");
+                }
+                HostAction::List => {
+                    for (name, url, store) in push::hosts(&project)? {
+                        println!("{name}\t{url}\t{store}");
+                    }
+                }
+            }
         }
         Command::Check | Command::Preview => {
             let project = Project::open(&cli.dir)?;
             let checked = descriptions::read(&project, None)?;
+            if !checked.missing.is_empty() {
+                eprintln!(
+                    "warning: {} data files are not here, and `fdl commit` needs them",
+                    checked.missing.len()
+                );
+            }
             if matches!(cli.command, Command::Preview) {
                 checked.preview();
             } else {
@@ -309,6 +363,10 @@ async fn run(cli: Cli) -> Result<()> {
             } else {
                 None
             };
+            if !push::is_pushed(&host, &id).await? {
+                push::push(&project, &host, &id).await?;
+                println!("pushed {id} to {}", host.url);
+            }
             let version = publish::publish(&project, &host, &id, level).await?;
             println!("published {id} as {version}");
         }

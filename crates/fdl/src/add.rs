@@ -16,9 +16,18 @@ struct Column {
     cast: Option<&'static str>,
 }
 
-pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String> {
+/// `encoding` is that of a text file that is not UTF-8.
+pub fn add(
+    project: &Project,
+    file: &Path,
+    name: Option<&str>,
+    encoding: Option<&str>,
+) -> Result<String> {
     if !file.is_file() {
         bail!("{} is not a file", file.display());
+    }
+    if fs::metadata(file)?.len() == 0 {
+        bail!("{} is empty", file.display());
     }
     let name = match name {
         Some(n) => n.to_string(),
@@ -32,8 +41,13 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
     package::check_name(&name)?;
 
     let db = Connection::open_in_memory()?;
-    let input = sql_string(&file.canonicalize()?.display().to_string());
-    let columns = describe(&db, &input)?;
+    let decoded = encoding.map(|label| decode(file, label)).transpose()?;
+    let input = match &decoded {
+        Some(decoded) => decoded.path().to_owned(),
+        None => file.canonicalize()?,
+    };
+    let input = sql_string(&input.display().to_string());
+    let columns = describe(&db, &input).map_err(explain)?;
 
     let mut source = project.source()?;
     let resources = source
@@ -106,7 +120,8 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
     db.execute_batch(&format!(
         "COPY (SELECT {select} FROM {input}) TO {} (FORMAT parquet, FIELD_IDS {{{field_ids}}}{geo})",
         sql_string(&output.display().to_string())
-    ))?;
+    ))
+    .map_err(|e| explain(e.into()))?;
     // Named after its content, so importing the same rows again changes nothing.
     let relative = format!("tables/{name}/{}.parquet", package::sha256_file(&output)?);
     fs::rename(&output, project.root.join(&relative))?;
@@ -127,6 +142,57 @@ pub fn add(project: &Project, file: &Path, name: Option<&str>) -> Result<String>
     }
     project.write_source(&source)?;
     Ok(name)
+}
+
+/// `fdl remove`: take a table out of the source. Its files stay, since commits
+/// that are not pushed yet may need them.
+pub fn remove(project: &Project, table: &str) -> Result<String> {
+    let name = crate::descriptions::qualified(table);
+    let mut source = project.source()?;
+    let resources = source.get_mut("resources").and_then(Value::as_array_mut);
+    let resources = resources.context("datapackage.json has no resources array")?;
+    let position = resources.iter().position(|r| {
+        { r["name"].as_str() }.is_some_and(|r| crate::descriptions::qualified(r) == name)
+    });
+    let position = position.with_context(|| {
+        format!(
+            "no table {table} in datapackage.json. Tables of a DuckLake catalog are dropped there"
+        )
+    })?;
+    resources.remove(position);
+    project.write_source(&source)?;
+    Ok(name)
+}
+
+/// A copy of a text file in UTF-8. DuckDB takes the format from the extension.
+fn decode(file: &Path, label: &str) -> Result<tempfile::NamedTempFile> {
+    let encoding = encoding_rs::Encoding::for_label(label.as_bytes())
+        .with_context(|| format!("unknown encoding {label:?}: use a name such as shift_jis"))?;
+    let bytes = fs::read(file)?;
+    let (text, _, broken) = encoding.decode(&bytes);
+    if broken {
+        bail!("{} is not {}", file.display(), encoding.name());
+    }
+    let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("csv");
+    let copy = tempfile::Builder::new()
+        .suffix(&format!(".{extension}"))
+        .tempfile()?;
+    fs::write(copy.path(), text.as_bytes())?;
+    Ok(copy)
+}
+
+/// DuckDB appends the settings of its CSV reader and suggests options that
+/// `fdl add` does not have. Keep what is wrong.
+fn explain(error: anyhow::Error) -> anyhow::Error {
+    let text = format!("{error:#}");
+    if text.contains("not utf-8 encoded") {
+        return anyhow::anyhow!(
+            "the file is not UTF-8: name its encoding, for example with `--encoding shift_jis`"
+        );
+    }
+    let problem = text.split("\n\n").next().unwrap_or(&text);
+    let problem = problem.trim_end_matches("Error code 1: Unknown error code");
+    anyhow::anyhow!("{}", problem.trim_end_matches([' ', ':', '\n']))
 }
 
 /// Size, hash and row count of a local Parquet file.

@@ -14,7 +14,7 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-このページの手順には `2.0.0-alpha.7` 以降が必要です。
+このページの手順には `2.0.0-alpha.8` 以降が必要です。
 
 このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を、フォルダを配信するために Node.js を使います。
 
@@ -54,35 +54,37 @@ added table sales
 
 FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テーブルとその列を `datapackage.json` に書きます。テーブルは `main.sales` です。
 
-## 公開先を書く
+## 公開先を登録する
 
-公開先は、データセットを公開する場所です。`datapackage.json` の `name` と同じ階層に追加します。
+公開先は、データセットを公開する場所です。読む人がファイルを取得する URL と、FDL がファイルを書くフォルダを、`local` という名前で登録します。
 
-```json
-"fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "../site" }
-}
+```sh
+fdl host add local http://localhost:8000/ ../site
 ```
 
-`store` は FDL がファイルを書く場所、`url` は読む人がファイルを取得する場所です。
+```
+added host local
+```
 
-## commit・push・publish
+FDL は公開先を `datapackage.json` に書きます。
+
+## コミットして公開する
 
 ```sh
 fdl commit -m "First sales"
-fdl push
 fdl publish
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
+first commit: 1 table
 01a2ab74-24a2-7329-a29c-a9b8f54c74f8
 pushed 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 to http://localhost:8000/
 published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
 - `fdl commit` はテーブルを固定し、コミットの ID を出力します。ID は実行ごとに異なります
-- `fdl push` は、コミットを `../site` にコピーし、テーブルの Iceberg メタデータを書きます
-- `fdl publish` は、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
+- `fdl publish` は、コミットを `../site` にコピーし、テーブルの Iceberg メタデータを書きます。続けて、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
 
 `../site` には、読む人に必要なものがすべて入っています。
 
@@ -192,10 +194,9 @@ minor  main.sales.amount: description changed
 minor  main.sales: title changed
 ```
 
-`fdl diff` には、`fdl commit` が出力した ID を渡します。説明の変更はマイナーバージョンになります。
+`fdl diff` には、`fdl commit` が出力した ID を渡します。前のコミットから変わったところは、`fdl commit` も出力します。説明の変更はマイナーバージョンになります。
 
 ```sh
-fdl push
 fdl publish
 ```
 
@@ -211,7 +212,6 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 echo "2026-12-02,Ueno,950" >> ../sales.csv
 fdl add ../sales.csv
 fdl commit -m "Add Ueno on December 2"
-fdl push
 fdl publish
 ```
 
