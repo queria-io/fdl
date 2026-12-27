@@ -111,6 +111,8 @@ Readers get the files over HTTP. `fdl serve` serves the folder on your computer,
 fdl serve
 ```
 
+Open http://localhost:8000/ in a browser to see the page about the dataset.
+
 Leave it running and open another terminal for the next steps.
 
 ## Read it with DuckDB

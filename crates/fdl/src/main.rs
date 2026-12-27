@@ -12,6 +12,7 @@ mod geometry;
 mod keys;
 mod mirror;
 mod package;
+mod page;
 mod profile;
 mod publish;
 mod push;
@@ -95,7 +96,7 @@ enum Command {
         #[arg(default_value = "latest")]
         version: String,
     },
-    /// Note the latest version of each upstream dataset for the next commit.
+    /// Note the latest version of each upstream and definition dataset for the next commit.
     Pin,
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {

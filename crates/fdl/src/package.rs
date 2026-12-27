@@ -222,9 +222,6 @@ pub async fn commit(
         .get_mut("resources")
         .and_then(Value::as_array_mut)
         .context("datapackage.json has no resources array")?;
-    if resources.is_empty() {
-        bail!("nothing to commit: add a table first");
-    }
     for resource in resources.iter_mut() {
         let resource = resource
             .as_object_mut()
@@ -505,8 +502,12 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     for key in CIRCUMSTANCES {
         m.remove(key);
     }
-    let upstreams = crate::upstream::identities(manifest);
-    m.insert(crate::upstream::UPSTREAMS.into(), json!(upstreams));
+    for key in [crate::upstream::UPSTREAMS, crate::upstream::DEFINITIONS] {
+        m.insert(
+            key.into(),
+            json!(crate::upstream::identities(manifest, key)),
+        );
+    }
     // Profiles follow from the data, a check from where it runs, and compiled SQL
     // may name the time or place of the build.
     if let Some(resources) = m.get_mut("resources").and_then(Value::as_array_mut) {

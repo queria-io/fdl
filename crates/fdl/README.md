@@ -30,7 +30,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
-| `fdl pin` | Note the latest version of each upstream dataset for the next commit |
+| `fdl pin` | Note the latest version of each dataset that this one is built from or takes definitions from, for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a commit a version and make it the latest, and push it first if the host does not have it |
 | `fdl serve [--to HOST]` | Serve the local folder of a host at its URL on this computer |
@@ -175,6 +175,12 @@ jobs:
 - Pages lets readers cache every file for 10 minutes, so a new version can take that long to appear
 - If the columns of the file change, run `fdl add` in your own checkout too and commit `datapackage.json`: it holds the IDs of the columns
 - Pages allows requests from web pages of other sites (CORS) and Range requests, which readers in a browser need
+
+### The page of a folder
+
+`fdl publish` writes `index.html` at the root of a local folder, so that people who open the site in a browser can read about the dataset: its description, guides and license, the SQL that reads it with DuckDB, and the columns, first rows and Parquet files of each table. It shows the latest version in the language of the dataset. Hidden tables are left out.
+
+The page has no scripts. Text from the dataset is escaped, and HTML in guides is left out. To use a page of your own, put another `index.html` there: FDL replaces only the pages that it wrote. Stores on S3 get no page.
 
 ### Integrity and concurrent publishing
 
@@ -376,6 +382,7 @@ If that part equals the one of the latest version, FDL prints `nothing to commit
 | `fdl:base` | Commit that the other part was taken from, if any | |
 | `fdl:ducklakeCatalog` | Copy of the DuckLake catalog, if the dataset has one | |
 | `fdl:upstreams` | Versions of the datasets that the data was built from, if any | |
+| `fdl:definitions` | Versions of the datasets that define the identifiers of columns, if any | |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity
@@ -479,6 +486,35 @@ FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
 - After renaming an identifier, list its old names in `former_names`
 
 FDL knows some [common identifiers](schemas/entities.json). For one of these, a dataset can give only `name` and `register`. For any other that the dataset does not define, FDL prints a note.
+
+#### Use the definitions of another dataset
+
+Name the dataset that defines the identifier in the root `datapackage.json`, run `fdl pin`, and write the name as `entity` of the column:
+
+```json
+"fdl:definitions": { "acme": "https://example.com/acme" }
+```
+
+The commit manifest records which version was used and for which names. The definitions themselves are not copied:
+
+```json
+"fdl:definitions": [{
+  "entities": ["acme.customer"],
+  "name": "acme",
+  "url": "https://example.com/acme/",
+  "fdl:id": "<dataset ID>",
+  "fdl:version": "1.2.0",
+  "fdl:commit": "<commit ID>",
+  "hash": "sha256:<SHA-256 of the commit manifest>"
+}]
+```
+
+- A dataset can consist of definitions alone: with `entities` and a `README.md`, it needs no tables. An empty DuckLake catalog is still an error
+- `fdl:definitions` is separate from [`fdl:upstreams`](#build-on-other-datasets): `fdl pin` notes the versions of both, but prints catalogs only for the upstreams. If the data is built from the same dataset, name it in both
+- A definition of the dataset itself comes first. If two of the datasets define a name that a column uses, `fdl check` reports an error, unless FDL knows the identifier
+- Former names count too, so a column keeps its definition when the other dataset renames the identifier
+- The definitions belong to the metadata: `--data-only` keeps those of the latest version and needs no `fdl pin`. `--meta-only` takes those of the last `fdl pin`, or without one, those of the latest version
+- A newer version of the definitions alone is nothing to commit
 
 ### Relations
 
