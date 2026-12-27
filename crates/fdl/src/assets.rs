@@ -41,13 +41,13 @@ pub fn local(project: &Project) -> Result<HashMap<String, PathBuf>> {
 
 /// Replace the assets in `resources` with the ones that the tables name. A file
 /// that the previous commit lists need not be in the dataset directory.
-pub fn attach(
+pub async fn attach(
     project: &Project,
     resources: &mut Vec<Value>,
     // The latest version comes before a commit that is not published.
     earlier: &[&Map<String, Value>],
     part: Option<Part>,
-    sources: &mut Sources,
+    sources: &mut Sources<'_>,
 ) -> Result<()> {
     let listed = |resource: &Value| resource.as_object().is_some_and(is_asset);
     resources.retain(|r| !listed(r));
@@ -90,7 +90,8 @@ pub fn attach(
         let paths = if same.is_some() && !unlisted {
             own
         } else {
-            let read = { sources.of(resource) }.and_then(|source| read(source, resource, &columns));
+            let read =
+                { sources.of(resource).await }.and_then(|source| read(source, resource, &columns));
             read.with_context(|| {
                 format!("cannot read which files the rows of table {name} name; its data files have to be all here, or all in the store of the host that --to names")
             })?

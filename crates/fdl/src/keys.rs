@@ -13,10 +13,10 @@ const EXAMPLES: usize = 3;
 /// Refuse a table whose primary key repeats or is empty. A table that has the
 /// files, columns and key of the parent was checked before. A table that cannot
 /// be read, such as one whose files are only on the host, is marked.
-pub fn check(
+pub async fn check(
     resources: &mut [Value],
     parent: Option<&Map<String, Value>>,
-    sources: &mut Sources,
+    sources: &mut Sources<'_>,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
@@ -38,7 +38,7 @@ pub fn check(
             continue;
         }
         let name = resource["name"].as_str().unwrap_or_default();
-        match { sources.of(resource) }.and_then(|source| violations(source, resource)) {
+        match { sources.of(resource).await }.and_then(|source| violations(source, resource)) {
             Ok(found) => errors.extend(found.into_iter().map(|e| format!("{name}: {e}"))),
             Err(e) => {
                 eprintln!("warning: primary key of table {name} not checked: {e:#}");

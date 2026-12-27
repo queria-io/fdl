@@ -50,6 +50,7 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 | Variable | Used for |
 | --- | --- |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Credentials for an `s3://` store |
+| `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE` | AWS configuration that gives the credentials when `AWS_ACCESS_KEY_ID` is not set |
 | `AWS_REGION` | Region of the store. `auto` for Cloudflare R2 |
 | `AWS_ENDPOINT_URL` | S3 API endpoint of a provider other than Amazon S3, without the bucket or prefix |
 | `FDL_AUTHOR_NAME`, `FDL_AUTHOR_EMAIL` | Author recorded in a commit. The name falls back to Git's `user.name`. The address is recorded only if you set it |

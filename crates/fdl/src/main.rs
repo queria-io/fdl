@@ -3,6 +3,7 @@ mod assets;
 mod authorship;
 mod checksum;
 mod commit;
+mod credentials;
 mod descriptions;
 mod diff;
 mod disk;
@@ -316,9 +317,10 @@ async fn run(cli: Cli) -> Result<()> {
                 (true, _) => Some(manifest::Part::Data),
                 (_, true) => Some(manifest::Part::Meta),
             };
-            let host = (part.is_some() || to.is_some())
-                .then(|| host::host(&project, to.as_deref()))
-                .transpose()?;
+            let host = match part.is_some() || to.is_some() {
+                true => Some(host::host(&project, to.as_deref()).await?),
+                false => None,
+            };
             let latest = match &host {
                 Some(host) => versions::latest(host).await?,
                 None => None,
@@ -344,7 +346,7 @@ async fn run(cli: Cli) -> Result<()> {
             version,
         } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref())?;
+            let host = host::host(&project, to.as_deref()).await?;
             match fetch::fetch(&project, &host, &version, pushed).await? {
                 Some(version) => println!("fetched the DuckLake catalog of {version}"),
                 None => println!("nothing is published: build from an empty catalog"),
@@ -358,7 +360,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Push { to, commit } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref())?;
+            let host = host::host(&project, to.as_deref()).await?;
             let id = resolve(&project, commit)?;
             push::push(&project, &host, &id).await?;
             println!("pushed {id} to {}", host.url);
@@ -370,7 +372,7 @@ async fn run(cli: Cli) -> Result<()> {
             major,
         } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref())?;
+            let host = host::host(&project, to.as_deref()).await?;
             let id = resolve(&project, commit)?;
             let level = if major {
                 Some(diff::Level::Major)
@@ -388,14 +390,14 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Serve { to } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref())?;
+            let host = host::host(&project, to.as_deref()).await?;
             serve::serve(&host, || {
                 println!("serving {} (stop with Ctrl-C)", host.url);
             })
             .await?;
         }
         Command::Log { to, from } => {
-            let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref())?;
+            let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref()).await?;
             for line in dataset.log().await? {
                 println!("{line}");
             }
@@ -406,14 +408,14 @@ async fn run(cli: Cli) -> Result<()> {
             sql,
             version,
         } => {
-            let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref())?;
+            let dataset = read::Dataset::open(&cli.dir, to.as_deref(), from.as_deref()).await?;
             for line in dataset.urls(&version, sql).await? {
                 println!("{line}");
             }
         }
         Command::Diff { to, before, after } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref())?;
+            let host = host::host(&project, to.as_deref()).await?;
             let changes = publish::diff(&project, &host, &before, &after).await?;
             if changes.is_empty() {
                 println!("no difference");
@@ -429,7 +431,7 @@ async fn run(cli: Cli) -> Result<()> {
             data_only,
         } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref())?;
+            let host = host::host(&project, to.as_deref()).await?;
             let mut authorship = authorship::read(&project, &message)?;
             // The content does not come from the source that is checked out.
             authorship.git_head = None;
@@ -437,7 +439,7 @@ async fn run(cli: Cli) -> Result<()> {
             println!("{id}");
         }
         Command::Repair { to } => {
-            let host = host::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            let host = host::host(&Project::open(&cli.dir)?, to.as_deref()).await?;
             let (versions, changed) = releases::repair(&host).await?;
             if changed {
                 println!("made the list of {} versions again", versions.len());
@@ -457,7 +459,7 @@ async fn run(cli: Cli) -> Result<()> {
             version,
             per_minute,
         } => {
-            let store = store::Store::open(&cli.dir, &destination)?;
+            let store = store::Store::open(&cli.dir, &destination).await?;
             let done = mirror::mirror(&url, store, &version, per_minute).await?;
             println!(
                 "version {}: {} files copied, {} were already there, {} deleted",
@@ -470,7 +472,7 @@ async fn run(cli: Cli) -> Result<()> {
             yes,
             resume,
         } => {
-            let host = host::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            let host = host::host(&Project::open(&cli.dir)?, to.as_deref()).await?;
             let plan = expire::expire(&host, &versions, yes, resume).await?;
             for path in &plan.delete {
                 println!("delete {path}");
@@ -497,7 +499,7 @@ async fn run(cli: Cli) -> Result<()> {
             message,
             yes,
         } => {
-            let host = host::host(&Project::open(&cli.dir)?, to.as_deref())?;
+            let host = host::host(&Project::open(&cli.dir)?, to.as_deref()).await?;
             let reason = if yes { message.as_deref() } else { None };
             let plan = withdraw::withdraw(&host, &versions, reason).await?;
             for (version, id) in &plan.versions {

@@ -1932,6 +1932,7 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
 
     // Before the first publication there is no version that knows the hash.
     fs::remove_file(site.join("datapackage.json")).unwrap();
+    fs::remove_dir_all(site.join("releases")).unwrap();
     fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
     fs::remove_file(root.join(".fdl/HEAD")).unwrap();
     fs::write(site.join(path), &bytes[1..]).unwrap();
@@ -1940,6 +1941,12 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     let (file, warned) = commit(&["--to", "h"]);
     assert_eq!(file["hash"], json!(hash));
     assert!(!warned);
+    // The commit has just read the file, so push checks only the size.
+    let read = root.join(".fdl/read.json");
+    assert!(read.is_file());
+    fs::write(site.join(path), &other).unwrap();
+    fdl(&root, &["push"]);
+    assert!(!read.exists());
 }
 
 #[test]
@@ -3269,6 +3276,85 @@ fn versions_of_upstreams_are_recorded() {
     fs::write(&manifest, "{}").unwrap();
     let out = run(&down, &["pin"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("SHA-256 mismatch"));
+}
+
+#[test]
+#[cfg(unix)]
+fn credentials_come_from_the_aws_configuration() {
+    use std::io::{BufRead, BufReader, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    fdl(&root, &["init"]);
+    let store = ["host", "add", "s3://b/x/", "--url", "https://example.com/"];
+    fdl(&root, &store);
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["commit"]);
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", server.local_addr().unwrap());
+    let (keys, seen) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for (i, stream) in server.incoming().enumerate() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let head = lines.map(|l| l.unwrap()).take_while(|l| !l.is_empty());
+            for line in head {
+                if let Some((_, rest)) = line.split_once("Credential=") {
+                    keys.send(rest.split('/').next().unwrap().to_owned())
+                        .unwrap();
+                }
+            }
+            // The first answer comes after the key is due.
+            if i == 0 {
+                std::thread::sleep(std::time::Duration::from_secs(4));
+            }
+            stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+        }
+    });
+    let config = tmp.path().join("config");
+    let ran = tmp.path().join("ran");
+    let script = tmp.path().join("print keys.sh");
+    // Each run gives another key, which is renewed two minutes before it expires.
+    fs::write(
+        &script,
+        format!(
+            "echo x >> {0}\nn=$(grep -c x {0})\nt=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=123)).strftime(\"%Y-%m-%dT%H:%M:%SZ\"))')\necho '{{\"Version\":1,\"AccessKeyId\":\"KEY'$n'\",\"SecretAccessKey\":\"s\",\"SessionToken\":\"t\",\"Expiration\":\"'$t'\"}}'\n",
+            ran.display()
+        ),
+    )
+    .unwrap();
+    let process = format!(
+        "[default]\ncredential_process = \"/bin/sh\" \"{}\"\n",
+        script.display()
+    );
+    fs::write(&config, process).unwrap();
+    let run = |config: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_fdl"))
+            .args(["-C", root.to_str().unwrap(), "push"])
+            .env_remove("AWS_ACCESS_KEY_ID")
+            .env("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+            .env("AWS_CONFIG_FILE", config)
+            .env("AWS_REGION", "auto")
+            .env("AWS_ENDPOINT_URL", &endpoint)
+            .output()
+            .unwrap()
+    };
+    let out = run(&config);
+    let used: Vec<_> = seen.try_iter().collect();
+    assert_eq!(used.first().map(String::as_str), Some("KEY1"), "{out:?}");
+    assert!(used.contains(&"KEY2".to_owned()), "{used:?} {out:?}");
+    fs::write(&script, "echo expired login >&2; exit 1").unwrap();
+    let out = run(&config);
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(said.contains("expired login"), "{said}");
+    let out = run(Path::new("/nonexistent"));
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(said.contains("set AWS_ACCESS_KEY_ID"), "{said}");
 }
 
 #[test]

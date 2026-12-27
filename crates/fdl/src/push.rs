@@ -57,6 +57,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         {
             checked.extend(manifest::hashes(&parent)?);
         }
+        checked.extend(host.already_read(project)?);
         checked
     };
     // A repeated push brings back files that went missing.
@@ -140,6 +141,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         catalog.write(&host.store, id).await?;
     }
     if existing.is_some() {
+        host.forget_read(project)?;
         return crate::fetch::pushed(project, host, id, &manifest).await;
     }
     // Only the final conditional PUT makes the commit discoverable.
@@ -151,6 +153,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             .context("manifest missing after concurrent push")?;
         verify(&winner.bytes)?;
     }
+    host.forget_read(project)?;
     crate::fetch::pushed(project, host, id, &manifest).await
 }
 

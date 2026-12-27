@@ -1,10 +1,13 @@
 //! Relative object keys shared by push and publish. Only a local store needs
 //! a lock: object stores compare the version list's ETag on the server.
 
+use crate::credentials::Current;
 use crate::sql::sql_string;
 use anyhow::{Context, Result, bail, ensure};
 use futures::TryStreamExt;
 use opendal::{ErrorKind, Operator, services::S3};
+use reqsign_aws_v4::Credential;
+use reqsign_core::ProvideCredentialChain;
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -80,14 +83,14 @@ pub fn environment(name: &str) -> Result<String> {
 }
 
 /// SQL that lets DuckDB read an S3 store with the same settings.
-pub fn duckdb_secret() -> Result<String> {
+pub fn duckdb_secret(credential: &Credential) -> Result<String> {
     let mut options = vec!["TYPE s3".to_owned(), "URL_STYLE 'path'".to_owned()];
     let mut set = |name: &str, value: &str| options.push(format!("{name} {}", sql_string(value)));
-    set("KEY_ID", &environment("AWS_ACCESS_KEY_ID")?);
-    set("SECRET", &environment("AWS_SECRET_ACCESS_KEY")?);
+    set("KEY_ID", &credential.access_key_id);
+    set("SECRET", &credential.secret_access_key);
     set("REGION", &environment("AWS_REGION")?);
-    if let Ok(token) = environment("AWS_SESSION_TOKEN") {
-        set("SESSION_TOKEN", &token);
+    if let Some(token) = &credential.session_token {
+        set("SESSION_TOKEN", token);
     }
     if let Ok(endpoint) = environment("AWS_ENDPOINT_URL") {
         let plain = endpoint.strip_prefix("http://");
@@ -156,7 +159,7 @@ pub fn check_location(value: &str) -> Result<()> {
 }
 
 impl Store {
-    pub fn open(root: &Path, value: &str) -> Result<Self> {
+    pub async fn open(root: &Path, value: &str) -> Result<Self> {
         let Some(s3) = value.strip_prefix("s3://") else {
             ensure!(
                 !value.is_empty() && !value.contains("://"),
@@ -165,20 +168,19 @@ impl Store {
             return Ok(Self::Local(root.join(value)));
         };
         let (bucket, prefix) = s3_location(s3)?;
+        let region = environment("AWS_REGION")?;
+        // A failure inside a request does not say why.
+        crate::credentials::current().await?;
         opendal::install_default();
         let mut builder = S3::default()
             .bucket(bucket)
             .root(prefix)
             .disable_config_load()
             .disable_ec2_metadata()
-            .region(&environment("AWS_REGION")?)
-            .access_key_id(&environment("AWS_ACCESS_KEY_ID")?)
-            .secret_access_key(&environment("AWS_SECRET_ACCESS_KEY")?);
+            .region(&region)
+            .credential_provider_chain(ProvideCredentialChain::new().push(Current));
         if let Ok(endpoint) = environment("AWS_ENDPOINT_URL") {
             builder = builder.endpoint(&endpoint);
-        }
-        if let Ok(token) = environment("AWS_SESSION_TOKEN") {
-            builder = builder.session_token(&token);
         }
         Ok(Self::S3(Operator::new(builder)?))
     }
@@ -444,14 +446,14 @@ const CHUNK: usize = 16 * 1024 * 1024;
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn stores_and_keys() {
+    #[tokio::test]
+    async fn stores_and_keys() {
         let base = Path::new("project");
         assert!(
-            matches!(Store::open(base,"site").unwrap(),Store::Local(p) if p==base.join("site"))
+            matches!(Store::open(base,"site").await.unwrap(),Store::Local(p) if p==base.join("site"))
         );
         assert!(
-            matches!(Store::open(base,"/site").unwrap(),Store::Local(p) if p==Path::new("/site"))
+            matches!(Store::open(base,"/site").await.unwrap(),Store::Local(p) if p==Path::new("/site"))
         );
         assert_eq!(s3_location("bucket/a/b/").unwrap(), ("bucket", "a/b/"));
         assert_eq!(s3_location("bucket").unwrap(), ("bucket", ""));

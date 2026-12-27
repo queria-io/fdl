@@ -3,7 +3,7 @@
 use crate::checksum;
 use crate::disk;
 use crate::manifest::manifest_name;
-use crate::project::{self, Project};
+use crate::project::{self, Project, STATE_DIR};
 use crate::store::Store;
 
 use anyhow::{Context, Result, bail};
@@ -20,9 +20,42 @@ pub struct Host {
     pub store: Store,
 }
 
+/// The files that `fdl commit` read from a store, by the URL of the host.
+const READ: &str = "read.json";
+
+impl Host {
+    /// Keep the hashes that `fdl commit` found, so that push does not read the
+    /// same files again.
+    pub fn note_read(&self, project: &Project, hashes: &HashMap<String, String>) -> Result<()> {
+        let mut all = self.already_read(project)?;
+        all.extend(hashes.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let path = project.root.join(STATE_DIR).join(READ);
+        disk::write_json(&path, &json!({ &self.url: all }))
+    }
+
+    /// The hashes of the files that were read from this host.
+    pub fn already_read(&self, project: &Project) -> Result<HashMap<String, String>> {
+        let path = project.root.join(STATE_DIR).join(READ);
+        if !path.is_file() {
+            return Ok(HashMap::new());
+        }
+        let read = disk::read_object(&path)?.remove(&self.url);
+        let read = read.map(serde_json::from_value).transpose()?;
+        Ok(read.unwrap_or_default())
+    }
+
+    /// The pushed commit has the hashes from here on.
+    pub fn forget_read(&self, project: &Project) -> Result<()> {
+        if !self.already_read(project)?.is_empty() {
+            fs::remove_file(project.root.join(STATE_DIR).join(READ))?;
+        }
+        Ok(())
+    }
+}
+
 /// Read a host from `fdl:publish` in the source datapackage.json.
 /// Without a name, the only host or the one named `default` is used.
-pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
+pub async fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     let source = project.source()?;
     let (name, config) = config(&source, name)?;
     if config.get("dir").is_some() {
@@ -35,7 +68,7 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     Ok(Host {
         name: name.to_string(),
         url: address(config)?,
-        store: Store::open(&project.root, store)?,
+        store: Store::open(&project.root, store).await?,
     })
 }
 
@@ -221,8 +254,8 @@ pub async fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn rejects_legacy_dir() {
+    #[tokio::test]
+    async fn rejects_legacy_dir() {
         let tmp = tempfile::tempdir().unwrap();
         let project = Project {
             root: tmp.path().to_owned(),
@@ -230,7 +263,7 @@ mod tests {
         let data =
             serde_json::json!({"fdl:publish":{"local":{"url":"https://example.org","dir":"site"}}});
         project.write_source(data.as_object().unwrap()).unwrap();
-        let error = host(&project, None).err().unwrap().to_string();
+        let error = host(&project, None).await.err().unwrap().to_string();
         assert!(error.contains("dir") && error.contains("store"));
     }
 }

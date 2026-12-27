@@ -7,7 +7,6 @@ use crate::manifest::{
     now_rfc3339, paths,
 };
 use crate::project::{Project, SOURCE, STATE_DIR};
-use crate::store::Store;
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{Map, Value, json};
@@ -140,12 +139,12 @@ pub async fn commit(
     };
     let resources = manifest["resources"].as_array_mut().unwrap();
     let mut sources = crate::profile::Sources::new(project, ducklake.as_ref(), store);
-    crate::assets::attach(project, resources, &earlier, part, &mut sources)?;
+    crate::assets::attach(project, resources, &earlier, part, &mut sources).await?;
     let unknown = add_hashes(
         project,
         manifest["resources"].as_array_mut().unwrap(),
         known.as_ref(),
-        store,
+        host,
     )
     .await?;
     let mut kept = None;
@@ -181,8 +180,8 @@ pub async fn commit(
         }
     }
     let resources = manifest["resources"].as_array_mut().unwrap();
-    crate::keys::check(resources, known.as_ref(), &mut sources)?;
-    crate::profile::attach(project, resources, known.as_ref(), &mut sources)?;
+    crate::keys::check(resources, known.as_ref(), &mut sources).await?;
+    crate::profile::attach(project, resources, known.as_ref(), &mut sources).await?;
     for key in CIRCUMSTANCES {
         manifest.remove(key);
     }
@@ -220,7 +219,7 @@ async fn add_hashes(
     project: &Project,
     resources: &mut [Value],
     previous: Option<&Map<String, Value>>,
-    store: Option<&Store>,
+    host: Option<&Host>,
 ) -> Result<usize> {
     let known = previous.map(hashes).transpose()?.unwrap_or_default();
     // Path and size.
@@ -241,9 +240,10 @@ async fn add_hashes(
         Ok(())
     };
     for_each_file(resources, &mut add)?;
-    let Some(store) = store else {
+    let Some(host) = host else {
         return Ok(stored.len());
     };
+    let store = &host.store;
     let read = stored.iter().map(async |(path, bytes)| {
         // The hash of a file that is still being written would stay with the dataset.
         if let Some(bytes) = bytes
@@ -265,6 +265,9 @@ async fn add_hashes(
         }
         Ok(())
     })?;
+    if !read.is_empty() {
+        host.note_read(project, &read)?;
+    }
     Ok(stored.len() - read.len())
 }
 

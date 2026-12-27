@@ -50,6 +50,7 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 | 変数 | 用途 |
 | --- | --- |
 | `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_SESSION_TOKEN` | `s3://` のストアの認証情報 |
+| `AWS_PROFILE`・`AWS_CONFIG_FILE`・`AWS_SHARED_CREDENTIALS_FILE` | `AWS_ACCESS_KEY_ID` を設定しないときに認証情報を読む AWS の設定 |
 | `AWS_REGION` | ストアのリージョン。Cloudflare R2 では `auto` |
 | `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は、指定が無ければ Git の `user.name` を使います。アドレスは、指定したときだけ記録します |

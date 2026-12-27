@@ -17,10 +17,10 @@ pub enum Dataset {
 
 impl Dataset {
     /// `from` is a URL and needs no dataset directory. `to` names a host.
-    pub fn open(dir: &Path, to: Option<&str>, from: Option<&str>) -> Result<Self> {
+    pub async fn open(dir: &Path, to: Option<&str>, from: Option<&str>) -> Result<Self> {
         Ok(match from {
             Some(url) => Self::Served(host::root(url)?),
-            None => Self::Host(host::host(&Project::open(dir)?, to)?),
+            None => Self::Host(host::host(&Project::open(dir)?, to).await?),
         })
     }
 

@@ -11,6 +11,7 @@ use crate::sql::{sql_ident, sql_string};
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
+use reqsign_aws_v4::Credential;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -52,11 +53,11 @@ pub fn local(project: &Project, path: &str) -> PathBuf {
 /// Add `fdl:profile` to the tables that are not hidden. A table whose files
 /// and columns equal the parent's keeps the parent's profile unread. A table
 /// that cannot be read is committed without a profile.
-pub fn attach(
+pub async fn attach(
     project: &Project,
     resources: &mut [Value],
     parent: Option<&Object>,
-    sources: &mut Sources,
+    sources: &mut Sources<'_>,
 ) -> Result<()> {
     let previous = parent
         .and_then(|p| p.get("resources"))
@@ -74,10 +75,7 @@ pub fn attach(
         resource[PROFILE] = match kept {
             Some(profile) => profile.clone(),
             None => {
-                match sources
-                    .of(resource)
-                    .and_then(|source| source.profile(resource))
-                {
+                match { sources.of(resource).await }.and_then(|source| source.profile(resource)) {
                     Ok(profile) => store(project, &profile)?,
                     Err(e) => {
                         eprintln!("warning: no profile for table {name}: {e:#}");
@@ -178,6 +176,7 @@ pub struct Sources<'a> {
     project: &'a Project,
     ducklake: Option<&'a Catalog>,
     store: Option<&'a Store>,
+    credential: Option<Credential>,
     // A debug build of DuckDB asserts on dropping a database that loaded DuckLake.
     here: ManuallyDrop<Option<Result<Source<'a>>>>,
     stored: ManuallyDrop<Option<Result<Source<'a>>>>,
@@ -193,9 +192,23 @@ impl<'a> Sources<'a> {
             project,
             ducklake,
             store,
+            credential: None,
             here: ManuallyDrop::new(None),
             stored: ManuallyDrop::new(None),
         }
+    }
+
+    /// Take the current credentials for an S3 store. New ones need a new connection.
+    async fn sign_in(&mut self) -> Result<()> {
+        if let Some(Store::S3(_)) = self.store {
+            let credential = crate::credentials::current().await?;
+            let key = |c: &Credential| (c.access_key_id.clone(), c.session_token.clone());
+            if self.credential.as_ref().map(key) != Some(key(&credential)) {
+                std::mem::forget(self.stored.take());
+                self.credential = Some(credential);
+            }
+        }
+        Ok(())
     }
 
     pub fn can_read(&self, resource: &Value) -> bool {
@@ -203,12 +216,16 @@ impl<'a> Sources<'a> {
     }
 
     /// The files of the table have to be all here, or all in the store.
-    pub fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
+    pub async fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
         let (project, ducklake) = (self.project, self.ducklake);
+        if self.store.is_some() && !is_here(project, resource) {
+            self.sign_in().await?;
+        }
+        let credential = self.credential.as_ref();
         let source = match (ducklake, self.store) {
             (Some(ducklake), Some(store)) if !is_here(project, resource) => self
                 .stored
-                .get_or_insert_with(|| Source::open_stored(project, ducklake, store)),
+                .get_or_insert_with(|| Source::open_stored(project, ducklake, store, credential)),
             _ => { &mut self.here }.get_or_insert_with(|| Source::open(project, ducklake)),
         };
         source.as_ref().map_err(|e| anyhow::anyhow!("{e:#}"))
@@ -237,11 +254,18 @@ impl<'a> Source<'a> {
 
     /// Read the data files from where a host stores them, also those that are
     /// not published yet.
-    fn open_stored(project: &'a Project, catalog: &Catalog, store: &Store) -> Result<Self> {
+    fn open_stored(
+        project: &'a Project,
+        catalog: &Catalog,
+        store: &Store,
+        credential: Option<&Credential>,
+    ) -> Result<Self> {
         let (db, root) = match store {
             Store::Local(root) => (Connection::open_in_memory()?, root.clone()),
             Store::S3(op) => (
-                connect_s3(&crate::store::duckdb_secret()?)?,
+                connect_s3(&crate::store::duckdb_secret(
+                    credential.context("no credentials for the store")?,
+                )?)?,
                 PathBuf::from(format!("s3://{}{}", op.info().name(), op.info().root())),
             ),
         };

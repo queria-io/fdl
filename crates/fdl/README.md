@@ -89,7 +89,7 @@ The reader URL must serve the same files and support HTTP GET and Range requests
 
 ### S3-compatible storage
 
-Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
+Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Without `AWS_ACCESS_KEY_ID`, FDL reads the AWS configuration (`~/.aws/config`, `~/.aws/credentials`, `AWS_PROFILE`), and renews temporary credentials from it before they expire. A push that takes longer than the credentials last needs this: name a command that prints new ones as `credential_process` in the configuration. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
 
 ```sh
 fdl publish --to remote
