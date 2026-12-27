@@ -48,7 +48,6 @@ To undo a bad version, publish the earlier content again under a new number:
 
 ```sh
 fdl restore 1.2.0 -m "1.3.0 lost the rows of Hokkaido"
-fdl push
 fdl publish
 ```
 

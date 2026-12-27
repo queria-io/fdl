@@ -251,13 +251,74 @@ fn push_preserves_source_column_names_in_qualified_local_metadata() {
 }
 
 #[test]
-fn publish_needs_push() {
+fn publish_pushes_first() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     fdl(&root, &["commit", "-m", "Update"]);
-    let out = run(&root, &["publish"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("fdl push"));
+    assert!(!run(&root, &["push", "../x"]).status.success());
+    let out = fdl(&root, &["publish"]);
+    assert!(out.contains("pushed") && out.contains("as 1.0.0"), "{out}");
+    // What is there is not sent again.
+    assert!(!fdl(&root, &["publish"]).contains("pushed"));
+}
+
+#[test]
+fn hosts_and_tables_are_edited_with_commands() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let err = |args: &[&str]| {
+        let out = run(&root, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    fdl(&root, &["init"]);
+    assert!(err(&["log"]).contains("fdl host add"));
+    let host = ["host", "add", "../site"];
+    fdl(&root, &host);
+    assert!(err(&host).contains("already"));
+    assert!(err(&["host", "add", "ftp://x", "--name", "x"]).contains("folder"));
+    assert!(err(&["host", "add", "s3://b/x/", "--name", "x"]).contains("--url"));
+    assert_eq!(
+        fdl(&root, &["host", "list"]),
+        "default\thttp://localhost:8000/\t../site\n"
+    );
+
+    // 番号,名 in Shift_JIS.
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, b"\x94\xd4\x8d\x86,\x96\xbc\n1,a\n").unwrap();
+    let csv = csv.to_str().unwrap();
+    let said = err(&["add", csv]);
+    assert!(
+        said.contains("--encoding") && said.lines().count() == 1,
+        "{said}"
+    );
+    assert!(err(&["add", csv, "--encoding", "nope"]).contains("nope"));
+    fdl(&root, &["add", csv, "--encoding", "shift_jis"]);
+    let doc = read_json(&root.join("datapackage.json"));
+    assert_eq!(doc["resources"][0]["schema"]["fields"][0]["name"], "番号");
+    let empty = tmp.path().join("e.csv");
+    fs::write(&empty, "").unwrap();
+    assert!(err(&["add", empty.to_str().unwrap()]).contains("is empty"));
+
+    let out = run(&root, &["commit"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("first commit: 1 table"));
+    fdl(
+        &root,
+        &["add", csv, "--encoding", "shift_jis", "--name", "u"],
+    );
+    let out = run(&root, &["commit"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("minor  main.u: table added"));
+    // The commit ID is alone on stdout.
+    assert_eq!(out.stdout.len(), 37);
+    fdl(&root, &["remove", "u"]);
+    assert!(err(&["remove", "u"]).contains("no table u"));
+
+    // Git has no data files, and descriptions can be checked without them.
+    fs::remove_dir_all(root.join("tables")).unwrap();
+    let out = run(&root, &["check"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("1 data files are not here"));
+    assert!(err(&["commit"]).contains("missing file"));
 }
 
 #[test]
@@ -3208,6 +3269,116 @@ fn versions_of_upstreams_are_recorded() {
     fs::write(&manifest, "{}").unwrap();
     let out = run(&down, &["pin"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("SHA-256 mismatch"));
+}
+
+#[test]
+fn serve_answers_at_the_url_of_the_host() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap().to_string();
+    drop(free);
+    fs::write(tmp.path().join("t.csv"), "a\n1\n").unwrap();
+    fs::write(tmp.path().join("secret"), "x").unwrap();
+    fdl(&root, &["init"]);
+    fdl(&root, &["add", tmp.path().join("t.csv").to_str().unwrap()]);
+    let url = format!("http://{address}/shop/");
+    fdl(&root, &["host", "add", "../site", "--url", &url]);
+    fdl(
+        &root,
+        &[
+            "host",
+            "add",
+            "../far",
+            "--url",
+            "https://example.com/",
+            "--name",
+            "far",
+        ],
+    );
+    fdl(
+        &root,
+        &[
+            "host",
+            "add",
+            "s3://b/x/",
+            "--url",
+            "http://localhost/",
+            "--name",
+            "bucket",
+        ],
+    );
+    fdl(&root, &["commit"]);
+    fdl(&root, &["publish"]);
+    for (host, reason) in [
+        ("far", "not on this computer"),
+        ("bucket", "not a local folder"),
+    ] {
+        let mut serve = Command::new(env!("CARGO_BIN_EXE_fdl"));
+        serve.args(["-C", root.to_str().unwrap(), "serve", "--to", host]);
+        let keys = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"];
+        let out = serve.envs(keys.map(|key| (key, "x"))).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stderr).contains(reason));
+    }
+
+    let mut server = Command::new(env!("CARGO_BIN_EXE_fdl"))
+        .args(["-C", root.to_str().unwrap(), "serve"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut said = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    let get = |path: &str, range: &str| {
+        let mut stream = std::net::TcpStream::connect(&address).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: x\r\nOrigin: https://a.example\r\n{range}Connection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = Vec::new();
+        stream.read_to_end(&mut answer).unwrap();
+        String::from_utf8_lossy(&answer).into_owned()
+    };
+    let list = get("/shop/datapackage.json", "");
+    let part = get("/shop/datapackage.json", "Range: bytes=0-0\r\n");
+    let commit = read_json(&tmp.path().join("site/datapackage.json"))["resources"][0]["fdl:commit"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let tables = get(
+        &format!("/shop/rest/{commit}/v1/namespaces/main/tables"),
+        "",
+    );
+    let root_only = get("/shop", "");
+    let outside = [
+        "/",
+        "/shop/../secret",
+        "/shop/%2e%2e/secret",
+        "/shop//etc/passwd",
+    ]
+    .map(|path| get(path, ""));
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    assert!(said.contains(&url), "{said}");
+    assert!(list.starts_with("HTTP/1.1 200") && list.contains("1.0.0"));
+    assert!(list.contains("access-control-allow-origin: *"), "{list}");
+    assert!(list.contains("cache-control: no-cache"));
+    assert!(
+        part.starts_with("HTTP/1.1 206") && part.ends_with("\r\n\r\n{"),
+        "{part}"
+    );
+    assert!(
+        tables.starts_with("HTTP/1.1 200") && tables.contains("identifiers"),
+        "{tables}"
+    );
+    assert!(root_only.contains("location: /shop/"), "{root_only}");
+    for answer in outside {
+        assert!(answer.starts_with("HTTP/1.1 404"), "{answer}");
+    }
 }
 
 #[test]

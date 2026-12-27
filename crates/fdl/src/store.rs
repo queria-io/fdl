@@ -144,6 +144,16 @@ fn absent(result: std::io::Result<()>) -> Result<()> {
     }
 }
 
+/// Check a store in datapackage.json without opening it.
+pub fn check_location(value: &str) -> Result<()> {
+    match value.split_once("://") {
+        Some(("s3", location)) => s3_location(location).map(drop),
+        Some(_) => bail!("the store must be a folder or s3://<bucket>/<prefix>/"),
+        None if value.is_empty() => bail!("the store must not be empty"),
+        None => Ok(()),
+    }
+}
+
 impl Store {
     pub fn open(root: &Path, value: &str) -> Result<Self> {
         let Some(s3) = value.strip_prefix("s3://") else {

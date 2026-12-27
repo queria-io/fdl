@@ -48,7 +48,6 @@ patch  main.sales: data changed, 1200 to 1350 rows
 
 ```sh
 fdl restore 1.2.0 -m "1.3.0 lost the rows of Hokkaido"
-fdl push
 fdl publish
 ```
 

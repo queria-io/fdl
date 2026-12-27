@@ -14,9 +14,9 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-このページの手順には `2.0.0-alpha.7` 以降が必要です。
+このページの手順には `2.0.0-alpha.8` 以降が必要です。
 
-このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を、フォルダを配信するために Node.js を使います。
+このページでは、結果を読むために [DuckDB](https://duckdb.org/) 1.5 以降を使います。
 
 ## データセットを作る
 
@@ -54,35 +54,37 @@ added table sales
 
 FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テーブルとその列を `datapackage.json` に書きます。テーブルは `main.sales` です。
 
-## 公開先を書く
+## 公開先を登録する
 
-公開先は、データセットを公開する場所です。`datapackage.json` の `name` と同じ階層に追加します。
+公開先は、データセットを公開する場所です。まず、自分のコンピューターのフォルダを登録します。
 
-```json
-"fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "../site" }
-}
+```sh
+fdl host add ../site
 ```
 
-`store` は FDL がファイルを書く場所、`url` は読む人がファイルを取得する場所です。
+```
+added host default: files in ../site, read at http://localhost:8000/
+```
 
-## commit・push・publish
+FDL は公開先を `datapackage.json` に書きます。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
+
+## コミットして公開する
 
 ```sh
 fdl commit -m "First sales"
-fdl push
 fdl publish
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
+first commit: 1 table
 01a2ab74-24a2-7329-a29c-a9b8f54c74f8
 pushed 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 to http://localhost:8000/
 published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
 - `fdl commit` はテーブルを固定し、コミットの ID を出力します。ID は実行ごとに異なります
-- `fdl push` は、コミットを `../site` にコピーし、テーブルの Iceberg メタデータを書きます
-- `fdl publish` は、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
+- `fdl publish` は、コミットを `../site` にコピーし、テーブルの Iceberg メタデータを書きます。続けて、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
 
 `../site` には、読む人に必要なものがすべて入っています。
 
@@ -103,11 +105,13 @@ site/
 
 ## フォルダを配信する
 
-読む人は、HTTP の Range リクエストでファイルを取得します。フォルダを、公開先に書いた URL で配信します。
+読む人は、HTTP でファイルを取得します。`fdl serve` は、公開先のフォルダを、公開先の URL で自分のコンピューターから配信します。
 
 ```sh
-npx http-server ../site -p 8000 --cors
+fdl serve
 ```
+
+ブラウザで http://localhost:8000/ を開くと、データセットの説明のページが表示されます。
 
 これを動かしたまま、次の手順は別のターミナルで実行します。
 
@@ -192,10 +196,9 @@ minor  main.sales.amount: description changed
 minor  main.sales: title changed
 ```
 
-`fdl diff` には、`fdl commit` が出力した ID を渡します。説明の変更はマイナーバージョンになります。
+`fdl diff` には、`fdl commit` が出力した ID を渡します。前のコミットから変わったところは、`fdl commit` も出力します。説明の変更はマイナーバージョンになります。
 
 ```sh
-fdl push
 fdl publish
 ```
 
@@ -211,7 +214,6 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 echo "2026-12-02,Ueno,950" >> ../sales.csv
 fdl add ../sales.csv
 fdl commit -m "Add Ueno on December 2"
-fdl push
 fdl publish
 ```
 

@@ -22,14 +22,18 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl add FILE [--name NAME]` | Import a CSV, JSON or Parquet file as a table. The data file is named after its content |
+| `fdl add FILE [--name NAME] [--encoding ENCODING]` | Import a CSV, JSON or Parquet file as a table. The data file is named after its content |
+| `fdl remove TABLE` | Take a table out of the next commit. Published versions keep it |
+| `fdl host add STORE [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
+| `fdl host list` | List the hosts with their URLs and stores |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl preview` | Show titles, column counts, described columns and guides |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
 | `fdl pin` | Note the latest version of each dataset that this one is built from or takes definitions from, for the next commit |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg metadata |
-| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a pushed commit a version and make it the latest |
+| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a commit a version and make it the latest, and push it first if the host does not have it |
+| `fdl serve [--to HOST]` | Serve the local folder of a host at its URL on this computer |
 | `fdl log [--to HOST \| --from URL]` | List the published versions, the newest first |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print where to read a version, or the SQL that reads it with DuckDB |
 | `fdl diff [--to HOST] OLD NEW` | Show what changed between two versions |
@@ -51,17 +55,13 @@ fdl init
 fdl add ../sales.csv
 ```
 
-Add a host to `shop/datapackage.json`. `url` is where the files will be served and `store` is where FDL writes them:
-
-```json
-"fdl:publish": { "local": { "url": "http://localhost:8000/", "store": "../site" } }
-```
+Name the folder to publish to. Then commit and publish:
 
 ```sh
+fdl host add ../site
 fdl commit -m "Update the tables"
-fdl push
 fdl publish
-npx http-server ../site -p 8000 --cors
+fdl serve
 ```
 
 The version list is at `http://localhost:8000/datapackage.json`. `fdl url --sql` prints the SQL that reads it with DuckDB:
@@ -73,7 +73,7 @@ ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHO
 
 ## Publication hosts
 
-Set `fdl:publish` in the source `datapackage.json`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
+`fdl host add STORE --url URL` writes `fdl:publish` in the source `datapackage.json`. A folder without `--url` gets `http://localhost:8000/`, for `fdl serve`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
 
 ```json
 "fdl:publish": {
@@ -92,11 +92,10 @@ The reader URL must serve the same files and support HTTP GET and Range requests
 Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_REGION` in the process environment. Set `AWS_SESSION_TOKEN` for temporary credentials. Leave `AWS_ENDPOINT_URL` unset for standard S3. For another provider, set it to the S3 API endpoint without the bucket or prefix. For example, R2 uses `https://<account-id>.r2.cloudflarestorage.com` and region `auto`. Keep credentials and API endpoints out of the package.
 
 ```sh
-fdl push --to remote
 fdl publish --to remote
 ```
 
-Both commands accept a commit ID after the host selection. The store needs read and write access, and also list and delete access for `fdl withdraw` and `fdl expire`, and list access for `fdl repair`. On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it. Large files are written with multipart uploads. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+`fdl publish` pushes the commit first if the host does not have it. `fdl push` copies a commit without giving it a version. Both commands accept a commit ID after the host selection. The store needs read and write access, and also list and delete access for `fdl withdraw` and `fdl expire`, and list access for `fdl repair`. On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it. Large files are written with multipart uploads. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
 
 ### GitHub Pages
 

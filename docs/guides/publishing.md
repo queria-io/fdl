@@ -25,7 +25,9 @@ Publishing has five steps. Each one is a command, run in the dataset directory:
 
 ## Tables
 
-`fdl add FILE` imports a CSV, JSON or Parquet file as a table in the schema `main`. The table takes the name of the file, or the one given with `--name`.
+`fdl add FILE` imports a CSV, JSON or Parquet file as a table in the schema `main`. The table takes the name of the file, or the one given with `--name`. For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
+
+`fdl remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Columns keep their source names, including uppercase and Japanese characters.
 
@@ -44,7 +46,12 @@ A dataset built with [DuckLake](https://ducklake.select/) can be committed as it
 
 ## Hosts
 
-A host is where a dataset is published. Each one has a reader URL and a writable store. Set them under `fdl:publish`:
+A host is where a dataset is published. Each one has a reader URL and a writable store. `fdl host add` writes them under `fdl:publish` in `datapackage.json`:
+
+```sh
+fdl host add ../site --name local
+fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
+```
 
 ```json
 "fdl:publish": {
@@ -56,10 +63,10 @@ A host is where a dataset is published. Each one has a reader URL and a writable
 }
 ```
 
-- `url` is where readers get the files. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
+- `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
 - Give each dataset its own prefix
-- `--to` selects a host. Without it, FDL uses the only host, or the one named `default`
+- `--to` selects a host. With a single host you need neither `--to` nor `--name`: the name is then `default`
 
 A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
 
@@ -81,7 +88,6 @@ Create the bucket first. Supply the credentials in the environment, and keep the
 | `AWS_ENDPOINT_URL` | Unset for Amazon S3. For another provider, the S3 API endpoint without the bucket or prefix, such as `https://<account-id>.r2.cloudflarestorage.com` |
 
 ```sh
-fdl push --to remote
 fdl publish --to remote
 ```
 
@@ -130,7 +136,7 @@ fdl push
 fdl publish
 ```
 
-`fdl push` writes the data first, then the Iceberg metadata, and the commit manifest last. Files that are already on the host are not sent again. A pushed commit has a URL of its own but no version number, and readers of the latest version do not see it.
+`fdl push` writes the data first, then the Iceberg metadata, and the commit manifest last. Files that are already on the host are not sent again. A pushed commit has a URL of its own but no version number, and readers of the latest version do not see it. `fdl publish` pushes a commit that the host does not have, so run `fdl push` on its own when you want to look at the commit before it gets a version.
 
 `fdl publish` checks that the host has every file of the commit at its recorded size, then adds the commit to the version list. If something is missing, nothing is published, and pushing the commit again brings it back. Publishing a commit that is already in the list returns its existing version.
 

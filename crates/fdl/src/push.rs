@@ -18,7 +18,7 @@ use iceberg::spec::{
     ManifestListWriter, ManifestWriterBuilder, MapType, NestedField, Operation, PartitionSpec,
     PrimitiveType, Schema, Snapshot, SortOrder, StructType, Summary, TableMetadataBuilder, Type,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -60,6 +60,46 @@ pub fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     })
 }
 
+/// Where `fdl serve` answers unless the host has another URL.
+const LOCAL_URL: &str = "http://localhost:8000/";
+
+/// `fdl host add`: name a host in the source datapackage.json. Returns its URL.
+pub fn add_host(project: &Project, name: &str, url: Option<&str>, store: &str) -> Result<String> {
+    package::check_name(name)?;
+    crate::store::check_location(store)?;
+    let url = match url {
+        Some(url) => root(url)?,
+        None if store.contains("://") => {
+            bail!("say where readers get the files, with --url https://...")
+        }
+        None => LOCAL_URL.to_owned(),
+    };
+    let mut source = project.source()?;
+    let hosts = source.entry("fdl:publish").or_insert_with(|| json!({}));
+    let hosts = hosts
+        .as_object_mut()
+        .context("\"fdl:publish\" in datapackage.json must be an object")?;
+    if hosts.contains_key(name) {
+        bail!(
+            "host {name:?} is already in \"fdl:publish\" of datapackage.json: edit it there, or add another one with --name"
+        );
+    }
+    hosts.insert(name.into(), json!({"url": url, "store": store}));
+    project.write_source(&source)?;
+    Ok(url)
+}
+
+/// Name, URL and store of each host.
+pub fn hosts(project: &Project) -> Result<Vec<(String, String, String)>> {
+    let source = project.source()?;
+    let hosts = source.get("fdl:publish").and_then(Value::as_object);
+    let text = |host: &Value, key: &str| host[key].as_str().unwrap_or("-").to_owned();
+    let hosts = hosts.into_iter().flatten();
+    Ok(hosts
+        .map(|(name, host)| (name.clone(), text(host, "url"), text(host, "store")))
+        .collect())
+}
+
 /// Where readers find the host that a command without a name takes, if one is clear.
 pub fn default_url(source: &Map<String, Value>) -> Option<String> {
     address(config(source, None).ok()?.1).ok()
@@ -72,7 +112,7 @@ fn config<'a>(
     let hosts = source
         .get("fdl:publish")
         .and_then(Value::as_object)
-        .context("no hosts: add one under \"fdl:publish\" in datapackage.json")?;
+        .context("no hosts: add one with `fdl host add <FOLDER>`")?;
     Ok(match name {
         Some(n) => (
             n,
@@ -108,6 +148,12 @@ pub fn root(url: &str) -> Result<String> {
     } else {
         format!("{url}/")
     })
+}
+
+/// Whether the host has the manifest of a commit, which push writes last.
+pub async fn is_pushed(host: &Host, id: &str) -> Result<bool> {
+    uuid::Uuid::parse_str(id).context("invalid commit ID")?;
+    Ok(host.store.read(&manifest_name(id)).await?.is_some())
 }
 
 pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {

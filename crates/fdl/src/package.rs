@@ -201,6 +201,12 @@ pub async fn commit(
     let published = latest.as_ref().map(|(_, manifest)| manifest);
     let tables = published.filter(|_| part == Some(Part::Meta));
     let checked = crate::descriptions::read(project, tables)?;
+    if !checked.missing.is_empty() {
+        bail!(
+            "{}\nimport the data with `fdl add`, or commit the descriptions alone with --meta-only",
+            checked.missing.join("\n")
+        );
+    }
     let documents = crate::documents::store(project, &checked.documents)?;
     let mut manifest = checked.manifest()?;
     if !manifest.contains_key("fdl:id") {
@@ -326,8 +332,27 @@ pub async fn commit(
     if let Some(kept) = kept {
         manifest.insert(KEPT.into(), kept);
     }
+    // On stderr, since scripts read the commit ID from stdout.
+    match &previous {
+        Some(previous) => {
+            let changes = crate::diff::compare(previous, &manifest)?;
+            for change in changes.iter().take(SHOWN) {
+                eprintln!("{change}");
+            }
+            if changes.len() > SHOWN {
+                eprintln!("and {} more changes", changes.len() - SHOWN);
+            }
+        }
+        None => match self::tables(&manifest)?.len() {
+            1 => eprintln!("first commit: 1 table"),
+            count => eprintln!("first commit: {count} tables"),
+        },
+    }
     record(project, manifest, parent, authorship).map(Some)
 }
+
+/// How many changes a commit prints.
+const SHOWN: usize = 20;
 
 /// Data files never change, so a file of the previous commit keeps its hash.
 /// Returns how many files are neither there nor in the dataset directory.

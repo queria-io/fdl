@@ -12,7 +12,8 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 | Command | What it does |
 | --- | --- |
 | `fdl init` | Creates `datapackage.json`, `README.md` and `.gitignore` in the current folder |
-| `fdl add FILE [--name NAME]` | Imports a CSV, JSON or Parquet file as a table. The data file is named after its content |
+| `fdl add FILE [--name NAME] [--encoding ENCODING]` | Imports a CSV, JSON or Parquet file as a table. The data file is named after its content. `--encoding` takes the encoding of text that is not UTF-8, such as `shift_jis` |
+| `fdl remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Validates identifiers, descriptions and table references, and lists the documents that the next commit would distribute |
 | `fdl preview` | Shows titles, column counts, described columns and guides |
 
@@ -20,9 +21,12 @@ Commands that reach a host take `--to HOST`, a name under `fdl:publish`. Without
 
 | Command | What it does |
 | --- | --- |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID |
+| `fdl host add STORE [--url URL] [--name NAME]` | Adds a place to publish the dataset to. `STORE` is the folder or `s3://` address where FDL writes the files. `URL` is where readers get them: `http://localhost:8000/` for a folder if you leave it out. `NAME` is for `--to`, if there are several hosts |
+| `fdl host list` | Lists the hosts with their URLs and stores |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID. What changed since the previous commit goes to the standard error |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg metadata |
-| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Gives a pushed commit a version number and makes it the latest |
+| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Gives a commit a version number and makes it the latest. Pushes the commit first if the host does not have it |
+| `fdl serve [--to HOST]` | Serves the local folder of a host at its URL, which must be on this computer, such as `http://localhost:8000/` |
 | `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
 | `fdl pin` | Notes the latest version of each upstream dataset for the next commit |
 

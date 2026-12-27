@@ -25,7 +25,9 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 
 ## テーブル
 
-`fdl add FILE` は、CSV・JSON・Parquet のファイルを、スキーマ `main` のテーブルとして取り込みます。テーブルの名前は、ファイルの名前か、`--name` で指定した名前です。
+`fdl add FILE` は、CSV・JSON・Parquet のファイルを、スキーマ `main` のテーブルとして取り込みます。テーブルの名前は、ファイルの名前か、`--name` で指定した名前です。UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します。
+
+`fdl remove TABLE` は、テーブルを次のコミットから外します。Parquet ファイルは `tables/` に残り、公開済みのバージョンにもテーブルは残ります。
 
 スキーマとテーブルの名前は `[a-z_][a-z0-9_]*` に一致する必要があります。列は、大文字や日本語を含め、ソースの名前のままです。
 
@@ -44,7 +46,12 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 
 ## 公開先
 
-公開先は、データセットを公開する場所です。それぞれ、読み取り用の URL と書き込めるストアを持ちます。`fdl:publish` の下に書きます。
+公開先は、データセットを公開する場所です。それぞれ、読み取り用の URL と書き込めるストアを持ちます。`fdl host add` が、`datapackage.json` の `fdl:publish` の下に書きます。
+
+```sh
+fdl host add ../site --name local
+fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
+```
 
 ```json
 "fdl:publish": {
@@ -56,6 +63,7 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 }
 ```
 
+- `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで `fdl serve` を使って読むためのものです
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
 - `store` は、FDL が書き込む場所です。相対パスのフォルダは、データセットのディレクトリから解決します
 - データセットごとに別のプレフィックスを使ってください
@@ -81,7 +89,6 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 | `AWS_ENDPOINT_URL` | Amazon S3 では設定しません。ほかのプロバイダーでは、バケットとプレフィックスを含めない S3 API のエンドポイント（`https://<account-id>.r2.cloudflarestorage.com` など） |
 
 ```sh
-fdl push --to remote
 fdl publish --to remote
 ```
 
@@ -130,7 +137,7 @@ fdl push
 fdl publish
 ```
 
-`fdl push` は、先にデータ、次に Iceberg メタデータ、最後にコミットの目録を書きます。公開先にすでにあるファイルは送りません。push したコミットは、それ自身の URL を持ちますが、バージョン番号はまだ無く、最新のバージョンを読む人には見えません。
+`fdl push` は、先にデータ、次に Iceberg メタデータ、最後にコミットの目録を書きます。公開先にすでにあるファイルは送りません。push したコミットは、それ自身の URL を持ちますが、バージョン番号はまだ無く、最新のバージョンを読む人には見えません。`fdl publish` は、公開先にまだ無いコミットを先に push するので、`fdl push` を分けて実行するのは、バージョンを付ける前に中身を確かめたいときです。
 
 `fdl publish` は、コミットのすべてのファイルが記録どおりのサイズで公開先にあることを確認してから、コミットをバージョンの一覧に追加します。足りないものがあると何も公開しません。コミットをもう一度 push すると、足りないファイルが戻ります。すでに一覧にあるコミットを公開すると、そのバージョンを返します。
 

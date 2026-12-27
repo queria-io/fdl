@@ -24,7 +24,7 @@ FDL 2 is a preview. The commands and the files on the host can still change betw
 
 - `fdl commit` freezes the tables and their descriptions into an immutable commit
 - `fdl push` copies the commit to a host and writes Iceberg metadata for every table
-- `fdl publish` gives the commit a version number, such as `1.2.0`, and makes it the latest
+- `fdl publish` gives the commit a version number, such as `1.2.0`, and makes it the latest. It pushes the commit first if the host does not have it
 
 Every published version stays readable under its own URL, so a reader can pin one. The number says what changed: a major version removes or retypes something, a minor version adds something, a patch version changes only the data.
 

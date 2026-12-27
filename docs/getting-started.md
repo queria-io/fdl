@@ -14,9 +14,9 @@ tar -xzf fdl-aarch64-apple-darwin.tar.gz
 ./fdl --version
 ```
 
-This page needs `2.0.0-alpha.7` or later.
+This page needs `2.0.0-alpha.8` or later.
 
-This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result, and Node.js to serve the folder.
+This page also uses [DuckDB](https://duckdb.org/) 1.5 or later to read the result.
 
 ## Make a dataset
 
@@ -56,33 +56,35 @@ FDL copies the rows to a Parquet file under `tables/` and lists the table with i
 
 ## Name a host
 
-A host is where the dataset is published. Add one to `datapackage.json`, beside `name`:
+A host is where the dataset is published. Start with a folder on your computer:
 
-```json
-"fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "../site" }
-}
+```sh
+fdl host add ../site
 ```
 
-`store` is where FDL writes the files. `url` is where readers will get them.
+```
+added host default: files in ../site, read at http://localhost:8000/
+```
 
-## Commit, push and publish
+FDL writes the host to `datapackage.json`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
+
+## Commit and publish
 
 ```sh
 fdl commit -m "First sales"
-fdl push
 fdl publish
 ```
 
 ```
+warning: datapackage.json/licenses: the dataset has no license
+first commit: 1 table
 01a2ab74-24a2-7329-a29c-a9b8f54c74f8
 pushed 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 to http://localhost:8000/
 published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
 - `fdl commit` freezes the table and prints the ID of the commit. Yours differs
-- `fdl push` copies the commit to `../site` and writes the Iceberg metadata of the table
-- `fdl publish` gives the commit the version `1.0.0` and adds it to the version list
+- `fdl publish` copies the commit to `../site`, writes the Iceberg metadata of the table, and gives the commit the version `1.0.0` and adds it to the version list
 
 `../site` now holds everything a reader needs:
 
@@ -103,11 +105,13 @@ site/
 
 ## Serve the folder
 
-Readers get the files over HTTP, with Range requests. Serve the folder at the URL that you named:
+Readers get the files over HTTP. `fdl serve` serves the folder on your computer, at the URL of the host:
 
 ```sh
-npx http-server ../site -p 8000 --cors
+fdl serve
 ```
+
+Open http://localhost:8000/ in a browser to see the page about the dataset.
 
 Leave it running and open another terminal for the next steps.
 
@@ -192,10 +196,9 @@ minor  main.sales.amount: description changed
 minor  main.sales: title changed
 ```
 
-`fdl diff` takes the ID that `fdl commit` printed. Descriptions make a minor version:
+`fdl diff` takes the ID that `fdl commit` printed. `fdl commit` lists the changes since the previous commit too. Descriptions make a minor version:
 
 ```sh
-fdl push
 fdl publish
 ```
 
@@ -211,7 +214,6 @@ Add a row to `sales.csv` and import the file again. `fdl add` replaces the table
 echo "2026-12-02,Ueno,950" >> ../sales.csv
 fdl add ../sales.csv
 fdl commit -m "Add Ueno on December 2"
-fdl push
 fdl publish
 ```
 
