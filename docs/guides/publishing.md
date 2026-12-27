@@ -17,6 +17,12 @@ Publishing has five steps. Each one is a command, run in the dataset directory:
 
 ## The dataset directory
 
+Start in an empty folder. Save the [sample CSV](/getting-started#make-a-dataset) as `sales.csv` in it.
+
+```sh
+fdl init --name shop
+```
+
 `fdl init` writes `datapackage.json`, `README.md` and `.gitignore`. Keep the directory in version control.
 
 `datapackage.json` is the source of the dataset: its name, its permanent ID (`fdl:id`), its tables, and the hosts to publish to. Keep `fdl:id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
@@ -25,13 +31,13 @@ Publishing has five steps. Each one is a command, run in the dataset directory:
 
 ## Tables
 
-`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You need to decide nothing in advance: the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
+`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
 ```sh
-fdl add sales.csv --name shop.sales --type store=string --type amount=number
+fdl add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
-- `--name` takes `TABLE` or `SCHEMA.TABLE`. Choose it before you publish: to readers, another name is another table
+- `--name` takes `TABLE` or `SCHEMA.TABLE`. For example, `shop.sales` puts the table in the `shop` schema. Choose it before you publish: to readers, another name is another table
 - `--type` takes `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `time` or a type of DuckDB, such as `decimal(10,2)`
 - A column of a CSV file with numbers that start with 0, such as `01100`, is text. A column that is text stays text when you import the table again
 
@@ -41,18 +47,7 @@ For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Columns keep their source names, including uppercase and Japanese characters.
 
-A dataset built with [DuckLake](https://ducklake.select/) can be committed as it is. Point `fdl:ducklake` at the catalog database and say where DuckLake's data path is on the host:
-
-```json
-"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
-```
-
-`fdl commit` reads the latest snapshot of the catalog and makes one table per DuckLake table, named `<schema>.<table>`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory.
-
-- Write with `DATA_INLINING_ROW_LIMIT 0`. Tables with rows or deletions inlined in the catalog are refused
-- Integers wider than 64 bits and `UBIGINT` have no Iceberg type. Cast them to `BIGINT` or `DECIMAL`
-- A table is refused if a column was added to it with a default value. Create the table again with the column
-- Partitioned tables are written as unpartitioned Iceberg tables
+You can [commit DuckLake tables directly](/guides/publishing#build-on-a-ducklake-catalog). To build tables with dbt, see [Publish a dbt model](/guides/dbt).
 
 ## Hosts
 
@@ -60,8 +55,15 @@ A host is where a dataset is published. Each one has a reader URL and a writable
 
 ```sh
 fdl host add site --name local
+```
+
+The second host is optional. For S3, replace the bucket, prefix and reader URL with your own.
+
+```sh
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
+
+With both hosts, this part of `datapackage.json` looks like this:
 
 ```json
 "fdl:publish": {
@@ -76,7 +78,8 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 - `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
 - Give each dataset its own prefix
-- `--to` selects a host. With a single host you need neither `--to` nor `--name`: the name is then `default`
+- `fdl host add` names the host `default` if you omit `--name`
+- `--to` selects a host. FDL uses the only host or, with several hosts, the one named `default` if you omit `--to`
 
 A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
 
@@ -107,13 +110,11 @@ credential_process = /path/to/print-credentials
 
 The command prints JSON with `Version` (`1`), `AccessKeyId`, `SecretAccessKey`, `SessionToken` and `Expiration`, as for the AWS CLI.
 
-```sh
-fdl publish --to remote
-```
-
 The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported.
 
 ## Commit
+
+Set `FDL_AUTHOR_NAME` to the author name you want readers to see, or set Git’s `user.name`.
 
 ```sh
 fdl commit -m "Add the December sales"
@@ -128,32 +129,13 @@ The commit also does these checks:
 - It records the SHA-256 of every data file, so that anyone can tell whether a file is what the author published
 - It checks declared primary keys against the data, and stops if a key repeats or has an empty column
 - It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row. The commit is still made: look at the warnings before you publish
-- It writes a profile of each table: row count, statistics of each column and the first 10 rows
-
-### Commit from a fresh checkout
-
-`fdl commit` follows the last commit made in the dataset directory, which it finds in `.fdl/`. A checkout made for a scheduled job has none. Name the host there, so that the commit follows its latest version:
-
-```sh
-fdl commit --to remote
-```
-
-### Commit only the data or only the descriptions
-
-A scheduled job that updates the data should not undo descriptions edited elsewhere. An edit of a description should not need the data. Each of these commits takes one part from the dataset directory and the other from the latest version on the host:
-
-```sh
-fdl commit --data-only
-fdl commit --meta-only
-```
-
-Both need a published version, so make the first commit without them. `fdl publish` refuses such a commit if the latest version on the host has changed since: make the commit again.
+- It computes a [profile](/guides/reading#profiles) for each visible table with the row count, column statistics and up to 10 sample rows
 
 ## Push and publish
 
 ```sh
-fdl push
-fdl publish
+fdl push --to local
+fdl publish --to local
 ```
 
 `fdl push` writes the data first, then the Iceberg metadata, and the commit manifest last. Files that are already on the host are not sent again. A pushed commit has a URL of its own but no version number, and readers of the latest version do not see it. `fdl publish` pushes a commit that the host does not have, so run `fdl push` on its own when you want to look at the commit before it gets a version.
@@ -164,31 +146,36 @@ Both commands accept a commit ID. Without one, they take the last commit of the 
 
 Two publishers at once do not overwrite each other. On S3-compatible storage, the version list is replaced only if it has not changed since it was read. A local store is locked with `.fdl-publish.lock` at its root. If a process was interrupted, confirm that no publisher is running before you remove a stale lock.
 
-## Build on the published version
-
-A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit keeps a copy of it on the host. `fdl fetch` puts it where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can write on:
+To publish the same commit to the S3 host as well, run:
 
 ```sh
-fdl fetch
-# Build with DuckLake here.
-id=$(fdl commit --to remote)
-fdl push "$id"
-fdl publish "$id"
+fdl publish --to remote
 ```
 
-`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
+### Commit from a fresh checkout
 
-The data files stay on the host, and the build may write new ones straight there. Attach the fetched catalog with the URL of the host's data path:
+`fdl commit` follows the last commit made in the dataset directory, which it finds in `.fdl/`. A checkout made for a scheduled job has none. Name the host there, so that the commit follows its latest version:
 
-```sql
-ATTACH 'ducklake:metadata.db' AS lake (DATA_PATH 's3://bucket/shop/tables/', OVERRIDE_DATA_PATH true);
+```sh
+fdl commit --to local
 ```
 
-DuckDB reads and writes those files with its own credentials. Create an S3 secret in DuckDB before `ATTACH`.
+### Commit only the data or only the descriptions
 
-The copy is as public as the data, including the SQL of views and macros.
+Use `--data-only` in a scheduled job to update the data and keep descriptions edited elsewhere. With `--meta-only`, you can edit descriptions without the data files.
+
+Choose one command. Each takes the part you change from the dataset directory and the other part from the latest version on the host.
+
+```sh
+fdl commit --to local --data-only
+fdl commit --to local --meta-only
+```
+
+Both need a published version, so make the first commit without them. `fdl publish` refuses such a commit if the latest version on the host has changed since: make the commit again.
 
 ## Describe the dataset
+
+See [JSON Schemas for descriptions](/reference/descriptions) for the fields each file accepts.
 
 Add titles and descriptions to `datapackage.json`:
 
@@ -241,6 +228,18 @@ Write an [SPDX identifier](https://spdx.org/licenses/). For other terms, write a
 
 ### Identifiers
 
+For this example, save the following as `companies.csv` and import it:
+
+```csv
+company_id,name,parent_id
+C000001,North,
+C000002,South,C000001
+```
+
+```sh
+fdl add companies.csv
+```
+
 `entity` on a column names what its values identify. Columns with the same `entity` can be joined, in any dataset. Define an identifier of your own in `datapackage.json`:
 
 ```json
@@ -263,6 +262,8 @@ FDL already describes some identifiers, such as `jp.city`. For these, give only 
 ### Relations
 
 `relations` says how two columns with an `entity` relate, in the same table:
+
+Save this as `docs/companies.fdl.yml` to assign the identifier to both columns:
 
 ```yaml
 table: main.companies
@@ -340,3 +341,66 @@ descriptions checked
 ### Descriptions from dbt
 
 To import descriptions from dbt, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to `datapackage.json` and generate the manifest before `fdl check`. FDL matches models by schema and alias, and imports model and column descriptions and primary keys. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
+
+## Build on a DuckLake catalog
+
+Use a separate dataset for this example. Start in another empty folder. Replace the bucket, prefix and URL with your own.
+
+```sh
+fdl init --name orders
+fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
+```
+
+A dataset built with [DuckLake](https://ducklake.select/) can be committed as it is. In `datapackage.json`, point `fdl:ducklake` at the catalog database and say where DuckLake's data path is on the host:
+
+```json
+"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
+```
+
+`fdl commit` reads the latest snapshot of the catalog and makes one table per DuckLake table, named `<schema>.<table>`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory.
+
+- Write with `DATA_INLINING_ROW_LIMIT 0`. Tables with rows or deletions inlined in the catalog are refused
+- Integers wider than 64 bits and `UBIGINT` have no Iceberg type. Cast them to `BIGINT` or `DECIMAL`
+- A table is refused if a column was added to it with a default value. Create the table again with the column
+- Partitioned tables are written as unpartitioned Iceberg tables
+
+Run this in DuckDB with an S3 secret for the bucket. DuckDB writes the data files to the host. Close DuckDB before committing.
+
+```sql
+ATTACH 'ducklake:metadata.db' AS lake
+  (DATA_PATH 's3://example-bucket/samples/orders/tables/', DATA_INLINING_ROW_LIMIT 0);
+CREATE TABLE lake.main.orders AS SELECT 1 AS id;
+```
+
+```sh
+fdl commit --to remote
+fdl publish --to remote
+```
+
+### Build on the published version
+
+A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit can keep a copy of the catalog on the host. The copy is as public as the data, including the SQL of views and macros.
+
+`fdl fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
+
+```sh
+fdl fetch --to remote
+```
+
+`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
+
+The data files stay on the host, and the build may write new ones straight there. DuckDB reads and writes those files with its own credentials. Set up the S3 secret again in DuckDB. Attach the fetched catalog with the URL of the host's data path and add a row.
+
+```sql
+ATTACH 'ducklake:metadata.db' AS lake
+  (DATA_PATH 's3://example-bucket/samples/orders/tables/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);
+INSERT INTO lake.main.orders VALUES (2);
+```
+
+Close DuckDB and publish the update:
+
+```sh
+id=$(fdl commit --to remote)
+fdl push --to remote "$id"
+fdl publish --to remote "$id"
+```

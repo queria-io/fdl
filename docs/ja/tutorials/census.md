@@ -9,13 +9,13 @@ description: 2 つのテーブルのデータセットを作り、説明を付�
 
 ## 1. データを用意する
 
-チュートリアル用のフォルダを作り、2 つのファイルを保存します。`cities.csv` は市の一覧です。
+チュートリアル用のフォルダを作り、2 つのファイルを保存します。どちらも最後の行の末尾に改行を入れます。`cities.csv` は市の一覧です。
 
 ```csv
 code,name
-01100,札幌市
-08220,つくば市
-47201,那覇市
+01100,Sapporo
+08220,Tsukuba
+47201,Naha
 ```
 
 `population.csv` は、2020 年の[国勢調査](https://www.stat.go.jp/data/kokusei/index.html)の人口です。
@@ -30,6 +30,7 @@ code,year,population
 ## 2. テーブルを取り込む
 
 ```sh
+export FDL_AUTHOR_NAME=Alice
 mkdir census && cd census
 fdl init
 fdl add ../cities.csv
@@ -51,19 +52,19 @@ added table main.population
 
 ## 3. データの意味を書く
 
-列の名前が `population` というだけでは、いつの時点の人口かが読む人に伝わりません。テーブルごとに 1 つのファイルに書きます。次の内容を `docs/cities.fdl.md` に保存します。
+列の名前が `population` というだけでは、いつの時点の人口かが読む人に伝わりません。テーブルごとに 1 つのファイルに書きます。`census` に `docs` ディレクトリを作り、次の内容を `docs/cities.fdl.md` に保存します。
 
 ```markdown
 ---
 $schema: https://fdl.queria.io/schemas/table/v1.json
 table: main.cities
-title: 市
+title: Cities
 primary_key: [code]
 columns:
   - name: code
-    description: 5 桁の市区町村コード
+    description: Five-digit code of the municipality
 ---
-1 行が 1 つの市です。
+Each row is a city.
 ```
 
 次の内容を `docs/population.fdl.md` に保存します。
@@ -72,28 +73,29 @@ columns:
 ---
 $schema: https://fdl.queria.io/schemas/table/v1.json
 table: main.population
-title: 人口
+title: Population
 primary_key: [code, year]
 columns:
   - name: code
-    description: 市区町村コード。テーブル cities の code と同じ
+    description: Code of the municipality, as in the table cities
   - name: year
-    description: 調査の年
+    description: Year of the census
   - name: population
-    description: その年の 10 月 1 日の人口
+    description: Residents on October 1 of that year
 ---
-1 行が、1 つの市の 1 回の調査の人口です。
+Each row is the population of a city in a census.
 ```
 
 `primary_key` は、行を 1 つに決める列です。FDL はコミットのたびに重複が無いかを確かめます。この後の手順で役に立ちます。
 
-`datapackage.json` の `name` の隣に、言語、題名、ライセンスを足します。
+`datapackage.json` の `name` の隣に、題名とライセンスを足します。
 
 ```json
-"language": "ja",
-"title": "市の人口",
+"title": "Population of cities",
 "licenses": ["CC-BY-4.0"]
 ```
+
+題名や説明を日本語で書く場合は、`name` の隣に `"language": "ja"` も追加します。
 
 読む人に見える内容を確かめます。
 
@@ -103,8 +105,8 @@ fdl preview
 
 ```
 table	title	columns	described	guide
-main.cities	市	2	1	yes
-main.population	人口	3	3	yes
+main.cities	Cities	2	1	yes
+main.population	Population	3	3	yes
 ```
 
 ## 4. 最初のバージョンを公開する
@@ -127,18 +129,18 @@ changes not committed:
 コミットして公開します。
 
 ```sh
-fdl commit -m "2020年の国勢調査"
+fdl commit -m "Census of 2020"
 fdl publish
 ```
 
 ```
 first commit: 2 tables
-01a2b551-65de-74e2-84db-635e6fbb0fcf
-pushed 01a2b551-65de-74e2-84db-635e6fbb0fcf to http://localhost:8000/
-published 01a2b551-65de-74e2-84db-635e6fbb0fcf as 1.0.0
+01a2b551-4afb-778f-8d4c-46e6aec6109b
+pushed 01a2b551-4afb-778f-8d4c-46e6aec6109b to http://localhost:8000/
+published 01a2b551-4afb-778f-8d4c-46e6aec6109b as 1.0.0
 ```
 
-ファイルは `site` に入りました。別のターミナルで次のコマンドを実行し、動かしたままにします。
+ファイルは `site` に入りました。別のターミナルで同じ `census` ディレクトリに移動し、次のコマンドを実行し、動かしたままにします。
 
 ```sh
 fdl serve
@@ -167,24 +169,25 @@ ORDER BY code, year;
 ```
 
 ```
-┌──────────┬──────┬────────────┐
-│   name   │ year │ population │
-├──────────┼──────┼────────────┤
-│ 札幌市   │ 2020 │ 1973395    │
-│ つくば市 │ 2020 │ 241656     │
-│ 那覇市   │ 2020 │ 317625     │
-└──────────┴──────┴────────────┘
+┌─────────┬───────┬────────────┐
+│  name   │ year  │ population │
+│ varchar │ int64 │   int64    │
+├─────────┼───────┼────────────┤
+│ Sapporo │  2020 │    1973395 │
+│ Tsukuba │  2020 │     241656 │
+│ Naha    │  2020 │     317625 │
+└─────────┴───────┴────────────┘
 ```
 
 ## 6. 次の調査を足す
 
-2025 年の結果を足します。ここでは、スクリプトで起こりがちな間違いとして、同じ行を 2 回足してしまったことにします。
+`.quit` で DuckDB を終了します。2025 年の結果を足します。ここでは、スクリプトで起こりがちな間違いとして、同じ行を 2 回足してしまったことにします。
 
 ```sh
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 fdl add ../population.csv
-fdl commit -m "2025年の国勢調査を足す"
+fdl commit -m "Add the census of 2025"
 ```
 
 ```
@@ -201,7 +204,7 @@ error: primary keys do not identify rows: correct the data or the declaration
 ```sh
 head -n 7 ../population.csv > ../fixed.csv && mv ../fixed.csv ../population.csv
 fdl add ../population.csv
-fdl commit -m "2025年の国勢調査を足す"
+fdl commit -m "Add the census of 2025"
 fdl publish
 ```
 
@@ -211,16 +214,16 @@ replaced table main.population
   year        integer
   population  integer
 patch  main.population: data changed, 3 to 6 rows
-01a2b551-7241-7170-8b17-731a8b337584
-pushed 01a2b551-7241-7170-8b17-731a8b337584 to http://localhost:8000/
-published 01a2b551-7241-7170-8b17-731a8b337584 as 1.0.1
+01a2b551-5741-752f-9002-9f078ba070c4
+pushed 01a2b551-5741-752f-9002-9f078ba070c4 to http://localhost:8000/
+published 01a2b551-5741-752f-9002-9f078ba070c4 as 1.0.1
 ```
 
 データだけが変わったので、バージョンは `1.0.1` です。`1.0.0` のために書いたクエリはそのまま動き、返る行が増えます。
 
 ## 7. 列を足す
 
-国勢調査には世帯数もあります。`population.csv` を次の内容に置き換えます。
+国勢調査には世帯数もあります。`../population.csv` を次の内容に置き換えます。
 
 ```csv
 code,year,population,households
@@ -234,7 +237,7 @@ code,year,population,households
 
 ```sh
 fdl add ../population.csv
-fdl commit -m "世帯数を足す"
+fdl commit -m "Add households"
 fdl publish
 ```
 
@@ -246,9 +249,9 @@ replaced table main.population
   households  integer
 minor  main.population.households: column added
 patch  main.population: data changed, still 6 rows
-01a2b551-7549-7709-8fbf-30b08ae7ea81
-pushed 01a2b551-7549-7709-8fbf-30b08ae7ea81 to http://localhost:8000/
-published 01a2b551-7549-7709-8fbf-30b08ae7ea81 as 1.1.0
+01a2b551-5a5c-72e6-b692-301d54b0d858
+pushed 01a2b551-5a5c-72e6-b692-301d54b0d858 to http://localhost:8000/
+published 01a2b551-5a5c-72e6-b692-301d54b0d858 as 1.1.0
 ```
 
 列を足すと、マイナーバージョンが上がります。列を消すか型を変えると、メジャーバージョンが上がって `2.0.0` になります。読む人は、クエリの見直しが要ると分かります。
@@ -260,7 +263,7 @@ published 01a2b551-7549-7709-8fbf-30b08ae7ea81 as 1.1.0
 ```sh
 grep -v '^47201' ../population.csv > ../bad.csv
 fdl add ../bad.csv --name population
-fdl commit -m "更新"
+fdl commit -m "Update"
 fdl publish
 ```
 
@@ -271,22 +274,22 @@ replaced table main.population
   population  integer
   households  integer
 patch  main.population: data changed, 6 to 4 rows
-01a2b551-785e-750d-ac8b-a4cda7a29647
-pushed 01a2b551-785e-750d-ac8b-a4cda7a29647 to http://localhost:8000/
-published 01a2b551-785e-750d-ac8b-a4cda7a29647 as 1.1.1
+01a2b551-5df4-72ef-8d5e-61c30174908d
+pushed 01a2b551-5df4-72ef-8d5e-61c30174908d to http://localhost:8000/
+published 01a2b551-5df4-72ef-8d5e-61c30174908d as 1.1.1
 ```
 
 `6 to 4 rows` と表示され、行が減っています。公開したバージョンは変わらないので、直すときも書き換えません。最後の正しいバージョンの内容を、新しい番号でもう一度公開します。
 
 ```sh
-fdl restore 1.1.0 -m "1.1.1 で那覇市が抜けた"
+fdl restore 1.1.0 -m "1.1.1 lost Naha"
 fdl publish
 ```
 
 ```
-01a2b551-78d0-7433-afc9-b1116065233b
-pushed 01a2b551-78d0-7433-afc9-b1116065233b to http://localhost:8000/
-published 01a2b551-78d0-7433-afc9-b1116065233b as 1.1.2
+01a2b551-5e6d-74c7-8aaf-6a859373679c
+pushed 01a2b551-5e6d-74c7-8aaf-6a859373679c to http://localhost:8000/
+published 01a2b551-5e6d-74c7-8aaf-6a859373679c as 1.1.2
 ```
 
 `fdl restore` は手元のファイルを変えません。正しいファイルを取り込み直し、残っている変更が無いことを確かめます。
@@ -302,7 +305,7 @@ replaced table main.population
   year        integer
   population  integer
   households  integer
-commit 01a2b551-78d0-7433-afc9-b1116065233b  1.1.1 で那覇市が抜けた
+commit 01a2b551-5e6d-74c7-8aaf-6a859373679c  1.1.1 lost Naha
 host default: published as 1.1.2, the latest
 nothing to commit
 ```
@@ -314,16 +317,16 @@ fdl log
 ```
 
 ```
-1.1.2  01a2b551-78d0-7433-afc9-b1116065233b  2026-12-27T02:25:45Z  Alice
-    1.1.1 で那覇市が抜けた
-1.1.1  01a2b551-785e-750d-ac8b-a4cda7a29647  2026-12-27T02:25:45Z  Alice
-    更新
-1.1.0  01a2b551-7549-7709-8fbf-30b08ae7ea81  2026-12-27T02:25:44Z  Alice
-    世帯数を足す
-1.0.1  01a2b551-7241-7170-8b17-731a8b337584  2026-12-27T02:25:43Z  Alice
-    2025年の国勢調査を足す
-1.0.0  01a2b551-65de-74e2-84db-635e6fbb0fcf  2026-12-27T02:25:40Z  Alice
-    2020年の国勢調査
+1.1.2  01a2b551-5e6d-74c7-8aaf-6a859373679c  2026-12-27T02:25:38Z  Alice
+    1.1.1 lost Naha
+1.1.1  01a2b551-5df4-72ef-8d5e-61c30174908d  2026-12-27T02:25:38Z  Alice
+    Update
+1.1.0  01a2b551-5a5c-72e6-b692-301d54b0d858  2026-12-27T02:25:37Z  Alice
+    Add households
+1.0.1  01a2b551-5741-752f-9002-9f078ba070c4  2026-12-27T02:25:36Z  Alice
+    Add the census of 2025
+1.0.0  01a2b551-4afb-778f-8d4c-46e6aec6109b  2026-12-27T02:25:33Z  Alice
+    Census of 2020
 ```
 
 どのバージョンも読めます。報告書で `1.0.0` を引用した人は、このバージョンを残している間、同じ 3 行を読めます。
@@ -333,7 +336,7 @@ fdl url 1.0.0 --sql
 ```
 
 ```
-ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2b551-65de-74e2-84db-635e6fbb0fcf', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
 `fdl diff` は、その後に何が変わったかを表示します。
@@ -346,6 +349,8 @@ fdl diff 1.0.0 latest
 minor  main.population.households: column added
 patch  main.population: data changed, 3 to 6 rows
 ```
+
+別のターミナルで Ctrl+C を押して `fdl serve` を停止します。
 
 ## 次に読むページ
 

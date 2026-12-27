@@ -5,6 +5,8 @@ description: FDL がバージョンに番号を付ける方法、以前のバー
 
 コミット ID は内容を識別します。バージョン番号は、`fdl publish` がバージョンの一覧の中でコミットに付けるラベルです。最新のバージョンは、番号が最も大きいものです。バージョンは追加するだけです。同じ番号を 2 度付けることはなく、公開したバージョンを置き換えることもありません。
 
+データセットのディレクトリで、公開先のバージョン番号を指定して実行します。例を試すには、[はじめての公開](/ja/getting-started)の手順でバージョン `1.1.1` まで作ったローカルの `shop` を別の場所にコピーします。隠しフォルダ `.fdl` も含めます。[読む](/ja/guides/reading)で使う元の `shop` を残し、以降のコマンドはコピーで実行します。削除の例では `site` の中のファイルが完全に削除されます。
+
 ## バージョン番号
 
 `fdl publish` は、コミットを最新のバージョンと比較して番号を決めます。
@@ -15,30 +17,32 @@ description: FDL がバージョンに番号を付ける方法、以前のバー
 | マイナー | テーブルか列を追加した、または説明か文書を変えた | クエリはそのまま動きます |
 | パッチ | データだけが変わった | クエリはそのまま動きます |
 
-最初のバージョンは `1.0.0` です。`--minor` と `--major` は、番号を上げる方向にだけ指定できます。列は同じままで値の意味が変わるときは、`--major` を使います。
-
-```sh
-fdl publish --major
-```
+最初のバージョンは `1.0.0` です。`--minor` と `--major` は、番号を上げる方向にだけ指定できます。列の型が同じままで値の意味が変わるときは、`fdl publish --major` で新しいコミットを公開します。
 
 ## バージョンの一覧を見る
 
 `fdl status` は、最後のコミット、そのコミットが公開先にあるか、次のコミットで何が変わるかを表示します。コミットはしません。
 
+```console
+$ fdl status
+warning: datapackage.json/licenses: the dataset has no license
+commit 01a2ab74-b478-7769-9ffd-311d87e296d5  Add Ueno on December 2
+host default: published as 1.1.1, the latest
+nothing to commit
 ```
-commit 01a2ab74-24a2-7329-a29c-a9b8f54c74f8  First sales
-host default: published as 1.0.0, the latest
-changes not committed:
-  minor  main.sales.region: column added
-```
+
+たとえば `main.sales` に `region` 列を追加すると、`fdl status` は `changes not committed:` の下に `minor  main.sales.region: column added` と表示します。
 
 `fdl log` は、バージョンをコミット ID・時刻・作者・メッセージと一緒に新しい順に表示します。データを削除したバージョンには `(expired)` か `(withdrawn: 理由)` が付きます。
 
 ```console
 $ fdl log
-1.1.1  019b5cbf-…  2026-12-26T01:20:00Z  Alice
-    Add the December sales
-1.1.0  019b57a1-…  2026-12-25T01:20:00Z  Alice
+1.1.1  01a2ab74-b478-7769-9ffd-311d87e296d5  2026-12-25T00:42:47Z  Alice
+    Add Ueno on December 2
+1.1.0  01a2ab74-b108-76e0-8eb6-9311025c0484  2026-12-25T00:42:40Z  Alice
+    Describe the sales table
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
+    First sales
 ```
 
 ## 変更を確認する
@@ -47,31 +51,33 @@ $ fdl log
 
 ```console
 $ fdl diff 1.1.0 latest
-minor  main.sales.amount: description changed
-patch  main.sales: data changed, 1200 to 1350 rows
+patch  main.sales: data changed, 3 to 4 rows
 ```
+
+各行の先頭には変更の種類が表示されます。たとえば `amount` の説明も変えると、`minor  main.sales.amount: description changed` という行が加わります。番号の上げ方を指定しなければ、最も大きな変更でバージョン番号が決まります。
 
 ## 以前のバージョンに戻す
 
 問題のあるバージョンを取り消すには、以前の内容を新しい番号でもう一度公開します。
 
 ```sh
-fdl restore 1.2.0 -m "1.3.0 lost the rows of Hokkaido"
+fdl restore 1.1.0 -m "Remove the extra row in 1.1.1"
 fdl publish
 ```
 
 `fdl restore` は、公開先のデータファイルを再利用するコミットを作ります。理由が必須で、復元した元のコミットを `fdl:restored` に記録します。`fdl publish` はどちらもバージョンの一覧にコピーするので、ページは間のバージョンについて読む人に知らせることができます。
 
+- この例では、`1.1.0` の 3 行を `1.1.2` として公開します
 - `--data-only` を付けると、説明は最新のバージョンのものを使います
 - データセットのディレクトリは変わりません。次の `fdl commit` の前にソースを直してください。直さないと、問題のある内容がもう一度公開されます
 
 ## 古いバージョンのデータを削除する
 
-公開先は、削除するまですべてのバージョンを保持します。保存容量を減らすには、`fdl expire` で、不要になったバージョンのデータを削除します。
+公開先は、削除するまですべてのバージョンを保持します。保存容量を減らすには、`fdl expire` で、不要になったバージョンのデータを削除します。複数のバージョンをまとめて指定するときは、番号をスペースで区切ります。
 
 ```sh
-fdl expire 1.2.0 1.2.1
-fdl expire 1.2.0 1.2.1 --yes
+fdl expire 1.0.0
+fdl expire 1.0.0 --yes
 ```
 
 1 つ目のコマンドは、削除するものを表示するだけです。削除は元に戻せません。
@@ -85,11 +91,11 @@ fdl expire 1.2.0 1.2.1 --yes
 
 ## 公開したままにできないデータを削除する
 
-`fdl withdraw` は、誤って個人データを公開した場合などに、公開済みのバージョンのファイルを削除します。最新のバージョンは取り下げられないので、先にそのデータを含まないバージョンを公開します。その後、そのデータを含むバージョンをすべて指定します。
+`fdl withdraw` は、誤って個人データを公開した場合などに、公開済みのバージョンのファイルを削除します。最新のバージョンは取り下げられないので、先にそのデータを含まないバージョンを公開します。その後、そのデータを含むすべてのバージョンの番号をスペースで区切って指定します。
 
 ```sh
-fdl withdraw 1.2.0 1.3.0
-fdl withdraw 1.2.0 1.3.0 -m "Personal data published by mistake" --yes
+fdl withdraw 1.1.1
+fdl withdraw 1.1.1 -m "Personal data published by mistake" --yes
 ```
 
 1 つ目のコマンドは、削除するものを表示するだけです。残るバージョンが読むファイルは削除せず、そのバージョンと一緒に表示します。そのファイルが対象のデータを含む場合は、そのバージョンも取り下げます。

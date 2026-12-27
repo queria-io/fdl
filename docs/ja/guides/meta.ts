@@ -3,5 +3,14 @@ import { defineMeta } from "blume";
 export default defineMeta({
   title: "ガイド",
   order: 2,
-  pages: ["publishing", "github-pages", "versions", "reading", "migrating-from-v1"],
+  pages: [
+    "publishing",
+    "geometry-and-assets",
+    "dbt",
+    "github-pages",
+    "versions",
+    "reading",
+    "upstreams",
+    "migrating-from-v1",
+  ],
 });
