@@ -31,6 +31,10 @@ jobs:
             os: macos-15-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      # DuckDB needs 10.13, and maturin asks for 10.12 on Intel unless this is set. One value
+      # for cargo and maturin also keeps DuckDB from being compiled twice.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v5
         with:
