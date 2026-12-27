@@ -3191,6 +3191,17 @@ fn commits_warn_of_lost_rows_and_values() {
         0,
         "CREATE TABLE l.x AS SELECT range AS i, 'a' AS c, NULL::INT AS n FROM range(10)",
     );
+    let shown = |command: &str| {
+        let out = run(&root, &[command]);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let unlicensed = "warning: datapackage.json/licenses: the dataset has no license";
+    assert!(shown("check").contains(unlicensed));
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["licenses"] = json!(["CC0-1.0"]);
+    fs::write(&source, doc.to_string()).unwrap();
     let out = run(&root, &["commit"]);
     assert!(!String::from_utf8_lossy(&out.stderr).contains("warning: "));
     for (sql, expected) in [

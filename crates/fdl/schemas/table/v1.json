@@ -58,6 +58,13 @@
         "$ref": "#/$defs/metric"
       }
     },
+    "relations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relation"
+      },
+      "minItems": 1
+    },
     "annotations": {
       "$ref": "../dataset/v1.json#/$defs/annotations"
     },
@@ -156,6 +163,33 @@
         },
         "annotations": {
           "$ref": "../dataset/v1.json#/$defs/annotations"
+        }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "description": "In each row where both columns have a value, the thing that the subject column identifies has this relation to the thing that the object column identifies.",
+      "required": [
+        "subject",
+        "property",
+        "object"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A column of this table with an entity."
+        },
+        "property": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the relation, read from the subject to the object, such as parentOrganization of schema.org."
+        },
+        "object": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A column of this table with an entity."
         }
       }
     },

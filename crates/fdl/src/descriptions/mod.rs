@@ -102,6 +102,28 @@ impl Checked {
             .collect()
     }
 
+    /// Without a license, nobody but the author may be allowed to reuse a table.
+    fn unlicensed(&self) -> Option<String> {
+        if !array(&self.dataset["licenses"]).is_empty() {
+            return None;
+        }
+        let visible = self.visible();
+        let tables: Vec<_> = { visible.iter() }
+            .filter(|name| array(&self.tables[*name]["licenses"]).is_empty())
+            .map(String::as_str)
+            .collect();
+        match tables.len() {
+            0 => None,
+            n if n == visible.len() => {
+                Some(format!("{SOURCE}/licenses: the dataset has no license"))
+            }
+            _ => Some(format!(
+                "{SOURCE}/licenses: no license for {}",
+                tables.join(", ")
+            )),
+        }
+    }
+
     pub fn manifest(self) -> Result<Object> {
         let visible = self.visible();
         let mut dataset = self.dataset;
@@ -283,6 +305,18 @@ impl Sources {
                             self.spelling.get(&format!("{name}.{c}").to_lowercase())
                     {
                         *key = json!(actual);
+                    }
+                }
+            }
+            if let Some(relations) = value.get_mut("relations").and_then(Value::as_array_mut) {
+                for relation in relations {
+                    for end in ["subject", "object"] {
+                        if let Some(c) = relation[end].as_str()
+                            && let Some(actual) =
+                                self.spelling.get(&format!("{name}.{c}").to_lowercase())
+                        {
+                            relation[end] = json!(actual);
+                        }
                     }
                 }
             }
@@ -605,6 +639,37 @@ impl Sources {
                     ));
                 }
             }
+            let relations = array(&table["relations"]);
+            for (i, relation) in relations.iter().enumerate() {
+                let at = format!("{}/{i}", self.origins[&(name.clone(), "relations".into())]);
+                if let Some(first) = relations[..i].iter().position(|r| r == relation) {
+                    self.report.errors.push(format!(
+                        "{at}: duplicate relation (also /relations/{first})"
+                    ));
+                }
+                for end in ["subject", "object"] {
+                    let Some(column) = relation[end].as_str() else {
+                        continue;
+                    };
+                    if !fields.iter().any(|f| f["name"] == column) {
+                        self.report
+                            .errors
+                            .push(format!("{at}/{end}: unknown column {name}.{column}"));
+                    } else if !array(&table["columns"])
+                        .iter()
+                        .any(|c| c["name"] == column && c["entity"].is_string())
+                    {
+                        self.report
+                            .errors
+                            .push(format!("{at}/{end}: column {name}.{column} has no entity"));
+                    }
+                }
+                if relation["subject"].is_string() && relation["subject"] == relation["object"] {
+                    self.report
+                        .errors
+                        .push(format!("{at}: subject and object are the same column"));
+                }
+            }
         }
         for (kind, records, actual) in [
             ("table", &self.tables, &names),
@@ -733,14 +798,16 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         }
         rules::resolve_key(key, &mut records, &mut report.errors, &mut report.warnings);
     }
-    report.finish()?;
-    Ok(Checked {
+    let checked = Checked {
         dataset,
         schemas,
         tables,
         guides,
         documents,
-    })
+    };
+    report.warnings.extend(checked.unlicensed());
+    report.finish()?;
+    Ok(checked)
 }
 
 #[cfg(test)]
@@ -785,6 +852,40 @@ mod tests {
         }
     }
     #[test]
+    fn a_visible_table_without_a_license_is_named() {
+        let license = json!([{"id":"CC0-1.0"}]);
+        let table = |licensed: bool, hidden: bool| {
+            let mut table = json!({"hidden":hidden});
+            if licensed {
+                table["licenses"] = license.clone();
+            }
+            table
+        };
+        let unlicensed = |dataset: Value, a: Value, b: Value| {
+            let checked = Checked {
+                dataset,
+                schemas: Records::new(),
+                tables: Records::from([("main.a".into(), a), ("main.b".into(), b)]),
+                guides: BTreeSet::new(),
+                documents: vec![],
+            };
+            checked.unlicensed()
+        };
+        let none = table(false, false);
+        let all = unlicensed(json!({}), none.clone(), none.clone()).unwrap();
+        assert!(all.ends_with("the dataset has no license"));
+        let one = unlicensed(json!({"licenses":[]}), table(true, false), none.clone()).unwrap();
+        assert!(one.ends_with("no license for main.b"));
+        assert_eq!(
+            unlicensed(json!({}), table(true, false), table(false, true)),
+            None
+        );
+        assert_eq!(
+            unlicensed(json!({"licenses":license}), none.clone(), none),
+            None
+        );
+    }
+    #[test]
     fn discovers_by_suffix_and_target_only() {
         let (_tmp, p) = fixture();
         for folder in [
@@ -813,6 +914,42 @@ mod tests {
             assert!(parse(bad, true).is_err());
         }
         assert!(parse("title: x\ntitle: y", false).is_err());
+    }
+
+    #[test]
+    fn relations_name_two_identifiers_of_the_table() {
+        let (_tmp, p) = fixture();
+        let path = p.root.join("t.fdl.yml");
+        let columns = "table: main.t\ncolumns: [{name: id, entity: a}, {name: file, entity: b}]\n";
+        let write = |text: &str| fs::write(&path, text).unwrap();
+        write(columns);
+        let table = read(&p, None).unwrap().tables["main.t"].clone();
+        assert!(table.get("relations").is_none());
+
+        write(&format!(
+            "{columns}relations: [{{subject: ID, property: owner, object: File}}]"
+        ));
+        assert_eq!(
+            read(&p, None).unwrap().tables["main.t"]["relations"],
+            json!([{"subject":"id","property":"owner","object":"file"}])
+        );
+
+        write(&format!(
+            "{columns}relations: [{{subject: id, property: owner, object: oops}}, {{subject: id, property: owner, object: id}}, {{subject: id, property: owner, object: id}}]"
+        ));
+        let e = errors(&p);
+        for s in [
+            "t.fdl.yml/relations/0/object: unknown column main.t.oops",
+            "t.fdl.yml/relations/1: subject and object are the same column",
+            "t.fdl.yml/relations/2: duplicate relation (also /relations/1)",
+        ] {
+            assert!(e.contains(s), "{s}\n{e}");
+        }
+
+        write(
+            "table: main.t\ncolumns: [{name: id, entity: a}]\nrelations: [{subject: id, property: owner, object: file}]",
+        );
+        assert!(errors(&p).contains("relations/0/object: column main.t.file has no entity"));
     }
 
     #[test]
