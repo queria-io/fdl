@@ -3,6 +3,7 @@ import { defineConfig } from "blume";
 export default defineConfig({
   title: "FDL",
   description: "Versions of a DuckLake catalog on object storage, kept the way Git keeps commits",
+  logo: "/logo.svg",
   theme: {
     accent: "#673ab7",
   },
