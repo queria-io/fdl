@@ -25,7 +25,17 @@ Publishing has five steps. Each one is a command, run in the dataset directory:
 
 ## Tables
 
-`fdl add FILE` imports a CSV, JSON or Parquet file as a table in the schema `main`. The table takes the name of the file, or the one given with `--name`. For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
+`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You need to decide nothing in advance: the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
+
+```sh
+fdl add sales.csv --name shop.sales --type store=string --type amount=number
+```
+
+- `--name` takes `TABLE` or `SCHEMA.TABLE`. Choose it before you publish: to readers, another name is another table
+- `--type` takes `string`, `integer`, `number`, `boolean`, `date`, `datetime`, `time` or a type of DuckDB, such as `decimal(10,2)`
+- A column of a CSV file with numbers that start with 0, such as `01100`, is text. A column that is text stays text when you import the table again
+
+For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
 
 `fdl remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
 
@@ -49,13 +59,13 @@ A dataset built with [DuckLake](https://ducklake.select/) can be committed as it
 A host is where a dataset is published. Each one has a reader URL and a writable store. `fdl host add` writes them under `fdl:publish` in `datapackage.json`:
 
 ```sh
-fdl host add ../site --name local
+fdl host add site --name local
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
 ```json
 "fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "../site" },
+  "local": { "url": "http://localhost:8000/", "store": "site" },
   "remote": {
     "url": "https://data.example.org/samples/shop/",
     "store": "s3://example-bucket/samples/shop/"

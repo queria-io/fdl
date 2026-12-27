@@ -12,7 +12,7 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 | コマンド | すること |
 | --- | --- |
 | `fdl init` | 現在のフォルダに `datapackage.json`・`README.md`・`.gitignore` を作ります |
-| `fdl add FILE [--name NAME] [--encoding ENCODING]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます。データファイルの名前は中身から決まります。UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します |
+| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | CSV・JSON・Parquet のファイルをテーブルとして取り込みます。データファイルの名前は中身から決まります。テーブルの名前と列の型は、省くとファイルから決まります。UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します |
 | `fdl remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
 | `fdl check` | 識別子、説明、テーブルの参照を検証し、次のコミットが配る文書を一覧にします |
 | `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
@@ -22,7 +22,7 @@ description: fdl CLI のすべてのコマンドと、それぞれが読み書�
 
 | コマンド | すること |
 | --- | --- |
-| `fdl host add STORE [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスです。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は、公開先が複数あるときに `--to` で選ぶための名前です |
+| `fdl host add [STORE] [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスで、省くと `site` です。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は、公開先が複数あるときに `--to` で選ぶための名前です |
 | `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg メタデータを書きます |

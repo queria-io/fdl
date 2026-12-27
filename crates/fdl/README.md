@@ -22,9 +22,9 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl add FILE [--name NAME] [--encoding ENCODING]` | Import a CSV, JSON or Parquet file as a table. The data file is named after its content |
+| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Import a CSV, JSON or Parquet file as a table. The data file is named after its content. Without options, the table is named after the file and the types are found from the values |
 | `fdl remove TABLE` | Take a table out of the next commit. Published versions keep it |
-| `fdl host add STORE [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
+| `fdl host add [STORE] [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
 | `fdl host list` | List the hosts with their URLs and stores |
 | `fdl check` | Validate identifiers, descriptions and table references |
 | `fdl status [--to HOST]` | Show what is not committed, pushed or published yet |
@@ -56,10 +56,10 @@ fdl init
 fdl add ../sales.csv
 ```
 
-Name the folder to publish to. Then commit and publish:
+Add a host. Without an argument, FDL publishes to the folder `site` in the dataset directory. Then commit and publish:
 
 ```sh
-fdl host add ../site
+fdl host add
 fdl commit -m "Update the tables"
 fdl publish
 fdl serve
@@ -74,11 +74,11 @@ ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHO
 
 ## Publication hosts
 
-`fdl host add STORE --url URL` writes `fdl:publish` in the source `datapackage.json`. A folder without `--url` gets `http://localhost:8000/`, for `fdl serve`. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
+`fdl host add STORE --url URL` writes `fdl:publish` in the source `datapackage.json`. A folder without `--url` gets `http://localhost:8000/`, for `fdl serve`, and is added to `.gitignore` if it is in the dataset directory. Each host has a reader URL and a writable store. A relative folder is resolved from the source package directory. Use `store` in place of the old `dir` key.
 
 ```json
 "fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "../site" },
+  "local": { "url": "http://localhost:8000/", "store": "site" },
   "remote": {
     "url": "https://data.example.org/samples/shop/",
     "store": "s3://example-bucket/samples/shop/"

@@ -3409,6 +3409,64 @@ fn status_shows_what_is_left_to_do() {
 }
 
 #[test]
+fn add_takes_or_finds_the_name_and_the_types() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    fdl(&root, &["init"]);
+    let csv = tmp.path().join("my-sales.csv");
+    let file = csv.to_str().unwrap();
+    let write = |rows: &str| fs::write(&csv, format!("code,amount\n{rows}")).unwrap();
+    write("01100,1\n13101,2\n");
+    let found = "table main.my_sales\n  code    string\n  amount  integer\n";
+    assert_eq!(fdl(&root, &["add", file]), format!("added {found}"));
+    // No code starts with 0 here, and the column is still text.
+    write("13101,2\n");
+    assert_eq!(fdl(&root, &["add", file]), format!("replaced {found}"));
+
+    write("01100,1\n");
+    let types = ["--type", "amount=decimal(10,2)", "--type", "code=integer"];
+    let args = [&["add", file, "--name", "shop.sales"][..], &types].concat();
+    let said = fdl(&root, &args);
+    assert_eq!(
+        said,
+        "added table shop.sales\n  code    integer\n  amount  number\n"
+    );
+    let json = tmp.path().join("j.json");
+    fs::write(&json, r#"[{"code": 1}]"#).unwrap();
+    let said = fdl(
+        &root,
+        &["add", json.to_str().unwrap(), "--type", "code=string"],
+    );
+    assert!(said.ends_with("  code  string\n"), "{said}");
+    let refused = |args: &[&str], why: &str| {
+        let out = run(&root, &[&["add", file], args].concat());
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && said.contains(why), "{said}");
+    };
+    refused(&["--name", "a.b.c"], "--name");
+    refused(&["--name", "2026"], "--name");
+    refused(&["--type", "nope=string"], "no column");
+    refused(&["--type", "code"], "COLUMN=TYPE");
+
+    // The folder of the host is made again from the source.
+    fdl(&root, &["host", "add"]);
+    let ignored = fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert_eq!(ignored, ".fdl/\ntables/\nsite/\n");
+    fdl(&root, &["commit"]);
+    fdl(&root, &["publish"]);
+    let list = read_json(&root.join("site/datapackage.json"));
+    let id = list["resources"][0]["fdl:commit"].as_str().unwrap();
+    let manifest = read_json(&root.join(format!("site/commits/{id}.json")));
+    let sales = resource(&manifest, "shop.sales");
+    let path = sales["fdl:files"][0]["path"].as_str().unwrap();
+    assert!(path.starts_with("tables/shop/sales/"));
+    assert!(root.join("site").join(path).is_file());
+    assert_eq!(sales["schema"]["fields"][1]["fdl:type"], "decimal(10,2)");
+    // Publishing changes nothing in the source.
+    assert!(fdl(&root, &["commit"]).contains("nothing to commit"));
+}
+
+#[test]
 fn serve_answers_at_the_url_of_the_host() {
     use std::io::{BufRead, BufReader, Read, Write};
     let tmp = tempfile::tempdir().unwrap();
