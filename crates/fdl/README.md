@@ -476,10 +476,10 @@ FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
 
 - Only `name` is required. Start it with a name of your own, such as that of your organization, so that it does not clash with the identifiers of others
 - `register` is the table of the dataset that lists the identifiers. `label` is the column with the name of each. Leave `register` out if no table lists them. The column has to have this `entity`
-- `pattern` is a regular expression that a whole value matches. FDL does not check the data against it
+- `pattern` is a regular expression that a whole value matches. FDL does not check the data against it. Readers in other languages use it too, so avoid what only some of them support, such as `(?i)` and `(?P<name>)`
 - After renaming an identifier, list its old names in `former_names`
 
-FDL knows some [common identifiers](schemas/entities.json). For any other that the dataset does not define, it prints a note.
+FDL knows some [common identifiers](schemas/entities.json). For one of these, a dataset can give only `name` and `register`. For any other that the dataset does not define, FDL prints a note.
 
 ### Relations
 
