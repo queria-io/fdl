@@ -1,6 +1,14 @@
 # CHANGELOG
 
 
+## v0.50.2 (2026-12-27)
+
+### Bug Fixes
+
+- **s3**: Send objects with a plain PUT that proxies can pass on
+  ([`695d1e7`](https://github.com/queria-io/fdl/commit/695d1e73fd6c43e5023126ded0837c6e83f522cb))
+
+
 ## v0.50.1 (2026-12-26)
 
 ### Bug Fixes
