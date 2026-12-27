@@ -2,66 +2,49 @@
 title: FDL
 sidebar:
   label: はじめに
-description: DuckLake のメタデータのバージョンを、Git がコミットを残すのと同じ形でオブジェクトストレージに残します。
+description: データセットを静的ファイルとして公開し、Apache Iceberg のリーダーが HTTP で問い合わせられるようにします。
 ---
 
-FDL は、[DuckLake](https://ducklake.select/) のメタデータの履歴をバケットやフォルダに残します。バージョンはそれぞれ、メタデータを固めたファイルと、親・作者・メッセージの記録でできています。読み手がどのバージョンを読むかは、`refs/heads/main` のような ref が決めます。Parquet ファイルはバージョンの間で共有し、書き換えません。
+FDL は、静的ファイルを配信できる場所からデータセットを公開します。CDN の後ろのバケットでも、Web サーバーの後ろのフォルダでも公開できます。読む人は、DuckDB などの標準の [Apache Iceberg](https://iceberg.apache.org/) リーダーで、HTTP 経由で問い合わせます。動かしておくサーバーはありません。
 
 ```
-s3://my-bucket/towns/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    親・作者・メッセージ・sha256
-    metadata.db                     固めたメタデータ
-  tables/main/towns/ducklake-….parquet
+https://data.example.org/shop/
+  datapackage.json                  バージョンの一覧
+  commits/<commit>.json             1 つのコミットの中身（テーブル、ファイル、説明）
+  catalog/<commit>/main.sales/metadata/v1.metadata.json
+                                    1 つのテーブルの Iceberg メタデータ
+  tables/…                          データファイル（Parquet）
+  assets/<SHA-256>                  README.md などの文書
+  profiles/<SHA-256>.json           テーブルごとの要約
 ```
 
-読み手に要るのは DuckDB だけです。`refs/heads/main` を読み、そのバージョンのメタデータを HTTP か S3 で読み取り専用に ATTACH します。書き手に要るのは、読む・書く・条件付きで書くの 3 つができる置き場です。サーバーは要りません。
+FDL 2 はプレビューです。コマンドと、公開先に置くファイルは、リリースの間で変わることがあります。
 
-## FDL を使う場面
+## FDL がすること
 
-DuckLake は、変更をすべてスナップショットとして残します。スナップショットは書き込みのたびにできるので、データベースの単位としては合っていますが、人が扱う単位としては細かすぎます。FDL は、データを公開するときに人が使う単位を足します。「これは 2025 年のリリースで、Alice が作り、2024 年のリリースの上に積んだもの」という単位です。この単位に、変わらない ID と、履歴の中の位置と、読み手がたどれる名前を付けます。
+- `fdl commit` は、テーブルとその説明を、変更できないコミットとして固定します
+- `fdl push` は、コミットを公開先にコピーし、テーブルごとに Iceberg メタデータを書きます
+- `fdl publish` は、コミットに `1.2.0` のようなバージョン番号を付け、最新のバージョンにします
 
-FDL は、公開して多くの人が読み、少ない人が書くデータに向いています。
+公開したバージョンは、それぞれの URL で読み続けられるので、読む人はバージョンを固定できます。番号は変更の種類を表します。メジャーは何かを削除したか型を変えたとき、マイナーは何かを追加したとき、パッチはデータだけが変わったときに上がります。
 
-- バージョンごとにリリースするオープンデータや統計
-- チームで整備し、読み手に見せる前に変更を確認するデータセット
-- 同じデータセットを複数のホストに置くコピー（ミラー）
+## 向いている用途
 
-FDL はトランザクションのためのデータベースではありません。2 人が同時に push したときは置き場が決めます。先に push したほうが通り、後のほうは断られます。後の書き手は新しいバージョンの上に作り直すか、自分のブランチで作業してマージします。マージではテーブルの主キーで行を照合します。
+FDL は、公開されて多くの人が読み、少数の人が書くデータのためのものです。
 
-## FDL と Git
+- バージョンごとに公開するオープンデータや統計
+- 定期実行のジョブが作り直して公開するデータセット
+- 読む人が、使ったバージョンを正確に示す必要があるデータセット
 
-FDL は、Git がプロジェクトのコミットを残すのと同じ形で、メタデータのバージョンを残します。Git を知っていれば、FDL のほとんどは次のように対応します。
-
-| Git | FDL |
-| --- | --- |
-| サーバー上の bare リポジトリ | データセット（バケットのプレフィックス、またはフォルダ） |
-| コミット | バージョン（`versions/<ID>/version.json`） |
-| ツリー | 固めたメタデータ（`metadata.db`） |
-| ブロブ | データファイル（Parquet）、アセット |
-| ブランチ・タグ・`HEAD` | `refs/heads/`・`refs/tags/`・`HEAD` |
-| 作業ツリー | 作業メタデータ（手元の SQLite） |
-| `git init --bare` | `fdl init` |
-| `git commit`、`git push` | `fdl commit`、`fdl push` |
-| `git log`・`git tag` | `fdl log`・`fdl tag` |
-| `git branch`・`git merge` | `fdl branch`・`fdl merge` |
-
-バージョンの親は 1 つです。別のブランチをマージしたバージョンは親を 2 つ持ちます。[書いてから読まれるまで](/ja/internals/from-write-to-read)で、コミットのときにファイルがどう動くかを順に追えます。
+FDL はトランザクションのあるデータベースではありません。2 人が同時に公開した場合は、ストアが順番を決めます。一方が次の番号を取り、もう一方は一覧を読み直してその次の番号を取ります。
 
 ## ドキュメントの構成
 
-- [はじめかた](/ja/getting-started): データセットを作り、最初のバージョンを書いて読み返します
-- [概念](/ja/concepts/datasets): データセット、バージョン、ref、作業メタデータを説明します。DuckLake 単体、Iceberg、lakeFS などとの違いは[ほかのツールとの比較](/ja/concepts/compared-with-other-tools)にあります
-- [仕組み](/ja/internals/inside-a-dataset): コミットを何回かしたときに、データセットのファイルがどう増えるかを追います
-- [ガイド](/ja/guides/stores): 置き場、HTTP での配信、ミラー、ホストの作り方を扱います
-- [仕様](/ja/spec): 形式の規範となる説明です。ツールは仕様に合わせて作ります
-- [リファレンス](/ja/reference/cli): コマンドと Python API の一覧です
-
-`fdl` コマンドと `fdl` Python パッケージが参照実装です。PyPI に `fdl-cli` として MIT ライセンスで公開しています。
-
-```bash
-pip install 'fdl-cli[s3]'
-```
+- [はじめての公開](/ja/getting-started)は、空のフォルダから CSV ファイルを公開し、DuckDB で読みます
+- [公開する](/ja/guides/publishing)は、`fdl init` から `fdl publish` までの各手順、S3 互換ストレージの公開先、説明の書き方を扱います
+- [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
+- [バージョン](/ja/guides/versions)は、バージョン番号、以前のバージョンへの戻し方、バージョンのデータの削除を扱います
+- [読む](/ja/guides/reading)は、DuckDB で最新のバージョンと固定したバージョンを読む方法を扱います
+- [FDL 0.x からの移行](/ja/guides/migrating-from-v1)は、既存のデータセットを新しい配置で公開します
+- [配置](/ja/spec/layout)は、公開先のファイルの一覧です
+- [コマンド](/ja/reference/cli)は、すべてのコマンドの一覧です
