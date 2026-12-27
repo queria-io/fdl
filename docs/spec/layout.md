@@ -60,7 +60,7 @@ FDL replaces three files in place: this list, `rest/v1/config` and `commits/HEAD
 
 `commits/<commit>.json` is a Data Package that describes one commit: the dataset's title, description and licenses at the root, schemas in `fdl:schemas`, and one resource per table and per document.
 
-A table resource is named `<schema>.<table>`. A table that `fdl add` imported is in the schema `main` and is named by the table name alone. A table resource has the columns in `schema.fields`, the data files in `fdl:files` and a reference to its profile in `fdl:profile`. Paths are relative to the dataset root. Each file has `path`, `bytes` and, when FDL could read it, `hash`.
+A table resource is named `<schema>.<table>`. A table that `fdl add` imported into the schema `main` is named by the table name alone. A table resource has the columns in `schema.fields`, the data files in `fdl:files` and a reference to its profile in `fdl:profile`. Paths are relative to the dataset root. Each file has `path`, `bytes` and, when FDL could read it, `hash`.
 
 A document resource has a `path` under `assets/` instead of `fdl:files`:
 

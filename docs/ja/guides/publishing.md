@@ -25,7 +25,17 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 
 ## テーブル
 
-`fdl add FILE` は、CSV・JSON・Parquet のファイルを、スキーマ `main` のテーブルとして取り込みます。テーブルの名前は、ファイルの名前か、`--name` で指定した名前です。UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します。
+`fdl add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。先に決めておくことはありません。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
+
+```sh
+fdl add sales.csv --name shop.sales --type store=string --type amount=number
+```
+
+- `--name` には `TABLE` か `SCHEMA.TABLE` を渡します。公開する前に決めてください。名前を変えると、読む人には別のテーブルになります
+- `--type` には、`string`・`integer`・`number`・`boolean`・`date`・`datetime`・`time` か、`decimal(10,2)` のような DuckDB の型を渡します
+- CSV の列に `01100` のような 0 で始まる数字があると、文字列にします。文字列の列は、テーブルを取り込み直しても文字列のままです
+
+UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します。
 
 `fdl remove TABLE` は、テーブルを次のコミットから外します。Parquet ファイルは `tables/` に残り、公開済みのバージョンにもテーブルは残ります。
 
@@ -49,13 +59,13 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 公開先は、データセットを公開する場所です。それぞれ、読み取り用の URL と書き込めるストアを持ちます。`fdl host add` が、`datapackage.json` の `fdl:publish` の下に書きます。
 
 ```sh
-fdl host add ../site --name local
+fdl host add site --name local
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
 ```json
 "fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "../site" },
+  "local": { "url": "http://localhost:8000/", "store": "site" },
   "remote": {
     "url": "https://data.example.org/samples/shop/",
     "store": "s3://example-bucket/samples/shop/"

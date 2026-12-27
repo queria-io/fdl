@@ -11,7 +11,7 @@ use futures::{StreamExt, TryStreamExt};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// Where a host is served from (`url`) and where FDL writes its files (`store`).
 pub struct Host {
@@ -98,6 +98,14 @@ pub fn add_host(project: &Project, name: &str, url: Option<&str>, store: &str) -
     }
     hosts.insert(name.into(), json!({"url": url, "store": store}));
     project.write_source(&source)?;
+    let store = Path::new(store);
+    if url == LOCAL_URL
+        && store
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
+        project::ignore(project, &format!("{}/", store.display()))?;
+    }
     Ok(url)
 }
 

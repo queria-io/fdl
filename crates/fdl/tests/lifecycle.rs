@@ -3358,6 +3358,115 @@ fn credentials_come_from_the_aws_configuration() {
 }
 
 #[test]
+fn status_shows_what_is_left_to_do() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    let status = || fdl(&root, &["status"]);
+    fdl(&root, &["init"]);
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\n1\n").unwrap();
+    let add = ["add", csv.to_str().unwrap()];
+    fdl(&root, &add);
+    let said = status();
+    assert!(said.starts_with("no commit here yet\nno host"), "{said}");
+    assert!(said.contains("  first commit: 1 table"), "{said}");
+
+    fdl(&root, &["host", "add", "../site"]);
+    let id = fdl(&root, &["commit", "-m", "First\n\nMore"]);
+    let id = id.trim();
+    let first = format!("commit {id}  First\n");
+    assert_eq!(
+        status(),
+        format!("{first}host default: not published, no version yet\nnothing to commit\n")
+    );
+    fdl(&root, &["push"]);
+    assert!(status().contains("default: pushed, not published, no version yet\n"));
+    fdl(&root, &["publish"]);
+    let said = status();
+    assert!(said.contains("published as 1.0.0, the latest\nnothing"));
+
+    fs::write(&csv, "a,b\n1,2\n").unwrap();
+    fdl(&root, &add);
+    let before = fs::read(root.join(".fdl/HEAD")).unwrap();
+    let said = status();
+    assert!(said.contains("changes not committed:\n  "), "{said}");
+    // It prints what the commit prints, and commits nothing.
+    assert_eq!(fs::read(root.join(".fdl/HEAD")).unwrap(), before);
+    let out = run(&root, &["commit"]);
+    let printed = String::from_utf8(out.stderr).unwrap();
+    for line in printed.lines().filter(|line| !line.starts_with("warning")) {
+        assert!(said.contains(&format!("  {line}\n")), "{line} {said}");
+    }
+
+    // A checkout without the data still shows the host.
+    let other = tmp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    for file in ["datapackage.json", "README.md"] {
+        fs::copy(root.join(file), other.join(file)).unwrap();
+    }
+    let said = fdl(&other, &["status"]);
+    assert!(said.contains("host default: the latest version is 1.0.0\ncannot commit yet"));
+}
+
+#[test]
+fn add_takes_or_finds_the_name_and_the_types() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("ds");
+    fdl(&root, &["init"]);
+    let csv = tmp.path().join("my-sales.csv");
+    let file = csv.to_str().unwrap();
+    let write = |rows: &str| fs::write(&csv, format!("code,amount\n{rows}")).unwrap();
+    write("01100,1\n13101,2\n");
+    let found = "table main.my_sales\n  code    string\n  amount  integer\n";
+    assert_eq!(fdl(&root, &["add", file]), format!("added {found}"));
+    // No code starts with 0 here, and the column is still text.
+    write("13101,2\n");
+    assert_eq!(fdl(&root, &["add", file]), format!("replaced {found}"));
+
+    write("01100,1\n");
+    let types = ["--type", "amount=decimal(10,2)", "--type", "code=integer"];
+    let args = [&["add", file, "--name", "shop.sales"][..], &types].concat();
+    let said = fdl(&root, &args);
+    assert_eq!(
+        said,
+        "added table shop.sales\n  code    integer\n  amount  number\n"
+    );
+    let json = tmp.path().join("j.json");
+    fs::write(&json, r#"[{"code": 1}]"#).unwrap();
+    let said = fdl(
+        &root,
+        &["add", json.to_str().unwrap(), "--type", "code=string"],
+    );
+    assert!(said.ends_with("  code  string\n"), "{said}");
+    let refused = |args: &[&str], why: &str| {
+        let out = run(&root, &[&["add", file], args].concat());
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(!out.status.success() && said.contains(why), "{said}");
+    };
+    refused(&["--name", "a.b.c"], "--name");
+    refused(&["--name", "2026"], "--name");
+    refused(&["--type", "nope=string"], "no column");
+    refused(&["--type", "code"], "COLUMN=TYPE");
+
+    // The folder of the host is made again from the source.
+    fdl(&root, &["host", "add"]);
+    let ignored = fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert_eq!(ignored, ".fdl/\ntables/\nsite/\n");
+    fdl(&root, &["commit"]);
+    fdl(&root, &["publish"]);
+    let list = read_json(&root.join("site/datapackage.json"));
+    let id = list["resources"][0]["fdl:commit"].as_str().unwrap();
+    let manifest = read_json(&root.join(format!("site/commits/{id}.json")));
+    let sales = resource(&manifest, "shop.sales");
+    let path = sales["fdl:files"][0]["path"].as_str().unwrap();
+    assert!(path.starts_with("tables/shop/sales/"));
+    assert!(root.join("site").join(path).is_file());
+    assert_eq!(sales["schema"]["fields"][1]["fdl:type"], "decimal(10,2)");
+    // Publishing changes nothing in the source.
+    assert!(fdl(&root, &["commit"]).contains("nothing to commit"));
+}
+
+#[test]
 fn serve_answers_at_the_url_of_the_host() {
     use std::io::{BufRead, BufReader, Read, Write};
     let tmp = tempfile::tempdir().unwrap();

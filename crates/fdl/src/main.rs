@@ -28,6 +28,7 @@ mod rest;
 mod restore;
 mod serve;
 mod sql;
+mod status;
 mod store;
 mod table;
 mod upstream;
@@ -61,9 +62,12 @@ enum Command {
     /// Import a CSV, JSON or Parquet file as a table.
     Add {
         file: PathBuf,
-        /// Table name. Defaults to the file name.
+        /// Table name, as TABLE or SCHEMA.TABLE. Defaults to the file name, in the schema `main`.
         #[arg(long)]
         name: Option<String>,
+        /// Type of a column, such as code=string. Repeat for further columns. The others are found from the values.
+        #[arg(long = "type", value_name = "COLUMN=TYPE", value_parser = add::typed)]
+        types: Vec<add::Typed>,
         /// Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.
         #[arg(long)]
         encoding: Option<String>,
@@ -79,6 +83,12 @@ enum Command {
     Check,
     /// List tables and their descriptions before committing.
     Preview,
+    /// Show what is not committed, pushed or published yet.
+    Status {
+        /// Host name from "fdl:publish".
+        #[arg(long)]
+        to: Option<String>,
+    },
     /// Freeze the dataset into an immutable commit.
     Commit {
         /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
@@ -228,6 +238,7 @@ enum HostAction {
     /// Add a host.
     Add {
         /// Where FDL writes the files: a folder, relative to the dataset directory, or s3://<bucket>/<prefix>/.
+        #[arg(default_value = "site")]
         store: String,
         /// Where readers get the files. A folder without it is for `fdl serve`, at http://localhost:8000/.
         #[arg(long)]
@@ -257,11 +268,14 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Add {
             file,
             name,
+            types,
             encoding,
         } => {
             let project = Project::open(&cli.dir)?;
-            let name = add::add(&project, &file, name.as_deref(), encoding.as_deref())?;
-            println!("added table {name}");
+            let (name, encoding) = (name.as_deref(), encoding.as_deref());
+            for line in add::add(&project, &file, name, encoding, &types)? {
+                println!("{line}");
+            }
         }
         Command::Remove { table } => {
             let name = add::remove(&Project::open(&cli.dir)?, &table)?;
@@ -303,6 +317,12 @@ async fn run(cli: Cli) -> Result<()> {
                     }
                 }
                 println!("descriptions checked");
+            }
+        }
+        Command::Status { to } => {
+            let project = Project::open(&cli.dir)?;
+            for line in status::status(&project, to.as_deref()).await? {
+                println!("{line}");
             }
         }
         Command::Commit {

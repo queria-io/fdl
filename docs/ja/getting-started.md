@@ -49,24 +49,27 @@ fdl add ../sales.csv
 ```
 
 ```
-added table sales
+added table main.sales
+  date    date
+  store   string
+  amount  integer
 ```
 
-FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テーブルとその列を `datapackage.json` に書きます。テーブルは `main.sales` です。
+FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テーブルとその列を `datapackage.json` に書きます。テーブルは `main.sales` です。名前はファイルの名前から決まり、スキーマは `main` になります。名前、スキーマ、列の型を自分で決めるときは、[テーブル](/ja/guides/publishing#テーブル)を読んでください。
 
 ## 公開先を登録する
 
-公開先は、データセットを公開する場所です。まず、自分のコンピューターのフォルダを登録します。
+公開先は、データセットを公開する場所です。まず、自分のコンピューターのフォルダを登録します。引数を省くと、データセットのディレクトリの中の `site` になります。
 
 ```sh
-fdl host add ../site
+fdl host add
 ```
 
 ```
-added host default: files in ../site, read at http://localhost:8000/
+added host default: files in site, read at http://localhost:8000/
 ```
 
-FDL は公開先を `datapackage.json` に書きます。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
+FDL は公開先を `datapackage.json` に書き、フォルダを `.gitignore` に足します。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
 
 ## コミットして公開する
 
@@ -84,9 +87,9 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
 - `fdl commit` はテーブルを固定し、コミットの ID を出力します。ID は実行ごとに異なります
-- `fdl publish` は、コミットを `../site` にコピーし、テーブルの Iceberg メタデータを書きます。続けて、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
+- `fdl publish` は、コミットを `site` にコピーし、テーブルの Iceberg メタデータを書きます。続けて、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
 
-`../site` には、読む人に必要なものがすべて入っています。
+`site` には、読む人に必要なものがすべて入っています。
 
 ```
 site/

@@ -60,7 +60,7 @@ FDL は、この一覧と `rest/v1/config`・`commits/HEAD` の 3 つのファ�
 
 `commits/<commit>.json` は、1 つのコミットを記述する Data Package です。ルートにデータセットの題名・説明・ライセンス、`fdl:schemas` にスキーマ、resource にテーブルと文書を 1 つずつ持ちます。
 
-テーブルの resource の名前は `<schema>.<table>` です。`fdl add` で取り込んだテーブルはスキーマ `main` に入り、名前はテーブル名だけです。テーブルの resource は、`schema.fields` に列、`fdl:files` にデータファイル、`fdl:profile` に要約への参照を持ちます。パスはデータセットのルートからの相対パスです。各ファイルは `path` と `bytes` を持ち、FDL が読めた場合は `hash` も持ちます。
+テーブルの resource の名前は `<schema>.<table>` です。`fdl add` でスキーマ `main` に取り込んだテーブルは、名前がテーブル名だけです。テーブルの resource は、`schema.fields` に列、`fdl:files` にデータファイル、`fdl:profile` に要約への参照を持ちます。パスはデータセットのルートからの相対パスです。各ファイルは `path` と `bytes` を持ち、FDL が読めた場合は `hash` も持ちます。
 
 文書の resource は、`fdl:files` の代わりに `assets/` の下の `path` を持ちます。
 

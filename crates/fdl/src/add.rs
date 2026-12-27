@@ -19,13 +19,49 @@ struct Column {
     cast: Option<&'static str>,
 }
 
-/// `encoding` is that of a text file that is not UTF-8.
+/// A type for a column, given as COLUMN=TYPE.
+pub type Typed = (String, String);
+
+pub fn typed(value: &str) -> Result<Typed> {
+    let (column, name) = value.rsplit_once('=').context("expected COLUMN=TYPE")?;
+    let allowed = |c: char| c.is_ascii_alphanumeric() || "_(), ".contains(c);
+    if column.is_empty() || name.is_empty() || !name.chars().all(allowed) {
+        bail!("expected COLUMN=TYPE");
+    }
+    Ok((column.to_owned(), duckdb_type(name).to_owned()))
+}
+
+/// The types of Data Package, or else those of DuckDB.
+fn duckdb_type(name: &str) -> &str {
+    match name.to_lowercase().as_str() {
+        "string" => "VARCHAR",
+        "integer" => "BIGINT",
+        "number" => "DOUBLE",
+        "datetime" => "TIMESTAMP",
+        _ => name,
+    }
+}
+
+/// `<schema>.<table>`, or a table of the schema `main`.
+fn table_name(name: &str) -> Result<String> {
+    let parts: Vec<_> = name.split('.').collect();
+    if parts.len() > 2 || !parts.iter().all(|part| project::identifier(part)) {
+        bail!(
+            "invalid table name {name:?}: give one with --name, as <table> or <schema>.<table>, with lowercase letters, digits and '_', not starting with a digit"
+        );
+    }
+    Ok(name.strip_prefix("main.").unwrap_or(name).to_owned())
+}
+
+/// `encoding` is that of a text file that is not UTF-8. Columns without a type
+/// in `types` take the one that DuckDB finds. Returns lines to print.
 pub fn add(
     project: &Project,
     file: &Path,
     name: Option<&str>,
     encoding: Option<&str>,
-) -> Result<String> {
+    types: &[Typed],
+) -> Result<Vec<String>> {
     if !file.is_file() {
         bail!("{} is not a file", file.display());
     }
@@ -39,9 +75,9 @@ pub fn add(
             .and_then(|s| s.to_str())
             .context("cannot derive a table name from the file name")?
             .to_lowercase()
-            .replace(['.', ' '], "_"),
+            .replace(['.', ' ', '-'], "_"),
     };
-    project::check_name(&name)?;
+    let name = table_name(&name)?;
 
     let db = Connection::open_in_memory()?;
     let decoded = encoding.map(|label| decode(file, label)).transpose()?;
@@ -49,9 +85,6 @@ pub fn add(
         Some(decoded) => decoded.path().to_owned(),
         None => file.canonicalize()?,
     };
-    let input = sql_string(&input.display().to_string());
-    let columns = describe(&db, &input).map_err(explain)?;
-
     let mut source = project.source()?;
     let resources = source
         .get_mut("resources")
@@ -60,6 +93,12 @@ pub fn add(
     let existing = resources
         .iter()
         .position(|r| r.get("name").and_then(Value::as_str) == Some(name.as_str()));
+    let strings = existing.map(|i| string_columns(&resources[i]));
+    let input = input_sql(&db, &input, types, &strings.unwrap_or_default()).map_err(explain)?;
+    let columns = describe(&db, &input).map_err(explain)?;
+    if let Some((name, _)) = { types.iter() }.find(|(n, _)| !columns.iter().any(|c| c.name == *n)) {
+        bail!("no column {name:?} in {}", file.display());
+    }
     // Keep column IDs stable across re-imports so readers can follow renames later.
     let previous_ids = existing
         .map(|i| field_ids(&resources[i]))
@@ -94,7 +133,8 @@ pub fn add(
         }));
     }
 
-    let dir = project.root.join("tables").join(&name);
+    let folder = format!("tables/{}", name.replace('.', "/"));
+    let dir = project.root.join(&folder);
     fs::create_dir_all(&dir)?;
     let unfinished = tempfile::tempdir_in(&dir)?;
     let output = unfinished.path().join("data.parquet");
@@ -126,7 +166,7 @@ pub fn add(
     ))
     .map_err(|e| explain(e.into()))?;
     // Named after its content, so importing the same rows again changes nothing.
-    let relative = format!("tables/{name}/{}.parquet", disk::sha256_file(&output)?);
+    let relative = format!("{folder}/{}.parquet", disk::sha256_file(&output)?);
     fs::rename(&output, project.root.join(&relative))?;
 
     let mut resource = match existing {
@@ -144,7 +184,92 @@ pub fn add(
         None => resources.push(Value::Object(resource)),
     }
     project.write_source(&source)?;
-    Ok(name)
+    let title = match existing {
+        Some(_) => "replaced table",
+        None => "added table",
+    };
+    let width = columns.iter().map(|c| c.name.chars().count()).max();
+    let width = width.unwrap_or(0);
+    let column = |c: &Column| format!("  {:width$}  {}", c.name, c.package_type);
+    Ok([format!("{title} {}", crate::manifest::qualified(&name))]
+        .into_iter()
+        .chain(columns.iter().map(column))
+        .collect())
+}
+
+/// Columns that were text stay text, so that importing a later file, whose
+/// values may all look like numbers, does not change the type.
+fn string_columns(resource: &Value) -> Vec<String> {
+    let fields = resource.pointer("/schema/fields").and_then(Value::as_array);
+    { fields.into_iter().flatten() }
+        .filter(|field| field["type"] == "string" && field["fdl:type"] == "string")
+        .filter_map(|field| Some(field["name"].as_str()?.to_owned()))
+        .collect()
+}
+
+/// What to read the rows from, with the types of the columns.
+fn input_sql(db: &Connection, file: &Path, types: &[Typed], strings: &[String]) -> Result<String> {
+    let path = sql_string(&file.display().to_string());
+    let name = file.display().to_string().to_lowercase();
+    let is_csv = [".csv", ".tsv", ".csv.gz", ".tsv.gz", ".csv.zst", ".tsv.zst"]
+        .iter()
+        .any(|end| name.ends_with(end));
+    let found = names_and_types(db, &path)?;
+    let text = |column: &str| (column.to_owned(), "VARCHAR".to_owned());
+    let kept = |typed: &[Typed]| -> Vec<Typed> {
+        { found.iter().map(|(column, _)| column) }
+            .filter_map(|column| typed.iter().find(|(c, _)| c == column).cloned())
+            .collect()
+    };
+    let known: Vec<Typed> = { types.iter().cloned() }
+        .chain(strings.iter().map(|column| text(column)))
+        .collect();
+    if !is_csv {
+        let casts: Vec<_> = { kept(&known).into_iter() }
+            .map(|(c, t)| format!("CAST({0} AS {t}) AS {0}", sql_ident(&c)))
+            .collect();
+        return Ok(match casts.is_empty() {
+            true => path,
+            false => format!("(SELECT * REPLACE ({}) FROM {path})", casts.join(", ")),
+        });
+    }
+    let header: bool = db.query_row(
+        &format!("SELECT HasHeader FROM sniff_csv({path})"),
+        [],
+        |r| r.get(0),
+    )?;
+    // Without the types of all columns, DuckDB takes text columns for no header.
+    let read = |typed: &[Typed]| {
+        let typed: Vec<_> = { typed.iter() }
+            .map(|(c, t)| format!("{}: {}", sql_string(c), sql_string(t)))
+            .collect();
+        match typed.is_empty() {
+            true => path.clone(),
+            false => format!(
+                "read_csv({path}, header = {header}, types = {{{}}})",
+                typed.join(", ")
+            ),
+        }
+    };
+    // A number that starts with 0 is a code, such as that of a municipality.
+    let integers: Vec<_> = { found.iter() }
+        .filter(|(column, t)| t == "BIGINT" && !known.iter().any(|(c, _)| c == column))
+        .map(|(column, _)| text(column))
+        .collect();
+    let mut codes = Vec::new();
+    if !integers.is_empty() {
+        let source = read(&integers);
+        for (column, _) in &integers {
+            let sql = format!(
+                "SELECT coalesce(bool_or(regexp_matches({}, '^0[0-9]')), false) FROM {source}",
+                sql_ident(column)
+            );
+            if db.query_row(&sql, [], |r| r.get(0))? {
+                codes.push(text(column));
+            }
+        }
+    }
+    Ok(read(&kept(&[known, codes].concat())))
 }
 
 /// `fdl remove`: take a table out of the source. Its files stay, since commits
@@ -219,12 +344,15 @@ pub fn file_info(path: &Path) -> Result<FileInfo> {
     })
 }
 
-fn describe(db: &Connection, input: &str) -> Result<Vec<Column>> {
+fn names_and_types(db: &Connection, input: &str) -> Result<Vec<(String, String)>> {
     let mut stmt = db.prepare(&format!("DESCRIBE SELECT * FROM {input}"))?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn describe(db: &Connection, input: &str) -> Result<Vec<Column>> {
     let mut columns = Vec::new();
-    for row in rows {
-        let (name, duck) = row?;
+    for (name, duck) in names_and_types(db, input)? {
         let (package_type, iceberg_type, cast) = map_type(&duck).with_context(|| {
             format!("column {name:?} has type {duck}, which FDL cannot distribute yet")
         })?;
