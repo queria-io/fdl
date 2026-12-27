@@ -4,8 +4,9 @@
 //! DuckLake specification defines, so no DuckLake extension is involved.
 //! Data files are referenced where DuckLake wrote them; nothing is copied.
 
+use crate::disk::inside;
 use crate::project::Project;
-use crate::sql::sql_ident;
+use crate::sql::{sql_ident, sql_path};
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
@@ -33,7 +34,7 @@ pub fn config(value: &Value) -> Result<Config> {
     if !path.ends_with('/') {
         path.push('/');
     }
-    if path.starts_with('/') || path.contains("://") || path.split('/').any(|s| s == "..") {
+    if !inside(&path) {
         bail!("\"fdl:ducklake\".path must be relative to the host root");
     }
     Ok(Config { catalog, path })
@@ -68,10 +69,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         bail!("DuckLake catalog {} not found", catalog.display());
     }
     let db = Connection::open_in_memory()?;
-    db.execute_batch(&format!(
-        "ATTACH {} AS m (READ_ONLY)",
-        sql_string(&catalog.display().to_string())
-    ))?;
+    db.execute_batch(&format!("ATTACH {} AS m (READ_ONLY)", sql_path(&catalog)))?;
     let snapshot: i64 = db.query_row(
         "SELECT max(snapshot_id) FROM m.ducklake_snapshot",
         [],
@@ -486,15 +484,11 @@ pub fn positions(file: &Path) -> Result<Vec<u64>> {
     let db = Connection::open_in_memory()?;
     let mut query = db.prepare(&format!(
         "SELECT DISTINCT pos FROM read_parquet({}) ORDER BY pos",
-        sql_string(&file.display().to_string())
+        sql_path(file)
     ))?;
     let positions = query
         .query_map([], |r| r.get::<_, i64>(0))?
         .map(|p| Ok(u64::try_from(p?)?))
         .collect::<Result<Vec<_>>>()?;
     Ok(positions)
-}
-
-pub fn sql_string(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
 }

@@ -3,7 +3,7 @@
 use crate::commit::FileInfo;
 use crate::disk;
 use crate::project::{self, Project};
-use crate::sql::{sql_ident, sql_string};
+use crate::sql::{sql_ident, sql_path, sql_string};
 use anyhow::{Context, Result, bail};
 use duckdb::Connection;
 use serde_json::{Map, Value, json};
@@ -162,7 +162,7 @@ pub fn add(
     };
     db.execute_batch(&format!(
         "COPY (SELECT {select} FROM {input}) TO {} (FORMAT parquet, FIELD_IDS {{{field_ids}}}{geo})",
-        sql_string(&output.display().to_string())
+        sql_path(&output)
     ))
     .map_err(|e| explain(e.into()))?;
     // Named after its content, so importing the same rows again changes nothing.
@@ -209,7 +209,7 @@ fn string_columns(resource: &Value) -> Vec<String> {
 
 /// What to read the rows from, with the types of the columns.
 fn input_sql(db: &Connection, file: &Path, types: &[Typed], strings: &[String]) -> Result<String> {
-    let path = sql_string(&file.display().to_string());
+    let path = sql_path(file);
     let name = file.display().to_string().to_lowercase();
     let is_csv = [".csv", ".tsv", ".csv.gz", ".tsv.gz", ".csv.zst", ".tsv.zst"]
         .iter()
@@ -332,7 +332,7 @@ pub fn file_info(path: &Path) -> Result<FileInfo> {
     let rows: i64 = db.query_row(
         &format!(
             "SELECT sum(num_rows) FROM parquet_file_metadata({})",
-            sql_string(&path.display().to_string())
+            sql_path(path)
         ),
         [],
         |r| r.get(0),

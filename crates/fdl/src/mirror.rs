@@ -4,6 +4,7 @@
 //! that is not all there. Files never change, so a repeated run only copies
 //! what is new.
 
+use crate::disk::from_file_url;
 use crate::host::{Host, absent, place};
 use crate::manifest::{self, StoredFile, WITHDRAWN, all_paths, manifest_name};
 use crate::project::SOURCE;
@@ -14,7 +15,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -55,8 +56,8 @@ impl Origin {
 
     async fn download(&mut self, key: &str, to: &Path) -> Result<()> {
         check_key(key)?;
-        if let Some(dir) = self.url.strip_prefix("file://") {
-            let from = PathBuf::from(dir).join(key);
+        if let Some(dir) = from_file_url(&self.url) {
+            let from = dir.join(key);
             fs::copy(&from, to).with_context(|| format!("cannot copy {}", from.display()))?;
             return Ok(());
         }

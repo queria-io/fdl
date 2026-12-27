@@ -2,11 +2,11 @@
 //! write on where the last one ended.
 
 use crate::disk::{sha256_file, write_json};
-use crate::ducklake::{self, sql_string};
+use crate::ducklake;
 use crate::host::Host;
 use crate::manifest::{DATA_PATH, DELETED, HEAD, KEPT, WITHDRAWN, manifest_name};
 use crate::project::{Project, SOURCE, STATE_DIR};
-use crate::sql::sql_ident;
+use crate::sql::{sql_ident, sql_path, sql_string};
 use crate::versions::{Listed, retry_conflicts, version_list};
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
@@ -94,8 +94,7 @@ pub fn settle(project: &Project, manifest: &mut Map<String, Value>, id: &str) ->
 /// Returns why the catalog must not be public, if so.
 fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>> {
     let db = Connection::open_in_memory()?;
-    let quoted = |path: &Path| sql_string(&path.display().to_string());
-    db.execute_batch(&format!("ATTACH {} AS m (READ_ONLY)", quoted(from)))?;
+    db.execute_batch(&format!("ATTACH {} AS m (READ_ONLY)", sql_path(from)))?;
     let encrypted: bool = db.query_row(
         "SELECT count(*) > 0 FROM m.ducklake_metadata WHERE key = 'encrypted' AND value = 'true'",
         [],
@@ -122,7 +121,7 @@ fn copy_latest(from: &Path, to: &Path, data_path: &str) -> Result<Option<String>
     };
     db.execute_batch(&format!(
         "ATTACH {} AS c (STORAGE_VERSION {}, BLOCK_SIZE 16384); COPY FROM DATABASE m TO c (SCHEMA)",
-        quoted(to),
+        sql_path(to),
         sql_string(storage)
     ))?;
     let mut query = db.prepare(

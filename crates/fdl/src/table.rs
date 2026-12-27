@@ -1,5 +1,6 @@
 //! The Iceberg metadata of one table of a commit on a host.
 
+use crate::disk::slashed;
 use crate::host::Host;
 use crate::manifest::files;
 use crate::store::check_key;
@@ -53,7 +54,7 @@ pub async fn write_table(
     // Iceberg's filesystem writer stages one table at a time. Only public
     // URLs enter the manifests, regardless of the destination backend.
     let staging = tempfile::tempdir()?;
-    let local = |rel: &str| staging.path().join(rel).display().to_string();
+    let local = |rel: &str| slashed(&staging.path().join(rel));
     let public = |rel: &str| format!("{}{table}/{rel}", host.url);
     fs::create_dir_all(local("metadata"))?;
 

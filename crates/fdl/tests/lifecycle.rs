@@ -39,6 +39,37 @@ fn rows(site: &Path, commit: &str, table: &str) -> usize {
     read(site, commit, table).0
 }
 
+/// The path as SQL takes it on every system.
+fn slashed(path: &Path) -> String {
+    let path = path.display().to_string();
+    if cfg!(windows) {
+        path.trim_start_matches(r"\\?\").replace('\\', "/")
+    } else {
+        path
+    }
+}
+
+/// The files of a site under their URLs. The reader of `file://` URLs does not
+/// know the drives of Windows.
+async fn served(site: &Path) -> FileIO {
+    let io = FileIO::new_with_memory();
+    let mut folders = vec![site.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let key = path.strip_prefix(site).unwrap();
+            let url = format!("file://{}/{}", site.display(), slashed(key));
+            let bytes = fs::read(&path).unwrap().into();
+            io.new_output(url).unwrap().write(bytes).await.unwrap();
+        }
+    }
+    io
+}
+
 /// The number of rows and the values, as text.
 fn read(site: &Path, commit: &str, table: &str) -> (usize, String) {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -51,7 +82,7 @@ fn read(site: &Path, commit: &str, table: &str) -> (usize, String) {
             site.display()
         );
         let ident = TableIdent::new(NamespaceIdent::new("main".into()), table.into());
-        let table = StaticTable::from_metadata_file(&location, ident, FileIO::new_with_fs())
+        let table = StaticTable::from_metadata_file(&location, ident, served(site).await)
             .await
             .unwrap();
         let batches: Vec<_> = table
@@ -1755,9 +1786,13 @@ fn file_bounds_let_readers_skip_files() {
     let planned = |filter: Option<iceberg::expr::Predicate>| {
         runtime.block_on(async {
             let table = StaticTable::from_metadata_file(
-                &format!("file://{}", dir.join("v1.metadata.json").display()),
+                &format!(
+                    "file://{}/{}/v1.metadata.json",
+                    site.display(),
+                    slashed(dir.strip_prefix(&site).unwrap())
+                ),
                 TableIdent::new(NamespaceIdent::new("main".into()), "t".into()),
-                FileIO::new_with_fs(),
+                served(&site).await,
             )
             .await
             .unwrap();
@@ -2276,7 +2311,7 @@ fn a_catalog_that_was_not_kept_or_has_no_url_is_a_change() {
 fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
     let kept = |sql: &str| {
         let tmp = tempfile::tempdir().unwrap();
-        let sql = sql.replace("ROOT", tmp.path().canonicalize().unwrap().to_str().unwrap());
+        let sql = sql.replace("ROOT", &slashed(&tmp.path().canonicalize().unwrap()));
         let root = ducklake(tmp.path(), 0, &sql);
         let source = root.join("datapackage.json");
         let mut doc = read_json(&source);
@@ -2373,7 +2408,10 @@ fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
     let [_, wide, _, changed] = found("metadata.db");
     assert_eq!([wide, changed], [0, 0]);
     let copy = format!(".fdl/commits/{id}.db");
-    assert_eq!(found(&copy), [1, 1, 1, 1]);
+    // Windows does not open a file for writing that is still attached.
+    let attached = "attached.db";
+    fs::copy(root.join(&copy), root.join(attached)).unwrap();
+    assert_eq!(found(attached), [1, 1, 1, 1]);
     let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
     let file = &resource(&manifest, "main.a")["fdl:files"][0];
     assert!(file.get("lower").is_none() && file.get("upper").is_none());

@@ -1,6 +1,7 @@
 //! What a commit manifest holds: the names of its properties, its tables and
 //! documents, and where its files are on a host.
 
+use crate::disk::inside;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -131,7 +132,7 @@ pub fn paths(resource: &Map<String, Value>) -> Result<Vec<String>> {
         _ => bail!("resource {:?} has no path", resource.get("name")),
     };
     for p in &list {
-        if p.contains("://") || p.starts_with('/') || p.split('/').any(|s| s == "..") {
+        if !inside(p) {
             bail!("path {p:?} must be relative to the dataset root");
         }
     }

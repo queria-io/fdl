@@ -2,6 +2,7 @@
 //! a lock: object stores compare the version list's ETag on the server.
 
 use crate::credentials::Current;
+use crate::disk::inside;
 use crate::sql::sql_string;
 use anyhow::{Context, Result, bail, ensure};
 use futures::TryStreamExt;
@@ -48,8 +49,8 @@ impl Drop for Lock {
 pub fn check_key(key: &str) -> Result<()> {
     ensure!(
         !key.contains(['\\', '\0'])
-            && !key.contains("://")
-            && !key.split('/').any(|p| matches!(p, "" | "." | "..")),
+            && inside(key)
+            && !key.split('/').any(|p| matches!(p, "" | ".")),
         "invalid relative object key {key:?}"
     );
     Ok(())
@@ -113,6 +114,20 @@ fn conditional(result: opendal::Result<opendal::Metadata>, key: &str) -> Result<
     }
 }
 
+/// Match ordinary file creation permissions (subject to the user's umask)
+/// so a separate static server can read the published files.
+#[cfg(unix)]
+fn temporary(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::Permissions::from_mode(0o666);
+    tempfile::Builder::new().permissions(mode).tempfile_in(dir)
+}
+
+#[cfg(not(unix))]
+fn temporary(dir: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    tempfile::NamedTempFile::new_in(dir)
+}
+
 fn atomic(
     path: &Path,
     replace: bool,
@@ -120,15 +135,7 @@ fn atomic(
 ) -> Result<bool> {
     let parent = path.parent().context("missing store directory")?;
     fs::create_dir_all(parent)?;
-    let mut builder = tempfile::Builder::new();
-    // Match ordinary file creation permissions (subject to the user's umask)
-    // so a separate static server can read the published files.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o666));
-    }
-    let mut tmp = builder.tempfile_in(parent)?;
+    let mut tmp = temporary(parent)?;
     write(tmp.as_file_mut())?;
     if replace {
         tmp.persist(path)?;

@@ -424,11 +424,12 @@ mod tests {
         assert_eq!(report.warnings.len(), 1);
         let found: Vec<_> = found
             .iter()
-            .map(|d| (d.path.to_str().unwrap(), d.about.join(",")))
+            .map(|d| (d.path.as_path(), d.about.join(",")))
             .collect();
         assert_eq!(
             found,
-            [("a.md", "".into()), ("docs/g.md", "main.t,".into())]
+            [("a.md", ""), ("docs/g.md", "main.t,")]
+                .map(|(path, about)| (Path::new(path), about.into()))
         );
         fs::write(root.join("a.md"), "![img](.env) <img src='../out'>").unwrap();
         let mut docs = Documents::default();
@@ -481,8 +482,8 @@ mod tests {
             .iter()
             .map(|d| {
                 let of = d.translation.as_ref();
-                let of = of.map(|(of, language)| (of.to_str().unwrap(), language.as_str()));
-                (d.path.to_str().unwrap(), d.role, of)
+                let of = of.map(|(of, language)| (of.as_path(), language.as_str()));
+                (d.path.as_path(), d.role, of)
             })
             .collect();
         assert_eq!(
@@ -496,11 +497,18 @@ mod tests {
                 ("docs/t.fdl.ja.md", None, Some(("docs/t.fdl.md", "ja"))),
                 ("docs/t.fdl.md", Some("guide"), None),
             ]
+            .map(|(path, role, of)| (
+                Path::new(path),
+                role,
+                of.map(|(of, tag)| (Path::new(of), tag))
+            ))
         );
         assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
-        assert!(report.errors[0].contains("docs/t.fdl.en.md"));
+        assert!(report.errors[0].contains("t.fdl.en.md"));
     }
 
+    // Windows lets only some accounts create symbolic links.
+    #[cfg(unix)]
     #[test]
     fn unlisted_files_that_git_ignores_are_left_out() {
         let tmp = tempfile::tempdir().unwrap();
