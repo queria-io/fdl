@@ -377,6 +377,7 @@ If that part equals the one of the latest version, FDL prints `nothing to commit
 | `fdl:base` | Commit that the other part was taken from, if any | |
 | `fdl:ducklakeCatalog` | Copy of the DuckLake catalog, if the dataset has one | |
 | `fdl:upstreams` | Versions of the datasets that the data was built from, if any | |
+| `fdl:definitions` | Versions of the datasets that define the identifiers of columns, if any | |
 | `fdl:published` | | Time of the publication |
 
 ### Commit identity
@@ -480,6 +481,34 @@ FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
 - After renaming an identifier, list its old names in `former_names`
 
 FDL knows some [common identifiers](schemas/entities.json). For one of these, a dataset can give only `name` and `register`. For any other that the dataset does not define, FDL prints a note.
+
+#### Use the definitions of another dataset
+
+Name the dataset that defines the identifier in [`fdl:upstreams`](#build-on-other-datasets), run `fdl pin`, and write the name as `entity` of the column:
+
+```json
+"fdl:upstreams": { "acme": "https://example.com/acme" }
+```
+
+The commit manifest records which version was used and for which names. The definitions themselves are not copied:
+
+```json
+"fdl:definitions": [{
+  "entities": ["acme.customer"],
+  "name": "acme",
+  "url": "https://example.com/acme/",
+  "fdl:id": "<dataset ID>",
+  "fdl:version": "1.2.0",
+  "fdl:commit": "<commit ID>",
+  "hash": "sha256:<SHA-256 of the commit manifest>"
+}]
+```
+
+- A dataset can consist of definitions alone: with `entities`, it needs no tables. `fdl pin` prints no catalog for it, and it is not in `fdl:upstreams` of the manifest, since nothing is built from it. An empty DuckLake catalog is still an error
+- A definition of the dataset itself comes first. If two upstreams define a name that a column uses, `fdl check` reports an error, unless FDL knows the identifier
+- Former names count too, so a column keeps its definition when the other dataset renames the identifier
+- The definitions belong to the metadata: `--data-only` keeps the versions of the latest version. `--meta-only` takes those of the last `fdl pin`, or without one, those of the latest version
+- A newer version of the definitions alone is nothing to commit
 
 ### Relations
 

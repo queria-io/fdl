@@ -808,9 +808,11 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     if let Some(config) = dataset.as_object_mut().unwrap().remove("fdl:dbt") {
         sources.dbt(&root, &config);
     }
-    if array(&dataset["resources"]).is_empty() {
+    // An empty DuckLake catalog is a failed build, not a dataset of definitions.
+    let defines = !array(&dataset["entities"]).is_empty() && source.get("fdl:ducklake").is_none();
+    if array(&dataset["resources"]).is_empty() && !defines {
         sources.report.errors.push(format!(
-            "{SOURCE}/resources: nothing to commit: add a table first"
+            "{SOURCE}/resources: nothing to commit: add a table or define `entities` first"
         ));
     }
     sources.check_targets(&root, &dataset);
@@ -834,17 +836,39 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     );
     let language = dataset["language"].as_str().unwrap_or("und").to_owned();
     rules::normalize("dataset", &mut dataset, &language);
-    let defined: Vec<_> = array(&dataset["entities"])
+    let own: Vec<_> = array(&dataset["entities"])
         .iter()
         .filter_map(|e| e["name"].as_str())
         .collect();
+    let upstream = { source.as_object() }
+        .map(|source| crate::upstream::defined(project, source, published))
+        .transpose()
+        .unwrap_or_else(|e| {
+            report.errors.push(format!("{e:#}"));
+            None
+        })
+        .unwrap_or_default();
+    let mut defined = own.clone();
+    defined.extend(upstream.keys().map(String::as_str));
+    let mut clashes = BTreeMap::new();
     for (kind, records) in [("schema", &mut schemas), ("table", &mut tables)] {
         for (name, v) in records.iter_mut() {
             rules::normalize(kind, v, &language);
             for note in rules::notes(v, &defined) {
                 eprintln!("info: {name}{note}");
             }
+            for entity in rules::foreign(v, &own) {
+                if let Some(upstreams) = upstream.get(entity).filter(|u| u.len() > 1) {
+                    clashes.insert(entity.to_owned(), upstreams);
+                }
+            }
         }
+    }
+    for (entity, upstreams) in clashes {
+        report.errors.push(format!(
+            "{SOURCE}/fdl:upstreams: {} define the entity {entity}: keep one of them",
+            upstreams.join(" and ")
+        ));
     }
     for key in ["licenses", "sources"] {
         let mut records = vec![(SOURCE, &mut dataset)];

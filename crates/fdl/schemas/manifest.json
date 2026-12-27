@@ -3,6 +3,10 @@
   "$id": "https://fdl.queria.io/profiles/2/datapackage.json",
   "title": "FDL commit manifest",
   "type": "object",
+  "anyOf": [
+    { "required": ["entities"] },
+    { "properties": { "resources": { "minItems": 1 } } }
+  ],
   "required": [
     "$schema",
     "name",
@@ -104,6 +108,24 @@
         "additionalProperties": false
       }
     },
+    "fdl:definitions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["entities", "name", "url", "fdl:id", "fdl:version", "fdl:commit", "hash"],
+        "properties": {
+          "entities": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "minLength": 1 },
+          "fdl:id": { "type": "string", "format": "uuid" },
+          "fdl:version": { "type": "string", "minLength": 1 },
+          "fdl:commit": { "type": "string", "format": "uuid" },
+          "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+        },
+        "additionalProperties": false
+      }
+    },
     "fdl:dbt": false,
     "fdl:ducklake": false,
     "fdl:publish": false,
@@ -128,7 +150,6 @@
     },
     "resources": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "if": { "required": ["path"] },

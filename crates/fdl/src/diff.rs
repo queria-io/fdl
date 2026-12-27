@@ -6,7 +6,7 @@ use crate::keys::UNCHECKED;
 use crate::package::{self, CIRCUMSTANCES};
 use crate::profile::PROFILE;
 use crate::push::files;
-use crate::upstream::{DEPENDS_ON, SQL, UPSTREAMS};
+use crate::upstream::{DEFINITIONS, DEPENDS_ON, SQL, UPSTREAMS};
 use anyhow::Result;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -86,7 +86,13 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
     let mut changes = Changes::default();
     let skip: Vec<_> = CIRCUMSTANCES
         .into_iter()
-        .chain(["$schema", "resources", "fdl:schemas", UPSTREAMS])
+        .chain([
+            "$schema",
+            "resources",
+            "fdl:schemas",
+            UPSTREAMS,
+            DEFINITIONS,
+        ])
         .collect();
     changes.descriptions("", before, after, &skip);
     let schemas = |manifest: &Map<String, Value>| named(manifest.get("fdl:schemas"));
@@ -98,22 +104,27 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.descriptions(&format!("schema {name}"), a, b, &["name"]);
     }
 
-    let (old, new) = (named(before.get(UPSTREAMS)), named(after.get(UPSTREAMS)));
-    let names: BTreeSet<_> = old.iter().chain(&new).map(|(name, _)| name).collect();
-    for name in names {
-        let at = format!("upstream {name}");
-        let version = |u: &Map<String, Value>| u["fdl:version"].as_str().map(str::to_owned);
-        match (find(&old, name), find(&new, name)) {
-            (Some(a), Some(b)) if a["fdl:id"] != b["fdl:id"] => {
-                changes.add(Level::Minor, &at, "another dataset")
+    for (key, kind) in [(UPSTREAMS, "upstream"), (DEFINITIONS, "definitions of")] {
+        let (old, new) = (named(before.get(key)), named(after.get(key)));
+        let names: BTreeSet<_> = old.iter().chain(&new).map(|(name, _)| name).collect();
+        for name in names {
+            let at = format!("{kind} {name}");
+            let version = |u: &Map<String, Value>| u["fdl:version"].as_str().map(str::to_owned);
+            match (find(&old, name), find(&new, name)) {
+                (Some(a), Some(b)) if a["fdl:id"] != b["fdl:id"] => {
+                    changes.add(Level::Minor, &at, "another dataset")
+                }
+                (Some(a), Some(b)) if a.get("entities") != b.get("entities") => {
+                    changes.add(Level::Minor, &at, "entities changed")
+                }
+                (Some(a), Some(b)) if a["fdl:commit"] != b["fdl:commit"] => {
+                    let [a, b] = [a, b].map(|u| version(u).unwrap_or_default());
+                    changes.add(Level::Patch, &at, format!("version {a} to {b}"));
+                }
+                (Some(_), Some(_)) => {}
+                (None, _) => changes.add(Level::Minor, &at, "added"),
+                _ => changes.add(Level::Minor, &at, "removed"),
             }
-            (Some(a), Some(b)) if a["fdl:commit"] != b["fdl:commit"] => {
-                let [a, b] = [a, b].map(|u| version(u).unwrap_or_default());
-                changes.add(Level::Patch, &at, format!("version {a} to {b}"));
-            }
-            (Some(_), Some(_)) => {}
-            (None, _) => changes.add(Level::Minor, &at, "added"),
-            _ => changes.add(Level::Minor, &at, "removed"),
         }
     }
 
