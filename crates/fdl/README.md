@@ -458,6 +458,29 @@ Push also writes the title and description of each table and column to the Icebe
 
 FDL skips the legacy `_tabledoc` schema in DuckLake catalogs.
 
+### Identifiers
+
+`entity` on a column names what its values identify, so that it joins columns with the same `entity` in any dataset. A dataset can define such identifiers with `entities` in the root `datapackage.json`:
+
+```json
+"entities": [
+  {
+    "name": "example.customer",
+    "title": "Customer",
+    "synonyms": ["client"],
+    "pattern": "C[0-9]{6}",
+    "register": { "table": "main.customers", "column": "customer_id", "label": "name" }
+  }
+]
+```
+
+- Only `name` is required. Start it with a name of your own, such as that of your organization, so that it does not clash with the identifiers of others
+- `register` is the table of the dataset that lists the identifiers. `label` is the column with the name of each. Leave `register` out if no table lists them. The column has to have this `entity`
+- `pattern` is a regular expression that a whole value matches. FDL does not check the data against it
+- After renaming an identifier, list its old names in `former_names`
+
+FDL knows some [common identifiers](schemas/entities.json). For any other that the dataset does not define, it prints a note.
+
 ### Relations
 
 `entity` on a column says what its values identify. `relations` says how two such columns of a table relate, so a reader can follow the relation without knowing the table:
