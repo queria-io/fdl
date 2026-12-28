@@ -3,12 +3,17 @@
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+mod keys;
+pub(super) use keys::candidates;
+
 const TABLE_META: &[&str] = &[
     "title",
     "topics",
     "synonyms",
     "hidden",
     "primary_key",
+    "unique_keys",
+    "foreign_keys",
     "relations",
     "licenses",
     "sources",
@@ -126,15 +131,28 @@ fn keys(node: &Value, at: &str, column: Option<&Value>) -> Vec<(String, Value)> 
     found
 }
 
-fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
-    let mut table = properties(node, TABLE_META, at, errors);
+fn name(node: &Value) -> String {
     let schema = node["schema"].as_str().unwrap_or_default();
     let alias = node["alias"]
         .as_str()
         .filter(|s| !s.is_empty())
         .or_else(|| node["name"].as_str())
         .unwrap_or_default();
-    table["table"] = json!(format!("{schema}.{alias}"));
+    format!("{schema}.{alias}")
+}
+
+fn enabled_model(node: &Value) -> bool {
+    node["resource_type"] == "model"
+        && node["config"]["enabled"] != false
+        && matches!(
+            node["config"]["materialized"].as_str(),
+            Some("view" | "table" | "incremental")
+        )
+}
+
+fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
+    let mut table = properties(node, TABLE_META, at, errors);
+    table["table"] = json!(name(node));
     table["materialized"] = node["config"]["materialized"].clone();
     if let Some(path) = node["original_file_path"]
         .as_str()
@@ -193,7 +211,9 @@ fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
 pub fn extract(
     manifest: &Value,
     errors: &mut Vec<String>,
-    _warnings: &mut Vec<String>,
+    warnings: &mut Vec<String>,
+    import_constraints: bool,
+    dataset: &Value,
 ) -> Vec<(String, Value)> {
     let Some(nodes) = manifest["nodes"].as_object() else {
         errors.push("nodes: expected an object of dbt nodes".into());
@@ -201,18 +221,14 @@ pub fn extract(
     };
     let mut metrics = metrics(manifest);
     let mut found = Vec::new();
+    let catalog = keys::Catalog::new(nodes, dataset);
     for (uid, node) in nodes {
-        if node["resource_type"] != "model"
-            || node["config"]["enabled"] == false
-            || !matches!(
-                node["config"]["materialized"].as_str(),
-                Some("view" | "table" | "incremental")
-            )
-        {
+        if !enabled_model(node) {
             continue;
         }
         let at = format!("nodes.{uid}");
         let mut table = model(node, &at, errors);
+        catalog.import(node, &at, &mut table, import_constraints, errors, warnings);
         if let Some(entries) = metrics.remove(uid.as_str()) {
             table["metrics"] = Value::Array(entries);
         }
@@ -280,7 +296,7 @@ mod tests {
     fn reads_model_column_and_constraint_properties() {
         let mut errors = vec![];
         let manifest = json!({"nodes":{"model.shop.orders":model_node()}});
-        let result = extract(&manifest, &mut errors, &mut vec![]);
+        let result = extract(&manifest, &mut errors, &mut vec![], false, &Value::Null);
         assert!(errors.is_empty());
         assert_eq!(result[0].0, "nodes.model.shop.orders");
         assert_eq!(
@@ -303,7 +319,7 @@ mod tests {
                 "type_params":{"expr":"quantity * price","metric_aggregation_params":{"semantic_model":"sales","agg":"sum"}}},
                 "ratio":{"type":"ratio","type_params":{"metric_aggregation_params":{"semantic_model":"sales"}}},
                 "other":{"type":"simple","type_params":{"metric_aggregation_params":{"semantic_model":"other"}}}}});
-        let result = extract(&manifest, &mut errors, &mut vec![]);
+        let result = extract(&manifest, &mut errors, &mut vec![], false, &Value::Null);
         assert!(errors.is_empty());
         assert_eq!(
             result[0].1["metrics"],
@@ -347,7 +363,7 @@ mod tests {
             }
             manifest["nodes"][i.to_string()] = node;
         }
-        let found = extract(&manifest, &mut vec![], &mut vec![]);
+        let found = extract(&manifest, &mut vec![], &mut vec![], false, &Value::Null);
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].1["materialized"], "view");
         assert_eq!(found[1].1["materialized"], "incremental");
@@ -368,7 +384,13 @@ mod tests {
                 .any(|s| s.contains("nodes.m.columns.id.config.meta.title_reading"))
         );
         errors.clear();
-        extract(&json!({"nodes":[]}), &mut errors, &mut vec![]);
+        extract(
+            &json!({"nodes":[]}),
+            &mut errors,
+            &mut vec![],
+            false,
+            &Value::Null,
+        );
         assert_eq!(errors.len(), 1);
     }
 }

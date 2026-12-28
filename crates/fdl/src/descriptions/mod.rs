@@ -13,6 +13,8 @@ use std::{
     process::Command,
 };
 
+mod constraints;
+pub(crate) use constraints::validate_keys;
 mod dbt;
 mod documents;
 mod rules;
@@ -47,6 +49,7 @@ impl Report {
 }
 
 pub struct Checked {
+    suggestions: Vec<String>,
     dataset: Value,
     schemas: Records,
     tables: Records,
@@ -84,6 +87,9 @@ impl Checked {
                 "no"
             };
             println!("{name}\t{title}\t{n}\t{described}\t{guide}");
+        }
+        for line in &self.suggestions {
+            println!("{line}");
         }
     }
 
@@ -362,6 +368,7 @@ impl Sources {
                     }
                 }
             }
+            constraints::normalize(&mut value, &name, &self.spelling);
             if let Some(relations) = value.get_mut("relations").and_then(Value::as_array_mut) {
                 for relation in relations {
                     for end in ["subject", "object"] {
@@ -406,6 +413,30 @@ impl Sources {
                 self.origins
                     .entry((name.clone(), format!("column/{column}")))
                     .or_insert_with(|| format!("{origin}/columns/{i}/name"));
+            }
+        }
+        for (key, _) in constraints::KEYS {
+            if let Some(list) = value.as_object_mut().unwrap().remove(key) {
+                for (i, item) in array(&list).iter().enumerate() {
+                    let sig = constraints::signature(item, &name);
+                    let location = format!("{origin}/{key}/{i}");
+                    if let Some(first) = self
+                        .origins
+                        .insert((name.clone(), format!("{key}/{sig}")), location.clone())
+                    {
+                        self.report
+                            .errors
+                            .push(format!("{location}: duplicate {name}.{key} (also {first})"));
+                    }
+                    record
+                        .as_object_mut()
+                        .unwrap()
+                        .entry(key)
+                        .or_insert_with(|| json!([]))
+                        .as_array_mut()
+                        .unwrap()
+                        .push(item.clone());
+                }
             }
         }
         let mut insert =
@@ -497,10 +528,8 @@ impl Sources {
         Ok(())
     }
 
-    fn dbt(&mut self, root: &Path, config: &Value) {
-        let Some(path) = config["manifest"].as_str() else {
-            return;
-        };
+    fn dbt(&mut self, root: &Path, config: &Value, dataset: &Value) -> Option<Value> {
+        let path = config["manifest"].as_str()?;
         let result = (|| -> Result<Value> {
             let full = root.join(path).canonicalize()?;
             if !full.starts_with(root) {
@@ -513,7 +542,13 @@ impl Sources {
                 let mut errors = vec![];
                 let mut warnings = vec![];
                 let repository = repository(root);
-                for (where_, mut v) in dbt::extract(&manifest, &mut errors, &mut warnings) {
+                for (where_, mut v) in dbt::extract(
+                    &manifest,
+                    &mut errors,
+                    &mut warnings,
+                    config["import_constraints"] == true,
+                    dataset,
+                ) {
                     // dbt gives the path in its project. Readers look for it in the repository,
                     // whose pages do not follow a linked folder.
                     if let Some(source) = v["source_path"].as_str()
@@ -531,12 +566,14 @@ impl Sources {
                 self.report
                     .warnings
                     .extend(warnings.into_iter().map(|e| format!("{path}: {e}")));
+                return Some(manifest);
             }
             Err(e) => self
                 .report
                 .errors
                 .push(format!("{SOURCE}/fdl:dbt/manifest: {path}: {e:#}")),
         }
+        None
     }
 }
 
@@ -606,6 +643,7 @@ fn inline(source: &Value, sources: &mut Sources) {
                 desc["columns"] = Value::Array(columns);
             }
         }
+        constraints::inline(r, &mut desc, &label, &mut sources.report);
         if let Some(pk) = r["schema"].get("primaryKey") {
             if desc.get("primary_key").is_some() {
                 sources.report.errors.push(format!(
@@ -791,6 +829,10 @@ pub fn check_manifest(manifest: &Value) -> Result<()> {
 
 /// With `published`, the tables are those of that manifest, not of the source.
 pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
+    load(project, published, false)
+}
+
+pub fn load(project: &Project, published: Option<&Object>, preview: bool) -> Result<Checked> {
     let root = project.root.canonicalize()?;
     let mut sources = Sources::default();
     let mut dataset = match project.source() {
@@ -868,9 +910,14 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     }
     inline(&source, &mut sources);
     sources.files(&root)?;
-    if let Some(config) = dataset.as_object_mut().unwrap().remove("fdl:dbt") {
-        sources.dbt(&root, &config);
-    }
+    let dbt = dataset
+        .as_object_mut()
+        .unwrap()
+        .remove("fdl:dbt")
+        .and_then(|config| {
+            let manifest = sources.dbt(&root, &config, &dataset)?;
+            preview.then_some((manifest, config["import_constraints"] == true))
+        });
     // An empty DuckLake catalog is a failed build, not a dataset of definitions.
     // Without the README, the manifest would have no resources, which Data Packages need.
     let defines = !array(&dataset["entities"]).is_empty()
@@ -951,7 +998,8 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         }
         rules::resolve_key(key, &mut records, &mut report.errors, &mut report.warnings);
     }
-    let checked = Checked {
+    let mut checked = Checked {
+        suggestions: vec![],
         dataset,
         schemas,
         tables,
@@ -961,6 +1009,24 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
     };
     report.warnings.extend(checked.unlicensed());
     report.finish()?;
+    constraints::apply(&mut checked.dataset, &mut checked.tables)?;
+    if preview {
+        for r in array(&checked.dataset["resources"]) {
+            for (_, key) in constraints::KEYS {
+                for declaration in array(&r["schema"][key]) {
+                    checked.suggestions.push(format!(
+                        "declared\t{}\t{key}\t{declaration}",
+                        r["name"].as_str().unwrap()
+                    ));
+                }
+            }
+        }
+        if let Some((manifest, enabled)) = dbt {
+            checked
+                .suggestions
+                .extend(dbt::candidates(&manifest, enabled, &checked.dataset));
+        }
+    }
     Ok(checked)
 }
 
@@ -1017,6 +1083,7 @@ mod tests {
         };
         let unlicensed = |dataset: Value, a: Value, b: Value| {
             let checked = Checked {
+                suggestions: vec![],
                 dataset,
                 schemas: Records::new(),
                 tables: Records::from([("main.a".into(), a), ("main.b".into(), b)]),

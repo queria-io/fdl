@@ -148,7 +148,9 @@ pub async fn commit(
     }
     let known = draft.known.as_ref();
     let resources = draft.manifest["resources"].as_array_mut().unwrap();
-    crate::keys::check(resources, known, &mut sources).await?;
+    // A foreign key must have held for both tables in the same commit.
+    // `known` combines independent snapshots only for per-file and profile reuse.
+    crate::keys::check(resources, draft.previous.as_ref(), &mut sources).await?;
     crate::profile::attach(project, resources, known, &mut sources).await?;
     for key in CIRCUMSTANCES {
         draft.manifest.remove(key);
@@ -413,6 +415,9 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
             resource.remove(crate::manifest::PROFILE);
             resource.remove(crate::manifest::UNCHECKED);
             resource.remove(crate::manifest::SQL);
+            if let Some(schema) = resource.get_mut("schema").and_then(Value::as_object_mut) {
+                crate::diff::normalize_keys(schema);
+            }
         }
     }
     m
@@ -427,6 +432,29 @@ pub struct FileInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comparing_keys_does_not_change_their_declared_order() {
+        let package = json!({"resources":[{"schema":{
+            "uniqueKeys":[["b","a"],["c"]],
+            "foreignKeys":[{"fields":["b","a"],"reference":{"fields":["x","y"]}}]
+        }}]});
+        let first = package.as_object().unwrap();
+        let mut second = first.clone();
+        second["resources"][0]["schema"] = json!({
+            "uniqueKeys":[["c"],["a","b"]],
+            "foreignKeys":[{"fields":["a","b"],"reference":{"fields":["y","x"]}}]
+        });
+        second["resources"][0]["fdl:unchecked"] = json!(["unique_keys", "foreign_keys"]);
+        assert_eq!(content(first), content(&second));
+        assert_eq!(
+            first["resources"][0]["schema"]["uniqueKeys"][0],
+            json!(["b", "a"])
+        );
+        second["resources"][0]["schema"]["foreignKeys"][0]["reference"]["fields"] =
+            json!(["x", "y"]);
+        assert_ne!(content(first), content(&second));
+    }
 
     #[test]
     fn commit_clock_advances_on_ties_and_rollback() {

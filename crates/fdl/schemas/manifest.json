@@ -214,8 +214,10 @@
             "minLength": 1
           },
           "fdl:unchecked": {
-            "description": "What fdl commit could not check against the data.",
-            "const": ["primary_key"]
+            "description": "Unchecked key kinds. An empty list means all declared keys were checked.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "enum": ["primary_key", "unique_keys", "foreign_keys"] }
           },
           "fdl:profile": {
             "type": "object",
@@ -246,6 +248,8 @@
               "fields"
             ],
             "properties": {
+              "uniqueKeys": { "$ref": "https://fdl.queria.io/schemas/table/v1.json#/properties/unique_keys" },
+              "foreignKeys": { "$ref": "https://fdl.queria.io/schemas/table/v1.json#/properties/foreign_keys" },
               "fields": {
                 "type": "array",
                 "items": {

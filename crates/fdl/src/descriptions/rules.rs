@@ -19,6 +19,13 @@ fn compile(schema: &str) -> Validator {
         let id = dataset["$id"].as_str().unwrap().to_owned();
         options = options.with_resource(id, Resource::from_contents(dataset).unwrap());
     }
+    let table: Value = serde_json::from_str(include_str!("../../schemas/table/v1.json")).unwrap();
+    if source["$id"] != table["$id"] {
+        options = options.with_resource(
+            table["$id"].as_str().unwrap().to_owned(),
+            Resource::from_contents(table).unwrap(),
+        );
+    }
     options.build(&source).expect("valid bundled schema")
 }
 
@@ -28,6 +35,13 @@ static RESOURCE: LazyLock<Validator> = LazyLock::new(|| {
     let schema: Value = serde_json::from_str(include_str!("../../schemas/manifest.json")).unwrap();
     let mut item = schema["properties"]["resources"]["items"]["else"].clone();
     item["required"] = json!(["name", "schema"]);
+    // Normalize legacy foreign keys before validating the committed form.
+    for key in ["uniqueKeys", "foreignKeys"] {
+        item["properties"]["schema"]["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+    }
     // The author can write `hidden: false`.
     item["properties"].as_object_mut().unwrap().remove("hidden");
     compile(&item.to_string())

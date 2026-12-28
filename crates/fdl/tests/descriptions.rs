@@ -193,3 +193,57 @@ fn errors_from_multiple_files_prevent_commit() {
         assert!(!root.join(".fdl").exists());
     }
 }
+
+#[test]
+fn dbt_keys_from_preview_to_commit() -> anyhow::Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = project(tmp.path());
+    let source = root.join("datapackage.json");
+    let site = tmp.path().canonicalize()?.join("site");
+    let mut doc = read_json(&source);
+    doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"store":site}});
+    doc["fdl:dbt"] = json!({"manifest":"manifest.json"});
+    let mut customer = doc["resources"][0].clone();
+    customer["name"] = json!("customers");
+    doc["resources"].as_array_mut().unwrap().push(customer);
+    let manifest = json!({"nodes":{
+        "model.p.users":{"resource_type":"model","name":"users","alias":"customers","schema":"main",
+            "config":{"materialized":"table"},"columns":{"id":{"name":"id","constraints":[{"type":"unique"}]}}},
+        "model.p.sales":{"resource_type":"model","name":"sales","schema":"main",
+            "config":{"materialized":"table"},"depends_on":{"nodes":["model.p.users"]},
+            "constraints":[{"type":"foreign_key","columns":["id"],"to":"ref('users')","to_columns":["id"]}]},
+        "test.p.amount":{"resource_type":"test","attached_node":"model.p.sales","column_name":"amount",
+            "depends_on":{"nodes":["model.p.sales"]},"test_metadata":{"name":"unique","kwargs":{"column_name":"amount"}}}
+    }});
+    fs::write(root.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
+    fs::write(&source, serde_json::to_vec(&doc)?)?;
+    let before = fdl(&root, &["preview"]);
+    assert_eq!(before.matches("candidate\t").count(), 3, "{before}");
+    assert!(!before.contains("declared\t"));
+    doc["fdl:dbt"]["import_constraints"] = json!(true);
+    fs::write(&source, serde_json::to_vec(&doc)?)?;
+    let after = fdl(&root, &["preview"]);
+    assert_eq!(after.matches("candidate\t").count(), 1, "{after}");
+    assert_eq!(after.matches("declared\t").count(), 2, "{after}");
+    let id = fdl(&root, &["commit", "-m", "Keys"]);
+    fdl(&root, &["push"]);
+    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let table = |name: &str| {
+        m["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(table("customers")["schema"]["uniqueKeys"], json!([["id"]]));
+    let sales = table("sales");
+    assert_eq!(
+        sales["schema"]["foreignKeys"][0]["reference"],
+        json!({"resource":"customers","fields":["id"]})
+    );
+    assert_eq!(sales["fdl:unchecked"], json!([]));
+    assert!(sales["schema"].get("uniqueKeys").is_none());
+    assert!(sales.get("foreign_keys").is_none());
+    Ok(())
+}
