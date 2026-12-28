@@ -16,7 +16,9 @@ import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import ClassVar
+from urllib.error import HTTPError
 from urllib.parse import urlsplit, urlunsplit
+from urllib.request import urlopen
 
 import yaml
 
@@ -202,6 +204,34 @@ def project_files(root):
                 yield here / name
 
 
+# tabledoc names the code systems of Japan without the country.
+JAPAN = {
+    "prefecture",
+    "city",
+    "town",
+    "small_area",
+    "mesh",
+    "postal_code",
+    "legal_entity",
+}
+
+
+def rename_entities(record):
+    columns = record.get("columns")
+    for column in columns if isinstance(columns, list) else []:
+        if isinstance(column, dict) and column.get("entity") in JAPAN:
+            column["entity"] = f"jp.{column['entity']}"
+
+
+def drop_open_end(record):
+    """An `end: null` says the same as no end."""
+    coverage = record.get("temporal_coverage")
+    if isinstance(coverage, dict):
+        record["temporal_coverage"] = {
+            k: v for k, v in coverage.items() if v is not None
+        }
+
+
 REMOVED = {"title_reading", "issued", "distributions", "sql", "depends_on"}
 
 
@@ -306,7 +336,8 @@ def configure_dbt(root, package, records, files):
             and any(guide.is_relative_to(d) for d in dirs)
         ) and any(guide.with_suffix(ext).is_file() for ext in (".sql", ".py")):
             records.setdefault(guide.with_suffix(".tabledoc.yml"), {})
-    package.setdefault("fdl:dbt", {"manifest": "target/manifest.json"})
+    # tabledoc publishes the SQL of the models.
+    package.setdefault("fdl:dbt", {"manifest": "target/manifest.json", "sql": True})
     if not (root / "target/manifest.json").exists():
         print(
             "warning: target/manifest.json unavailable, verify inferred dbt names",
@@ -315,7 +346,36 @@ def configure_dbt(root, package, records, files):
     return dirs
 
 
-def convert(root, drop):
+def published_id(url):
+    """The dataset ID of the latest published version, which the source must keep."""
+
+    def read(path):
+        with urlopen(url.rstrip("/") + "/" + path, timeout=60) as answer:
+            return json.load(answer)
+
+    try:
+        versions = read("datapackage.json")["resources"]
+    except HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+    latest = max(versions, key=lambda r: tuple(map(int, r["fdl:version"].split("."))))
+    return read(latest["path"])["fdl:id"]
+
+
+def merge_own(root, package):
+    """Move what `v2/datapackage.json` adds for FDL v2 into the source package. The
+    `*.fdl.yml` files of that folder already work where they are."""
+    path = root / "v2/datapackage.json"
+    if not path.is_file():
+        return ()
+    for key, value in json.loads(path.read_bytes()).items():
+        if key != "$schema" and package.setdefault(key, value) != value:
+            raise ValueError(f"{path}: conflicting field {key}")
+    return (path,)
+
+
+def convert(root, drop, url=None):
     project_config.cache_clear()
     model_files.cache_clear()
     source = root / "tabledoc.yml"
@@ -333,6 +393,8 @@ def convert(root, drop):
             raise TypeError(f"{path}: expected a mapping")
         data.pop("$schema", None)
         strip_removed(data, str(path.relative_to(root)), removed)
+        rename_entities(data)
+        drop_open_end(data)
         records[path] = data
     for item in removed:
         print(f"removed: {item}", file=sys.stderr)
@@ -370,6 +432,9 @@ def convert(root, drop):
             raise ValueError(f"{dest}: conflicting field {key}")
         package[key] = value
     package["$schema"] = schema_url("dataset")
+    held = published_id(url) if url else None
+    if held and package.setdefault("fdl:id", held) != held:
+        raise ValueError(f"{dest}: fdl:id differs from the published {held}")
     package.setdefault("fdl:id", uuid7())
     if "repository" not in package and (url := repository(root)):
         package["repository"] = url
@@ -380,10 +445,12 @@ def convert(root, drop):
     ):
         package["fdl:undescribed"] = "hidden"
     dirs = configure_dbt(root, package, records, files)
+    own = merge_own(root, package)
     plan(
         dest,
         json.dumps(package, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
         source,
+        *own,
     )
 
     for path, record in records.items():
@@ -435,9 +502,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--drop-removed", action="store_true")
+    parser.add_argument(
+        "--published",
+        metavar="URL",
+        help="where the dataset is already published with FDL v2, to keep its fdl:id",
+    )
     args = parser.parse_args()
     try:
-        return convert(args.dataset.resolve(), args.drop_removed)
+        return convert(args.dataset.resolve(), args.drop_removed, args.published)
     except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1

@@ -18,6 +18,12 @@ Running it again after conversion leaves the files unchanged.
   stay in place. Conflicting description fields stop conversion. The script uses
   the HTTPS URL of the Git origin if no repository is specified. A package
   without `fdl:id` gets a new dataset ID; commit it with the converted files.
+  If the dataset already has versions of FDL v2, pass its URL with
+  `--published`: FDL refuses a source whose ID differs from the published one.
+- The names of the code systems of Japan get their country, such as `jp.city`
+  for `city`. An open end of `temporal_coverage` (`end: null`) is left out.
+- `v2/datapackage.json`, if any, is merged into `datapackage.json`. The
+  `*.fdl.yml` files in `v2/` stay.
 - Each schema in `schemas` gets a `schemas/<name>.fdl.yml` file. Table files
   stay beside their sources. A table with a Markdown guide gets a single
   `.fdl.md` file with YAML front matter. The script updates relative inline
@@ -27,8 +33,8 @@ Running it again after conversion leaves the files unchanged.
   to use dbt's resolved schema and alias. Without it, the script warns and
   infers names from model paths, project settings and literal model configs.
   Check those names, especially with custom macros or dynamic configuration.
-- A dbt project gets `fdl:dbt` and, if YAML descriptions are under a model
-  path, a matching `.dbtignore` rule. A literal or default assignment of
+- A dbt project gets `fdl:dbt`, which also publishes the SQL of the models, and,
+  if YAML descriptions are under a model path, a matching `.dbtignore` rule. A literal or default assignment of
   `hidden` to `FDL_UNDESCRIBED` in `scripts/build.sh` sets `fdl:undescribed`.
   The converter never executes the script or runs dbt.
 
