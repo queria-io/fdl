@@ -1,8 +1,12 @@
 //! Collect and validate the same inputs for check, preview and commit.
 
+use crate::keys::{
+    FOREIGN, FOREIGN_KEYS, Table, UNIQUE, UNIQUE_KEYS, identity, problems, unidentified,
+};
 use crate::manifest::{SCHEMAS, qualified};
 use crate::project::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
+use dbt::Candidate;
 pub use documents::Document;
 use documents::Documents;
 use serde_json::{Map, Value, json};
@@ -55,6 +59,10 @@ pub struct Checked {
     /// Data files that the source names and that are not here, as in a checkout
     /// from Git.
     pub missing: Vec<String>,
+    /// Keys that dbt states and the dataset does not declare.
+    candidates: Vec<Candidate>,
+    /// Those that cannot be declared, and why.
+    skipped: Vec<String>,
 }
 
 fn array(v: &Value) -> &[Value] {
@@ -84,6 +92,71 @@ impl Checked {
                 "no"
             };
             println!("{name}\t{title}\t{n}\t{described}\t{guide}");
+        }
+        self.preview_keys();
+    }
+
+    fn preview_keys(&self) {
+        let line = |kind: &str, key: &Value| match kind {
+            FOREIGN => {
+                let reference = &key["reference"];
+                let target = reference["resource"].as_str();
+                let target = target.map_or(String::new(), |t| format!("resource: {t}, "));
+                format!(
+                    "{{ fields: {}, reference: {{ {target}fields: {} }} }}",
+                    key["fields"], reference["fields"]
+                )
+            }
+            _ => key.to_string(),
+        };
+        let print = |title: &str, keys: &[(&str, &str, &Value, String)]| {
+            if !keys.is_empty() {
+                println!("\n{title}");
+            }
+            let (mut table, mut kind) = ("", "");
+            for (name, property, key, note) in keys {
+                if table != *name {
+                    println!("table: {name}");
+                }
+                if (table, kind) != (*name, *property) {
+                    println!("{property}:");
+                }
+                (table, kind) = (name, property);
+                println!("  - {}{note}", line(kind, key));
+            }
+        };
+        let mut declared = vec![];
+        for (name, table) in &self.tables {
+            for kind in [UNIQUE, FOREIGN] {
+                let keys = array(&table[kind]).iter();
+                declared.extend(keys.map(|key| (name.as_str(), kind, key, String::new())));
+            }
+        }
+        print("Declared keys", &declared);
+        let candidates: Vec<_> = { self.candidates.iter() }
+            .map(|c| {
+                let note = c
+                    .note
+                    .as_ref()
+                    .map(|n| format!("; {n}"))
+                    .unwrap_or_default();
+                (
+                    c.table.as_str(),
+                    c.kind,
+                    &c.key,
+                    format!("  # {}{note}", c.at),
+                )
+            })
+            .collect();
+        print(
+            "Keys that dbt states. To declare one, copy it to the description of the table",
+            &candidates,
+        );
+        if !self.skipped.is_empty() {
+            println!("\nNot usable as keys");
+        }
+        for skipped in &self.skipped {
+            println!("  {skipped}");
         }
     }
 
@@ -122,6 +195,24 @@ impl Checked {
         }
     }
 
+    /// Readers of a listing cannot follow these keys.
+    fn unseen(&self) -> Vec<String> {
+        let visible = self.visible();
+        let mut found = vec![];
+        for name in &visible {
+            for key in array(&self.tables[name]["foreign_keys"]) {
+                if let Some(target) = key["reference"]["resource"].as_str()
+                    && !visible.contains(target)
+                {
+                    found.push(format!(
+                        "table {name}: a foreign key refers to the hidden table {target}"
+                    ));
+                }
+            }
+        }
+        found
+    }
+
     pub fn manifest(self) -> Result<Object> {
         let visible = self.visible();
         let mut dataset = self.dataset;
@@ -144,6 +235,9 @@ impl Checked {
         let resources = dataset["resources"]
             .as_array_mut()
             .context("missing resources")?;
+        let written: BTreeMap<_, _> = { resources.iter() }
+            .map(|r| (qualified(r["name"].as_str().unwrap()), r["name"].clone()))
+            .collect();
         for r in resources.iter_mut() {
             let name = qualified(r["name"].as_str().unwrap());
             let mut description = tables[&name].as_object().unwrap().clone();
@@ -162,6 +256,18 @@ impl Checked {
                             .extend(col.as_object().unwrap().clone());
                     }
                 }
+            }
+            // Table Schema has names for these, so that other tools find them.
+            if let Some(keys) = description.shift_remove("unique_keys") {
+                r["schema"][UNIQUE_KEYS] = keys;
+            }
+            if let Some(mut keys) = description.shift_remove("foreign_keys") {
+                for key in keys.as_array_mut().into_iter().flatten() {
+                    if let Some(target) = key["reference"].get_mut("resource") {
+                        *target = written[target.as_str().unwrap_or_default()].clone();
+                    }
+                }
+                r["schema"][FOREIGN_KEYS] = keys;
             }
             let r = r.as_object_mut().unwrap();
             r.extend(description);
@@ -315,6 +421,9 @@ struct Sources {
     origins: BTreeMap<(String, String), String>,
     documents: Documents,
     missing: Vec<String>,
+    candidates: Vec<Candidate>,
+    proposed: Vec<Candidate>,
+    skipped: Vec<String>,
     report: Report,
 }
 
@@ -361,6 +470,12 @@ impl Sources {
                         *key = json!(actual);
                     }
                 }
+            }
+            if let Some(keys) = value.get_mut("unique_keys").and_then(Value::as_array_mut) {
+                keys.iter_mut().for_each(|key| self.spell(&name, key));
+            }
+            if let Some(keys) = value.get_mut("foreign_keys").and_then(Value::as_array_mut) {
+                keys.iter_mut().for_each(|key| self.refer(&name, key));
             }
             if let Some(relations) = value.get_mut("relations").and_then(Value::as_array_mut) {
                 for relation in relations {
@@ -457,12 +572,180 @@ impl Sources {
                 }
             }
         }
+        let keys = [UNIQUE, FOREIGN].map(|kind| (kind, fields.remove(kind)));
         for (k, v) in fields.iter() {
             insert(record, k, v, k.clone(), format!("{origin}/{k}"));
+        }
+        for (kind, keys) in keys {
+            // A wrong type was reported above.
+            let Some(Value::Array(keys)) = keys else {
+                continue;
+            };
+            let list = record.as_object_mut().unwrap().entry(kind);
+            let list = list.or_insert_with(|| json!([])).as_array_mut().unwrap();
+            for (i, key) in keys.into_iter().enumerate() {
+                let at = format!("{origin}/{kind}/{i}");
+                let same = (
+                    name.clone(),
+                    format!("{kind}/{}", identity(kind, &key, &name)),
+                );
+                if let Some(first) = self.origins.get(&same) {
+                    let error = format!("{at}: duplicate {name}.{kind} (also {first})");
+                    self.report.errors.push(error);
+                    continue;
+                }
+                self.origins.insert(same, at.clone());
+                let index = (name.clone(), format!("{kind}/{}", list.len()));
+                self.origins.insert(index, at);
+                list.push(key);
+            }
         }
         self.origins
             .entry((name.clone(), kind.to_owned()))
             .or_insert_with(|| format!("{origin}/{kind}"));
+    }
+
+    /// Write the columns of a table as the data does.
+    fn spell(&self, table: &str, columns: &mut Value) {
+        for column in columns.as_array_mut().into_iter().flatten() {
+            if let Some(name) = column.as_str()
+                && let Some(actual) = self.spelling.get(&format!("{table}.{name}").to_lowercase())
+            {
+                *column = json!(actual);
+            }
+        }
+    }
+
+    fn refer(&self, table: &str, key: &mut Value) {
+        if let Some(columns) = key.get_mut("fields") {
+            self.spell(table, columns);
+        }
+        let Some(reference) = key.get_mut("reference").and_then(Value::as_object_mut) else {
+            return;
+        };
+        let mut target = table.to_owned();
+        if let Some(raw) = reference.get("resource").and_then(Value::as_str) {
+            let actual = self.spelling.get(&raw.to_lowercase());
+            target = actual.cloned().unwrap_or_else(|| raw.to_owned());
+            if target == table {
+                // Table Schema leaves out the name of the table itself.
+                reference.shift_remove("resource");
+            } else {
+                reference.insert("resource".into(), json!(target));
+            }
+        }
+        if let Some(columns) = reference.get_mut("fields") {
+            self.spell(&target, columns);
+        }
+    }
+
+    /// What the keys of each table have to agree with.
+    fn keyed(&self, dataset: &Value) -> BTreeMap<String, Table> {
+        let mut tables = BTreeMap::new();
+        for resource in array(&dataset["resources"]) {
+            if let Some(name) = resource["name"].as_str().map(qualified) {
+                let record = &self.tables[&name];
+                let (primary, unique) = (record.get("primary_key"), &record[UNIQUE]);
+                let table = Table::new(&resource["schema"]["fields"], primary, unique);
+                tables.insert(name, table);
+            }
+        }
+        tables
+    }
+
+    fn check_foreign_keys(&mut self, tables: &BTreeMap<String, Table>) {
+        let entity = |table: &str, column: &Value| {
+            let mut columns = array(&self.tables[table]["columns"]).iter();
+            let column = columns.find(|c| c["name"] == *column)?;
+            column["entity"].as_str()
+        };
+        for (name, from) in tables {
+            for (i, key) in array(&self.tables[name][FOREIGN]).iter().enumerate() {
+                let at = &self.origins[&(name.clone(), format!("{FOREIGN}/{i}"))];
+                let reference = &key["reference"];
+                let target = reference["resource"].as_str().unwrap_or(name);
+                let Some(to) = tables.get(target) else {
+                    self.report.errors.push(format!(
+                        "{at}/reference/resource: unknown table {target}: a foreign key refers to a table of the same dataset"
+                    ));
+                    continue;
+                };
+                let found = problems(key, (name, from), (target, to)).into_iter();
+                let found = found.map(|(end, e)| format!("{at}{end}: {e}"));
+                self.report.errors.extend(found);
+                let pairs = array(&key["fields"])
+                    .iter()
+                    .zip(array(&reference["fields"]));
+                for (i, (a, b)) in pairs.enumerate() {
+                    if let (Some(a), Some(b)) = (entity(name, a), entity(target, b))
+                        && a != b
+                    {
+                        self.report.warnings.push(format!(
+                            "{at}/fields/{i}: the entity {a} refers to the entity {b}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Split what dbt states about keys into candidates and what cannot be one.
+    fn propose(&mut self, tables: &BTreeMap<String, Table>) {
+        for mut candidate in std::mem::take(&mut self.candidates) {
+            let kind = candidate.kind;
+            let actual = self.spelling.get(&candidate.table.to_lowercase());
+            let actual = actual.and_then(|name| Some((name.clone(), tables.get(name)?)));
+            let Some((name, from)) = actual else {
+                let reason = format!("{} is not in the dataset", candidate.table);
+                self.skipped.push(format!("{}: {reason}", candidate.at));
+                continue;
+            };
+            if kind == FOREIGN {
+                self.refer(&name, &mut candidate.key);
+            } else {
+                self.spell(&name, &mut candidate.key);
+            }
+            candidate.table = name.clone();
+            let key = &candidate.key;
+            let declared = (
+                name.clone(),
+                format!("{kind}/{}", identity(kind, key, &name)),
+            );
+            if self.origins.contains_key(&declared) || kind == UNIQUE && from.identifies(key) {
+                continue;
+            }
+            let mut reason = None;
+            if kind == UNIQUE {
+                if !from.has(key) {
+                    reason = Some(format!("{key} are not columns of {name}"));
+                }
+            } else {
+                let target = key["reference"]["resource"].as_str().unwrap_or(&name);
+                let columns = &key["reference"]["fields"];
+                let without_key = unidentified(columns, target);
+                let found = tables
+                    .get(target)
+                    .map(|to| problems(key, (&name, from), (target, to)));
+                let found = found.unwrap_or_else(|| {
+                    vec![(String::new(), format!("{target} is not in the dataset"))]
+                });
+                for (_, problem) in found {
+                    if problem == without_key {
+                        candidate.note = Some(problem);
+                    } else {
+                        reason.get_or_insert(problem);
+                    }
+                }
+            }
+            match reason {
+                Some(reason) => self.skipped.push(format!("{}: {reason}", candidate.at)),
+                None => self.proposed.push(candidate),
+            }
+        }
+        let order = |c: &Candidate| (c.table.clone(), c.kind == FOREIGN, c.key.to_string());
+        self.proposed.sort_by_key(order);
+        // dbt can state a key in a constraint and in a test.
+        self.proposed.dedup_by(|a, b| order(a) == order(b));
     }
 
     fn files(&mut self, root: &Path) -> Result<()> {
@@ -513,7 +796,14 @@ impl Sources {
                 let mut errors = vec![];
                 let mut warnings = vec![];
                 let repository = repository(root);
-                for (where_, mut v) in dbt::extract(&manifest, &mut errors, &mut warnings) {
+                let import = config["import_constraints"] == true;
+                let stated = dbt::extract(&manifest, import, &mut errors);
+                if import {
+                    warnings.extend(stated.skipped_constraints());
+                }
+                self.candidates.extend(stated.candidates);
+                self.skipped.extend(stated.skipped);
+                for (where_, mut v) in stated.tables {
                     // dbt gives the path in its project. Readers look for it in the repository,
                     // whose pages do not follow a linked folder.
                     if let Some(source) = v["source_path"].as_str()
@@ -542,6 +832,31 @@ impl Sources {
 
 /// Extract only author-supplied descriptions, before a catalog can replace the
 /// source fields with actual column names and types.
+/// Table Schema also takes one column as a string, an empty string for the table
+/// itself and resource names without a schema.
+fn standard_foreign_key(key: &mut Value) {
+    let list = |columns: &mut Value| {
+        if columns.is_string() {
+            *columns = json!([columns]);
+        }
+    };
+    key.get_mut("fields").into_iter().for_each(list);
+    let Some(reference) = key.get_mut("reference").and_then(Value::as_object_mut) else {
+        return;
+    };
+    reference.get_mut("fields").into_iter().for_each(list);
+    match reference.get("resource").and_then(Value::as_str) {
+        Some("") => {
+            reference.shift_remove("resource");
+        }
+        Some(name) => {
+            let name = qualified(name);
+            reference.insert("resource".into(), json!(name));
+        }
+        None => {}
+    }
+}
+
 fn inline(source: &Value, sources: &mut Sources) {
     for (i, r) in array(&source["resources"]).iter().enumerate() {
         let label = format!("{SOURCE}/resources/{i}");
@@ -617,6 +932,20 @@ fn inline(source: &Value, sources: &mut Sources) {
             } else {
                 pk.clone()
             };
+        }
+        for (standard, own) in [(UNIQUE_KEYS, UNIQUE), (FOREIGN_KEYS, FOREIGN)] {
+            let Some(keys) = r["schema"].get(standard) else {
+                continue;
+            };
+            if desc.get(own).is_some() {
+                sources.report.errors.push(format!(
+                    "{label}/{own}: duplicate of {label}/schema/{standard}"
+                ));
+            }
+            desc[own] = keys.clone();
+            if own == FOREIGN {
+                { desc[own].as_array_mut().into_iter().flatten() }.for_each(standard_foreign_key);
+            }
         }
         if desc.as_object().unwrap().len() > 1 {
             sources.insert(desc, &label, false, None);
@@ -700,6 +1029,23 @@ impl Sources {
                     ));
                 }
             }
+            let primary = table
+                .get("primary_key")
+                .map(|key| identity(UNIQUE, key, &name));
+            for (i, key) in array(&table[UNIQUE]).iter().enumerate() {
+                let at = &self.origins[&(name.clone(), format!("{UNIQUE}/{i}"))];
+                if primary.as_ref() == Some(&identity(UNIQUE, key, &name)) {
+                    let warning = format!("{at}: the primary key of {name} says the same");
+                    self.report.warnings.push(warning);
+                }
+                for (i, column) in array(key).iter().enumerate() {
+                    if !fields.iter().any(|f| f["name"] == *column) {
+                        self.report.errors.push(format!(
+                            "{at}/{i}: unknown unique key column {column} on {name}"
+                        ));
+                    }
+                }
+            }
             let relations = array(&table["relations"]);
             for (i, relation) in relations.iter().enumerate() {
                 let at = format!("{}/{i}", self.origins[&(name.clone(), "relations".into())]);
@@ -732,6 +1078,9 @@ impl Sources {
                 }
             }
         }
+        let tables = self.keyed(dataset);
+        self.check_foreign_keys(&tables);
+        self.propose(&tables);
         for (i, entity) in array(&dataset["entities"]).iter().enumerate() {
             let register = &entity["register"];
             let at = format!("{SOURCE}/entities/{i}/register");
@@ -867,6 +1216,14 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         register.insert("table".into(), json!(table));
     }
     inline(&source, &mut sources);
+    // From here on they are descriptions, which the manifest writes back.
+    for r in dataset["resources"].as_array_mut().into_iter().flatten() {
+        if let Some(schema) = r.get_mut("schema").and_then(Value::as_object_mut) {
+            for key in [UNIQUE_KEYS, FOREIGN_KEYS] {
+                schema.shift_remove(key);
+            }
+        }
+    }
     sources.files(&root)?;
     if let Some(config) = dataset.as_object_mut().unwrap().remove("fdl:dbt") {
         sources.dbt(&root, &config);
@@ -888,6 +1245,8 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         documents,
         origins,
         missing,
+        proposed,
+        skipped,
         mut report,
         ..
     } = sources;
@@ -958,8 +1317,11 @@ pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
         guides,
         documents,
         missing,
+        candidates: proposed,
+        skipped,
     };
     report.warnings.extend(checked.unlicensed());
+    report.warnings.extend(checked.unseen());
     report.finish()?;
     Ok(checked)
 }
@@ -1023,6 +1385,8 @@ mod tests {
                 guides: BTreeSet::new(),
                 documents: vec![],
                 missing: vec![],
+                candidates: vec![],
+                skipped: vec![],
             };
             checked.unlicensed()
         };

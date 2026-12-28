@@ -1,9 +1,9 @@
 //! Combine the data of one manifest with the descriptions of another.
 
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
+use crate::keys::{FOREIGN_KEYS, Table, UNIQUE_KEYS, problems};
 use crate::manifest::{
-    self, ABOUT, DEFINITIONS, LANGUAGE, LINKS, PROFILE, ROLE, SCHEMAS, TRANSLATION_OF, UNCHECKED,
-    qualified,
+    self, ABOUT, DEFINITIONS, LANGUAGE, LINKS, PROFILE, ROLE, SCHEMAS, TRANSLATION_OF, qualified,
 };
 use crate::upstream::write_definitions;
 use anyhow::Result;
@@ -58,6 +58,19 @@ pub fn use_tables(source: &mut Map<String, Value>, published: &Map<String, Value
     Ok(())
 }
 
+/// Keep the keys of a table that hold for its columns.
+fn retain(table: &mut Map<String, Value>, kind: &str, holds: impl Fn(&Value) -> bool) {
+    let Some(schema) = table.get_mut("schema").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if let Some(keys) = schema.get_mut(kind).and_then(Value::as_array_mut) {
+        keys.retain(holds);
+        if keys.is_empty() {
+            schema.shift_remove(kind);
+        }
+    }
+}
+
 /// The data of `old` with the descriptions of `new`. Schemas, tables and columns
 /// that `new` lacks keep their own.
 pub fn with_descriptions(
@@ -109,16 +122,31 @@ pub fn with_descriptions(
                 table.shift_remove("relations");
             }
         }
-        // Nothing has checked the latest key against the restored data.
-        match table.get("primary_key") {
-            Some(key) if own.as_ref() != Some(key) => {
-                table.insert(UNCHECKED.into(), json!(["primary_key"]));
-            }
-            Some(_) => {}
-            None => {
-                table.shift_remove(UNCHECKED);
-            }
-        }
+    }
+    // A foreign key also depends on the columns and keys of the other table.
+    for table in &mut resources {
+        let own = Table::of(table);
+        retain(table, UNIQUE_KEYS, |key| own.has(key));
+    }
+    let tables: Vec<_> = { resources.iter() }
+        .map(|t| {
+            (
+                qualified(t["name"].as_str().unwrap_or_default()),
+                Table::of(t),
+            )
+        })
+        .collect();
+    let before = manifest::tables(&old)?;
+    for ((table, (name, own)), before) in resources.iter_mut().zip(&tables).zip(before) {
+        retain(table, FOREIGN_KEYS, |key| {
+            let target = key["reference"]["resource"].as_str().map(qualified);
+            let target = target.as_ref().unwrap_or(name);
+            { tables.iter() }
+                .find(|(name, _)| name == target)
+                .is_some_and(|(_, to)| problems(key, (name, own), (target, to)).is_empty())
+        });
+        // Nothing has checked the latest keys against the restored data.
+        crate::keys::mark(table, &Value::Object(before));
     }
     let mut manifest = new.clone();
     crate::upstream::copy(Some(&old), &mut manifest);
@@ -290,6 +318,7 @@ fn replace(to: &mut Map<String, Value>, from: &Map<String, Value>, physical: &[&
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::UNCHECKED;
 
     #[test]
     fn schemas_are_merged_in_order() {
@@ -509,5 +538,65 @@ mod tests {
             let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
             assert_eq!(restored["entities"], expected);
         }
+    }
+
+    #[test]
+    fn foreign_keys_hold_for_the_restored_tables() {
+        let table = |name: &str, columns: &[&str], extra: Value, schema: Value| {
+            let fields: Vec<_> = { columns.iter() }
+                .map(|c| json!({"name": c, "type": "integer"}))
+                .collect();
+            let mut table = json!({"name": name, "schema": {"fields": fields}});
+            let list = |v: Value| v.as_object().unwrap().clone();
+            table.as_object_mut().unwrap().extend(list(extra));
+            { table["schema"].as_object_mut().unwrap() }.extend(list(schema));
+            table
+        };
+        let package = |tables: &[Value]| {
+            let package = json!({ "resources": tables });
+            package.as_object().unwrap().clone()
+        };
+        let keys = |key: &str| json!({"foreignKeys": [{"fields": [key], "reference": {"resource": "b", "fields": ["id"]}}]});
+        let identified = json!({"primary_key": ["id"]});
+        let latest = package(&[
+            table("a", &["x", "y"], json!({}), keys("y")),
+            table(
+                "b",
+                &["id"],
+                identified.clone(),
+                json!({"uniqueKeys": [["id"]]}),
+            ),
+        ]);
+        let b = || table("b", &["id"], json!({}), json!({}));
+        let restore = |tables: &[Value]| {
+            let restored = with_descriptions(package(tables), &latest).unwrap();
+            let a = &restored["resources"][0];
+            (
+                a["schema"].get("foreignKeys").cloned(),
+                a.get(UNCHECKED).cloned(),
+            )
+        };
+        let a = |schema: Value| table("a", &["x", "y"], json!({}), schema);
+        let (kept, mark) = restore(&[a(json!({})), b()]);
+        assert_eq!(kept.as_ref(), Some(&keys("y")["foreignKeys"]));
+        assert_eq!(mark, Some(json!(["foreign_keys"])));
+        // The same key was checked against the same data.
+        assert_eq!(restore(&[a(keys("y")), b()]), (kept, None));
+        for tables in [
+            // Without the column, the other table, its column, or a column of the same type.
+            vec![table("a", &["x"], json!({}), json!({})), b()],
+            vec![a(json!({}))],
+            vec![a(json!({})), table("b", &["n"], json!({}), json!({}))],
+            vec![a(json!({})), {
+                let mut b = b();
+                b["schema"]["fields"][0]["type"] = json!("string");
+                b
+            }],
+        ] {
+            assert_eq!(restore(&tables), (None, None));
+        }
+        let restored = with_descriptions(package(&[a(json!({})), b()]), &latest).unwrap();
+        let b = &restored["resources"][1];
+        assert_eq!(b[UNCHECKED], json!(["primary_key", "unique_keys"]));
     }
 }

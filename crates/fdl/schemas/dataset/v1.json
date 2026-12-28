@@ -123,6 +123,10 @@
         "manifest": {
           "$ref": "#/$defs/path"
         },
+        "import_constraints": {
+          "description": "Declare the unique and foreign_key constraints of the models as keys. Without it, fdl preview lists them.",
+          "type": "boolean"
+        },
         "sql": {
           "description": "Publish the compiled SQL of each model with its table.",
           "type": "boolean"

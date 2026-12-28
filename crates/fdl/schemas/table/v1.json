@@ -30,6 +30,22 @@
     "primary_key": {
       "$ref": "#/$defs/columnNames"
     },
+    "unique_keys": {
+      "type": "array",
+      "description": "Other columns, or sets of columns, that identify a row. Rows with an empty column do not count.",
+      "items": {
+        "$ref": "#/$defs/columnNames"
+      },
+      "minItems": 1
+    },
+    "foreign_keys": {
+      "type": "array",
+      "description": "Columns whose values are all in the key of a table of this dataset.",
+      "items": {
+        "$ref": "#/$defs/foreignKey"
+      },
+      "minItems": 1
+    },
     "licenses": {
       "$ref": "../dataset/v1.json#/$defs/licenses"
     },
@@ -82,6 +98,32 @@
       },
       "minItems": 1,
       "uniqueItems": true
+    },
+    "foreignKey": {
+      "type": "object",
+      "required": ["fields", "reference"],
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/columnNames"
+        },
+        "reference": {
+          "type": "object",
+          "required": ["fields"],
+          "additionalProperties": false,
+          "properties": {
+            "resource": {
+              "type": "string",
+              "pattern": "^[^.]+\\.[^.]+$",
+              "description": "The other table. Leave it out for a key that refers to the table itself."
+            },
+            "fields": {
+              "$ref": "#/$defs/columnNames",
+              "description": "The primary key or a unique key of that table, in the order of the columns that refer to it."
+            }
+          }
+        }
+      }
     },
     "entity": {
       "type": "string",

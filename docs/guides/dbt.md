@@ -97,3 +97,20 @@ fdl publish
 Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl add`.
 
 FDL records dependencies between published models in `fdl:dependsOn`. To include the compiled SQL, review `compiled_code` in the manifest first. It can contain paths and variable values. Set `"sql": true` inside `fdl:dbt` to publish it as `fdl:sql` with the next change to data or descriptions.
+
+## Declare keys and joins
+
+Write `unique_keys` and `foreign_keys` in `config.meta`. `fdl commit` checks them against the data, so readers can rely on the join.
+
+```yaml
+models:
+  - name: sales
+    config:
+      meta:
+        primary_key: [id]
+        foreign_keys:
+          - fields: [store_id]
+            reference: { resource: main.stores, fields: [store_id] }
+```
+
+The columns that `reference` names have to be the primary key or a unique key of that table. `fdl preview` lists the keys in the `unique` and `foreign_key` constraints and in the `unique` and `relationships` tests of your models, in a form that you can copy. To use the constraints as they are, set `"import_constraints": true` inside `fdl:dbt`.

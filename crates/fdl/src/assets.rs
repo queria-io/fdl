@@ -90,8 +90,8 @@ pub async fn attach(
         let paths = if same.is_some() && !unlisted {
             own
         } else {
-            let read =
-                { sources.of(resource).await }.and_then(|source| read(source, resource, &columns));
+            let read = { sources.of(&[resource]).await }
+                .and_then(|source| read(source, resource, &columns));
             read.with_context(|| {
                 format!("cannot read which files the rows of table {name} name; its data files have to be all here, or all in the store of the host that --to names")
             })?

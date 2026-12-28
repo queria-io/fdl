@@ -1,5 +1,7 @@
 //! Translate enabled dbt models into table descriptions. The regular description
 //! checks handle vocabulary and matching against the tables in this commit.
+use super::array;
+use crate::keys::{FOREIGN, UNIQUE};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -9,6 +11,8 @@ const TABLE_META: &[&str] = &[
     "synonyms",
     "hidden",
     "primary_key",
+    "unique_keys",
+    "foreign_keys",
     "relations",
     "licenses",
     "sources",
@@ -107,7 +111,7 @@ fn metrics(manifest: &Value) -> BTreeMap<&str, Vec<Value>> {
 }
 
 /// Collect both model and column constraints, keeping locations for conflicts.
-fn keys(node: &Value, at: &str, column: Option<&Value>) -> Vec<(String, Value)> {
+fn keys(node: &Value, kind: &str, at: &str, column: Option<&Value>) -> Vec<(String, Value)> {
     let mut found = Vec::new();
     for (i, constraint) in node["constraints"]
         .as_array()
@@ -115,7 +119,7 @@ fn keys(node: &Value, at: &str, column: Option<&Value>) -> Vec<(String, Value)> 
         .flatten()
         .enumerate()
     {
-        if constraint["type"] == "primary_key" {
+        if constraint["type"] == kind {
             let names = match column {
                 Some(name) => json!([name]),
                 None => constraint["columns"].clone(),
@@ -126,15 +130,212 @@ fn keys(node: &Value, at: &str, column: Option<&Value>) -> Vec<(String, Value)> 
     found
 }
 
-fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
-    let mut table = properties(node, TABLE_META, at, errors);
+/// A key that a constraint or a test of dbt states.
+#[derive(Clone)]
+pub struct Candidate {
+    pub table: String,
+    pub kind: &'static str,
+    pub key: Value,
+    /// Where dbt states it.
+    pub at: String,
+    pub note: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Stated {
+    pub tables: Vec<(String, Value)>,
+    pub candidates: Vec<Candidate>,
+    /// Constraints and tests that are not a key of FDL, and why.
+    pub skipped: Vec<String>,
+}
+
+impl Stated {
+    pub fn skipped_constraints(&self) -> impl Iterator<Item = String> {
+        let skipped = self.skipped.iter().filter(|s| s.contains(".constraints["));
+        skipped.map(|s| format!("{s}, so it is not imported"))
+    }
+}
+
+/// The package, the name and the version in `ref('package', 'name', v=1)`.
+fn arguments(call: &str) -> Option<(Option<&str>, &str, Option<&str>)> {
+    let inner = call.trim().strip_prefix("ref(")?.strip_suffix(')')?;
+    let (mut names, mut version) = (vec![], None);
+    for argument in inner.split(',').map(str::trim) {
+        if let Some((key, value)) = argument.split_once('=') {
+            if !matches!(key.trim(), "v" | "version") {
+                return None;
+            }
+            version = Some(value.trim().trim_matches(['\'', '"']));
+            continue;
+        }
+        let quoted = ['\'', '"']
+            .iter()
+            .find_map(|q| argument.strip_prefix(*q)?.strip_suffix(*q));
+        names.push(quoted.filter(|s| !s.contains(['\'', '"']))?);
+    }
+    match names[..] {
+        [name] => Some((None, name, version)),
+        [package, name] => Some((Some(package), name, version)),
+        _ => None,
+    }
+}
+
+/// The table of the model that `to` names. dbt writes the relation once it has
+/// compiled the model, and `ref(...)` as given before that.
+fn target(nodes: &Value, node: &Value, to: &str) -> Result<String, String> {
+    let models = nodes.as_object().into_iter().flatten();
+    let models = models.filter(|(_, n)| n["resource_type"] == "model");
+    let mut found: Vec<_> = if to.trim().starts_with("ref(") {
+        let (package, name, version) =
+            arguments(to).ok_or_else(|| format!("{to} is not a plain ref"))?;
+        let text = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+        models
+            .filter(|(_, n)| {
+                n["name"] == name
+                    && package.is_none_or(|p| n["package_name"] == p)
+                    && version.is_none_or(|v| text(&n["version"]) == v)
+            })
+            .collect()
+    } else {
+        models.filter(|(_, n)| n["relation_name"] == to).collect()
+    };
+    if found.len() > 1 {
+        let used = node["depends_on"]["nodes"].as_array();
+        let used = used.map_or(&[][..], Vec::as_slice);
+        found.retain(|(id, _)| used.iter().any(|n| n == id.as_str()));
+    }
+    match found[..] {
+        [(_, model)] => Ok(table_name(model)),
+        [] => Err(format!("{to} is not a model")),
+        _ => Err(format!("{to} can be several models")),
+    }
+}
+
+/// The unique and foreign keys in the constraints of a model or a column.
+fn constraints(
+    nodes: &Value,
+    model: &Value,
+    node: &Value,
+    at: &str,
+    column: Option<&Value>,
+    stated: &mut Stated,
+) {
+    let table = table_name(model);
+    for (at, columns) in keys(node, "unique", at, column) {
+        if columns.as_array().is_some_and(|c| !c.is_empty()) {
+            stated.candidates.push(Candidate {
+                table: table.clone(),
+                kind: UNIQUE,
+                key: columns,
+                at,
+                note: None,
+            });
+        } else {
+            stated
+                .skipped
+                .push(format!("{at}: the constraint names no columns"));
+        }
+    }
+    for (i, constraint) in array(&node["constraints"]).iter().enumerate() {
+        if constraint["type"] != "foreign_key" {
+            continue;
+        }
+        let at = format!("{at}.constraints[{i}]");
+        let own = column.map_or_else(|| constraint["columns"].clone(), |name| json!([name]));
+        let other = &constraint["to_columns"];
+        let to = match constraint["to"].as_str() {
+            Some(to) if !array(&own).is_empty() && !array(other).is_empty() => {
+                target(nodes, model, to)
+            }
+            _ => Err("the constraint has no `to` with `to_columns`".into()),
+        };
+        match to {
+            Ok(to) => stated.candidates.push(Candidate {
+                table: table.clone(),
+                kind: FOREIGN,
+                key: json!({ "fields": own, "reference": { "resource": to, "fields": other } }),
+                at,
+                note: None,
+            }),
+            Err(e) => stated.skipped.push(format!("{at}: {e}")),
+        }
+    }
+}
+
+/// A key from the `unique` and `relationships` tests that dbt has built in. They
+/// say what the author tests, not what the dataset promises.
+fn tested(nodes: &Value, id: &str, test: &Value, stated: &mut Stated) {
+    let metadata = &test["test_metadata"];
+    let name = metadata["name"].as_str().unwrap_or_default();
+    if !matches!(name, "unique" | "relationships")
+        || !(metadata["namespace"].is_null() || metadata["namespace"] == "dbt")
+    {
+        return;
+    }
+    let Some(model) = test["attached_node"].as_str().and_then(|m| nodes.get(m)) else {
+        return;
+    };
+    if model["resource_type"] != "model" {
+        return;
+    }
+    let config = &test["config"];
+    let differs = |key: &str, usual: &str| {
+        let value = &config[key];
+        let same = value
+            .as_str()
+            .is_some_and(|v| v.eq_ignore_ascii_case(usual));
+        !value.is_null() && !same
+    };
+    let conditional = !config["where"].is_null()
+        || !config["limit"].is_null()
+        || differs("severity", "error")
+        || differs("error_if", "!= 0")
+        || differs("fail_calc", "count(*)");
+    let kwargs = &metadata["kwargs"];
+    let at = format!("{name} test {}", test["name"].as_str().unwrap_or(id));
+    let result = (|| {
+        if conditional {
+            return Err("the test covers only some rows or allows failures".to_owned());
+        }
+        let column = kwargs["column_name"]
+            .as_str()
+            .ok_or("the test names no column")?;
+        let table = table_name(model);
+        if name == "unique" {
+            return Ok((UNIQUE, json!([column]), table));
+        }
+        let (Some(to), Some(field)) = (kwargs["to"].as_str(), kwargs["field"].as_str()) else {
+            return Err("the test names no column of another table".to_owned());
+        };
+        let to = target(nodes, test, to)?;
+        let key = json!({ "fields": [column], "reference": { "resource": to, "fields": [field] } });
+        Ok((FOREIGN, key, table))
+    })();
+    match result {
+        Ok((kind, key, table)) => stated.candidates.push(Candidate {
+            table,
+            kind,
+            key,
+            at,
+            note: None,
+        }),
+        Err(e) => stated.skipped.push(format!("{at}: {e}")),
+    }
+}
+
+fn table_name(node: &Value) -> String {
     let schema = node["schema"].as_str().unwrap_or_default();
     let alias = node["alias"]
         .as_str()
         .filter(|s| !s.is_empty())
         .or_else(|| node["name"].as_str())
         .unwrap_or_default();
-    table["table"] = json!(format!("{schema}.{alias}"));
+    format!("{schema}.{alias}")
+}
+
+fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
+    let mut table = properties(node, TABLE_META, at, errors);
+    table["table"] = json!(table_name(node));
     table["materialized"] = node["config"]["materialized"].clone();
     if let Some(path) = node["original_file_path"]
         .as_str()
@@ -142,7 +343,7 @@ fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
     {
         table["source_path"] = json!(path);
     }
-    let mut primary = keys(node, at, None);
+    let mut primary = keys(node, "primary_key", at, None);
     if let Some(pk) = table.get("primary_key") {
         let field = if node["config"]["meta"].get("primary_key").is_some() {
             "config.meta"
@@ -157,7 +358,8 @@ fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
             let location = format!("{at}.columns.{key}");
             let mut col = properties(field, COLUMN_META, &location, errors);
             col["name"] = field["name"].clone();
-            primary.extend(keys(field, &location, Some(&col["name"])));
+            let name = Some(&col["name"]);
+            primary.extend(keys(field, "primary_key", &location, name));
             let dim = &field["dimension"];
             let dim = if dim.is_object() { &dim["type"] } else { dim };
             for (name, value) in [
@@ -190,20 +392,23 @@ fn model(node: &Value, at: &str, errors: &mut Vec<String>) -> Value {
     table
 }
 
-pub fn extract(
-    manifest: &Value,
-    errors: &mut Vec<String>,
-    _warnings: &mut Vec<String>,
-) -> Vec<(String, Value)> {
-    let Some(nodes) = manifest["nodes"].as_object() else {
+/// With `import`, the constraints are declarations of the tables.
+pub fn extract(manifest: &Value, import: bool, errors: &mut Vec<String>) -> Stated {
+    let mut stated = Stated::default();
+    let nodes = &manifest["nodes"];
+    let Some(list) = nodes.as_object() else {
         errors.push("nodes: expected an object of dbt nodes".into());
-        return Vec::new();
+        return stated;
     };
     let mut metrics = metrics(manifest);
-    let mut found = Vec::new();
-    for (uid, node) in nodes {
+    for (uid, node) in list {
+        if node["config"]["enabled"] == false {
+            continue;
+        }
+        if node["resource_type"] == "test" {
+            tested(nodes, uid, node, &mut stated);
+        }
         if node["resource_type"] != "model"
-            || node["config"]["enabled"] == false
             || !matches!(
                 node["config"]["materialized"].as_str(),
                 Some("view" | "table" | "incremental")
@@ -216,10 +421,24 @@ pub fn extract(
         if let Some(entries) = metrics.remove(uid.as_str()) {
             table["metrics"] = Value::Array(entries);
         }
-        found.push((at, table));
+        let before = stated.candidates.len();
+        constraints(nodes, node, node, &at, None, &mut stated);
+        for (key, field) in node["columns"].as_object().into_iter().flatten() {
+            let at = format!("{at}.columns.{key}");
+            constraints(nodes, node, field, &at, Some(&field["name"]), &mut stated);
+        }
+        if import {
+            for found in stated.candidates.drain(before..) {
+                let list = table.as_object_mut().unwrap().entry(found.kind);
+                if let Some(list) = list.or_insert_with(|| json!([])).as_array_mut() {
+                    list.push(found.key);
+                }
+            }
+        }
+        stated.tables.push((at, table));
     }
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    found
+    stated.tables.sort_by(|a, b| a.0.cmp(&b.0));
+    stated
 }
 
 /// dbt parses every YAML file under a model path unless explicitly excluded.
@@ -280,7 +499,7 @@ mod tests {
     fn reads_model_column_and_constraint_properties() {
         let mut errors = vec![];
         let manifest = json!({"nodes":{"model.shop.orders":model_node()}});
-        let result = extract(&manifest, &mut errors, &mut vec![]);
+        let result = extract(&manifest, false, &mut errors).tables;
         assert!(errors.is_empty());
         assert_eq!(result[0].0, "nodes.model.shop.orders");
         assert_eq!(
@@ -303,7 +522,7 @@ mod tests {
                 "type_params":{"expr":"quantity * price","metric_aggregation_params":{"semantic_model":"sales","agg":"sum"}}},
                 "ratio":{"type":"ratio","type_params":{"metric_aggregation_params":{"semantic_model":"sales"}}},
                 "other":{"type":"simple","type_params":{"metric_aggregation_params":{"semantic_model":"other"}}}}});
-        let result = extract(&manifest, &mut errors, &mut vec![]);
+        let result = extract(&manifest, false, &mut errors).tables;
         assert!(errors.is_empty());
         assert_eq!(
             result[0].1["metrics"],
@@ -347,7 +566,7 @@ mod tests {
             }
             manifest["nodes"][i.to_string()] = node;
         }
-        let found = extract(&manifest, &mut vec![], &mut vec![]);
+        let found = extract(&manifest, false, &mut vec![]).tables;
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].1["materialized"], "view");
         assert_eq!(found[1].1["materialized"], "incremental");
@@ -368,7 +587,7 @@ mod tests {
                 .any(|s| s.contains("nodes.m.columns.id.config.meta.title_reading"))
         );
         errors.clear();
-        extract(&json!({"nodes":[]}), &mut errors, &mut vec![]);
+        extract(&json!({"nodes":[]}), false, &mut errors);
         assert_eq!(errors.len(), 1);
     }
 }

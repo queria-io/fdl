@@ -97,3 +97,20 @@ fdl publish
 変更するたびにビルド、取り込み、検査を繰り返します。[DuckLake のテーブル](/ja/guides/publishing#ducklake-カタログの続きをビルドする)を作るプロジェクトでは `fdl:ducklake` を設定し、`fdl add` を省きます。
 
 FDL は公開したモデルどうしの依存関係を `fdl:dependsOn` に記録します。コンパイルした SQL を含める場合は、先にマニフェストの `compiled_code` を確認します。パスや変数の値が入ることがあります。`fdl:dbt` の中に `"sql": true` を設定すると、次にデータや説明を変えたときに `fdl:sql` として公開します。
+
+## キーと結合を宣言する
+
+`config.meta` に `unique_keys` と `foreign_keys` を書きます。`fdl commit` が実際のデータと照合するので、読む人は結合の結果を信頼できます。
+
+```yaml
+models:
+  - name: sales
+    config:
+      meta:
+        primary_key: [id]
+        foreign_keys:
+          - fields: [store_id]
+            reference: { resource: main.stores, fields: [store_id] }
+```
+
+`reference` に書く列は、参照先のテーブルの主キーか一意キーにします。`fdl preview` は、モデルの `unique` 制約と `foreign_key` 制約、`unique` テストと `relationships` テストにあるキーを、そのままコピーできる形で表示します。制約をそのまま使う場合は、`fdl:dbt` の中に `"import_constraints": true` を設定します。

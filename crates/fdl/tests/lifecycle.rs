@@ -3835,6 +3835,69 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
 }
 
 #[test]
+fn foreign_keys_of_ducklake_tables_are_checked_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.main.p AS SELECT range AS i FROM range(10);
+         CREATE TABLE l.main.c AS SELECT range AS i, range % 10 AS p FROM range(100)",
+    );
+    let describe = |table: &str, yaml: &str| {
+        let text = format!("table: main.{table}\n{yaml}");
+        fs::write(root.join(format!("{table}.fdl.yml")), text).unwrap();
+    };
+    describe("p", "primary_key: [i]\n");
+    let foreign =
+        "foreign_keys:\n  - { fields: [p], reference: { resource: main.p, fields: [i] } }\n";
+    describe("c", foreign);
+    let table = |name: &str| {
+        let id = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+        let path = format!(".fdl/commits/{}/datapackage.json", id.trim());
+        resource(&read_json(&root.join(path)), name).clone()
+    };
+
+    // Without the other table, neither its key nor the foreign key is checked.
+    let (files, away) = (root.join("tables/main/p"), tmp.path().join("away"));
+    fs::rename(&files, &away).unwrap();
+    let out = run(&root, &["commit"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(table("main.p")["fdl:unchecked"], json!(["primary_key"]));
+    assert_eq!(table("main.c")["fdl:unchecked"], json!(["foreign_keys"]));
+    let expected = json!([{"fields": ["p"], "reference": {"resource": "main.p", "fields": ["i"]}}]);
+    assert_eq!(table("main.c")["schema"]["foreignKeys"], expected);
+
+    fs::rename(&away, &files).unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Numbers");
+    fs::write(&source, doc.to_string()).unwrap();
+    fdl(&root, &["commit"]);
+    for name in ["main.p", "main.c"] {
+        assert!(table(name).get("fdl:unchecked").is_none());
+    }
+
+    // Only a row of the other table goes away.
+    let change = |sql: &str| {
+        let db = duckdb::Connection::open_in_memory().unwrap();
+        db.execute_batch(&format!(
+            "LOAD ducklake; ATTACH 'ducklake:{}' AS l (DATA_INLINING_ROW_LIMIT 0); {sql}; DETACH l;",
+            root.join("metadata.db").display()
+        ))
+        .unwrap();
+        std::mem::forget(db);
+    };
+    change("DELETE FROM l.main.p WHERE i = 3");
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success(), "{out:?}");
+    let shown = String::from_utf8_lossy(&out.stderr).into_owned();
+    let expected = "main.c: 1 values of (p) are not in (i) of main.p, in 10 rows, such as (3)";
+    assert!(shown.contains(expected), "{shown}");
+    change("UPDATE l.main.c SET p = NULL WHERE p = 3");
+    fdl(&root, &["commit"]);
+}
+
+#[test]
 fn a_mirror_follows_the_dataset() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());

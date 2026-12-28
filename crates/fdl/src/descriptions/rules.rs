@@ -27,6 +27,7 @@ static MANIFEST: LazyLock<Validator> =
 static RESOURCE: LazyLock<Validator> = LazyLock::new(|| {
     let schema: Value = serde_json::from_str(include_str!("../../schemas/manifest.json")).unwrap();
     let mut item = schema["properties"]["resources"]["items"]["else"].clone();
+    item["$defs"] = schema["$defs"].clone();
     item["required"] = json!(["name", "schema"]);
     // The author can write `hidden: false`.
     item["properties"].as_object_mut().unwrap().remove("hidden");

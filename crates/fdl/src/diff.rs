@@ -1,6 +1,7 @@
 //! What changed between two commit manifests. Decides the version number and
 //! is what `fdl diff` prints.
 
+use crate::keys::{FOREIGN_KEYS, UNIQUE_KEYS};
 use crate::manifest::{
     self, CIRCUMSTANCES, DEFINITIONS, DEPENDS_ON, DataFile, PROFILE, SQL, UNCHECKED, UPSTREAMS,
     files, qualified,
@@ -153,6 +154,16 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         };
         changes.fields(name, &a["schema"]["fields"], &b["schema"]["fields"]);
         changes.descriptions(name, a, b, &PHYSICAL_TABLE);
+        for kind in [UNIQUE_KEYS, FOREIGN_KEYS] {
+            let [old, new] = [a, b].map(|t| t["schema"][kind].as_array());
+            let [old, new] = [old, new].map(|keys| keys.map_or(&[][..], Vec::as_slice));
+            for (keys, others, what) in [(old, new, "removed"), (new, old, "added")] {
+                for key in keys.iter().filter(|key| !others.contains(key)) {
+                    let key = crate::keys::shown(kind, key);
+                    changes.add(Level::Minor, name, format!("{key} {what}"));
+                }
+            }
+        }
         if a.get(UPSTREAMS) != b.get(UPSTREAMS) {
             changes.add(Level::Minor, name, "upstream tables changed");
         }

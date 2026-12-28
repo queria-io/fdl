@@ -29,7 +29,8 @@ pub const DATA_PATH: &str = "dataPath";
 
 /// The property of a resource that refers to its profile.
 pub const PROFILE: &str = "fdl:profile";
-/// On a table whose primary key was not checked, so that a later commit checks it.
+/// On a table, the kinds of keys that were not checked, so that a later commit
+/// checks them.
 pub const UNCHECKED: &str = "fdl:unchecked";
 /// In the source, a map from names to URLs. In a commit manifest, the versions
 /// at its root and the tables that were read in each resource.

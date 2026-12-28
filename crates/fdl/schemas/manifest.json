@@ -11,6 +11,14 @@
     "created",
     "resources"
   ],
+  "$defs": {
+    "columnNames": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
   "properties": {
     "$schema": {
       "const": "https://fdl.queria.io/profiles/2/datapackage.json"
@@ -215,7 +223,10 @@
           },
           "fdl:unchecked": {
             "description": "What fdl commit could not check against the data.",
-            "const": ["primary_key"]
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["primary_key", "unique_keys", "foreign_keys"] }
           },
           "fdl:profile": {
             "type": "object",
@@ -246,6 +257,30 @@
               "fields"
             ],
             "properties": {
+              "uniqueKeys": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "$ref": "#/$defs/columnNames" }
+              },
+              "foreignKeys": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": ["fields", "reference"],
+                  "properties": {
+                    "fields": { "$ref": "#/$defs/columnNames" },
+                    "reference": {
+                      "type": "object",
+                      "required": ["fields"],
+                      "properties": {
+                        "resource": { "type": "string", "minLength": 1 },
+                        "fields": { "$ref": "#/$defs/columnNames" }
+                      }
+                    }
+                  }
+                }
+              },
               "fields": {
                 "type": "array",
                 "items": {

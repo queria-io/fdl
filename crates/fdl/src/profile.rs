@@ -75,7 +75,8 @@ pub async fn attach(
         resource[PROFILE] = match kept {
             Some(profile) => profile.clone(),
             None => {
-                match { sources.of(resource).await }.and_then(|source| source.profile(resource)) {
+                match { sources.of(&[resource]).await }.and_then(|source| source.profile(resource))
+                {
                     Ok(profile) => store(project, &profile)?,
                     Err(e) => {
                         eprintln!("warning: no profile for table {name}: {e:#}");
@@ -215,15 +216,16 @@ impl<'a> Sources<'a> {
         is_here(self.project, resource) || self.ducklake.is_some() && self.store.is_some()
     }
 
-    /// The files of the table have to be all here, or all in the store.
-    pub async fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
+    /// The files of the tables have to be all here, or all in the store.
+    pub async fn of(&mut self, resources: &[&Value]) -> Result<&Source<'a>> {
         let (project, ducklake) = (self.project, self.ducklake);
-        if self.store.is_some() && !is_here(project, resource) {
+        let here = resources.iter().all(|r| is_here(project, r));
+        if self.store.is_some() && !here {
             self.sign_in().await?;
         }
         let credential = self.credential.as_ref();
         let source = match (ducklake, self.store) {
-            (Some(ducklake), Some(store)) if !is_here(project, resource) => self
+            (Some(ducklake), Some(store)) if !here => self
                 .stored
                 .get_or_insert_with(|| Source::open_stored(project, ducklake, store, credential)),
             _ => { &mut self.here }.get_or_insert_with(|| Source::open(project, ducklake)),

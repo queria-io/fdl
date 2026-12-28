@@ -435,7 +435,7 @@ Tables without descriptions are visible by default. To hide them from listings, 
 
 An explicit table or schema `hidden` value overrides this default. A hidden schema hides every table in it, even one with `hidden: false`. In a schema with `hidden: false`, only tables marked `hidden: true` are hidden.
 
-To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to the source package. Generate the manifest before checking. FDL matches models by schema and alias and imports model and column descriptions, primary keys, semantic properties, simple metrics and supported `config.meta` properties. Each table also gets `source_path`, the path of its model file from the top of the Git repository, or from the dbt project outside one. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
+To import dbt metadata, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to the source package. Generate the manifest before checking. FDL matches models by schema and alias and imports model and column descriptions, primary keys, semantic properties, simple metrics and supported `config.meta` properties. For the other constraints and for tests, see [Keys](#keys). Each table also gets `source_path`, the path of its model file from the top of the Git repository, or from the dbt project outside one. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ```sh
 fdl check
@@ -451,7 +451,7 @@ With `"sql": true` in `fdl:dbt`, each table also gets `fdl:sql`, the compiled SQ
 
 Define each property once across inline descriptions, files and dbt. Checks report conflicting locations, unknown subjects and columns, invalid values and document problems. Errors stop the commit. Warnings do not. A table that is not hidden and has no `licenses`, neither its own nor the dataset's, gives a warning, because others cannot tell whether they may reuse it. Neither check nor preview writes project state.
 
-`fdl commit` also checks the declared primary keys against the data, and stops if a key repeats or has an empty column. It names the table, the number of rows and some of the keys. It reads only tables whose data, columns or key changed since the previous commit. A table that it cannot read, such as one whose files are only on a host that `--to` does not name, is not checked, and `--meta-only` reads only files in the dataset directory: the commit says so and marks the table with `"fdl:unchecked": ["primary_key"]`, and the next commit with a change checks it if it can read the table. `fdl restore --data-only` does not read the data, and marks a table whose key differs from that of the restored version. Test the other rules of your data in the build, for example with dbt.
+`fdl commit` also checks the declared [keys](#keys) against the data, and stops if a primary key repeats or has an empty column, if a unique key repeats, or if a foreign key has a value that the other table lacks. It names the table, the number of rows and some of the values. It reads only tables whose data, columns or keys changed since the previous commit, and checks a foreign key again when either of its tables changed. A table that it cannot read, such as one whose files are only on a host that `--to` does not name, is not checked, and `--meta-only` reads only files in the dataset directory: the commit says so and marks the table with the kinds of keys that nothing has checked, such as `"fdl:unchecked": ["primary_key", "foreign_keys"]`. The next commit with a change checks them if it can read the tables. A foreign key also counts as unchecked while the key that it refers to is. `fdl restore --data-only` does not read the data, and marks a table whose keys differ from those of the restored version. Test the other rules of your data in the build, for example with dbt.
 
 `fdl commit` warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row. The commit is still made, because the change can be right: look at the warnings before you publish. The second warning uses the null counts of a DuckLake catalog, and is not given when a file does not have them or when the values may be in its deleted rows.
 
@@ -518,6 +518,32 @@ The commit manifest records which version was used and for which names. The defi
 - Former names count too, so a column keeps its definition when the other dataset renames the identifier
 - The definitions belong to the metadata: `--data-only` keeps those of the latest version and needs no `fdl pin`. `--meta-only` takes those of the last `fdl pin`, or without one, those of the latest version
 - A newer version of the definitions alone is nothing to commit
+
+### Keys
+
+Keys say which columns identify a row, and which joins between tables of the dataset are safe:
+
+```yaml
+table: main.offices
+primary_key: [office_id]
+unique_keys:
+  - [company_id, branch]
+foreign_keys:
+  - fields: [company_id]
+    reference:
+      resource: main.companies
+      fields: [company_id]
+```
+
+- `unique_keys` lists other columns, or sets of columns, that identify a row. Rows with an empty column do not count
+- `foreign_keys` says that every value of `fields` is in `fields` of the other table, so a join finds exactly one row there. Rows with an empty column refer to nothing. The columns of the other table have to be its primary key or one of its unique keys, and pair up in the order given. Both sides need the same type, which cannot be a float, a geometry or a nested type
+- Leave `resource` out for a key that refers to the table itself. A table can have several foreign keys to one table. A key cannot refer to another dataset: give the columns the same [`entity`](#identifiers) instead
+- `entity` says that columns can be joined. A foreign key says that `fdl commit` found every value. If only some values have a row in the other table, give both columns an `entity` and declare no foreign key, or leave the column empty in the rows without one
+- Different keys of a table can be declared in different places. The same key twice is an error
+
+The commit manifest holds them as `uniqueKeys` and `foreignKeys` of the [Table Schema](https://datapackage.org/standard/table-schema/#foreignkeys) of each table, where the source `datapackage.json` can have them too. The primary key stays in `primary_key` of the resource. Adding, changing or removing a key makes a minor version.
+
+With `fdl:dbt`, write `unique_keys` and `foreign_keys` in `config.meta` of a model. `fdl preview` lists the other keys that dbt states: the `unique` and `foreign_key` constraints, and the built-in `unique` and `relationships` tests without conditions. Copy those that the dataset should promise. To declare all of the constraints, add `"import_constraints": true` to `fdl:dbt`. A constraint that FDL cannot use, such as one with only an `expression`, gives a warning. Tests are never declared for you, so changing a test does not change the dataset.
 
 ### Relations
 
