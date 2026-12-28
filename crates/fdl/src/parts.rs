@@ -173,6 +173,8 @@ pub fn with_descriptions(
     resources.extend(merged_documents(&old, new, &resources, &schemas)?);
     resources.extend(manifest::assets(&old)?);
     let mut resources: Vec<Value> = resources.into_iter().map(Value::Object).collect();
+    // The latest keys can name what the restored data lacks.
+    crate::descriptions::drop_unfit_keys(&mut resources);
     crate::descriptions::validate_keys(&resources)?;
     // Restore reads no rows. Reuse only checks from the snapshot that supplied
     // the data. Establish target keys first, including for cyclic references.
@@ -324,7 +326,13 @@ mod tests {
         let mut latest = old.clone();
         assert_eq!(with_descriptions(old.clone(), &latest).unwrap(), old);
         latest["resources"][1]["schema"]["uniqueKeys"] = json!([["other"]]);
-        assert!(with_descriptions(old.clone(), &latest).is_err());
+        let restored = with_descriptions(old.clone(), &latest).unwrap();
+        // The key that the foreign key refers to is gone.
+        assert!(
+            restored["resources"][0]["schema"]
+                .get("foreignKeys")
+                .is_none()
+        );
 
         latest["resources"][0]["schema"]["foreignKeys"][0]["reference"]["fields"] =
             json!(["other"]);
@@ -344,6 +352,42 @@ mod tests {
                 .shift_remove(kind);
         }
         assert_eq!(with_descriptions(restored, &removed).unwrap(), removed);
+    }
+
+    #[test]
+    fn restoring_data_drops_keys_that_it_cannot_have() {
+        let latest = parent_child();
+        let lacking = |change: &dyn Fn(&mut Vec<Value>)| {
+            let mut old = parent_child();
+            let tables = old["resources"].as_array_mut().unwrap();
+            for t in tables.iter_mut() {
+                t["schema"]
+                    .as_object_mut()
+                    .unwrap()
+                    .retain(|k, _| k == "fields");
+            }
+            change(tables);
+            let restored = with_descriptions(old, &latest).unwrap();
+            restored["resources"][0]["schema"]
+                .get("foreignKeys")
+                .is_some()
+        };
+        assert!(lacking(&|_| {}));
+        assert!(lacking(
+            &|t| t[0]["schema"]["fields"][0]["fdl:type"] = json!("long")
+        ));
+        assert!(!lacking(
+            &|t| t[0]["schema"]["fields"][0]["name"] = json!("x")
+        ));
+        assert!(!lacking(
+            &|t| t[0]["schema"]["fields"][0]["fdl:type"] = json!("string")
+        ));
+        assert!(!lacking(
+            &|t| t[1]["schema"]["fields"][0]["name"] = json!("x")
+        ));
+        assert!(!lacking(&|t| {
+            t.pop();
+        }));
     }
 
     #[test]

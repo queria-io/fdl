@@ -182,15 +182,93 @@ fn column<'a>(r: &'a Value, key: &Value) -> Result<(&'a str, &'a Value)> {
         ) || kind.starts_with("decimal("),
         "{name}.{key}: unsupported key type {kind}"
     );
+    // The width of an integer does not matter to a comparison.
+    let kind = if matches!(kind, "int" | "long") {
+        "integer"
+    } else {
+        kind
+    };
     Ok((kind, &col["entity"]))
 }
 
-pub(crate) fn validate_keys(resources: &[Value]) -> Result<()> {
-    let indexed: BTreeMap<_, _> = resources
-        .iter()
+fn indexed(resources: &[Value]) -> BTreeMap<&str, &Value> {
+    { resources.iter() }
         .filter(|r| r.get("schema").is_some())
         .filter_map(|r| Some((r["name"].as_str()?, r)))
-        .collect();
+        .collect()
+}
+
+fn foreign_key(indexed: &BTreeMap<&str, &Value>, name: &str, r: &Value, fk: &Value) -> Result<()> {
+    let to = &fk["reference"];
+    let target = to["resource"].as_str().unwrap_or(name);
+    let parent = indexed
+        .get(target)
+        .with_context(|| format!("{name}: unknown foreign key target {target}"))?;
+    let left = array(&fk["fields"]);
+    let right = array(&to["fields"]);
+    ensure!(
+        !left.is_empty() && left.len() == right.len(),
+        "{name}: unequal foreign key column counts in {fk}"
+    );
+    for (a, b) in left.iter().zip(right) {
+        let (t, e) = column(r, a)?;
+        let (u, f) = column(parent, b)?;
+        ensure!(
+            t == u,
+            "{name}.{a} ({t}) and {target}.{b} ({u}): incompatible key types"
+        );
+        if e.is_string() && f.is_string() && e != f {
+            eprintln!("warning: {name}.{a} and {target}.{b} have different entities {e} and {f}");
+        }
+    }
+    ensure!(
+        array(&parent["schema"]["uniqueKeys"])
+            .iter()
+            .chain([&parent["primary_key"]])
+            .any(|k| names(k) == names(&to["fields"])),
+        "{name}: {target} has no primary or unique key on {}",
+        to["fields"]
+    );
+    Ok(())
+}
+
+/// Drop the unique and foreign keys that do not fit the tables, such as those of
+/// a column or a table that restored data lacks.
+pub(crate) fn drop_unfit_keys(resources: &mut [Value]) {
+    // Foreign keys come last, since they need the keys that are left.
+    for kind in ["uniqueKeys", "foreignKeys"] {
+        let kept: Vec<Vec<Value>> = {
+            let indexed = indexed(resources);
+            let fits = |r: &Value, key: &Value| {
+                if kind == "uniqueKeys" {
+                    names(key) != names(&r["primary_key"])
+                        && array(key).iter().all(|c| column(r, c).is_ok())
+                } else {
+                    let name = r["name"].as_str().unwrap_or_default();
+                    foreign_key(&indexed, name, r, key).is_ok()
+                }
+            };
+            let kept = |r: &Value| {
+                let keys = array(&r["schema"][kind]).iter();
+                keys.filter(|key| fits(r, key)).cloned().collect()
+            };
+            resources.iter().map(kept).collect()
+        };
+        for (r, kept) in resources.iter_mut().zip(kept) {
+            let Some(schema) = r.get_mut("schema").and_then(Value::as_object_mut) else {
+                continue;
+            };
+            if kept.is_empty() {
+                schema.shift_remove(kind);
+            } else {
+                schema.insert(kind.into(), json!(kept));
+            }
+        }
+    }
+}
+
+pub(crate) fn validate_keys(resources: &[Value]) -> Result<()> {
+    let indexed = indexed(resources);
     for (&name, &r) in &indexed {
         let schema = &r["schema"];
         let mut seen = BTreeSet::new();
@@ -206,41 +284,10 @@ pub(crate) fn validate_keys(resources: &[Value]) -> Result<()> {
         }
         let mut refs = BTreeSet::new();
         for fk in array(&schema["foreignKeys"]) {
-            let to = &fk["reference"];
-            let target = to["resource"].as_str().unwrap_or(name);
-            let parent = indexed
-                .get(target)
-                .with_context(|| format!("{name}: unknown foreign key target {target}"))?;
-            let left = array(&fk["fields"]);
-            let right = array(&to["fields"]);
-            ensure!(
-                !left.is_empty() && left.len() == right.len(),
-                "{name}: unequal foreign key column counts in {fk}"
-            );
+            foreign_key(&indexed, name, r, fk)?;
             ensure!(
                 refs.insert(signature(fk, name)),
                 "{name}: duplicate foreign key {fk}"
-            );
-            for (a, b) in left.iter().zip(right) {
-                let (t, e) = column(r, a)?;
-                let (u, f) = column(parent, b)?;
-                ensure!(
-                    t == u,
-                    "{name}.{a} ({t}) and {target}.{b} ({u}): incompatible key types"
-                );
-                if e.is_string() && f.is_string() && e != f {
-                    eprintln!(
-                        "warning: {name}.{a} and {target}.{b} have different entities {e} and {f}"
-                    );
-                }
-            }
-            ensure!(
-                array(&parent["schema"]["uniqueKeys"])
-                    .iter()
-                    .chain([&parent["primary_key"]])
-                    .any(|k| names(k) == names(&to["fields"])),
-                "{name}: {target} has no primary or unique key on {}",
-                to["fields"]
             );
         }
     }

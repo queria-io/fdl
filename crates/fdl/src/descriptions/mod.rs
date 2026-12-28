@@ -15,7 +15,7 @@ use std::{
 };
 
 mod constraints;
-pub(crate) use constraints::validate_keys;
+pub(crate) use constraints::{drop_unfit_keys, validate_keys};
 mod dbt;
 mod documents;
 mod rules;
