@@ -54,6 +54,44 @@ class Conversion(unittest.TestCase):
             if p.is_file() and ".git" not in p.parts
         }
 
+    def test_values_that_changed(self):
+        self.write(
+            "tabledoc.yml",
+            "name: sample\ntemporal_coverage: {start: 2020-01-01, end: null}\n",
+        )
+        self.write(
+            "a.tabledoc.yml",
+            "columns: [{name: x, entity: city}, {name: y, entity: us.county}]\n",
+        )
+        self.invoke()
+        self.assertEqual(self.package()["temporal_coverage"], {"start": "2020-01-01"})
+        columns = self.record("a.fdl.yml")["columns"]
+        self.assertEqual([c["entity"] for c in columns], ["jp.city", "us.county"])
+
+    def test_properties_of_the_v2_folder(self):
+        entities = [{"name": "jp.law", "title": "Law"}]
+        own = {"$schema": "x", "entities": entities}
+        self.write("v2/datapackage.json", json.dumps(own))
+        relations = self.write("v2/a.fdl.yml", "table: main.a\nrelations: []\n")
+        self.invoke()
+        self.assertEqual(self.package()["entities"], entities)
+        self.assertFalse((self.root / "v2/datapackage.json").exists())
+        self.assertTrue(relations.exists())
+
+    def test_published_id(self):
+        held = str(uuid.uuid4())
+        with tempfile.TemporaryDirectory() as folder:
+            host = Path(folder)
+            versions = [
+                {"fdl:version": v, "path": f"commits/{v}.json"}
+                for v in ("1.10.0", "1.9.0")
+            ]
+            (host / "commits").mkdir()
+            (host / "commits/1.10.0.json").write_text(json.dumps({"fdl:id": held}))
+            (host / "datapackage.json").write_text(json.dumps({"resources": versions}))
+            self.invoke("--published", host.as_uri())
+        self.assertEqual(self.package()["fdl:id"], held)
+
     def test_package_schema_guide_and_repeat(self):
         self.write(
             "tabledoc.yml",
@@ -167,7 +205,7 @@ schemas:
         )
         self.invoke()
         self.assertEqual(
-            self.package()["fdl:dbt"], {"manifest": "target/manifest.json"}
+            self.package()["fdl:dbt"], {"manifest": "target/manifest.json", "sql": True}
         )
         self.assertEqual(self.package()["fdl:undescribed"], "hidden")
         self.assertFalse((self.root / "side_effect").exists())
