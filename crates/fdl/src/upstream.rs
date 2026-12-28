@@ -1,6 +1,6 @@
 //! The published datasets that this one is built from.
 
-use crate::disk::{read_object, write_json};
+use crate::disk::{from_file_url, read_object, write_json};
 use crate::manifest::{DEFINITIONS, DEPENDS_ON, Part, SQL, UPSTREAMS, qualified};
 use crate::project::{Project, SOURCE, STATE_DIR};
 use crate::store::check_key;
@@ -55,8 +55,8 @@ async fn get(url: &str, key: &str) -> Result<Vec<u8>> {
 /// A file of a dataset that is served at `url`, or None if it has no such file.
 pub async fn find(url: &str, key: &str) -> Result<Option<Vec<u8>>> {
     check_key(key)?;
-    if let Some(dir) = url.strip_prefix("file://") {
-        return match fs::read(PathBuf::from(dir).join(key)) {
+    if let Some(dir) = from_file_url(url) {
+        return match fs::read(dir.join(key)) {
             Ok(data) => Ok(Some(data)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e).with_context(|| format!("cannot read {url}{key}")),

@@ -1,7 +1,7 @@
 //! Hosts of `fdl:publish`: where files are written, and where readers get them.
 
 use crate::checksum;
-use crate::disk;
+use crate::disk::{self, slashed};
 use crate::manifest::{StoredFile, manifest_name};
 use crate::project::{self, Project, STATE_DIR};
 use crate::store::Store;
@@ -104,7 +104,7 @@ pub fn add_host(project: &Project, name: &str, url: Option<&str>, store: &str) -
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
     {
-        project::ignore(project, &format!("{}/", store.display()))?;
+        project::ignore(project, &format!("{}/", slashed(store)))?;
     }
     Ok(url)
 }

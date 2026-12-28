@@ -6,14 +6,12 @@ Releases of this crate are previews. The Python CLI at the repository root is th
 
 ## Install
 
-With [uv](https://docs.astral.sh/uv/), on Linux (glibc 2.35 or later) and macOS, x86_64 and ARM:
+With [uv](https://docs.astral.sh/uv/), on Linux (glibc 2.35 or later) and macOS, x86_64 and ARM, and on Windows, x86_64:
 
 ```sh
 uv tool install --prerelease allow fdl-cli
 fdl --version
 ```
-
-On Windows, use it in WSL with Ubuntu 22.04 or later.
 
 Each [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v` also has the binaries as archives, with their hashes in `SHA256SUMS`.
 

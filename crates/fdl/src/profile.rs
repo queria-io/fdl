@@ -4,10 +4,11 @@
 //! and, for a table with a geometry column, a sample of its shapes. It is made
 //! from the data, which wins where the two differ, and readers work without it.
 
+use crate::disk::slashed;
 use crate::ducklake::Catalog;
 use crate::manifest::PROFILE;
 use crate::project::{Project, STATE_DIR};
-use crate::sql::{sql_ident, sql_string};
+use crate::sql::{sql_ident, sql_path, sql_string};
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use duckdb::Connection;
@@ -167,7 +168,7 @@ impl Column {
 
 /// DuckDB takes the paths of folders with a slash at the end.
 fn directory(path: &Path) -> String {
-    format!("{}/", path.display().to_string().trim_end_matches('/'))
+    format!("{}/", slashed(path).trim_end_matches('/'))
 }
 
 /// Where a commit reads its data. A build on a fetched catalog can write its
@@ -281,7 +282,7 @@ impl<'a> Source<'a> {
             load(&db, "ducklake")?;
             db.execute_batch(&format!(
                 "ATTACH {} AS lake (READ_ONLY, DATA_PATH {}, OVERRIDE_DATA_PATH true)",
-                sql_string(&format!("ducklake:{}", catalog.path.display())),
+                sql_string(&format!("ducklake:{}", slashed(&catalog.path))),
                 sql_string(&directory(&catalog.data))
             ))?;
         }
@@ -320,7 +321,7 @@ impl<'a> Source<'a> {
             }
             let path = file["path"].as_str().context("file without path")?;
             let path = self.project.root.join(path);
-            paths.push(sql_string(&path.display().to_string()));
+            paths.push(sql_path(&path));
         }
         Ok(format!("read_parquet([{}])", paths.join(", ")))
     }

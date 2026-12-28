@@ -29,12 +29,18 @@ jobs:
             os: macos-latest
           - target: x86_64-apple-darwin
             os: macos-15-intel
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            exe: .exe
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       # DuckDB needs 10.13, and maturin asks for 10.12 on Intel unless this is set. One value
       # for cargo and maturin also keeps DuckDB from being compiled twice.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
         with:
@@ -45,7 +51,7 @@ jobs:
       - run: rustup show
       - run: cargo build --release --locked --bin fdl
       - run: target/release/fdl --version
-      - run: tar -czf "fdl-${{ matrix.target }}.tar.gz" -C target/release fdl
+      - run: tar -czf "fdl-${{ matrix.target }}.tar.gz" -C target/release fdl${{ matrix.exe }}
       - uses: astral-sh/setup-uv@v7
       - name: Build the wheel and run the command from it
         run: |
