@@ -1,5 +1,6 @@
 //! Collect and validate the same inputs for check, preview and commit.
 
+use crate::disk::slashed;
 use crate::manifest::{SCHEMAS, qualified};
 use crate::project::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
@@ -519,7 +520,7 @@ impl Sources {
                     if let Some(source) = v["source_path"].as_str()
                         && let Some(top) = &repository
                         && let Ok(file) = root.join(source).canonicalize()
-                        && let Some(file) = file.strip_prefix(top).ok().and_then(Path::to_str)
+                        && let Some(file) = file.strip_prefix(top).ok().map(slashed)
                     {
                         v["source_path"] = json!(file);
                     }
@@ -1072,6 +1073,8 @@ mod tests {
     }
 
     /// A dataset in `sets/a` of a repository, whose `models` leads to a shared folder.
+    // Windows lets only some accounts create symbolic links.
+    #[cfg(unix)]
     fn linked() -> (tempfile::TempDir, Project) {
         let (tmp, _) = fixture();
         let top = tmp.path();
@@ -1088,6 +1091,7 @@ mod tests {
         let root = root.canonicalize().unwrap();
         (tmp, Project { root })
     }
+    #[cfg(unix)]
     #[test]
     fn follows_linked_folders() {
         let (tmp, p) = linked();
@@ -1125,6 +1129,7 @@ mod tests {
         fs::write(&project, "model-paths: [real]").unwrap();
         assert!(errors(&p).contains(".dbtignore"));
     }
+    #[cfg(unix)]
     #[test]
     fn a_linked_guide_is_distributed_but_not_what_is_outside_beside_it() {
         let (tmp, p) = linked();
@@ -1152,6 +1157,7 @@ mod tests {
             fs::remove_file(mart.join("t.fdl.ja.md")).unwrap();
         }
     }
+    #[cfg(unix)]
     #[test]
     fn source_paths_start_at_the_top_of_the_repository() {
         let (tmp, p) = linked();
