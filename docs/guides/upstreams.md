@@ -78,3 +78,5 @@ The commit manifest records each upstream's name, URL, dataset ID, version, comm
 Run `fdl pin` again to pick up newer versions before the next build. A change to an upstream's version alone produces no commit. FDL records it with the next change to your data or descriptions.
 
 To use identifiers defined by another dataset, list it under `fdl:definitions` in the same format. `fdl pin` also records those versions and prints catalog URLs only for `fdl:upstreams`. List a dataset under both keys if you use both its data and its definitions.
+
+A dataset under `fdl:definitions` can be private if its URL is under `AWS_ENDPOINT_URL`. `fdl pin` then reads it with the [credentials for pushing](/guides/publishing). The commit manifest names that dataset and its identifiers, so readers of a public dataset can see them.

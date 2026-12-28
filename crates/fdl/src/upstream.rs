@@ -3,7 +3,7 @@
 use crate::disk::{from_file_url, read_object, write_json};
 use crate::manifest::{DEFINITIONS, DEPENDS_ON, Part, SQL, UPSTREAMS, qualified};
 use crate::project::{Project, SOURCE, STATE_DIR};
-use crate::store::check_key;
+use crate::store::{Store, check_key, check_location, environment};
 use crate::versions::Listed;
 use anyhow::{Context, Result, bail, ensure};
 use opendal::{ErrorKind, Operator, services::Http};
@@ -47,9 +47,44 @@ fn declared(source: &Object, key: &str) -> Result<BTreeMap<String, String>> {
         .collect()
 }
 
-async fn get(url: &str, key: &str) -> Result<Vec<u8>> {
-    let found = find(url, key).await?;
+async fn get(url: &str, key: &str, with_data: bool) -> Result<Vec<u8>> {
+    let found = match find(url, key).await {
+        // Queries read an upstream without credentials, so only definitions can
+        // come from a dataset that needs them.
+        found if with_data || !refused(&found) => found?,
+        found => match location(url, environment("AWS_ENDPOINT_URL").ok().as_deref()) {
+            Some(location) => {
+                let read = async { Store::open(".".as_ref(), &location).await?.read(key).await };
+                let object = read
+                    .await
+                    .with_context(|| format!("cannot read {url}{key} with the S3 credentials"))?;
+                object.map(|object| object.bytes)
+            }
+            None => found?,
+        },
+    };
     found.with_context(|| format!("{url}{key} not found"))
+}
+
+/// Whether credentials could make a difference. Some servers do not tell that a
+/// file exists.
+fn refused(found: &Result<Option<Vec<u8>>>) -> bool {
+    match found {
+        Ok(found) => found.is_none(),
+        Err(e) => e
+            .downcast_ref::<opendal::Error>()
+            .is_some_and(|e| e.kind() == ErrorKind::PermissionDenied),
+    }
+}
+
+/// Where the S3 endpoint has the dataset at `url`. The credentials go to no other
+/// server.
+fn location(url: &str, endpoint: Option<&str>) -> Option<String> {
+    let path = url
+        .strip_prefix(endpoint?.trim_end_matches('/'))?
+        .strip_prefix('/')?;
+    let location = format!("s3://{path}");
+    check_location(&location).is_ok().then_some(location)
 }
 
 /// A file of a dataset that is served at `url`, or None if it has no such file.
@@ -120,7 +155,8 @@ pub async fn pin(project: &Project) -> Result<Vec<(String, String)>> {
 
 /// An entry for the latest version, and its manifest.
 async fn latest(name: &str, url: &str, with_data: bool) -> Result<(Value, Object)> {
-    let list = serde_json::from_slice(&get(url, SOURCE).await?).context("invalid version list")?;
+    let list = serde_json::from_slice(&get(url, SOURCE, with_data).await?)
+        .context("invalid version list")?;
     let versions = Listed::read(&list).context("it has no versions written by this CLI")?;
     let version = Listed::latest(&versions)?;
     if with_data {
@@ -128,7 +164,7 @@ async fn latest(name: &str, url: &str, with_data: bool) -> Result<(Value, Object
     }
     // It goes to the environment of the build, and the list is not ours.
     uuid::Uuid::parse_str(&version.commit).context("invalid commit ID")?;
-    let manifest = version.verified(&get(url, &version.path).await?)?;
+    let manifest = version.verified(&get(url, &version.path, with_data).await?)?;
     let id = manifest.get("fdl:id").context("it has no \"fdl:id\"")?;
     let entry = json!({
         "name": name,
@@ -405,6 +441,22 @@ pub fn identities(manifest: &Object, key: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credentials_go_only_to_the_endpoint() {
+        let at = |url, endpoint| location(url, Some(endpoint));
+        let shop = "https://data.example.com/datasets/acme/shop/";
+        let found = Some("s3://datasets/acme/shop/".to_owned());
+        assert_eq!(at(shop, "https://data.example.com"), found);
+        assert_eq!(at(shop, "https://data.example.com/"), found);
+        assert_eq!(at(shop, "https://data.example.co"), None);
+        assert_eq!(at(shop, "http://data.example.com"), None);
+        assert_eq!(
+            at("https://data.example.com/", "https://data.example.com"),
+            None
+        );
+        assert_eq!(location(shop, None), None);
+    }
 
     #[test]
     fn urls_that_must_not_be_public_are_refused() {
