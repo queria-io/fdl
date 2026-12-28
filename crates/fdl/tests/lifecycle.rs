@@ -4093,3 +4093,37 @@ fn versions_are_listed_and_located() {
     assert!(fdl(&root, &["log"]).contains("  Tester  (expired)\n"));
     assert!(refused(&["url", "1.0.0"]).contains("was deleted"));
 }
+
+#[test]
+fn ducklake_checks_composite_references_after_deletes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.main.parents AS SELECT * FROM (VALUES (1, 2, 1), (1, 2, 2)) t(a,b,n);
+         DELETE FROM l.main.parents WHERE n=2;
+         CREATE TABLE l.main.children AS SELECT * FROM (VALUES (2, 1), (3, 4)) t(x,y);
+         DELETE FROM l.main.children WHERE x=3",
+    );
+    fs::write(
+        root.join("parents.fdl.yml"),
+        "table: main.parents\nunique_keys: [[a, b]]",
+    )
+    .unwrap();
+    let file = root.join("children.fdl.yml");
+    let describe = |columns: &str| {
+        fs::write(&file,format!("table: main.children\nforeign_keys:\n  - fields: [x, y]\n    reference: {{resource: main.parents, fields: [{columns}]}}")).unwrap()
+    };
+    describe("b, a");
+    let id = fdl(&root, &["commit"]);
+    let path = root.join(format!(".fdl/commits/{}/datapackage.json", id.trim()));
+    let doc = read_json(&path);
+    for table in ["main.parents", "main.children"] {
+        assert_eq!(resource(&doc, table)["fdl:unchecked"], json!([]));
+    }
+    describe("a, b");
+    let out = run(&root, &["commit"]);
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("unmatched rows: 1"), "{error}");
+}

@@ -97,3 +97,38 @@ fdl publish
 Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl add`.
 
 FDL records dependencies between published models in `fdl:dependsOn`. To include the compiled SQL, review `compiled_code` in the manifest first. It can contain paths and variable values. Set `"sql": true` inside `fdl:dbt` to publish it as `fdl:sql` with the next change to data or descriptions.
+
+## Inspect and import keys
+
+Run `fdl preview` after generating the manifest. Each `declared` line shows a unique or foreign key that will be committed. A `candidate` line gives the dbt node and a JSON declaration you can save in a separate `*.fdl.yml` file. A `skipped` line explains why FDL could not use a test or constraint.
+
+A column test such as `unique` or `relationships` can suggest a declaration. FDL skips filtered tests, expressions and nonstandard failure conditions. A relationship test alone does not prove the target is unique. Tests never add declarations to the commit. The incremental setting `unique_key` does not declare a key either.
+
+To import model and column constraints of type `unique` and `foreign_key`, set the following in `datapackage.json`:
+
+```json
+{
+  "fdl:dbt": {
+    "manifest": "target/manifest.json",
+    "import_constraints": true
+  }
+}
+```
+
+Use `to` and `to_columns` for foreign keys. FDL matches a literal model reference or an exact compiled relation name against the model's dependencies. It reports unsupported expressions or unresolved targets. Both tables must be present. Regenerate the manifest when you change a model.
+
+You can also declare keys directly in a model's `config.meta`. This works without enabling constraint import. For example, if each store assigns its own sale numbers, use the following metadata on the sales model:
+
+```yaml
+config:
+  meta:
+    unique_keys:
+      - [store_id, sale_number]
+    foreign_keys:
+      - fields: [store_id]
+        reference:
+          resource: main.stores
+          fields: [id]
+```
+
+Declare `id` as a primary or unique key of `main.stores`. Declare each constraint once. Run `fdl check` to check the column mapping, then `fdl commit` to check the rows. See [keys in the manifest](/spec/layout#keys-in-the-commit-manifest).

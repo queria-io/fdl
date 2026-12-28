@@ -27,6 +27,32 @@
       "type": "boolean",
       "description": "true keeps the table out of lists and search, such as a table only other tables read; default false."
     },
+    "unique_keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/columnNames" }
+    },
+    "foreign_keys": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fields", "reference"],
+        "properties": {
+          "fields": { "$ref": "#/$defs/columnNames" },
+          "reference": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fields"],
+            "properties": {
+              "resource": { "type": "string", "minLength": 1 },
+              "fields": { "$ref": "#/$defs/columnNames" }
+            }
+          }
+        }
+      }
+    },
     "primary_key": {
       "$ref": "#/$defs/columnNames"
     },

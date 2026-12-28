@@ -97,3 +97,38 @@ fdl publish
 変更するたびにビルド、取り込み、検査を繰り返します。[DuckLake のテーブル](/ja/guides/publishing#ducklake-カタログの続きをビルドする)を作るプロジェクトでは `fdl:ducklake` を設定し、`fdl add` を省きます。
 
 FDL は公開したモデルどうしの依存関係を `fdl:dependsOn` に記録します。コンパイルした SQL を含める場合は、先にマニフェストの `compiled_code` を確認します。パスや変数の値が入ることがあります。`fdl:dbt` の中に `"sql": true` を設定すると、次にデータや説明を変えたときに `fdl:sql` として公開します。
+
+## キーを確認して取り込む
+
+マニフェストを作ってから `fdl preview` を実行します。`declared` はコミットする一意キーと外部キーです。`candidate` は dbt のノード名と宣言の候補です。JSON の部分を独立した `*.fdl.yml` ファイルに保存できます。`skipped` にはテストや制約を採用できなかった理由が出ます。
+
+列に指定した `unique` と `relationships` のテストから候補を探します。条件付きのテスト、式、標準と異なる失敗条件は除きます。`relationships` だけでは参照先が一意かどうか分かりません。テストから宣言を自動で追加することはありません。増分更新の設定 `unique_key` もキーの宣言には使いません。
+
+モデルと列の制約から `unique` と `foreign_key` を取り込むには、`datapackage.json` に次の設定を加えます。
+
+```json
+{
+  "fdl:dbt": {
+    "manifest": "target/manifest.json",
+    "import_constraints": true
+  }
+}
+```
+
+外部キーには `to` と `to_columns` を使います。FDL はモデルの依存先を調べ、モデル名を直接書いた参照か、コンパイル後の完全なテーブル名と照合します。対応していない式や、参照先が決まらない制約は理由を表示します。両方のテーブルを同じデータセットに含めてください。モデルを変えたらマニフェストを作り直します。
+
+制約の取り込みを有効にしなくても、モデルの `config.meta` に直接宣言できます。例えば、店舗ごとに売上番号を付ける場合、売上モデルに次の設定を書きます。
+
+```yaml
+config:
+  meta:
+    unique_keys:
+      - [store_id, sale_number]
+    foreign_keys:
+      - fields: [store_id]
+        reference:
+          resource: main.stores
+          fields: [id]
+```
+
+`main.stores` の `id` は主キーか一意キーとして宣言します。各制約は一度だけ書きます。`fdl check` で列の対応を、`fdl commit` で実際の行を検査します。結果の読み方は[マニフェストの仕様](/ja/spec/layout)を参照してください。

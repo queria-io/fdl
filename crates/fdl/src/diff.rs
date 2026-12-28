@@ -80,6 +80,45 @@ const NESTED: [(&str, &str); 3] = [
     ("fdl:value", "value"),
 ];
 
+/// Normalize only comparison copies. A foreign key is a set of *pairs*:
+/// reordering either side alone changes which values have to match.
+pub(crate) fn normalize_keys(schema: &mut Map<String, Value>) {
+    if let Some(keys) = schema.get_mut("uniqueKeys").and_then(Value::as_array_mut) {
+        for fields in keys.iter_mut().filter_map(Value::as_array_mut) {
+            fields.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
+        keys.sort_by_cached_key(Value::to_string);
+    }
+    if let Some(keys) = schema.get_mut("foreignKeys").and_then(Value::as_array_mut) {
+        for key in keys.iter_mut() {
+            let (Some(fields), Some(target)) = (
+                key["fields"].as_array(),
+                key["reference"]["fields"].as_array(),
+            ) else {
+                continue;
+            };
+            if fields.len() != target.len() {
+                continue;
+            }
+            let mut pairs: Vec<_> = fields.iter().zip(target).collect();
+            pairs.sort_by_key(|(field, _)| field.as_str());
+            let (fields, target): (Vec<_>, Vec<_>) = pairs
+                .into_iter()
+                .map(|(a, b)| (a.clone(), b.clone()))
+                .unzip();
+            key["fields"] = Value::Array(fields);
+            key["reference"]["fields"] = Value::Array(target);
+        }
+        keys.sort_by_cached_key(|key| {
+            (
+                key["fields"].to_string(),
+                key["reference"]["resource"].to_string(),
+                key["reference"]["fields"].to_string(),
+            )
+        });
+    }
+}
+
 pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<Vec<Change>> {
     let mut changes = Changes::default();
     let skip: Vec<_> = CIRCUMSTANCES
@@ -152,6 +191,7 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
             continue;
         };
         changes.fields(name, &a["schema"]["fields"], &b["schema"]["fields"]);
+        changes.keys(name, &a["schema"], &b["schema"]);
         changes.descriptions(name, a, b, &PHYSICAL_TABLE);
         if a.get(UPSTREAMS) != b.get(UPSTREAMS) {
             changes.add(Level::Minor, name, "upstream tables changed");
@@ -210,6 +250,27 @@ impl Changes {
         for key in keys {
             if !skip.contains(&key.as_str()) && before.get(key) != after.get(key) {
                 self.add(Level::Minor, at, format!("{key} changed"));
+            }
+        }
+    }
+
+    fn keys(&mut self, at: &str, before: &Value, after: &Value) {
+        let [old, new] = [before, after].map(|schema| {
+            let mut keys = Map::new();
+            for kind in ["uniqueKeys", "foreignKeys"] {
+                if let Some(list) = schema.get(kind) {
+                    keys.insert(kind.into(), list.clone());
+                }
+            }
+            normalize_keys(&mut keys);
+            Value::Object(keys)
+        });
+        for (kind, label) in [("uniqueKeys", "unique key"), ("foreignKeys", "foreign key")] {
+            let [a, b] = [&old, &new].map(|v| v[kind].as_array().map_or(&[][..], Vec::as_slice));
+            for (from, to, what) in [(a, b, "removed"), (b, a, "added")] {
+                for key in from.iter().filter(|k| !to.contains(k)) {
+                    self.add(Level::Minor, at, format!("{label} {what}: {key}"));
+                }
             }
         }
     }
@@ -362,6 +423,36 @@ mod tests {
             "schema": {"fields": fields},
             "fdl:files": [{"path": "tables/a/1.parquet", "rows": 5}],
         }]})
+    }
+
+    #[test]
+    fn key_changes_preserve_the_mapping_of_columns() {
+        let plain = package(json!([{"name":"x"}, {"name":"y"}]));
+        let keyed = |a: &str, b: &str, c: &str, d: &str, target: &str| {
+            let mut m = plain.clone();
+            let schema = &mut m["resources"][0]["schema"];
+            schema["uniqueKeys"] = json!([[a, b]]);
+            schema["foreignKeys"] =
+                json!([{"fields":[a,b],"reference":{"resource":target,"fields":[c,d]}}]);
+            m
+        };
+        let one = keyed("x", "y", "a", "b", "main.parent");
+        let added = lines(&plain, &one);
+        assert_eq!(added.len(), 2);
+        assert!(added[0].starts_with("minor  main.a: unique key added"));
+        assert!(added[1].starts_with("minor  main.a: foreign key added"));
+        assert!(lines(&one, &keyed("y", "x", "b", "a", "main.parent")).is_empty());
+        for changed in [
+            keyed("x", "y", "b", "a", "main.parent"),
+            keyed("x", "y", "a", "b", "main.other"),
+        ] {
+            let changes = lines(&one, &changed);
+            assert_eq!(changes.len(), 2);
+            assert!(changes[0].starts_with("minor  main.a: foreign key removed"));
+            assert!(changes[0].contains("main.parent"));
+            assert!(changes[1].starts_with("minor  main.a: foreign key added"));
+        }
+        assert!(lines(&one, &plain)[0].starts_with("minor  main.a: unique key removed"));
     }
 
     #[test]

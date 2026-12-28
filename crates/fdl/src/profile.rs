@@ -216,6 +216,12 @@ impl<'a> Sources<'a> {
         is_here(self.project, resource) || self.ducklake.is_some() && self.store.is_some()
     }
 
+    /// The two DuckLake attachments use different data roots. Never read a
+    /// local table under the store's data path or vice versa.
+    pub fn same_location(&self, left: &Value, right: &Value) -> bool {
+        is_here(self.project, left) == is_here(self.project, right)
+    }
+
     /// The files of the table have to be all here, or all in the store.
     pub async fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
         let (project, ducklake) = (self.project, self.ducklake);

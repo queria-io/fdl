@@ -111,3 +111,11 @@ Data files stay where they were written and are never rewritten. Versions share 
 - Serve the files under the reader URL with HTTP GET and Range requests
 - For writing: read, write and conditional PUT. `fdl repair` needs list access, and `fdl expire` and `fdl withdraw` need list and delete access
 - On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it
+
+## Keys in the commit manifest
+
+A table can declare a primary key in `primary_key`, unique column sets in `schema.uniqueKeys` and references in `schema.foreignKeys`. Each reference pairs its `fields` with `reference.fields` in order. Its `reference.resource` names a table in this commit. Omit the resource for a self-reference. The referenced columns must form a primary or unique key.
+
+A primary key rejects nulls. For a unique or foreign key, a row with any null key component is skipped. A non-null foreign key must have a matching row. If `fdl:unchecked` contains `primary_key`, `unique_keys` or `foreign_keys`, readers cannot assume that the corresponding constraints hold.
+
+Tables with unique or foreign keys record an empty `fdl:unchecked` array when all checks pass. Older manifests without this array may have copied these properties without verifying them. A change to either table requires a fresh reference check. When one table is local and the other is only on the host, FDL marks the foreign keys unchecked.

@@ -177,7 +177,13 @@ pub fn add(
     resource.insert("path".into(), json!([relative]));
     resource.insert("format".into(), json!("parquet"));
     resource.insert("mediatype".into(), json!("application/vnd.apache.parquet"));
-    resource.insert("schema".into(), json!({ "fields": fields }));
+    let mut schema = json!({ "fields": fields });
+    for key in ["primaryKey", "uniqueKeys", "foreignKeys"] {
+        if let Some(value) = resource.get("schema").and_then(|s| s.get(key)) {
+            schema[key] = value.clone();
+        }
+    }
+    resource.insert("schema".into(), schema);
     resource.insert("fdl:lastColumnId".into(), json!(next_id - 1));
     match existing {
         Some(i) => resources[i] = Value::Object(resource),

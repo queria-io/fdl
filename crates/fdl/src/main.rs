@@ -297,7 +297,8 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Command::Check | Command::Preview => {
             let project = Project::open(&cli.dir)?;
-            let checked = descriptions::read(&project, None)?;
+            let checked =
+                descriptions::load(&project, None, matches!(cli.command, Command::Preview))?;
             if !checked.missing.is_empty() {
                 eprintln!(
                     "warning: {} data files are not here, and `fdl commit` needs them",

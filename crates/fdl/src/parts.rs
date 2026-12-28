@@ -2,8 +2,7 @@
 
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
 use crate::manifest::{
-    self, ABOUT, DEFINITIONS, LANGUAGE, LINKS, PROFILE, ROLE, SCHEMAS, TRANSLATION_OF, UNCHECKED,
-    qualified,
+    self, ABOUT, DEFINITIONS, LANGUAGE, LINKS, PROFILE, ROLE, SCHEMAS, TRANSLATION_OF, qualified,
 };
 use crate::upstream::write_definitions;
 use anyhow::Result;
@@ -86,7 +85,6 @@ pub fn with_descriptions(
             }
         }
         let own = table.get("primary_key").cloned();
-        let own_schema = table["schema"].clone();
         replace(table, from, &PHYSICAL_TABLE);
         if let (Some(schema), Some(from)) =
             (table["schema"].as_object_mut(), from["schema"].as_object())
@@ -100,23 +98,12 @@ pub fn with_descriptions(
         if key.is_some_and(|key| !key.iter().all(|c| columns.contains(c))) {
             table.shift_remove("primary_key");
             table.extend(own.clone().map(|key| ("primary_key".to_owned(), key)));
-            table.insert("schema".into(), own_schema);
         }
         // Nor does a relation of such a column.
         if let Some(relations) = table.get_mut("relations").and_then(Value::as_array_mut) {
             relations.retain(|r| columns.contains(&r["subject"]) && columns.contains(&r["object"]));
             if relations.is_empty() {
                 table.shift_remove("relations");
-            }
-        }
-        // Nothing has checked the latest key against the restored data.
-        match table.get("primary_key") {
-            Some(key) if own.as_ref() != Some(key) => {
-                table.insert(UNCHECKED.into(), json!(["primary_key"]));
-            }
-            Some(_) => {}
-            None => {
-                table.shift_remove(UNCHECKED);
             }
         }
     }
@@ -185,7 +172,28 @@ pub fn with_descriptions(
     }
     resources.extend(merged_documents(&old, new, &resources, &schemas)?);
     resources.extend(manifest::assets(&old)?);
-    manifest.insert("resources".into(), json!(resources));
+    let mut resources: Vec<Value> = resources.into_iter().map(Value::Object).collect();
+    crate::descriptions::validate_keys(&resources)?;
+    // Restore reads no rows. Reuse only checks from the snapshot that supplied
+    // the data. Establish target keys first, including for cyclic references.
+    let previous = old["resources"].as_array().unwrap();
+    for kind in ["primary_key", "unique_keys", "foreign_keys"] {
+        for i in 0..resources.len() {
+            let table = &resources[i];
+            if table.get("path").is_some() {
+                continue;
+            }
+            let declared = match kind {
+                "primary_key" => table.get(kind),
+                "unique_keys" => table["schema"].get("uniqueKeys"),
+                _ => table["schema"].get("foreignKeys"),
+            };
+            let unchecked =
+                declared.is_some() && !crate::keys::reusable(&resources, previous, table, kind);
+            crate::keys::mark(&mut resources[i], kind, unchecked);
+        }
+    }
+    manifest.insert("resources".into(), Value::Array(resources));
     // Columns that are gone use no definition.
     let definers = new.get(DEFINITIONS).and_then(Value::as_array);
     let definers = definers.into_iter().flatten();
@@ -290,6 +298,76 @@ fn replace(to: &mut Map<String, Value>, from: &Map<String, Value>, physical: &[&
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::manifest::UNCHECKED;
+
+    fn parent_child() -> Map<String, Value> {
+        let field = |name: &str| json!({"name":name, "type":"integer", "fdl:type":"int"});
+        let dataset = json!({"resources":[
+            {"name":"main.child", "fdl:files":[], "schema":{
+                "fields":[field("parent")],
+                "foreignKeys":[{"fields":["parent"], "reference":{"resource":"main.parent","fields":["id"]}}]
+            }},
+            {"name":"main.parent", "fdl:files":[], "schema":{
+                "fields":[field("id"),field("other")],
+                "uniqueKeys":[["id"]]
+            }}
+        ]});
+        dataset.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn restoring_data_rechecks_the_target_even_when_the_child_comes_first() {
+        let mut old = parent_child();
+        for t in old["resources"].as_array_mut().unwrap() {
+            t[UNCHECKED] = json!([]);
+        }
+        let mut latest = old.clone();
+        assert_eq!(with_descriptions(old.clone(), &latest).unwrap(), old);
+        latest["resources"][1]["schema"]["uniqueKeys"] = json!([["other"]]);
+        assert!(with_descriptions(old.clone(), &latest).is_err());
+
+        latest["resources"][0]["schema"]["foreignKeys"][0]["reference"]["fields"] =
+            json!(["other"]);
+        let restored = with_descriptions(old.clone(), &latest).unwrap();
+        assert_eq!(restored["resources"][0][UNCHECKED], json!(["foreign_keys"]));
+        assert_eq!(restored["resources"][1][UNCHECKED], json!(["unique_keys"]));
+
+        let mut removed = latest.clone();
+        for (i, kind) in [(0, "foreignKeys"), (1, "uniqueKeys")] {
+            removed["resources"][i]
+                .as_object_mut()
+                .unwrap()
+                .remove(UNCHECKED);
+            removed["resources"][i]["schema"]
+                .as_object_mut()
+                .unwrap()
+                .shift_remove(kind);
+        }
+        assert_eq!(with_descriptions(restored, &removed).unwrap(), removed);
+    }
+
+    #[test]
+    fn meta_only_takes_key_declarations_from_the_source() {
+        let published = parent_child();
+        let mut source = Map::new();
+        use_tables(&mut source, &published).unwrap();
+        assert!(
+            source["resources"][0]["schema"]
+                .get("foreignKeys")
+                .is_none()
+        );
+        assert!(source["resources"][1]["schema"].get("uniqueKeys").is_none());
+        source["resources"][1]["schema"]["uniqueKeys"] = json!([["other"]]);
+        use_tables(&mut source, &published).unwrap();
+        assert_eq!(
+            source["resources"][1]["schema"]["uniqueKeys"],
+            json!([["other"]])
+        );
+        assert_eq!(
+            source["resources"][1]["schema"]["fields"],
+            published["resources"][1]["schema"]["fields"]
+        );
+    }
 
     #[test]
     fn schemas_are_merged_in_order() {
