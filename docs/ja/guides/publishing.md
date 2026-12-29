@@ -25,7 +25,7 @@ fdl init --name shop
 
 `fdl init` は `datapackage.json`・`README.md`・`.gitignore` を書きます。このディレクトリをバージョン管理に入れてください。
 
-`datapackage.json` はデータセットのソースです。名前、変わらない ID（`fdl:id`）、テーブル、公開先を持ちます。`fdl:id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`fdl:id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
+`datapackage.json` はデータセットのソースです。名前、変わらない ID（`id`）、テーブル、公開先を持ちます。`id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
 
 `.fdl/` は、このディレクトリで作ったコミットを持ちます。`.gitignore` が、これをバージョン管理の対象から外します。
 
@@ -84,11 +84,9 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 
 公開のデータセットは GitHub Pages でも公開できます。[GitHub Pages で公開する](/ja/guides/github-pages)を見てください。
 
-### フォルダのページ
+### 静的カタログサイトとメタデータの出力
 
-`fdl publish` は、ローカルのフォルダの直下に `index.html` を書き出します。サイトをブラウザで開いた人は、データセットの説明・ガイド・ライセンス、DuckDB で読むための SQL、テーブルごとの列・先頭の行・Parquet ファイルを見られます。ページは最新のバージョンを、データセットの言語で表示します。非表示のテーブルは載せません。
-
-ページはスクリプトを使いません。データセットの文字はエスケープし、ガイドの中の HTML は取り除きます。自分で作ったページを使うときは、同じ場所に別の `index.html` を置いてください。FDL が置き換えるのは、FDL が書いたページだけです。S3 のストアには、ページを書き出しません。
+FDL コアは、機械可読な Data Package 2.0 の目録と Iceberg v3 メタデータを公開することに責務を絞り、ルート直下に人向けの `index.html` は生成しません。静的サイトジェネレーターやカタログ画面に渡す正規化済みメタデータと文書一式を出力するには、`fdl export --out-dir DIR`（データファイルが無い段階では `fdl export --meta-only`）を使います。
 
 ### S3 互換ストレージ
 
@@ -194,7 +192,7 @@ fdl commit --to local --meta-only
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.sales
 title: Sales
 columns:

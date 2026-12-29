@@ -98,16 +98,15 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 
 ```
 site/
-  index.html                                    the dataset page
   datapackage.json                              the version list
+  datapackage-01a2ab74-….json                   the commit manifest
   releases/1.0.0.json
-  commits/01a2ab74-….json                       the commit manifest
   catalog/01a2ab74-…/main.sales/metadata/
-    v1.metadata.json                            Iceberg metadata
+    v1.metadata.json                            Iceberg v3 metadata
     snap-1.avro
     data.avro
   rest/                                         Iceberg REST catalog
-  tables/sales/341a3399….parquet                the rows
+  tables/main/sales/341a3399….parquet           the rows
   assets/eb881200…                              README.md
   profiles/2386f23f….json                       a summary of the table
 ```
@@ -119,8 +118,6 @@ Readers get the files over HTTP at the host URL. Open a second terminal and chan
 ```sh
 fdl serve
 ```
-
-Open http://localhost:8000/ in a browser to see the page about the dataset.
 
 Run the remaining commands in the original terminal, in `shop`.
 
@@ -173,7 +170,7 @@ A table description tells readers what the columns mean. Exit DuckDB with `.quit
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.sales
 title: Sales
 columns:

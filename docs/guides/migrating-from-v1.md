@@ -12,7 +12,7 @@ Both layouts can live on the same host. Readers of `refs/heads/main` keep workin
 | | FDL 0.x | FDL 2 |
 | --- | --- | --- |
 | Readers start from | `refs/heads/main` | `datapackage.json`, the version list |
-| A version is | `versions/<ID>/metadata.db`, a DuckLake catalog | `commits/<ID>.json` and Iceberg metadata under `catalog/<ID>/` |
+| A version is | `versions/<ID>/metadata.db`, a DuckLake catalog | `datapackage-<ID>.json` and Iceberg v3 metadata under `catalog/<ID>/` |
 | Readers query with | The DuckDB `ducklake` extension | Any Apache Iceberg reader. A copy of the DuckLake catalog is at `commits/<ID>.db` |
 | Versions are named by | ID, branch or tag | ID, or a number such as `1.2.0` |
 | You write to | A working metadata file made by `fdl clone` | A DuckLake catalog in the dataset directory, fetched with `fdl fetch` |
@@ -76,10 +76,10 @@ The host now has both layouts. The files of FDL 0.x are untouched:
 
 ```
 towns/
-  fdl.json  HEAD  refs/  refs.json  versions/     FDL 0.x
-  datapackage.json  releases/  commits/  catalog/  FDL 2
-  assets/  profiles/  rest/  index.html            FDL 2
-  tables/main/towns/ducklake-….parquet             read by both
+  fdl.json  HEAD  refs/  refs.json  versions/          FDL 0.x
+  datapackage.json  datapackage-<ID>.json  releases/   FDL 2
+  commits/  catalog/  assets/  profiles/  rest/        FDL 2
+  tables/main/towns/ducklake-….parquet                 read by both
 ```
 
 ## 5. Build the next version
@@ -124,7 +124,7 @@ Declarations made with `fdl table`, such as primary keys, are not read from the 
 
 ```yaml
 # docs/towns.fdl.yml
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.towns
 title: Towns
 primary_key: [code]
@@ -135,7 +135,6 @@ See [Describe the dataset](/guides/publishing#describe-the-dataset).
 ## While both layouts are on the host
 
 - `fdl expire` refuses the host, because a version under `versions/` may read the same data files
-- `fdl withdraw` warns that it does not check the versions under `versions/`. Withdraw those with the Python CLI
 - A version written by FDL 2 does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with the Python CLI as well
 
 See [Attach the DuckLake catalog](/guides/reading#attach-the-ducklake-catalog) to read the published copy.

@@ -1,69 +1,93 @@
 ---
-title: Upstream datasets and mirrors
-description: Copy a published version to a folder and record the version used to build another dataset.
+title: Dependencies
+description: Declare upstream dataset dependencies with SemVer ranges, lock exact versions in fdl-lock.json, and run reproducible builds.
 ---
 
-Use the `shop` dataset from [Getting started](/getting-started) through version `1.1.1`. Run `fdl serve` in `shop` and leave it running. Open another terminal in an empty folder. This guide uses the DuckDB 2.0 CLI.
+A dataset can depend on other published FDL datasets — just like a package declares dependencies in `package.json` and pins them in a lockfile.
 
-If Git’s `user.name` is unset, set the environment variable `FDL_AUTHOR_NAME` to the name you want to publish.
+This guide uses the `shop` dataset from [Getting started](/getting-started) through version `1.1.1`. Run `fdl serve` in `shop` and leave it running. Open another terminal in an empty folder. This guide uses the DuckDB 2.0 CLI.
 
-## Copy a version
+If Git’s `user.name` is unset, set `FDL_AUTHOR_NAME` to the author name you want to publish.
 
-`fdl mirror` copies one version at a time. Copy version `1.0.0` and then the latest version to the same folder:
+## Declare and lock a dependency
 
-```sh
-fdl mirror http://localhost:8000/ copy 1.0.0
-fdl mirror http://localhost:8000/ copy
-cat copy/datapackage.json
-```
-
-The list in `copy/datapackage.json` contains the two versions you copied. Follow each entry's `path` to its commit manifest. The paths in that manifest are relative to `copy/`. The Iceberg metadata and REST catalog stay on the original host because they contain its URLs.
-
-- Use a dedicated empty folder or an empty prefix on [S3-compatible storage](/guides/publishing). Keep other files out of it.
-- Run the command again to update the copy. FDL skips files of the expected size. It deletes files of withdrawn or expired versions unless another version in the copy still needs them.
-- FDL reads up to 200 files a minute over HTTP by default. Set `--per-minute` to follow the host's rate limit.
-
-## Pin the inputs to a build
-
-Make a dataset of sales totals. Its input, `shop`, is called an upstream dataset. Use the original host's reader URL. FDL needs to read it without credentials and includes the URL in the commit.
+Create a new dataset of sales totals and add `shop` as a dependency with a SemVer range:
 
 ```sh
 mkdir totals && cd totals
 fdl init
+fdl dep add shop http://localhost:8000/ --version "^1.0.0"
 ```
 
-Add this property beside `name` in `datapackage.json`. Keep the other properties:
+`fdl dep add` updates `datapackage.json`:
 
 ```json
 {
-  "fdl:upstreams": { "shop": "http://localhost:8000/" }
+  "fdl:dependencies": {
+    "shop": {
+      "url": "http://localhost:8000/",
+      "version": "^1.0.0"
+    }
+  }
 }
 ```
 
-Run `fdl pin` before you build. It saves each upstream's latest version in `.fdl/upstreams.json` and prints one line per upstream:
+And writes `fdl-lock.json` pinning the exact version, commit ID, manifest path, SHA-256 hash, and REST catalog endpoint:
 
-```sh
-fdl pin > pins.txt
-cat pins.txt
+```json
+{
+  "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
+  "lockfileVersion": 1,
+  "dependencies": {
+    "shop": {
+      "url": "http://localhost:8000/",
+      "id": "…",
+      "version": "1.1.1",
+      "commit": "01a2ab74-…",
+      "path": "datapackage-01a2ab74-….json",
+      "hash": "sha256:…",
+      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+    }
+  }
+}
 ```
 
-The line starts with `FDL_UPSTREAM_SHOP=`. The URL after it points to the catalog of a specific commit. Use that URL for the query so a new publication during the build cannot change the input:
+Commit `fdl-lock.json` to Git alongside `datapackage.json` so every CI run and collaborator builds against the exact same upstream snapshot.
+
+Dependency names must match `[a-z][a-z0-9_-]*` and cannot end with `_version`, `_manifest`, or `_token` (reserved for environment variable suffixes).
+
+## Run a build with locked inputs
+
+`fdl env` reads `fdl-lock.json` offline and prints environment variables for every locked dependency:
 
 ```sh
-endpoint=$(sed -n 's/^FDL_UPSTREAM_SHOP=//p' pins.txt)
-duckdb -c "
-INSTALL iceberg; LOAD iceberg;
-ATTACH 'x' AS shop (TYPE iceberg, URI '$endpoint',
-    AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
-COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
-      GROUP BY store ORDER BY store) TO 'totals.csv' (HEADER);
-"
+fdl env
+```
+
+```
+FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-…
+FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-….json
+FDL_DEP_SHOP_VERSION=1.1.1
+```
+
+Use `fdl run -- <command>` to inject those variables directly into your build script, DuckDB, dbt, or Python job:
+
+```sh
+fdl run -- sh -c '
+  duckdb -c "
+    INSTALL iceberg; LOAD iceberg;
+    ATTACH '\''x'\'' AS shop (TYPE iceberg, URI '\''$FDL_DEP_SHOP'\'',
+      AUTHORIZATION_TYPE '\''none'\'', ACCESS_DELEGATION_MODE '\''none'\'', DEFAULT_SCHEMA '\''main'\'');
+    COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
+          GROUP BY store ORDER BY store) TO '\''totals.csv'\'' (HEADER);
+  "
+'
 cat totals.csv
 fdl add totals.csv
-fdl commit
+fdl commit -m "Build totals from shop 1.1.1"
 ```
 
-`cat totals.csv` prints these totals:
+`cat totals.csv` prints:
 
 ```csv
 store,total
@@ -73,10 +97,32 @@ Ueno,1750
 
 Stop `fdl serve` with Ctrl+C in the first terminal.
 
-The commit manifest records each upstream's name, URL, dataset ID, version, commit ID and manifest hash under `fdl:upstreams`. FDL records what you pinned. It cannot check which URL your query used.
+The commit manifest records each dependency's `name`, `url`, `id`, `version`, `commit`, and `hash` under `fdl:dependencies`.
 
-Run `fdl pin` again to pick up newer versions before the next build. A change to an upstream's version alone produces no commit. FDL records it with the next change to your data or descriptions.
+## Update and verify locked versions
 
-To use identifiers defined by another dataset, list it under `fdl:definitions` in the same format. `fdl pin` also records those versions and prints catalog URLs only for `fdl:upstreams`. List a dataset under both keys if you use both its data and its definitions.
+- `fdl dep list` shows each declared dependency, its range, and its locked version
+- `fdl lock` resolves only unlocked or changed declarations without upgrading already-locked versions
+- `fdl lock --verify` checks that `fdl-lock.json` matches `datapackage.json` and that the pinned manifests on the remote hosts still match their recorded SHA-256 hashes (useful in CI)
+- `fdl update` (or `fdl update shop`) upgrades locked versions to the newest published version matching each declared SemVer range
+- `fdl dep remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 
-A dataset under `fdl:definitions` can be private if its URL is under `AWS_ENDPOINT_URL`. `fdl pin` then reads it with the [credentials for pushing](/guides/publishing). The commit manifest names that dataset and its identifiers, so readers of a public dataset can see them.
+A lockfile update alone produces `nothing to commit`; the new upstream version is recorded with the next change to your data or descriptions.
+
+## Entity definitions from another dataset
+
+To reuse entity identifiers defined in another dataset without depending on its table data, pass `--definitions`:
+
+```sh
+fdl dep add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+```
+
+This writes to `fdl:definitions` in `datapackage.json` and `definitions` in `fdl-lock.json`. You can list a dataset under both `fdl:dependencies` and `fdl:definitions` if you use both its data and its entity definitions.
+
+## Authenticated dependencies
+
+Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Credentials](/spec/credentials):
+
+- Set `FDL_DEP_<NAME>_TOKEN` (for example `FDL_DEP_SHOP_TOKEN`) in CI or shell environments. `FDL_TOKEN` is only sent to `--from` hosts and is never forwarded to dependencies
+- Or configure URL-scoped tokens, custom headers, or `credential_process` in `~/.config/fdl/credentials.toml` (permissions `0600`)
+- Never write tokens or secrets into `datapackage.json` or `fdl-lock.json`

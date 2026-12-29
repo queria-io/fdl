@@ -56,7 +56,7 @@ added table main.population
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.cities
 title: Cities
 primary_key: [code]
@@ -71,7 +71,7 @@ Each row is a city.
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.population
 title: Population
 primary_key: [code, year]
@@ -145,8 +145,6 @@ published 01a2b551-4afb-778f-8d4c-46e6aec6109b as 1.0.0
 ```sh
 fdl serve
 ```
-
-ブラウザで http://localhost:8000/ を開きます。書いた題名と説明、最初の数行、データを読む SQL が表示されます。
 
 ## 5. 読む人と同じ方法で読む
 
