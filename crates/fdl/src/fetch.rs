@@ -4,7 +4,9 @@
 use crate::disk::{sha256_file, write_json};
 use crate::ducklake;
 use crate::host::Host;
-use crate::manifest::{DATA_PATH, DELETED, HEAD, KEPT, WITHDRAWN, manifest_name};
+use crate::manifest::{
+    DATA_PATH, HEAD, KEPT, WITHDRAWN, dataset_id, legacy_manifest_name, manifest_name,
+};
 use crate::project::{Project, SOURCE, STATE_DIR};
 use crate::sql::{sql_ident, sql_path, sql_string};
 use crate::versions::{Listed, retry_conflicts, version_list};
@@ -325,14 +327,18 @@ pub async fn pushed(
     Ok(())
 }
 
-/// The manifest of a commit on the host, unless its data was withdrawn.
+/// The manifest of a commit on the host, unless it is missing or legacy-withdrawn.
 pub async fn pushed_manifest(host: &Host, id: &str) -> Result<Option<Map<String, Value>>> {
     uuid::Uuid::parse_str(id).context("invalid commit ID")?;
-    let Some(object) = host.store.read(&manifest_name(id)).await? else {
+    let object = match host.store.read(&manifest_name(id)).await? {
+        Some(o) => Some(o),
+        None => host.store.read(&legacy_manifest_name(id)).await?,
+    };
+    let Some(object) = object else {
         return Ok(None);
     };
-    let manifest: Map<String, Value> = serde_json::from_slice(&object.bytes)?;
-    if manifest.contains_key(WITHDRAWN) || manifest.contains_key(DELETED) {
+    let manifest = crate::manifest::parse_manifest(&object.bytes)?;
+    if manifest.contains_key(WITHDRAWN) {
         return Ok(None);
     }
     ensure!(
@@ -435,8 +441,8 @@ pub async fn fetch(
             (version.number.to_string(), manifest)
         }
     };
-    if manifest.get("fdl:id") != source.get("fdl:id") {
-        bail!("{name} has another \"fdl:id\"");
+    if dataset_id(&manifest) != dataset_id(&source) {
+        bail!("{name} has another dataset id");
     }
     let entry =
         { manifest.get(KEPT) }.with_context(|| format!("{name} has no DuckLake catalog"))?;
@@ -473,7 +479,10 @@ pub async fn fetch(
 async fn adopt(project: &Project, host: &Host, id: &str) -> Result<()> {
     let dir = project.commit_dir(id);
     if !dir.exists() {
-        let object = host.store.read(&manifest_name(id)).await?;
+        let object = match host.store.read(&manifest_name(id)).await? {
+            Some(o) => Some(o),
+            None => host.store.read(&legacy_manifest_name(id)).await?,
+        };
         let object = object.with_context(|| format!("missing commit {id}"))?;
         fs::create_dir_all(&dir)?;
         fs::write(dir.join(SOURCE), &object.bytes)?;

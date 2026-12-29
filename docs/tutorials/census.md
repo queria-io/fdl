@@ -56,7 +56,7 @@ A reader who finds the column `population` cannot tell on which day it was count
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.cities
 title: Cities
 primary_key: [code]
@@ -71,7 +71,7 @@ And this as `docs/population.fdl.md`:
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.population
 title: Population
 primary_key: [code, year]
@@ -145,8 +145,6 @@ The files are in `site`. In a second terminal, change to the same `census` folde
 ```sh
 fdl serve
 ```
-
-Open http://localhost:8000/ in a browser. The page shows your titles and descriptions, the first rows, and the SQL to read the data.
 
 ## 5. Read it as others will
 

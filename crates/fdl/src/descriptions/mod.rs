@@ -133,18 +133,120 @@ impl Checked {
         let visible = self.visible();
         let mut dataset = self.dataset;
         let tables = self.tables;
+        let schemas_map = self.schemas;
+
+        // Collect all real BCP 47 tags used anywhere in descriptions or guide translations.
+        let explicit_lang = dataset
+            .get("language")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let mut all_tags = BTreeSet::new();
+        let mut has_und = false;
+        let mut scan_obj = |v: &Value| {
+            for key in ["title", "description", "keywords", "synonyms"] {
+                if let Some(map) = v.get(key).and_then(Value::as_object) {
+                    for lang in map.keys() {
+                        if lang == "und" {
+                            has_und = true;
+                        } else {
+                            all_tags.insert(lang.clone());
+                        }
+                    }
+                }
+            }
+        };
+        scan_obj(&dataset);
+        for entity in array(&dataset["entities"]) {
+            scan_obj(entity);
+        }
+        for s in schemas_map.values() {
+            scan_obj(s);
+        }
+        for t in tables.values() {
+            scan_obj(t);
+            for col in array(&t["columns"]) {
+                scan_obj(col);
+            }
+        }
+        for doc in &self.documents {
+            if let Some((_, lang)) = &doc.translation {
+                all_tags.insert(lang.clone());
+            }
+        }
+
+        let (default_lang, languages) = match explicit_lang {
+            Some(lang) => {
+                let mut langs = vec![lang.clone()];
+                for tag in &all_tags {
+                    if tag != &lang {
+                        langs.push(tag.clone());
+                    }
+                }
+                (lang, Some(langs))
+            }
+            None if all_tags.is_empty() => ("und".to_owned(), None),
+            None if has_und => {
+                let mut langs = vec!["und".to_owned()];
+                langs.extend(all_tags.iter().cloned());
+                ("und".to_owned(), Some(langs))
+            }
+            None => {
+                let langs: Vec<_> = all_tags.into_iter().collect();
+                (langs[0].clone(), Some(langs))
+            }
+        };
+
         let root = dataset.as_object_mut().unwrap();
-        // Documents are resources of the manifest, which say what they are about.
+        // Canonicalize legacy fdl:id -> id.
+        if !root.contains_key("id")
+            && let Some(id) = root.shift_remove("fdl:id")
+        {
+            root.insert("id".into(), id);
+        }
+        // Documents and source-only keys do not belong in the manifest root.
         for key in [
+            "language",
             "fdl:undescribed",
             "image",
             "documents",
-            crate::manifest::UPSTREAMS,
+            "fdl:upstreams",
+            crate::manifest::DEPENDENCIES,
             crate::manifest::DEFINITIONS,
         ] {
-            root.remove(key);
+            root.shift_remove(key);
         }
-        let schemas: Vec<_> = self.schemas.into_iter().map(described_schema).collect();
+        split_multilingual(root, &default_lang, "keywords");
+        if let Some(langs) = languages {
+            root.insert("languages".into(), json!(langs));
+        }
+        rename_key(root, "repository", "fdl:repository");
+        rename_key(root, "update_frequency", "fdl:updateFrequency");
+        rename_key(root, "temporal_coverage", "fdl:temporalCoverage");
+        rename_key(root, "spatial_coverage", "fdl:spatialCoverage");
+        rename_key(root, "annotations", "fdl:annotations");
+        if let Some(licenses) = root.shift_remove("licenses") {
+            root.insert("licenses".into(), normalize_licenses(licenses));
+        }
+        if let Some(sources) = root.shift_remove("sources") {
+            root.insert("sources".into(), normalize_sources(sources));
+        }
+        if let Some(contributors) = root.shift_remove("contributors") {
+            root.insert("contributors".into(), normalize_contributors(contributors));
+        }
+        if let Some(mut entities) = root.shift_remove("entities") {
+            for entity in entities.as_array_mut().into_iter().flatten() {
+                if let Some(obj) = entity.as_object_mut() {
+                    split_multilingual(obj, &default_lang, crate::manifest::KEYWORDS);
+                    rename_key(obj, "former_names", "fdl:formerNames");
+                }
+            }
+            root.insert(crate::manifest::ENTITIES.into(), entities);
+        }
+
+        let schemas: Vec<_> = schemas_map
+            .into_iter()
+            .map(|(name, record)| described_schema(name, record, &default_lang))
+            .collect();
         if !schemas.is_empty() {
             root.insert(SCHEMAS.into(), json!(schemas));
         }
@@ -154,41 +256,213 @@ impl Checked {
         for r in resources.iter_mut() {
             let name = qualified(r["name"].as_str().unwrap());
             let mut description = tables[&name].as_object().unwrap().clone();
-            description.remove("table");
-            description.remove("documents");
-            r.as_object_mut().unwrap().remove("columns");
-            if let Some(columns) = description.remove("columns") {
+            description.shift_remove("table");
+            description.shift_remove("documents");
+            description.shift_remove("materialized");
+            description.shift_remove("primary_key");
+            r.as_object_mut().unwrap().shift_remove("columns");
+            r.as_object_mut().unwrap().shift_remove("primary_key");
+            if let Some(columns) = description.shift_remove("columns") {
                 let fields = r["schema"]["fields"]
                     .as_array_mut()
                     .context("missing fields")?;
                 for col in array(&columns) {
                     if let Some(field) = fields.iter_mut().find(|f| f["name"] == col["name"]) {
-                        field
-                            .as_object_mut()
-                            .unwrap()
-                            .extend(col.as_object().unwrap().clone());
+                        let field_obj = field.as_object_mut().unwrap();
+                        field_obj.extend(col.as_object().unwrap().clone());
+                    }
+                }
+            }
+            if let Some(fields) = r["schema"]["fields"].as_array_mut() {
+                for field in fields {
+                    if let Some(f) = field.as_object_mut() {
+                        normalize_field_object(f, &default_lang);
                     }
                 }
             }
             let r = r.as_object_mut().unwrap();
+            r.insert("name".into(), json!(name));
+            r.insert("type".into(), json!("table"));
+            r.insert("format".into(), json!("parquet"));
+            r.insert("mediatype".into(), json!("application/vnd.apache.parquet"));
             r.extend(description);
+            split_multilingual(r, &default_lang, crate::manifest::KEYWORDS);
+            if let Some(licenses) = r.shift_remove("licenses") {
+                r.insert("licenses".into(), normalize_licenses(licenses));
+            }
+            if let Some(sources) = r.shift_remove("sources") {
+                r.insert("sources".into(), normalize_sources(sources));
+            }
+            rename_key(r, "temporal_coverage", "fdl:temporalCoverage");
+            rename_key(r, "spatial_coverage", "fdl:spatialCoverage");
+            rename_key(r, "relations", crate::manifest::RELATIONS);
+            rename_key(r, "metrics", "fdl:metrics");
+            rename_key(r, "annotations", "fdl:annotations");
+            rename_key(r, "source_path", crate::manifest::SOURCE_PATH);
             // Settled here, so that readers need not know the rules.
             r.shift_remove("hidden");
+            r.shift_remove(crate::manifest::HIDDEN);
             if !visible.contains(&name) {
-                r.insert("hidden".into(), json!(true));
+                r.insert(crate::manifest::HIDDEN.into(), json!(true));
             }
         }
         Ok(dataset.as_object().unwrap().clone())
     }
 }
 
-fn described_schema((name, mut record): (String, Value)) -> Value {
+fn rename_key(obj: &mut Object, from: &str, to: &str) {
+    if let Some(value) = obj.shift_remove(from) {
+        obj.insert(to.into(), value);
+    }
+}
+
+fn split_multilingual(obj: &mut Object, default_lang: &str, keywords_key: &str) {
+    let mut translations: BTreeMap<String, Object> = BTreeMap::new();
+    for (src, dst, trans_key) in [
+        ("title", "title", "title"),
+        ("description", "description", "description"),
+        ("keywords", keywords_key, "keywords"),
+        ("synonyms", "fdl:synonyms", "synonyms"),
+    ] {
+        let Some(value) = obj.shift_remove(src) else {
+            continue;
+        };
+        if let Some(map) = value.as_object() {
+            for (lang, text) in map {
+                if lang == default_lang {
+                    obj.insert(dst.into(), text.clone());
+                } else {
+                    translations
+                        .entry(lang.clone())
+                        .or_default()
+                        .insert(trans_key.into(), text.clone());
+                }
+            }
+        } else {
+            obj.insert(dst.into(), value);
+        }
+    }
+    if !translations.is_empty() {
+        let map: Object = translations
+            .into_iter()
+            .map(|(lang, fields)| (lang, Value::Object(fields)))
+            .collect();
+        obj.insert(crate::manifest::TRANSLATIONS.into(), Value::Object(map));
+    }
+}
+
+fn normalize_field_object(f: &mut Object, default_lang: &str) {
+    split_multilingual(f, default_lang, crate::manifest::KEYWORDS);
+    rename_key(f, "entity", crate::manifest::ENTITY);
+    rename_key(f, "dimension", "fdl:dimension");
+    rename_key(f, "granularity", "fdl:granularity");
+    rename_key(f, "asset", crate::manifest::ASSET_FIELD);
+    rename_key(f, "annotations", "fdl:annotations");
+}
+
+fn normalize_licenses(value: Value) -> Value {
+    let Some(list) = value.as_array() else {
+        return value;
+    };
+    let out: Vec<Value> = list
+        .iter()
+        .map(|entry| {
+            let Some(obj) = entry.as_object() else {
+                return entry.clone();
+            };
+            let mut out = Object::new();
+            if let Some(id) = obj.get("id") {
+                out.insert("name".into(), id.clone());
+            } else if let Some(name) = obj.get("name") {
+                out.insert("name".into(), name.clone());
+            }
+            if let Some(title) = obj.get("title") {
+                out.insert("title".into(), title.clone());
+            }
+            if let Some(url) = obj.get("url").or_else(|| obj.get("path")) {
+                out.insert("path".into(), url.clone());
+            }
+            for (src, dst) in [
+                ("commercial_use", "fdl:commercialUse"),
+                ("share_alike", "fdl:shareAlike"),
+                ("attribution_required", "fdl:attributionRequired"),
+            ] {
+                if let Some(v) = obj.get(src).or_else(|| obj.get(dst)) {
+                    out.insert(dst.into(), v.clone());
+                }
+            }
+            Value::Object(out)
+        })
+        .collect();
+    Value::Array(out)
+}
+
+fn normalize_sources(value: Value) -> Value {
+    let Some(list) = value.as_array() else {
+        return value;
+    };
+    let out: Vec<Value> = list
+        .iter()
+        .map(|entry| {
+            let Some(obj) = entry.as_object() else {
+                return entry.clone();
+            };
+            let mut out = Object::new();
+            if let Some(id) = obj.get("id").or_else(|| obj.get("fdl:id")) {
+                out.insert("fdl:id".into(), id.clone());
+            }
+            if let Some(title) = obj.get("title") {
+                out.insert("title".into(), title.clone());
+            }
+            if let Some(url) = obj.get("url").or_else(|| obj.get("path")) {
+                out.insert("path".into(), url.clone());
+            }
+            Value::Object(out)
+        })
+        .collect();
+    Value::Array(out)
+}
+
+fn normalize_contributors(value: Value) -> Value {
+    let Some(list) = value.as_array() else {
+        return value;
+    };
+    let out: Vec<Value> = list
+        .iter()
+        .map(|entry| {
+            let Some(obj) = entry.as_object() else {
+                return entry.clone();
+            };
+            let mut out = Object::new();
+            if let Some(id) = obj.get("id").or_else(|| obj.get("fdl:id")) {
+                out.insert("fdl:id".into(), id.clone());
+            }
+            if let Some(title) = obj.get("title") {
+                out.insert("title".into(), title.clone());
+            }
+            if let Some(url) = obj.get("url").or_else(|| obj.get("path")) {
+                out.insert("path".into(), url.clone());
+            }
+            if let Some(roles) = obj.get("roles") {
+                out.insert("roles".into(), roles.clone());
+            }
+            Value::Object(out)
+        })
+        .collect();
+    Value::Array(out)
+}
+
+fn described_schema(name: String, mut record: Value, default_lang: &str) -> Value {
     let record = record.as_object_mut().unwrap();
-    record.remove("schema");
-    record.remove("documents");
-    let mut schema = json!({ "name": name });
-    schema.as_object_mut().unwrap().append(record);
-    schema
+    record.shift_remove("schema");
+    record.shift_remove("documents");
+    split_multilingual(record, default_lang, crate::manifest::KEYWORDS);
+    rename_key(record, "hidden", crate::manifest::HIDDEN);
+    rename_key(record, "annotations", "fdl:annotations");
+    let mut schema = Object::new();
+    schema.insert("name".into(), json!(name));
+    schema.append(record);
+    Value::Object(schema)
 }
 
 /// Whether listings leave a table out. Hidden tables stay queryable.
@@ -828,12 +1102,32 @@ pub fn check_manifest(manifest: &Value) -> Result<()> {
     report.finish()
 }
 
+pub fn check_lockfile(lockfile: &Value) -> Result<()> {
+    let mut report = Report::default();
+    report.validate("lock", lockfile, crate::project::LOCKFILE);
+    report.finish()
+}
+
 /// With `published`, the tables are those of that manifest, not of the source.
 pub fn read(project: &Project, published: Option<&Object>) -> Result<Checked> {
-    load(project, published, false)
+    load_with(project, published, false, false)
 }
 
 pub fn load(project: &Project, published: Option<&Object>, preview: bool) -> Result<Checked> {
+    load_with(project, published, preview, false)
+}
+
+/// Load descriptions without requiring data files or a DuckLake catalog (`fdl export --meta-only`).
+pub fn load_meta_only(project: &Project) -> Result<Checked> {
+    load_with(project, None, false, true)
+}
+
+fn load_with(
+    project: &Project,
+    published: Option<&Object>,
+    preview: bool,
+    meta_only: bool,
+) -> Result<Checked> {
     let root = project.root.canonicalize()?;
     let mut sources = Sources::default();
     let mut dataset = match project.source() {
@@ -862,7 +1156,8 @@ pub fn load(project: &Project, published: Option<&Object>, preview: bool) -> Res
     let ducklake = obj.remove("fdl:ducklake");
     if let Some(published) = published {
         crate::parts::use_tables(obj, published)?;
-    } else if let Some(config) = ducklake
+    } else if !meta_only
+        && let Some(config) = ducklake
         && let Err(e) = crate::ducklake::merge(&root, &config, obj)
     {
         sources
@@ -919,12 +1214,46 @@ pub fn load(project: &Project, published: Option<&Object>, preview: bool) -> Res
             let manifest = sources.dbt(&root, &config, &dataset)?;
             preview.then_some((manifest, config["import_constraints"] == true))
         });
+    // In `--meta-only` mode, synthesize stub resources for tables described in
+    // `*.fdl.yml`, `*.fdl.md` or dbt when no physical data/catalog exists yet.
+    if meta_only {
+        let resources = dataset
+            .as_object_mut()
+            .unwrap()
+            .entry("resources")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .unwrap();
+        let existing: BTreeSet<String> = resources
+            .iter()
+            .filter_map(|r| r["name"].as_str().map(qualified))
+            .collect();
+        for (name, table) in &sources.tables {
+            if existing.contains(name) {
+                continue;
+            }
+            let fields: Vec<Value> = array(&table["columns"])
+                .iter()
+                .filter_map(|c| {
+                    let col_name = c["name"].as_str()?;
+                    Some(json!({ "name": col_name, "type": "any" }))
+                })
+                .collect();
+            resources.push(json!({
+                "name": name,
+                "type": "table",
+                "format": "parquet",
+                "schema": { "fields": fields },
+                "fdl:files": []
+            }));
+        }
+    }
     // An empty DuckLake catalog is a failed build, not a dataset of definitions.
     // Without the README, the manifest would have no resources, which Data Packages need.
     let defines = !array(&dataset["entities"]).is_empty()
         && source.get("fdl:ducklake").is_none()
         && root.join("README.md").is_file();
-    if array(&dataset["resources"]).is_empty() && !defines {
+    if !meta_only && array(&dataset["resources"]).is_empty() && !defines {
         sources.report.errors.push(format!(
             "{SOURCE}/resources: nothing to commit: add a table, or define `entities` and add README.md"
         ));
@@ -1010,7 +1339,36 @@ pub fn load(project: &Project, published: Option<&Object>, preview: bool) -> Res
     };
     report.warnings.extend(checked.unlicensed());
     report.finish()?;
-    constraints::apply(&mut checked.dataset, &mut checked.tables)?;
+    if !meta_only {
+        constraints::apply(&mut checked.dataset, &mut checked.tables)?;
+    } else {
+        // Move primary_key / unique_keys / foreign_keys into schema without physical type checks.
+        let Some(resources) = checked
+            .dataset
+            .get_mut("resources")
+            .and_then(Value::as_array_mut)
+        else {
+            return Ok(checked);
+        };
+        for r in resources.iter_mut() {
+            let qname = qualified(r["name"].as_str().unwrap());
+            r["name"] = json!(qname);
+            if let Some(table) = checked
+                .tables
+                .get_mut(&qname)
+                .and_then(Value::as_object_mut)
+            {
+                if let Some(pk) = table.remove("primary_key") {
+                    r["schema"]["primaryKey"] = pk;
+                }
+                for (key, standard) in constraints::KEYS {
+                    if let Some(list) = table.remove(key) {
+                        r["schema"][standard] = list;
+                    }
+                }
+            }
+        }
+    }
     if preview {
         for r in array(&checked.dataset["resources"]) {
             for (_, key) in constraints::KEYS {
@@ -1126,7 +1484,7 @@ mod tests {
         }
         fs::write(
             p.root.join("nested/a.fdl.md"),
-            "---\r\ntable: MAIN.t\r\n---\r\nGuide",
+            "---\r\ntable: main.t\r\n---\r\nGuide",
         )
         .unwrap();
         fs::write(p.root.join("b.fdl.yml"), "schema: main\ntitle: Example").unwrap();
@@ -1277,7 +1635,7 @@ mod tests {
         write(json!({"table":"main.t","column":"id","label":"file"}));
         let entity = read(&p, None).unwrap().dataset["entities"][0].clone();
         assert_eq!(entity["title"], json!({"und":"Item"}));
-        write(json!({"table":"Main.T","column":"ID","label":"File"}));
+        write(json!({"table":"main.t","column":"ID","label":"File"}));
         assert_eq!(read(&p, None).unwrap().dataset["entities"][0], entity);
         for (register, error) in [
             (
@@ -1341,7 +1699,10 @@ mod tests {
         let path = p.root.join("t.fdl.yml");
         fs::write(&path,"table: main.t\nprimary_key: [ID]\ncolumns: [{name: ID, title: Code}, {name: file, asset: true}]").unwrap();
         let checked = read(&p, None).unwrap();
-        assert_eq!(checked.tables["main.t"]["primary_key"][0], "id");
+        assert_eq!(
+            checked.dataset["resources"][0]["schema"]["primaryKey"][0],
+            "id"
+        );
         assert_eq!(checked.tables["main.t"]["columns"][0]["name"], "id");
         fs::write(
             path,

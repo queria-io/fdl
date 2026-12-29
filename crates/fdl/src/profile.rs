@@ -66,7 +66,7 @@ pub async fn attach(
         .map_or(&[][..], Vec::as_slice);
     for resource in resources.iter_mut() {
         let name = resource["name"].as_str().unwrap_or_default().to_owned();
-        if resource.get("hidden").is_some() || resource.get("fdl:files").is_none() {
+        if crate::manifest::is_hidden(resource) || resource.get("fdl:files").is_none() {
             continue;
         }
         let kept = previous
@@ -559,7 +559,8 @@ fn restrict(db: &Connection, data: &Path) -> Result<()> {
     Ok(())
 }
 
-fn load(db: &Connection, extension: &str) -> Result<()> {
+/// Load a DuckDB extension, installing it first if it is not there.
+pub(crate) fn load(db: &Connection, extension: &str) -> Result<()> {
     if db.execute_batch(&format!("LOAD {extension}")).is_ok() {
         return Ok(());
     }

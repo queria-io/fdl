@@ -3,8 +3,8 @@
 use crate::disk::{sha256_file, write_json};
 use crate::host::Host;
 use crate::manifest::{
-    BASE, CIRCUMSTANCES, DATA_PATH, KEPT, MANIFEST_PROFILE, Part, Published, commit_ms, hashes,
-    now_rfc3339, paths,
+    BASE, CIRCUMSTANCES, DATA_PATH, DEFINITIONS, DEPENDENCIES, KEPT, MANIFEST_SCHEMA, Part,
+    Published, commit_ms, dataset_id, hashes, is_document, now_rfc3339, paths,
 };
 use crate::project::{Project, SOURCE, STATE_DIR};
 use anyhow::{Context, Result, bail};
@@ -82,7 +82,7 @@ pub async fn uncommitted(
     project: &Project,
     latest: Option<Published>,
     host: Option<&Host>,
-    files: &dyn Fn(&Path) -> Result<FileInfo>,
+    files: &dyn Fn(&Path, &[Value]) -> Result<FileInfo>,
 ) -> Result<Vec<String>> {
     let ducklake = crate::ducklake::catalog(project)?;
     let store = host.map(|host| &host.store);
@@ -104,7 +104,7 @@ pub async fn commit(
     part: Option<Part>,
     latest: Option<Published>,
     host: Option<&Host>,
-    files: &dyn Fn(&Path) -> Result<FileInfo>,
+    files: &dyn Fn(&Path, &[Value]) -> Result<FileInfo>,
     authorship: &dyn Fn() -> Result<Authorship>,
 ) -> Result<Option<String>> {
     // The catalog may hold other rows than the published files.
@@ -173,7 +173,7 @@ async fn draft(
     part: Option<Part>,
     latest: Option<Published>,
     host: Option<&Host>,
-    files: &dyn Fn(&Path) -> Result<FileInfo>,
+    files: &dyn Fn(&Path, &[Value]) -> Result<FileInfo>,
     sources: &mut crate::profile::Sources<'_>,
 ) -> Result<Draft> {
     if part.is_some() && latest.is_none() {
@@ -190,14 +190,14 @@ async fn draft(
     }
     let documents = crate::documents::store(project, &checked.documents)?;
     let mut manifest = checked.manifest()?;
-    if !manifest.contains_key("fdl:id") {
+    if dataset_id(&manifest).is_none() {
         bail!(
-            "{SOURCE} has no \"fdl:id\": add \"fdl:id\": \"{}\" once and keep it; table UUIDs derive from it",
+            "{SOURCE} has no \"id\": add \"id\": \"{}\" once and keep it; table UUIDs derive from it",
             uuid::Uuid::now_v7()
         );
     }
-    if published.is_some_and(|published| published.get("fdl:id") != manifest.get("fdl:id")) {
-        bail!("the latest version has another \"fdl:id\" than {SOURCE}");
+    if published.is_some_and(|published| dataset_id(published) != dataset_id(&manifest)) {
+        bail!("the latest version has another dataset id than {SOURCE}");
     }
     let resources = manifest
         .get_mut("resources")
@@ -210,21 +210,35 @@ async fn draft(
         if resource.contains_key("fdl:files") {
             continue;
         }
+        let fields = resource["schema"]["fields"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .to_vec();
         let mut entries = Vec::new();
         for path in paths(resource)? {
-            let info = files(&project.root.join(&path))?;
-            entries.push(json!({
+            let info = files(&project.root.join(&path), &fields)?;
+            let mut entry = json!({
                 "path": path,
                 "bytes": info.bytes,
                 "hash": format!("sha256:{}", info.sha256),
                 "rows": info.rows,
-            }));
+            });
+            if !info.lower.is_empty() {
+                entry["lower"] = Value::Object(info.lower);
+            }
+            if !info.upper.is_empty() {
+                entry["upper"] = Value::Object(info.upper);
+            }
+            if !info.nulls.is_empty() {
+                entry["nulls"] = Value::Object(info.nulls);
+            }
+            entries.push(entry);
         }
         resource.insert("fdl:files".into(), Value::Array(entries));
     }
-    // Data files are listed once, in `fdl:files`: a resource has no `path`.
+    // Clear source `path` before computing safe Data Package `path` below.
     for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
-        resource.remove("path");
+        resource.shift_remove("path");
     }
     resources.extend(documents);
     if part == Some(Part::Data)
@@ -233,7 +247,7 @@ async fn draft(
         manifest = crate::parts::with_descriptions(manifest, published)?;
     }
     crate::upstream::attach(project, &mut manifest, part, published)?;
-    manifest.insert("$schema".into(), json!(MANIFEST_PROFILE));
+    manifest.insert("$schema".into(), json!(MANIFEST_SCHEMA));
     let base = latest.as_ref().filter(|_| part.is_some());
     let base = base.map(|(id, _)| id.clone());
     let mut parent = project.head()?;
@@ -255,6 +269,8 @@ async fn draft(
     let earlier: Vec<_> = previous.iter().chain(&head).collect();
     let known = known(&earlier);
     let resources = manifest["resources"].as_array_mut().unwrap();
+    // Emit Data Package 2.0 `path` on tables only when safe for direct Parquet readers.
+    attach_safe_paths(project, resources, known.as_ref());
     crate::assets::attach(project, resources, &earlier, part, sources).await?;
     let unknown = add_hashes(
         project,
@@ -271,6 +287,78 @@ async fn draft(
         known,
         unknown,
     })
+}
+
+/// Emit `resources[].path` on table resources only when:
+/// 1. The table has at least one data file and no delete files.
+/// 2. Every Parquet file's physical schema matches the table's current logical schema.
+fn attach_safe_paths(
+    project: &Project,
+    resources: &mut [Value],
+    known: Option<&Map<String, Value>>,
+) {
+    let known_tables = known
+        .and_then(|k| k.get("resources"))
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    for resource in resources.iter_mut() {
+        let Some(obj) = resource.as_object_mut() else {
+            continue;
+        };
+        if is_document(obj) {
+            continue;
+        }
+        obj.shift_remove("path");
+        let Some(files) = obj.get("fdl:files").and_then(Value::as_array) else {
+            continue;
+        };
+        if files.is_empty() || files.iter().any(|f| f.get("deletes").is_some()) {
+            continue;
+        }
+        let Some(fields) = obj
+            .get("schema")
+            .and_then(|s| s.get("fields"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        let mut all_paths = Vec::with_capacity(files.len());
+        let mut all_local = true;
+        let mut safe = true;
+        for f in files {
+            let Some(rel) = f["path"].as_str() else {
+                safe = false;
+                break;
+            };
+            all_paths.push(json!(rel));
+            let local = project.root.join(rel);
+            if local.is_file() {
+                if !crate::bounds::parquet_matches_schema(&local, fields) {
+                    safe = false;
+                    break;
+                }
+            } else {
+                all_local = false;
+            }
+        }
+        if !safe {
+            continue;
+        }
+        if !all_local {
+            // Preserve previously verified `path` when data files and logical schema are unchanged.
+            let name = obj["name"].as_str().unwrap_or_default();
+            let cur_val = Value::Object(obj.clone());
+            let verified_before = known_tables.iter().any(|prev| {
+                prev["name"] == name
+                    && prev.get("path").is_some()
+                    && crate::profile::data(prev) == crate::profile::data(&cur_val)
+            });
+            if !verified_before {
+                continue;
+            }
+        }
+        obj.insert("path".into(), Value::Array(all_paths));
+    }
 }
 
 /// How many changes a commit prints.
@@ -402,7 +490,7 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
     for key in CIRCUMSTANCES {
         m.remove(key);
     }
-    for key in [crate::manifest::UPSTREAMS, crate::manifest::DEFINITIONS] {
+    for key in [DEPENDENCIES, DEFINITIONS] {
         m.insert(
             key.into(),
             json!(crate::upstream::identities(manifest, key)),
@@ -415,6 +503,16 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
             resource.remove(crate::manifest::PROFILE);
             resource.remove(crate::manifest::UNCHECKED);
             resource.remove(crate::manifest::SQL);
+            if !crate::manifest::is_document(resource) {
+                resource.remove("path");
+                // They follow from the files too, and an earlier FDL left some out.
+                let files = resource.get_mut("fdl:files").and_then(Value::as_array_mut);
+                for file in files.into_iter().flatten().filter_map(Value::as_object_mut) {
+                    for key in ["lower", "upper", "nulls"] {
+                        file.remove(key);
+                    }
+                }
+            }
             if let Some(schema) = resource.get_mut("schema").and_then(Value::as_object_mut) {
                 crate::diff::normalize_keys(schema);
             }
@@ -427,6 +525,9 @@ pub struct FileInfo {
     pub bytes: u64,
     pub sha256: String,
     pub rows: u64,
+    pub lower: Map<String, Value>,
+    pub upper: Map<String, Value>,
+    pub nulls: Map<String, Value>,
 }
 
 #[cfg(test)]

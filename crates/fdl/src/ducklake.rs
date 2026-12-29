@@ -227,12 +227,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         }
 
         // Readers skip files by these statistics, so only exact ones are kept.
-        // Bounds are kept for types whose DuckLake text converts exactly, and not
-        // for floats with NaN. Null counts are kept for top-level columns.
-        let mut bounded: std::collections::HashSet<i64> = rows
+        // Bounds are normalized into FDL 2.0 canonical strings, and omitted for
+        // floats with NaN or out-of-range values. Null counts are kept for top-level columns.
+        let mut bounded: std::collections::HashMap<i64, &str> = rows
             .iter()
             .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
-            .map(|r| r.0)
+            .map(|r| (r.0, r.2.as_str()))
             .collect();
         let counted: std::collections::HashSet<i64> = rows
             .iter()
@@ -270,11 +270,19 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let (file_id, column_id, min, max, no_nan, complete, nulls) = row?;
             let [lower, upper, null_counts] = statistics.entry(file_id).or_default();
             let key = column_id.to_string();
-            if bounded.contains(&column_id) && no_nan {
-                if let Some(min) = min {
+            if let Some(&col_type) = bounded.get(&column_id)
+                && no_nan
+            {
+                if let Some(min) = min
+                    .as_deref()
+                    .and_then(|v| crate::bounds::normalize(col_type, v, false))
+                {
                     lower.insert(key.clone(), json!(min));
                 }
-                if let Some(max) = max {
+                if let Some(max) = max
+                    .as_deref()
+                    .and_then(|v| crate::bounds::normalize(col_type, v, true))
+                {
                     upper.insert(key.clone(), json!(max));
                 }
             }
@@ -344,10 +352,27 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
     Ok(())
 }
 
-/// DuckLake column types whose file statistics become Iceberg bounds.
-const BOUNDED: [&str; 11] = [
-    "boolean", "int8", "int16", "int32", "uint8", "uint16", "int64", "uint32", "float32",
-    "float64", "varchar",
+/// DuckLake column types whose file statistics become normalized FDL/Iceberg bounds.
+const BOUNDED: [&str; 19] = [
+    "boolean",
+    "int8",
+    "int16",
+    "int32",
+    "uint8",
+    "uint16",
+    "int64",
+    "uint32",
+    "float32",
+    "float64",
+    "varchar",
+    "date",
+    "time",
+    "timestamp",
+    "timestamp_us",
+    "timestamp_ms",
+    "timestamp_s",
+    "timestamp_ns",
+    "timestamptz",
 ];
 
 /// The columns of the catalog `m` whose file statistics may be wrong, so that
@@ -482,6 +507,7 @@ fn types(kind: &str) -> Result<(&'static str, String)> {
 /// Deleted row positions in a DuckLake delete file, sorted.
 pub fn positions(file: &Path) -> Result<Vec<u64>> {
     let db = Connection::open_in_memory()?;
+    crate::profile::load(&db, "parquet")?;
     let mut query = db.prepare(&format!(
         "SELECT DISTINCT pos FROM read_parquet({}) ORDER BY pos",
         sql_path(file)

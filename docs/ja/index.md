@@ -2,37 +2,39 @@
 title: FDL
 sidebar:
   label: はじめに
-description: データセットを静的ファイルとして公開し、Apache Iceberg のリーダーが HTTP で問い合わせられるようにします。
+description: データセットを Data Package 2.0 と Apache Iceberg v3 の静的ファイルとして公開し、HTTP 経由で読み取れるようにします。
 ---
 
-FDL は、静的ファイルを配信できる場所からデータセットを公開します。CDN の後ろのバケットでも、Web サーバーの後ろのフォルダでも公開できます。読む人は、DuckDB などの標準の [Apache Iceberg](https://iceberg.apache.org/) リーダーで、HTTP 経由で問い合わせます。動かしておくサーバーはありません。
+FDL は、静的ファイルを配信できる場所からデータセットを公開します。CDN の後ろの S3 互換バケット、GitHub Pages、Web サーバーの後ろのフォルダのどこでも公開できます。読む人は、DuckDB などの標準の [Apache Iceberg](https://iceberg.apache.org/) リーダーで HTTP 経由の問い合わせができるほか、DuckDB を使わずに [Data Package 2.0](https://datapackage.org/) の目録と Parquet ファイルを直接読むこともできます。動かしておくサーバーはありません。
 
 ```
 https://data.example.org/shop/
-  datapackage.json                  バージョンの一覧
-  commits/<commit>.json             1 つのコミットの中身（テーブル、ファイル、説明）
+  datapackage.json                  バージョンの一覧（Data Package 2.0 Data Catalog）
+  datapackage-<commit>.json         1 つのコミットの中身（テーブル、ファイル、説明、統計境界）
   catalog/<commit>/main.sales/metadata/v1.metadata.json
-                                    1 つのテーブルの Iceberg メタデータ
+                                    1 つのテーブルの Apache Iceberg v3 メタデータ
+  rest/                             静的な Iceberg REST カタログ
   tables/…                          データファイル（Parquet）
-  assets/<SHA-256>                  README.md などの文書
+  assets/<SHA-256>                  README.md などの文書と行から参照されるアセット
   profiles/<SHA-256>.json           テーブルごとの要約
 ```
 
-FDL 2 はプレビューです。コマンドと、公開先に置くファイルは、リリースの間で変わることがあります。
-
 ## FDL がすること
 
-- `fdl commit` は、テーブルとその説明を、変更できないコミットとして固定します
-- `fdl push` は、コミットを公開先にコピーし、テーブルごとに Iceberg メタデータを書きます
-- `fdl publish` は、公開先にまだ無いコミットを先に push し、コミットに `1.2.0` のようなバージョン番号を付け、最新のバージョンにします
+- `fdl commit` は、テーブル・列の統計境界・プロファイル・説明を、変更できないコミットとして固定します
+- `fdl push` は、コミットを公開先にコピーし、Apache Iceberg v3 メタデータと静的な REST エンドポイントを書きます
+- `fdl publish` は、公開先にまだ無いコミットを先に push し、コミットに `1.2.0` のような SemVer のバージョン番号を付けて最新のバージョンにします
+- `fdl dep`・`fdl lock`・`fdl update`・`fdl env`・`fdl run` は、上流データセットへの依存関係を SemVer 範囲とロックファイル（`fdl-lock.json`）で管理します
+- `fdl export` は、正規化した Data Package 2.0 のメタデータを単体で出力します。データファイルがまだ無い状態でも `--meta-only` で出力できます
 
-読む人は URL でバージョンを固定できます。公開先は、公開者がデータを削除するか公開を取り下げるまで、そのバージョンを保持します。[バージョン番号](/ja/guides/versions)は変更の種類を示します。通常、テーブルや列の削除、型の変更ではメジャーバージョンが上がります。テーブルや列の追加、説明の変更ではマイナーバージョンが上がります。データだけの変更ではパッチバージョンが上がります。
+読む人は URL でバージョンを固定したり、`fdl-lock.json` にロックしたりできます。公開先は、公開者が `fdl expire` で削除するまでそのバージョンを保持します。[バージョン番号](/ja/guides/versions)は変更の種類を示します。テーブルや列の削除、型の変更ではメジャーバージョンが上がり、テーブルや列の追加や説明の変更ではマイナーバージョンが上がり、データだけの変更ではパッチバージョンが上がります。
 
 ## 向いている用途
 
 FDL は、公開されて多くの人が読み、少数の人が書くデータのためのものです。
 
 - バージョンごとに公開するオープンデータや統計
+- ほかのバージョン管理されたデータセットに依存し、再現可能にビルドするデータセット
 - 定期実行のジョブが作り直して公開するデータセット
 - 読む人が、使ったバージョンを正確に示す必要があるデータセット
 
@@ -46,10 +48,10 @@ FDL はスナップショットを公開します。データベースのトラ�
 - [ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets)では、図形と各行が参照するファイルを公開します
 - [dbt のモデルを公開する](/ja/guides/dbt)では、モデルとその説明を取り込みます
 - [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
-- [バージョン](/ja/guides/versions)は、バージョン番号、以前のバージョンへの戻し方、バージョンのデータの削除を扱います
-- [読む](/ja/guides/reading)は、DuckDB で最新のバージョンと固定したバージョンを読む方法を扱います
-- [上流のデータセットとミラー](/ja/guides/upstreams)では、バージョンをコピーし、ビルドに使うデータセットのバージョンを記録します
-- [FDL 0.x からの移行](/ja/guides/migrating-from-v1)は、既存のデータセットを新しい配置で公開します
-- [配置](/ja/spec/layout)は、公開先のファイルの一覧です
-- [コマンド](/ja/reference/cli)は、すべてのコマンドの一覧です
-- [説明ファイルの JSON Schema](/ja/reference/descriptions)では、各定義を参照し、ファイルをまとめて検証します
+- [バージョン](/ja/guides/versions)は、バージョン番号、以前のバージョンへの戻し方、バージョンの削除を扱います
+- [読む](/ja/guides/reading)は、DuckDB、軽量な Parquet / Data Package リーダー、認証付き公開先での読み方を扱います
+- [依存関係](/ja/guides/upstreams)は、SemVer 範囲と `fdl-lock.json` による上流データセットの管理を扱います
+- [FDL 0.x からの移行](/ja/guides/migrating-from-v1)は、既存のデータセットを FDL 2.0 の配置で公開します
+- [仕様](/ja/spec/layout)は、ファイル配置、メタデータ、依存関係、認証情報、準拠条件を定義します
+- [コマンド](/ja/reference/cli)は、すべてのコマンドと環境変数の一覧です
+- [説明ファイルの JSON Schema](/ja/reference/descriptions)では、v2 の JSON Schema を参照し、ファイルをまとめて検証します

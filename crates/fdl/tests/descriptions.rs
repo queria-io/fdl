@@ -96,35 +96,45 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     let commit = fdl(&root, &["commit", "-m", "Update"]);
     assert_eq!(fdl(&root, &["commit", "-m", "Update"]), "nothing to commit");
     fdl(&root, &["push"]);
-    let manifest = read_json(&site.join(format!("commits/{commit}.json")));
-    assert_eq!(manifest["title"], doc["title"]);
+    let manifest = read_json(&site.join(format!("datapackage-{commit}.json")));
+    assert_eq!(manifest["title"], json!("Shop"));
+    assert_eq!(manifest["languages"], json!(["en", "ja"]));
+    assert_eq!(
+        manifest["fdl:translations"],
+        json!({"ja": {"title": "店舗"}})
+    );
     assert!(manifest.get("fdl:dbt").is_none());
     assert!(manifest.get("fdl:undescribed").is_none());
     let resources = manifest["resources"].as_array().unwrap();
-    let sales = resources.iter().find(|r| r["name"] == "sales").unwrap();
-    assert_eq!(sales["title"], json!({"en":"Sales"}));
-    assert_eq!(sales["description"], json!({"en":"One row per sale"}));
+    let sales = resources
+        .iter()
+        .find(|r| r["name"] == "main.sales")
+        .unwrap();
+    assert_eq!(sales["title"], json!("Sales"));
+    assert_eq!(sales["description"], json!("One row per sale"));
+    assert!(sales.get("path").is_some());
+    assert_eq!(sales["schema"]["primaryKey"], json!(["id"]));
     let amount = &sales["schema"]["fields"][1];
-    assert_eq!(amount["title"], json!({"en":"Price"}));
-    assert_eq!(amount["description"], json!({"en":"Total price"}));
+    assert_eq!(amount["title"], json!("Price"));
+    assert_eq!(amount["description"], json!("Total price"));
 
     let tables: Vec<_> = resources
         .iter()
         .filter(|r| r.get("fdl:files").is_some())
-        .map(|r| (r["name"].as_str().unwrap(), r.get("hidden")))
+        .map(|r| (r["name"].as_str().unwrap(), r.get("fdl:hidden")))
         .collect();
     assert_eq!(
         tables,
         [
-            ("sales", None),
-            ("plain", Some(&json!(true))),
-            ("guided", None),
-            ("shown", None)
+            ("main.sales", None),
+            ("main.plain", Some(&json!(true))),
+            ("main.guided", None),
+            ("main.shown", None)
         ]
     );
     let documents: Vec<_> = resources
         .iter()
-        .filter(|r| r.get("path").is_some())
+        .filter(|r| r.get("fdl:files").is_none())
         .map(|r| (r["name"].as_str().unwrap(), &r["fdl:about"]))
         .collect();
     assert_eq!(
@@ -137,7 +147,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     );
     assert_eq!(
         manifest["fdl:schemas"],
-        json!([{"name":"main","title":{"en":"Store records"}}])
+        json!([{"name":"main","title":"Store records"}])
     );
 
     // Iceberg readers get the title and description in the dataset's language.
@@ -156,8 +166,11 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     // SQL reads the rest from the manifest.
     let db = Connection::open_in_memory()?;
     let title: String = db.query_row(
-        "SELECT r.title->>'en' FROM (SELECT unnest(resources) AS r FROM read_json(?)) WHERE r.name = 'sales'",
-        [site.join(format!("commits/{commit}.json")).display().to_string()],
+        "SELECT r.title FROM (SELECT unnest(resources) AS r FROM read_json(?)) WHERE r.name = 'main.sales'",
+        [site
+            .join(format!("datapackage-{commit}.json"))
+            .display()
+            .to_string()],
         |row| row.get(0),
     )?;
     assert_eq!(title, "Sales");
@@ -227,7 +240,7 @@ fn dbt_keys_from_preview_to_commit() -> anyhow::Result<()> {
     assert_eq!(after.matches("declared\t").count(), 2, "{after}");
     let id = fdl(&root, &["commit", "-m", "Keys"]);
     fdl(&root, &["push"]);
-    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let m = read_json(&site.join(format!("datapackage-{id}.json")));
     let table = |name: &str| {
         m["resources"]
             .as_array()
@@ -236,11 +249,14 @@ fn dbt_keys_from_preview_to_commit() -> anyhow::Result<()> {
             .find(|r| r["name"] == name)
             .unwrap()
     };
-    assert_eq!(table("customers")["schema"]["uniqueKeys"], json!([["id"]]));
-    let sales = table("sales");
+    assert_eq!(
+        table("main.customers")["schema"]["uniqueKeys"],
+        json!([["id"]])
+    );
+    let sales = table("main.sales");
     assert_eq!(
         sales["schema"]["foreignKeys"][0]["reference"],
-        json!({"resource":"customers","fields":["id"]})
+        json!({"resource":"main.customers","fields":["id"]})
     );
     assert_eq!(sales["fdl:unchecked"], json!([]));
     assert!(sales["schema"].get("uniqueKeys").is_none());

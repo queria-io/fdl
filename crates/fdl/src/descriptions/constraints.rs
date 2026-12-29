@@ -111,28 +111,25 @@ pub(super) fn apply(dataset: &mut Value, tables: &mut Records) -> Result<()> {
     let Some(resources) = dataset.get_mut("resources").and_then(Value::as_array_mut) else {
         return Ok(());
     };
-    let actual: BTreeMap<_, _> = resources
-        .iter()
-        .filter_map(|r| r["name"].as_str())
-        .map(|s| (qualified(s), s.to_owned()))
-        .collect();
     for r in resources.iter_mut() {
-        let table = tables
-            .get_mut(&qualified(r["name"].as_str().unwrap()))
-            .unwrap()
-            .as_object_mut()
-            .unwrap();
-        if let Some(pk) = table.get("primary_key") {
-            r["primary_key"] = pk.clone();
+        let qname = qualified(r["name"].as_str().unwrap());
+        r["name"] = json!(qname);
+        let table = tables.get_mut(&qname).unwrap().as_object_mut().unwrap();
+        if let Some(pk) = table.remove("primary_key") {
+            r["schema"]["primaryKey"] = pk;
         }
+        r.as_object_mut().unwrap().shift_remove("primary_key");
         for (key, standard) in KEYS {
             if let Some(mut list) = table.remove(key) {
                 if key == "foreign_keys" {
                     for fk in list.as_array_mut().unwrap() {
-                        if let Some(target) = fk["reference"]["resource"].as_str()
-                            && let Some(real) = actual.get(target)
-                        {
-                            fk["reference"]["resource"] = json!(real);
+                        if let Some(target) = fk["reference"]["resource"].as_str() {
+                            let target = qualified(target);
+                            if target == qname {
+                                fk["reference"].as_object_mut().unwrap().remove("resource");
+                            } else {
+                                fk["reference"]["resource"] = json!(target);
+                            }
                         }
                     }
                 }
@@ -188,7 +185,8 @@ fn column<'a>(r: &'a Value, key: &Value) -> Result<(&'a str, &'a Value)> {
     } else {
         kind
     };
-    Ok((kind, &col["entity"]))
+    let entity = col.get(crate::manifest::ENTITY).unwrap_or(&col["entity"]);
+    Ok((kind, entity))
 }
 
 fn indexed(resources: &[Value]) -> BTreeMap<&str, &Value> {
@@ -221,10 +219,13 @@ fn foreign_key(indexed: &BTreeMap<&str, &Value>, name: &str, r: &Value, fk: &Val
             eprintln!("warning: {name}.{a} and {target}.{b} have different entities {e} and {f}");
         }
     }
+    let pk = crate::manifest::primary_key(parent)
+        .cloned()
+        .unwrap_or(Value::Null);
     ensure!(
         array(&parent["schema"]["uniqueKeys"])
             .iter()
-            .chain([&parent["primary_key"]])
+            .chain([&pk])
             .any(|k| names(k) == names(&to["fields"])),
         "{name}: {target} has no primary or unique key on {}",
         to["fields"]
@@ -241,8 +242,10 @@ pub(crate) fn drop_unfit_keys(resources: &mut [Value]) {
             let indexed = indexed(resources);
             let fits = |r: &Value, key: &Value| {
                 if kind == "uniqueKeys" {
-                    names(key) != names(&r["primary_key"])
-                        && array(key).iter().all(|c| column(r, c).is_ok())
+                    let pk = crate::manifest::primary_key(r)
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    names(key) != names(&pk) && array(key).iter().all(|c| column(r, c).is_ok())
                 } else {
                     let name = r["name"].as_str().unwrap_or_default();
                     foreign_key(&indexed, name, r, key).is_ok()
@@ -271,10 +274,13 @@ pub(crate) fn validate_keys(resources: &[Value]) -> Result<()> {
     let indexed = indexed(resources);
     for (&name, &r) in &indexed {
         let schema = &r["schema"];
+        let pk = crate::manifest::primary_key(r)
+            .cloned()
+            .unwrap_or(Value::Null);
         let mut seen = BTreeSet::new();
         for uk in array(&schema["uniqueKeys"]) {
             ensure!(
-                names(uk) != names(&r["primary_key"]),
+                names(uk) != names(&pk),
                 "{name}: unique key {uk} repeats the primary key"
             );
             ensure!(seen.insert(names(uk)), "{name}: duplicate unique key {uk}");

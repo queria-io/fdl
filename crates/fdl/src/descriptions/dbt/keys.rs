@@ -230,7 +230,10 @@ impl<'a> Catalog<'a> {
 
 fn unique(resource: &Value, fields: &Value) -> bool {
     let id = signature(fields, "");
-    std::iter::once(&resource["primary_key"])
+    let pk = crate::manifest::primary_key(resource)
+        .cloned()
+        .unwrap_or(Value::Null);
+    std::iter::once(&pk)
         .chain(array(&resource["schema"]["uniqueKeys"]))
         .any(|key| key.is_array() && signature(key, "") == id)
 }
@@ -516,7 +519,7 @@ mod tests {
         assert_eq!(lines.len(), 8);
         assert!(lines[0].contains("target needs") && lines[0].contains("main.companies"));
         assert!(lines[1].contains("unique_keys"));
-        dataset["resources"][0]["primary_key"] = json!(["code"]);
+        dataset["resources"][0]["schema"]["primaryKey"] = json!(["code"]);
         dataset["resources"][1]["schema"]["uniqueKeys"] = json!([["code"]]);
         let lines = candidates(&manifest, true, &dataset);
         assert_eq!(lines.len(), 7);

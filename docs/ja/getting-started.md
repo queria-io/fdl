@@ -98,16 +98,15 @@ published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 
 ```
 site/
-  index.html                                    データセットのページ
   datapackage.json                              バージョンの一覧
+  datapackage-01a2ab74-….json                   コミットの目録
   releases/1.0.0.json
-  commits/01a2ab74-….json                       コミットの目録
   catalog/01a2ab74-…/main.sales/metadata/
-    v1.metadata.json                            Iceberg メタデータ
+    v1.metadata.json                            Iceberg v3 メタデータ
     snap-1.avro
     data.avro
   rest/                                         Iceberg REST カタログ
-  tables/sales/341a3399….parquet                行
+  tables/main/sales/341a3399….parquet           行
   assets/eb881200…                              README.md
   profiles/2386f23f….json                       テーブルの要約
 ```
@@ -119,8 +118,6 @@ site/
 ```sh
 fdl serve
 ```
-
-ブラウザで http://localhost:8000/ を開くと、データセットの説明のページが表示されます。
 
 以降のコマンドは元のターミナルの `shop` で実行します。
 
@@ -173,7 +170,7 @@ SELECT * FROM shop.main.sales ORDER BY date, store;
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.sales
 title: Sales
 columns:

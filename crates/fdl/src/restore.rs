@@ -2,7 +2,7 @@
 
 use crate::commit::{self, Authorship};
 use crate::host::Host;
-use crate::manifest::{BASE, CIRCUMSTANCES, KEPT, RESTORED};
+use crate::manifest::{BASE, CIRCUMSTANCES, KEPT, RESTORED, dataset_id};
 use crate::parts::with_descriptions;
 use crate::project::Project;
 use crate::versions::{Listed, version_list};
@@ -30,8 +30,8 @@ pub async fn restore(
     }
     let mut manifest = version.manifest(host).await?;
     let now = latest.manifest(host).await?;
-    if manifest.get("fdl:id") != now.get("fdl:id") {
-        bail!("version {} has another \"fdl:id\"", version.number);
+    if dataset_id(&manifest) != dataset_id(&now) {
+        bail!("version {} has another dataset id", version.number);
     }
     let kept = manifest.get(KEPT).cloned();
     if data_only {

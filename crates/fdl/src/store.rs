@@ -5,7 +5,6 @@ use crate::credentials::Current;
 use crate::disk::inside;
 use crate::sql::sql_string;
 use anyhow::{Context, Result, bail, ensure};
-use futures::TryStreamExt;
 use opendal::{
     ErrorKind, Operator,
     layers::{RetryEvent, RetryLayer},
@@ -29,10 +28,9 @@ pub enum Store {
 fn json_cache_control(key: &str) -> &'static str {
     match key {
         "datapackage.json" | crate::manifest::HEAD => "no-cache",
-        // Named after their content.
-        _ if key.starts_with("profiles/") => "max-age=31536000, immutable",
-        // `fdl withdraw` replaces or deletes manifests and metadata.
-        _ => "max-age=60",
+        "rest/v1/config" => "max-age=60",
+        // Every other published object is immutable once written.
+        _ => "max-age=31536000, immutable",
     }
 }
 
@@ -329,43 +327,32 @@ impl Store {
         }
     }
 
-    pub async fn is_empty(&self) -> Result<bool> {
-        match self {
-            Self::Local(root) => match fs::read_dir(root) {
-                Ok(mut entries) => Ok(entries.next().is_none()),
-                Err(e) if e.kind() == IoKind::NotFound => Ok(true),
-                Err(e) => Err(e.into()),
-            },
-            Self::S3(op) => {
-                let mut entries = op.lister("").await?;
-                while let Some(entry) = entries.try_next().await? {
-                    // The prefix itself.
-                    if !["", "/"].contains(&entry.path()) {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            }
-        }
-    }
-
-    /// Names directly under a directory, whose key ends with a slash.
+    /// Names directly under a directory (`""` for the store root, or ending with `/`).
     pub async fn list(&self, dir: &str) -> Result<Vec<String>> {
-        check_key(dir.strip_suffix('/').context("directory without a slash")?)?;
+        if !dir.is_empty() {
+            check_key(dir.strip_suffix('/').context("directory without a slash")?)?;
+        }
         let mut names = Vec::new();
         match self {
-            Self::Local(root) => match fs::read_dir(root.join(dir)) {
-                Ok(entries) => {
-                    for entry in entries {
-                        names.push(entry?.file_name().to_string_lossy().into_owned());
+            Self::Local(root) => {
+                let target = if dir.is_empty() {
+                    root.to_path_buf()
+                } else {
+                    root.join(dir)
+                };
+                match fs::read_dir(target) {
+                    Ok(entries) => {
+                        for entry in entries {
+                            names.push(entry?.file_name().to_string_lossy().into_owned());
+                        }
                     }
+                    Err(e) if e.kind() == IoKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
                 }
-                Err(e) if e.kind() == IoKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            },
+            }
             Self::S3(op) => {
                 for entry in op.list(dir).await? {
-                    if entry.path() != dir {
+                    if entry.path() != dir && !["", "/"].contains(&entry.path()) {
                         names.push(entry.name().to_owned());
                     }
                 }

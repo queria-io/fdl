@@ -5,11 +5,11 @@
 //! `fdl repair` can make the list again if it is lost or damaged.
 
 use crate::host::Host;
-use crate::manifest::{EXPIRED, EXPIRING, WITHDRAWN};
+use crate::manifest::{CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id};
 use crate::project::SOURCE;
 use crate::store::{Object, Store};
 use crate::versions::{
-    Listed, next, parse_list, read_list, retry_conflicts, stored_manifest, write_list,
+    Listed, parse_list, read_list, retry_conflicts, stored_manifest, write_list,
 };
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
@@ -63,35 +63,23 @@ fn key(number: &Version, mark: Option<&str>) -> String {
     format!("{DIR}{number}{}.json", suffix.map_or("", |(_, s)| s))
 }
 
-/// The version list, unless it lost its newest versions or a withdrawal. A
-/// number that comes next has a record then, or a listed one a mark. Unlike the check above, this does not list files,
-/// which those who only publish may not be allowed to.
+/// Read the current version list and verify against `releases/` via a single
+/// listing instead of per-version lookups.
 pub async fn current(store: &Store) -> Result<Option<Object>> {
     retry_conflicts(|| async move {
+        let recorded = Recorded::read(store).await?;
         let current = store.read(SOURCE).await?;
         let versions = match &current {
             Some(list) => Listed::read(&parse_list(&list.bytes)?)?,
             None => Vec::new(),
         };
-        let kept = versions.iter().filter(|v| v.withdrawn.is_none());
-        let marks = kept.map(|v| (v.number.clone(), Some(WITHDRAWN)));
-        let lost = next(&versions)?.into_iter().map(|number| (number, None));
-        let mut found = futures::stream::iter(lost.chain(marks))
-            .map(async |(number, mark)| {
-                let record = store.read(&key(&number, mark)).await?;
-                anyhow::Ok(record.map(|_| number))
-            })
-            .buffered(16);
-        while let Some(number) = found.try_next().await? {
-            let Some(number) = number else { continue };
-            // Another run may have changed the list in the meantime.
+        if let Err(err) = recorded.check(&versions) {
+            // Another run may have updated the list concurrently.
             let bytes = |list: &Option<Object>| list.as_ref().map(|list| list.bytes.clone());
             if bytes(&store.read(SOURCE).await?) != bytes(&current) {
                 return Ok(None);
             }
-            bail!(
-                "the version list lost what `releases/` records about version {number}: run `fdl repair` first"
-            );
+            return Err(err);
         }
         Ok(Some(current))
     })
@@ -99,7 +87,6 @@ pub async fn current(store: &Store) -> Result<Option<Object>> {
 }
 
 /// Record the newest versions of the list, back to one that has a record.
-/// Does not list files either.
 pub async fn append(host: &Host) -> Result<()> {
     let store = &host.store;
     let (_, list) = read_list(host).await?;
@@ -225,11 +212,9 @@ async fn rebuild(host: &Host, old: Option<&Value>) -> Result<Value> {
         let entry = entries.get_mut(&number).and_then(Value::as_object_mut);
         let entry = entry.with_context(|| format!("missing {}", key(&number, None)))?;
         entry.insert(mark.into(), record[mark].clone());
-        // Neither is true once the files are gone.
+        // Neither is true once the files and manifest are gone.
         entry.shift_remove("fdl:catalog");
-        if mark == WITHDRAWN {
-            entry.shift_remove("hash");
-        }
+        entry.shift_remove("hash");
     }
     for entry in entries.values_mut() {
         let listed = || old?["resources"].as_array()?.iter().find(|e| *e == entry);
@@ -242,10 +227,23 @@ async fn rebuild(host: &Host, old: Option<&Value>) -> Result<Value> {
     let mut list = match old {
         Some(old) => old.clone(),
         None => {
-            let latest = entries.values().next_back().context("no version")?;
-            let id = latest["fdl:commit"].as_str().context("invalid record")?;
-            let name = stored_manifest(store, id).await?.get("name").cloned();
-            json!({"name": name.unwrap_or(json!("dataset")), "profile": "data-package-catalog"})
+            let active = entries
+                .values()
+                .rev()
+                .find(|e| e.get(EXPIRED).is_none() && e.get(WITHDRAWN).is_none())
+                .or_else(|| entries.values().next_back())
+                .context("no version")?;
+            let id = active["fdl:commit"].as_str().context("invalid record")?;
+            let manifest = stored_manifest(store, id).await?;
+            let mut obj = json!({
+                "$schema": CATALOG_SCHEMA,
+                "profile": "data-package-catalog",
+                "name": manifest.get("name").cloned().unwrap_or(json!("dataset")),
+            });
+            if let Some(ds_id) = dataset_id(&manifest) {
+                obj["id"] = json!(ds_id);
+            }
+            obj
         }
     };
     list["resources"] = entries.into_values().collect();
@@ -253,15 +251,10 @@ async fn rebuild(host: &Host, old: Option<&Value>) -> Result<Value> {
     Ok(list)
 }
 
-/// Send readers of the REST catalog and of the page to the latest version of
-/// the list.
+/// Send readers of the REST catalog to the latest version of the list.
 pub async fn sync_latest(host: &Host) -> Result<()> {
     retry_conflicts(|| async { Ok(crate::rest::sync_latest(&host.store).await?.then_some(())) })
         .await
         .context("version list updated but catalog update failed; run the command again")?;
-    // The data can be read without it.
-    if let Err(e) = crate::page::write(host).await {
-        eprintln!("warning: cannot write the page of the dataset: {e:#}");
-    }
     Ok(())
 }

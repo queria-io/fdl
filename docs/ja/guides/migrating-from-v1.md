@@ -12,7 +12,7 @@ FDL 0.x（Python CLI）は、DuckLake のメタデータファイルのバージ
 | | FDL 0.x | FDL 2 |
 | --- | --- | --- |
 | 読む人が最初に読むもの | `refs/heads/main` | バージョンの一覧 `datapackage.json` |
-| バージョンの実体 | DuckLake カタログ `versions/<ID>/metadata.db` | `commits/<ID>.json` と、`catalog/<ID>/` の下の Iceberg メタデータ |
+| バージョンの実体 | DuckLake カタログ `versions/<ID>/metadata.db` | `datapackage-<ID>.json` と、`catalog/<ID>/` の下の Iceberg v3 メタデータ |
 | 問い合わせる方法 | DuckDB の `ducklake` 拡張 | Apache Iceberg のリーダー。DuckLake カタログのコピーが `commits/<ID>.db` にあります |
 | バージョンの呼び方 | ID、ブランチ、タグ | ID、または `1.2.0` のような番号 |
 | 書き込む先 | `fdl clone` で作った作業用のメタデータファイル | データセットのディレクトリの DuckLake カタログ。`fdl fetch` で取得します |
@@ -76,10 +76,10 @@ published 01a2ab75-30bd-7242-bcaa-7d560bef1618 as 1.0.0
 
 ```
 towns/
-  fdl.json  HEAD  refs/  refs.json  versions/     FDL 0.x
-  datapackage.json  releases/  commits/  catalog/  FDL 2
-  assets/  profiles/  rest/  index.html            FDL 2
-  tables/main/towns/ducklake-….parquet             両方が読みます
+  fdl.json  HEAD  refs/  refs.json  versions/          FDL 0.x
+  datapackage.json  datapackage-<ID>.json  releases/   FDL 2
+  commits/  catalog/  assets/  profiles/  rest/        FDL 2
+  tables/main/towns/ducklake-….parquet                 両方が読みます
 ```
 
 ## 5. 次のバージョンをビルドする
@@ -124,7 +124,7 @@ published 01a2ab75-7a68-75ac-997b-b50437d7fd3f as 1.0.1
 
 ```yaml
 # docs/towns.fdl.yml
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.towns
 title: Towns
 primary_key: [code]
@@ -135,7 +135,6 @@ primary_key: [code]
 ## 両方の配置が公開先にある間
 
 - `fdl expire` は、その公開先での実行を拒否します。`versions/` の下のバージョンが、同じデータファイルを読んでいる可能性があるためです
-- `fdl withdraw` は、`versions/` の下のバージョンを確認しないことを警告します。それらは Python CLI で取り下げてください
 - FDL 2 で書いたバージョンは、`refs/heads/main` を動かしません。以前の配置を読む人に最新のデータを届けるには、Python CLI でも公開してください
 
 公開したコピーの読み方は、[DuckLake カタログを ATTACH する](/ja/guides/reading#ducklake-カタログを-attach-する)を参照してください。

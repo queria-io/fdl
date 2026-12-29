@@ -25,7 +25,7 @@ fdl init --name shop
 
 `fdl init` writes `datapackage.json`, `README.md` and `.gitignore`. Keep the directory in version control.
 
-`datapackage.json` is the source of the dataset: its name, its permanent ID (`fdl:id`), its tables, and the hosts to publish to. Keep `fdl:id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
+`datapackage.json` is the source of the dataset: its name, its permanent ID (`id`), its tables, and the hosts to publish to. Keep `id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
 
 `.fdl/` holds the commits made in this directory. `.gitignore` leaves it out of version control.
 
@@ -83,11 +83,9 @@ With both hosts, this part of `datapackage.json` looks like this:
 
 A public dataset can also be published on GitHub Pages: see [Publish on GitHub Pages](/guides/github-pages).
 
-### The page of a folder
+### Static catalog sites and metadata export
 
-`fdl publish` writes `index.html` at the root of a local folder, so that people who open the site in a browser can read about the dataset: its description, guides and license, the SQL that reads it with DuckDB, and the columns, first rows and Parquet files of each table. It shows the latest version in the language of the dataset. Hidden tables are left out.
-
-The page has no scripts. Text from the dataset is escaped, and HTML in guides is left out. To use a page of your own, put another `index.html` there: FDL replaces only the pages that it wrote. Stores on S3 get no page.
+FDL core publishes machine-readable Data Package 2.0 manifests and Iceberg v3 metadata without generating a root `index.html` page. To export normalized Data Package 2.0 metadata and documents for a separate static site or catalog generator, run `fdl export --out-dir DIR` (or `fdl export --meta-only` before data files exist).
 
 ### S3-compatible storage
 
@@ -110,7 +108,7 @@ credential_process = /path/to/print-credentials
 
 The command prints JSON with `Version` (`1`), `AccessKeyId`, `SecretAccessKey`, `SessionToken` and `Expiration`, as for the AWS CLI.
 
-The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported.
+The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported. `fdl push` and `fdl publish` require read, write, and list permissions on the dataset prefix (including listing `releases/` to verify the version list); `fdl expire` also requires delete permission.
 
 ## Commit
 
@@ -193,7 +191,7 @@ Describe a table in a file of its own, anywhere in the dataset directory. For a 
 
 ```markdown
 ---
-$schema: https://fdl.queria.io/schemas/table/v1.json
+$schema: https://fdl.queria.io/schemas/v2/table.json
 table: main.sales
 title: Sales
 columns:

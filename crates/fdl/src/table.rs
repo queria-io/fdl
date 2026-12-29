@@ -344,51 +344,21 @@ fn bounds(schema: &Schema, values: Option<&Value>, upper: bool) -> HashMap<i32, 
             let Type::Primitive(kind) = schema.field_by_id(id)?.field_type.as_ref() else {
                 return None;
             };
-            let datum = match kind {
-                PrimitiveType::Boolean => Datum::bool(match text {
-                    "0" | "false" => false,
-                    "1" | "true" => true,
-                    _ => return None,
-                }),
-                PrimitiveType::Int => Datum::int(i32::try_from(text.parse::<i64>().ok()?).ok()?),
-                PrimitiveType::Long => Datum::long(text.parse::<i64>().ok()?),
-                // DuckLake writes 0.0 for a file that also holds -0.0, which
-                // Iceberg orders first: widen a zero bound to cover both.
-                PrimitiveType::Float => {
-                    let v = finite(text.parse::<f32>().ok()?)?;
-                    Datum::float(if v == 0.0 {
-                        if upper { 0.0 } else { -0.0 }
-                    } else {
-                        v
-                    })
-                }
-                PrimitiveType::Double => {
-                    let v = finite(text.parse::<f64>().ok()?)?;
-                    Datum::double(if v == 0.0 {
-                        if upper { 0.0 } else { -0.0 }
-                    } else {
-                        v
-                    })
-                }
-                PrimitiveType::String => Datum::string(text),
-                _ => return None,
-            };
-            Some((id, datum))
+            Some((id, crate::bounds::to_datum(kind, text, upper)?))
         })
         .collect()
 }
 
-fn finite<T: Into<f64> + Copy>(value: T) -> Option<T> {
-    value.into().is_finite().then_some(value)
-}
-
 /// The title and description in one string, since Iceberg has no translations:
-/// in the dataset's language, or else in the first one there is.
+/// in the dataset's default language (plain string in FDL 2.0, or language map in legacy manifests).
 fn text(described: &Value, language: &str) -> Option<String> {
-    let pick = |key: &str| {
-        let texts = described.get(key)?.as_object()?;
-        let text = texts.get(language).or_else(|| texts.values().next())?;
-        text.as_str()
+    let pick = |key: &str| match described.get(key)? {
+        Value::String(s) if !s.is_empty() => Some(s.as_str()),
+        Value::Object(texts) => texts
+            .get(language)
+            .or_else(|| texts.values().next())
+            .and_then(Value::as_str),
+        _ => None,
     };
     let parts: Vec<_> = [pick("title"), pick("description")]
         .into_iter()
@@ -533,6 +503,7 @@ mod tests {
                 (4, Datum::float(1.5f32)),
                 (5, Datum::double(0.10000000149011612)),
                 (6, Datum::string("渋谷")),
+                (7, Datum::date_from_ymd(2024, 1, 1).unwrap()),
             ]
         );
         // Out of range, not finite, or not a value of the type: no bound.

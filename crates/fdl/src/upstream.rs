@@ -1,56 +1,92 @@
-//! The published datasets that this one is built from.
+//! Dataset dependencies, entity definitions, and `fdl-lock.json` lockfile management.
 
-use crate::disk::{from_file_url, read_object, write_json};
-use crate::manifest::{DEFINITIONS, DEPENDS_ON, Part, SQL, UPSTREAMS, qualified};
-use crate::project::{Project, SOURCE, STATE_DIR};
-use crate::store::{RETRIES, Store, check_key, check_location, environment, retrying};
+use crate::disk::{read_object, write_json};
+use crate::http_auth::{self, Scope};
+use crate::manifest::{
+    DEFINITIONS, DEPENDENCIES, DEPENDS_ON, ENTITIES as MANIFEST_ENTITIES, ENTITY, LOCK_SCHEMA,
+    Part, SQL, dataset_id, qualified,
+};
+use crate::project::{LOCKFILE, Project, SOURCE, dependency_name};
+use crate::store::{Store, check_location, environment};
 use crate::versions::Listed;
 use anyhow::{Context, Result, bail, ensure};
-use opendal::{ErrorKind, Operator, services::Http};
+use semver::{Version, VersionReq};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 
-const ENTITIES: &str = "entities";
+const ENTITIES_KEY: &str = "entities";
 
 type Object = Map<String, Value>;
 
-/// Names and URLs of the source. The URLs end with a slash.
-fn declared(source: &Object, key: &str) -> Result<BTreeMap<String, String>> {
+#[derive(Clone, Debug)]
+struct DeclaredDep {
+    url: String,
+    version: String,
+    req: VersionReq,
+}
+
+fn lockfile_path(project: &Project) -> PathBuf {
+    project.root.join(LOCKFILE)
+}
+
+fn validate_url(url: &str, at: &str) -> Result<String> {
+    let trimmed = url.trim_end_matches('/');
+    let (scheme, rest) = trimmed.split_once("://").unwrap_or_default();
+    ensure!(
+        matches!(scheme, "https" | "http" | "file") && !rest.is_empty(),
+        "{at}: the URL must start with https://, http:// or file://"
+    );
+    let authority = rest.split('/').next().unwrap_or_default();
+    ensure!(
+        !rest.contains(|c: char| matches!(c, '?' | '#') || c.is_whitespace() || c.is_control())
+            && !authority.contains('@'),
+        "{at}: the URL must not include a user, a query, a fragment or spaces"
+    );
+    Ok(format!("{trimmed}/"))
+}
+
+fn declared(source: &Object, key: &str) -> Result<BTreeMap<String, DeclaredDep>> {
     let entries = source.get(key).and_then(Value::as_object);
     let entries = entries.into_iter().flatten();
     entries
-        .map(|(name, url)| {
-            let url = url.as_str().unwrap_or_default().trim_end_matches('/');
+        .map(|(name, spec)| {
             let at = format!("{SOURCE}/{key}/{name}");
             ensure!(
-                crate::project::identifier(name),
-                "{at}: use lowercase letters, digits and '_' in the name"
+                dependency_name(name),
+                "{at}: dependency name must match [a-z_][a-z0-9_]* and must not end with _version, _manifest, or _token"
             );
-            let (scheme, rest) = url.split_once("://").unwrap_or_default();
-            ensure!(
-                matches!(scheme, "https" | "http" | "file") && !rest.is_empty(),
-                "{at}: the URL must start with https://, http:// or file://"
-            );
-            // The URL is copied to the commit manifest, which is public.
-            let authority = rest.split('/').next().unwrap_or_default();
-            ensure!(
-                !rest.contains(|c: char| matches!(c, '?' | '#')
-                    || c.is_whitespace()
-                    || c.is_control())
-                    && !authority.contains('@'),
-                "{at}: the URL must not include a user, a query, a fragment or spaces"
-            );
-            Ok((name.clone(), format!("{url}/")))
+            let obj = spec
+                .as_object()
+                .with_context(|| format!("{at}: expected {{ \"url\": ..., \"version\": ... }}"))?;
+            let url = obj
+                .get("url")
+                .and_then(Value::as_str)
+                .with_context(|| format!("{at}: missing \"url\""))?;
+            let url = validate_url(url, &at)?;
+            let version = obj
+                .get("version")
+                .and_then(Value::as_str)
+                .with_context(|| format!("{at}: missing \"version\""))?;
+            let req = VersionReq::parse(version)
+                .with_context(|| format!("{at}: invalid SemVer requirement {version:?}"))?;
+            Ok((
+                name.clone(),
+                DeclaredDep {
+                    url,
+                    version: version.to_owned(),
+                    req,
+                },
+            ))
         })
         .collect()
 }
 
-async fn get(url: &str, key: &str, with_data: bool) -> Result<Vec<u8>> {
-    let found = match find(url, key).await {
-        // Queries read an upstream without credentials, so only definitions can
-        // come from a dataset that needs them.
+async fn get(url: &str, key: &str, name: &str, with_data: bool) -> Result<Vec<u8>> {
+    let scope = Scope::Dependency(name);
+    let found = match http_auth::fetch(url, key, scope).await {
         found if with_data || !refused(&found) => found?,
         found => match location(url, environment("AWS_ENDPOINT_URL").ok().as_deref()) {
             Some(location) => {
@@ -66,19 +102,21 @@ async fn get(url: &str, key: &str, with_data: bool) -> Result<Vec<u8>> {
     found.with_context(|| format!("{url}{key} not found"))
 }
 
-/// Whether credentials could make a difference. Some servers do not tell that a
-/// file exists.
 fn refused(found: &Result<Option<Vec<u8>>>) -> bool {
     match found {
         Ok(found) => found.is_none(),
-        Err(e) => e
-            .downcast_ref::<opendal::Error>()
-            .is_some_and(|e| e.kind() == ErrorKind::PermissionDenied),
+        Err(err) => err
+            .downcast_ref::<http_auth::HttpStatusError>()
+            .is_some_and(|e| {
+                matches!(
+                    e.status,
+                    reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                )
+            }),
     }
 }
 
-/// Where the S3 endpoint has the dataset at `url`. The credentials go to no other
-/// server.
+/// Where the S3 endpoint has the dataset at `url`. The credentials go to no other server.
 fn location(url: &str, endpoint: Option<&str>) -> Option<String> {
     let path = url
         .strip_prefix(endpoint?.trim_end_matches('/'))?
@@ -87,131 +125,541 @@ fn location(url: &str, endpoint: Option<&str>) -> Option<String> {
     check_location(&location).is_ok().then_some(location)
 }
 
-/// A file of a dataset that is served at `url`, or None if it has no such file.
-pub async fn find(url: &str, key: &str) -> Result<Option<Vec<u8>>> {
-    check_key(key)?;
-    if let Some(dir) = from_file_url(url) {
-        return match fs::read(dir.join(key)) {
-            Ok(data) => Ok(Some(data)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).with_context(|| format!("cannot read {url}{key}")),
-        };
-    }
-    opendal::install_default();
-    let site = Operator::new(Http::default().endpoint(url.trim_end_matches('/')))?;
-    let site = retrying(site, RETRIES);
-    match site.read(key).await {
-        Ok(data) => Ok(Some(data.to_vec())),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("cannot read {url}{key}")),
-    }
-}
-
-fn pins(project: &Project) -> PathBuf {
-    project.root.join(STATE_DIR).join("upstreams.json")
-}
-
-/// `fdl pin`: note the latest version of each upstream and of each dataset that
-/// defines identifiers for the next commit.
-/// Returns the URL of the Iceberg catalog of each upstream, by name.
-pub async fn pin(project: &Project) -> Result<Vec<(String, String)>> {
-    let source = project.source()?;
-    let upstreams = declared(&source, UPSTREAMS)?;
-    let definitions = declared(&source, DEFINITIONS)?;
-    if upstreams.is_empty() && definitions.is_empty() {
-        bail!(
-            "nothing to pin: add datasets under \"{UPSTREAMS}\" or \"{DEFINITIONS}\" in {SOURCE}"
+fn validate_lock_entry(section: &str, name: &str, entry: &Value) -> Result<()> {
+    let at = format!("{LOCKFILE}/{section}/{name}");
+    ensure!(
+        dependency_name(name),
+        "{at}: invalid dependency name {name:?}"
+    );
+    let url = entry["url"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"url\""))?;
+    let normalized_url = validate_url(url, &at)?;
+    ensure!(
+        url == normalized_url,
+        "{at}: \"url\" must end with '/' and contain no whitespace, query, fragment, or userinfo"
+    );
+    let version = entry["version"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"version\""))?;
+    Version::parse(version).with_context(|| format!("{at}: invalid SemVer version {version:?}"))?;
+    let commit = entry["commit"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"commit\""))?;
+    uuid::Uuid::parse_str(commit)
+        .with_context(|| format!("{at}: invalid commit UUID {commit:?}"))?;
+    let path = entry["path"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"path\""))?;
+    http_auth::check_url_key(path)
+        .with_context(|| format!("{at}: invalid manifest path {path:?}"))?;
+    ensure!(
+        !path.contains(char::is_whitespace),
+        "{at}: manifest path must not contain whitespace"
+    );
+    if let Some(catalog) = entry.get("catalog").and_then(Value::as_str) {
+        let expected = format!("{url}rest/{commit}");
+        ensure!(
+            catalog == expected,
+            "{at}: \"catalog\" ({catalog:?}) does not match expected {expected:?}"
         );
     }
-    let mut pinned = Object::new();
-    let mut catalogs = Vec::new();
-    for (name, url) in upstreams {
-        let (entry, _) = latest(&name, &url, true)
-            .await
-            .with_context(|| format!("upstream {name}"))?;
-        let commit = entry["fdl:commit"].as_str().unwrap_or_default();
-        catalogs.push((name.clone(), format!("{url}rest/{commit}")));
-        pinned.insert(name, entry);
-    }
-    let mut definers = Object::new();
-    for (name, url) in definitions {
-        let (mut entry, manifest) = latest(&name, &url, false)
-            .await
-            .with_context(|| format!("definitions of {name}"))?;
-        let entities = manifest.get(ENTITIES).and_then(Value::as_array);
-        let names = entities.into_iter().flatten().flat_map(|entity| {
-            let former = entity["former_names"].as_array().into_iter().flatten();
-            std::iter::once(&entity["name"]).chain(former)
-        });
-        entry[ENTITIES] = names.cloned().collect();
-        definers.insert(name, entry);
-    }
-    if !definers.is_empty() {
-        // No upstream has this name.
-        pinned.insert(DEFINITIONS.into(), Value::Object(definers));
-    }
-    write_json(&pins(project), &Value::Object(pinned))?;
-    Ok(catalogs)
+    Ok(())
 }
 
-/// An entry for the latest version, and its manifest.
-async fn latest(name: &str, url: &str, with_data: bool) -> Result<(Value, Object)> {
-    let list = serde_json::from_slice(&get(url, SOURCE, with_data).await?)
-        .context("invalid version list")?;
-    let versions = Listed::read(&list).context("it has no versions written by this CLI")?;
-    let version = Listed::latest(&versions)?;
-    if with_data {
-        version.has_data()?;
+fn read_lock(project: &Project) -> Result<Option<Object>> {
+    let path = lockfile_path(project);
+    if !path.is_file() {
+        return Ok(None);
     }
-    // It goes to the environment of the build, and the list is not ours.
-    uuid::Uuid::parse_str(&version.commit).context("invalid commit ID")?;
-    let manifest = version.verified(&get(url, &version.path, with_data).await?)?;
-    let id = manifest.get("fdl:id").context("it has no \"fdl:id\"")?;
-    let entry = json!({
-        "name": name,
-        "url": url,
-        "fdl:id": id,
-        "fdl:version": version.number.to_string(),
-        "fdl:commit": version.commit,
-        "hash": version.hash,
+    let obj = read_object(&path)?;
+    crate::descriptions::check_lockfile(&Value::Object(obj.clone()))?;
+    for section in ["dependencies", "definitions"] {
+        if let Some(entries) = obj.get(section).and_then(Value::as_object) {
+            for (name, entry) in entries {
+                validate_lock_entry(section, name, entry)?;
+            }
+        }
+    }
+    Ok(Some(obj))
+}
+
+fn write_lock(project: &Project, lock: &Object) -> Result<()> {
+    let val = Value::Object(lock.clone());
+    crate::descriptions::check_lockfile(&val)?;
+    write_json(&lockfile_path(project), &val)
+}
+
+fn empty_lock() -> Object {
+    let mut map = Object::new();
+    map.insert("$schema".into(), json!(LOCK_SCHEMA));
+    map.insert("lockfileVersion".into(), json!(1));
+    map
+}
+
+/// Resolve one dependency or definition against its remote `datapackage.json`.
+async fn resolve_one(
+    name: &str,
+    dep: &DeclaredDep,
+    is_definition: bool,
+) -> Result<(Value, Version)> {
+    let with_data = !is_definition;
+    let list_bytes = get(&dep.url, SOURCE, name, with_data).await?;
+    let list: Value = serde_json::from_slice(&list_bytes).context("invalid version list")?;
+    let versions = Listed::read(&list).context("no valid versions in version list")?;
+    // Skip versions marked `fdl:expired` or `fdl:withdrawn`.
+    let chosen = versions
+        .iter()
+        .filter(|v| v.is_active() && dep.req.matches(&v.number))
+        .max_by_key(|v| &v.number)
+        .with_context(|| {
+            format!(
+                "no active version of {} at {} matches {}",
+                name, dep.url, dep.version
+            )
+        })?;
+    uuid::Uuid::parse_str(&chosen.commit).context("invalid commit ID")?;
+    let manifest_bytes = get(&dep.url, &chosen.path, name, with_data).await?;
+    let manifest = chosen.verified(&manifest_bytes)?;
+    let ds_id = dataset_id(&manifest).context("upstream manifest has no dataset id")?;
+    let hash = chosen
+        .hash
+        .as_deref()
+        .context("upstream catalog entry has no hash")?;
+    let mut entry = json!({
+        "url": dep.url,
+        "requested": dep.version,
+        "id": ds_id,
+        "version": chosen.number.to_string(),
+        "commit": chosen.commit,
+        "path": chosen.path,
+        "hash": hash,
     });
-    Ok((entry, manifest))
-}
-
-/// What `fdl pin` noted.
-fn noted(project: &Project) -> Result<Object> {
-    let path = pins(project);
-    if path.is_file() {
-        read_object(&path)
+    if is_definition {
+        let entities = manifest.get(MANIFEST_ENTITIES).and_then(Value::as_array);
+        let mut names = BTreeSet::new();
+        for entity in entities.into_iter().flatten() {
+            if let Some(n) = entity["name"].as_str() {
+                names.insert(n.to_owned());
+            }
+            for former in entity["fdl:formerNames"].as_array().into_iter().flatten() {
+                if let Some(f) = former.as_str() {
+                    names.insert(f.to_owned());
+                }
+            }
+        }
+        entry[ENTITIES_KEY] = json!(names);
     } else {
-        Ok(Object::new())
+        // `catalog` is optional: set only when the upstream publishes Iceberg REST metadata.
+        let has_catalog = list["resources"][chosen.position]
+            .get("fdl:catalog")
+            .and_then(Value::as_str)
+            .is_some();
+        if has_catalog {
+            let rest_cfg = format!("rest/{}/v1/config", chosen.commit);
+            if http_auth::fetch(&dep.url, &rest_cfg, Scope::Dependency(name))
+                .await?
+                .is_some()
+            {
+                entry["catalog"] = json!(format!("{}rest/{}", dep.url, chosen.commit));
+            }
+        }
     }
+    Ok((entry, chosen.number.clone()))
 }
 
-/// The versions with the names that each defines: those of the last `fdl pin`, or
-/// else those of `published`. The second list names the datasets without either.
+fn lock_entry_satisfies(entry: &Value, dep: &DeclaredDep) -> bool {
+    entry["url"].as_str() == Some(dep.url.as_str())
+        && entry["requested"].as_str() == Some(dep.version.as_str())
+        && entry["version"]
+            .as_str()
+            .and_then(|v| Version::parse(v).ok())
+            .is_some_and(|v| dep.req.matches(&v))
+}
+
+/// `fdl dep add <name> <url> [--version <req>] [--definitions]`
+pub async fn dep_add(
+    project: &Project,
+    name: &str,
+    url: &str,
+    version: Option<&str>,
+    is_definition: bool,
+) -> Result<(String, Version)> {
+    let section_key = if is_definition {
+        DEFINITIONS
+    } else {
+        DEPENDENCIES
+    };
+    let at = format!("{SOURCE}/{section_key}/{name}");
+    ensure!(
+        dependency_name(name),
+        "{at}: dependency name must match [a-z_][a-z0-9_]* and must not end with _version, _manifest, or _token"
+    );
+    let url = validate_url(url, &at)?;
+
+    // Default requirement to `^<latest>` when `--version` is omitted.
+    let req_str = match version {
+        Some(v) => {
+            VersionReq::parse(v).with_context(|| format!("invalid SemVer requirement {v:?}"))?;
+            v.to_owned()
+        }
+        None => {
+            let list_bytes = get(&url, SOURCE, name, !is_definition).await?;
+            let list: Value =
+                serde_json::from_slice(&list_bytes).context("invalid version list")?;
+            let versions = Listed::read(&list).context("no valid versions in version list")?;
+            let latest = Listed::latest(&versions)?;
+            format!("^{}", latest.number)
+        }
+    };
+
+    let dep = DeclaredDep {
+        url: url.clone(),
+        version: req_str.clone(),
+        req: VersionReq::parse(&req_str)?,
+    };
+    let (locked_entry, resolved_ver) = resolve_one(name, &dep, is_definition).await?;
+
+    let mut source = project.source()?;
+    let map = source
+        .entry(section_key)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .with_context(|| format!("{SOURCE}/{section_key} must be an object"))?;
+    map.insert(name.to_owned(), json!({ "url": url, "version": req_str }));
+    project.write_source(&source)?;
+
+    let mut lock = read_lock(project)?.unwrap_or_else(empty_lock);
+    let lock_section = if is_definition {
+        "definitions"
+    } else {
+        "dependencies"
+    };
+    let entries = lock
+        .entry(lock_section)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .unwrap();
+    entries.insert(name.to_owned(), locked_entry);
+    write_lock(project, &lock)?;
+    Ok((req_str, resolved_ver))
+}
+
+/// `fdl dep remove <name> [--definitions]`
+pub fn dep_remove(project: &Project, name: &str, is_definition: bool) -> Result<()> {
+    let section_key = if is_definition {
+        DEFINITIONS
+    } else {
+        DEPENDENCIES
+    };
+    let mut source = project.source()?;
+    let removed = source
+        .get_mut(section_key)
+        .and_then(Value::as_object_mut)
+        .and_then(|m| m.shift_remove(name));
+    if removed.is_none() {
+        bail!("no entry {name:?} in {SOURCE}/{section_key}");
+    }
+    if source
+        .get(section_key)
+        .and_then(Value::as_object)
+        .is_some_and(Map::is_empty)
+    {
+        source.shift_remove(section_key);
+    }
+    project.write_source(&source)?;
+
+    if let Some(mut lock) = read_lock(project)? {
+        let lock_section = if is_definition {
+            "definitions"
+        } else {
+            "dependencies"
+        };
+        if let Some(entries) = lock.get_mut(lock_section).and_then(Value::as_object_mut) {
+            entries.shift_remove(name);
+            if entries.is_empty() {
+                lock.shift_remove(lock_section);
+            }
+        }
+        write_lock(project, &lock)?;
+    }
+    Ok(())
+}
+
+/// `fdl dep list`
+pub fn dep_list(project: &Project) -> Result<Vec<String>> {
+    let source = project.source()?;
+    let lock = read_lock(project)?.unwrap_or_else(empty_lock);
+    let mut lines = Vec::new();
+    for (kind, src_key, lock_key) in [
+        ("dependency", DEPENDENCIES, "dependencies"),
+        ("definition", DEFINITIONS, "definitions"),
+    ] {
+        for (name, dep) in declared(&source, src_key)? {
+            let locked = lock
+                .get(lock_key)
+                .and_then(|m| m.get(&name))
+                .and_then(|e| e["version"].as_str())
+                .unwrap_or("unlocked");
+            lines.push(format!(
+                "{kind}\t{name}\t{}\t{locked}\t{}",
+                dep.version, dep.url
+            ));
+        }
+    }
+    Ok(lines)
+}
+
+/// `fdl lock [--verify]`: resolve only unlocked or changed declarations, preserving
+/// existing locked entries. With `verify`, checks locked hashes and availability online.
+pub async fn lock(project: &Project, verify: bool) -> Result<Vec<String>> {
+    let source = project.source()?;
+    let deps = declared(&source, DEPENDENCIES)?;
+    let defs = declared(&source, DEFINITIONS)?;
+    let existing = read_lock(project)?.unwrap_or_else(empty_lock);
+    let mut next = empty_lock();
+    let mut messages = Vec::new();
+
+    for (src_map, lock_key, is_def) in
+        [(&deps, "dependencies", false), (&defs, "definitions", true)]
+    {
+        if src_map.is_empty() {
+            continue;
+        }
+        let mut out = Object::new();
+        for (name, dep) in src_map {
+            let kept = existing
+                .get(lock_key)
+                .and_then(|m| m.get(name))
+                .filter(|e| lock_entry_satisfies(e, dep));
+            let entry = match kept {
+                Some(entry) => {
+                    if verify {
+                        verify_locked(name, entry, is_def).await?;
+                    }
+                    entry.clone()
+                }
+                None => {
+                    let (entry, ver) = resolve_one(name, dep, is_def)
+                        .await
+                        .with_context(|| format!("resolving {name}"))?;
+                    messages.push(format!("locked {name} at {ver}"));
+                    entry
+                }
+            };
+            out.insert(name.clone(), entry);
+        }
+        next.insert(lock_key.into(), Value::Object(out));
+    }
+
+    if !deps.is_empty() || !defs.is_empty() || lockfile_path(project).is_file() {
+        write_lock(project, &next)?;
+    }
+    Ok(messages)
+}
+
+async fn verify_locked(name: &str, entry: &Value, is_def: bool) -> Result<()> {
+    let url = entry["url"].as_str().context("locked entry missing url")?;
+    let path = entry["path"]
+        .as_str()
+        .context("locked entry missing path")?;
+    let expected_hash = entry["hash"]
+        .as_str()
+        .context("locked entry missing hash")?;
+    let expected_ver = entry["version"]
+        .as_str()
+        .context("locked entry missing version")?;
+    let expected_commit = entry["commit"]
+        .as_str()
+        .context("locked entry missing commit")?;
+    let expected_id = entry["id"].as_str().context("locked entry missing id")?;
+    let list_bytes = get(url, SOURCE, name, !is_def).await?;
+    let list: Value = serde_json::from_slice(&list_bytes).context("invalid version list")?;
+    let versions = Listed::read(&list)?;
+    let found = Listed::find(&versions, expected_ver)
+        .with_context(|| format!("locked version {expected_ver} of {name} is unavailable"))?;
+    ensure!(
+        found.commit == expected_commit && found.path == path,
+        "locked commit or path for {name}@{expected_ver} does not match host catalog"
+    );
+    let manifest_bytes = get(url, path, name, !is_def).await?;
+    let actual_hash = format!("sha256:{}", hex::encode(Sha256::digest(&manifest_bytes)));
+    ensure!(
+        actual_hash == expected_hash && found.hash.as_deref() == Some(expected_hash),
+        "hash mismatch for locked {name}@{expected_ver}"
+    );
+    let manifest = found.verified(&manifest_bytes)?;
+    ensure!(
+        dataset_id(&manifest) == Some(expected_id),
+        "dataset id mismatch for locked {name}@{expected_ver}"
+    );
+    if !is_def && let Some(catalog) = entry.get("catalog").and_then(Value::as_str) {
+        let expected_catalog = format!("{url}rest/{expected_commit}");
+        ensure!(
+            catalog == expected_catalog,
+            "locked catalog URL {catalog:?} for {name} does not match {expected_catalog:?}"
+        );
+        let rest_cfg = format!("rest/{expected_commit}/v1/config");
+        ensure!(
+            http_auth::fetch(url, &rest_cfg, Scope::Dependency(name))
+                .await?
+                .is_some(),
+            "locked catalog endpoint {catalog} is unavailable"
+        );
+    }
+    Ok(())
+}
+
+/// `fdl update [name...]`: re-resolve named (or all) dependencies to the highest
+/// matching versions and update `fdl-lock.json`.
+pub async fn update(project: &Project, targets: &[String]) -> Result<Vec<String>> {
+    let source = project.source()?;
+    let deps = declared(&source, DEPENDENCIES)?;
+    let defs = declared(&source, DEFINITIONS)?;
+    for target in targets {
+        ensure!(
+            deps.contains_key(target) || defs.contains_key(target),
+            "unknown dependency or definition {target:?}"
+        );
+    }
+    let existing = read_lock(project)?.unwrap_or_else(empty_lock);
+    let mut next = empty_lock();
+    let mut messages = Vec::new();
+
+    for (src_map, lock_key, is_def) in
+        [(&deps, "dependencies", false), (&defs, "definitions", true)]
+    {
+        if src_map.is_empty() {
+            continue;
+        }
+        let mut out = Object::new();
+        for (name, dep) in src_map {
+            let should_update = targets.is_empty() || targets.iter().any(|t| t == name);
+            let old = existing.get(lock_key).and_then(|m| m.get(name));
+            let entry = if !should_update
+                && let Some(prev) = old
+                && lock_entry_satisfies(prev, dep)
+            {
+                prev.clone()
+            } else {
+                let (entry, ver) = resolve_one(name, dep, is_def)
+                    .await
+                    .with_context(|| format!("updating {name}"))?;
+                if let Some(old_id) = old.and_then(|e| e["id"].as_str())
+                    && entry["id"].as_str() != Some(old_id)
+                {
+                    bail!(
+                        "{name} at {} changed dataset id from {old_id} to {}: remove and re-add it if this is intentional",
+                        dep.url,
+                        entry["id"].as_str().unwrap_or("<missing>")
+                    );
+                }
+                let old_ver = old.and_then(|e| e["version"].as_str());
+                if old_ver != Some(&ver.to_string()) {
+                    match old_ver {
+                        Some(prev) => messages.push(format!("updated {name}: {prev} -> {ver}")),
+                        None => messages.push(format!("locked {name} at {ver}")),
+                    }
+                }
+                entry
+            };
+            out.insert(name.clone(), entry);
+        }
+        next.insert(lock_key.into(), Value::Object(out));
+    }
+
+    write_lock(project, &next)?;
+    Ok(messages)
+}
+
+/// Offline environment variables from `fdl-lock.json` (`fdl env` / `fdl run`).
+/// Never includes secret tokens from `credentials.toml`.
+pub fn env_vars(project: &Project) -> Result<Vec<(String, String)>> {
+    let lock = read_lock(project)?.context("fdl-lock.json not found: run `fdl lock` first")?;
+    let mut vars = Vec::new();
+    if let Some(deps) = lock.get("dependencies").and_then(Value::as_object) {
+        for (name, entry) in deps {
+            let upper = name.to_uppercase();
+            let url = entry["url"].as_str().context("locked entry missing url")?;
+            let path = entry["path"]
+                .as_str()
+                .context("locked entry missing path")?;
+            let version = entry["version"]
+                .as_str()
+                .context("locked entry missing version")?;
+            let commit = entry["commit"]
+                .as_str()
+                .context("locked entry missing commit")?;
+            if entry.get("catalog").and_then(Value::as_str).is_some() {
+                vars.push((format!("FDL_DEP_{upper}"), format!("{url}rest/{commit}")));
+            }
+            vars.push((format!("FDL_DEP_{upper}_MANIFEST"), format!("{url}{path}")));
+            vars.push((format!("FDL_DEP_{upper}_VERSION"), version.to_owned()));
+        }
+    }
+    Ok(vars)
+}
+
+/// `fdl run -- <command...>`: inject dependency env vars offline and run command.
+pub fn run_command(project: &Project, command: &[String]) -> Result<i32> {
+    ensure!(!command.is_empty(), "expected a command after `--`");
+    let vars = env_vars(project)?;
+    let status = Command::new(&command[0])
+        .args(&command[1..])
+        .envs(vars)
+        .status()
+        .with_context(|| format!("failed to execute {:?}", command[0]))?;
+    Ok(status.code().unwrap_or(1))
+}
+
+/// Convert a locked entry into the commit manifest format (`name`, `url`, `id`, `version`, `commit`, `hash`, optional `entities`).
+fn to_manifest_entry(name: &str, locked: &Value, include_entities: bool) -> Object {
+    let mut obj = Object::new();
+    obj.insert("name".into(), json!(name));
+    for key in ["url", "id", "version", "commit", "hash"] {
+        if let Some(v) = locked.get(key) {
+            obj.insert(key.into(), v.clone());
+        }
+    }
+    if include_entities && let Some(entities) = locked.get(ENTITIES_KEY) {
+        obj.insert(ENTITIES_KEY.into(), entities.clone());
+    }
+    obj
+}
+
 fn definers(
     project: &Project,
     source: &Object,
     published: Option<&Object>,
 ) -> Result<(Vec<Object>, Vec<String>)> {
-    let noted = noted(project)?;
+    let lock = read_lock(project)?;
     let earlier = published.and_then(|p| p.get(DEFINITIONS)?.as_array());
     let mut found = Vec::new();
     let mut unknown = Vec::new();
-    for (name, url) in declared(source, DEFINITIONS)? {
-        let pin = noted.get(DEFINITIONS).and_then(|pins| pins.get(&name));
-        let mut entries = pin.into_iter().chain(earlier.into_iter().flatten());
-        match entries.find(|e| e["name"] == name && e["url"] == url) {
-            Some(entry) => found.extend(entry.as_object().cloned()),
-            None => unknown.push(name),
+    for (name, dep) in declared(source, DEFINITIONS)? {
+        if let Some(entry) = lock
+            .as_ref()
+            .and_then(|l| l.get("definitions"))
+            .and_then(|d| d.get(&name))
+            .filter(|e| lock_entry_satisfies(e, &dep))
+        {
+            found.push(to_manifest_entry(&name, entry, true));
+        } else if let Some(entry) = earlier
+            .into_iter()
+            .flatten()
+            .find(|e| e["name"] == name && e["url"] == dep.url)
+            .and_then(Value::as_object)
+        {
+            found.push(entry.clone());
+        } else {
+            unknown.push(name);
         }
     }
     Ok((found, unknown))
 }
 
 fn names(definer: &Object) -> impl Iterator<Item = &str> {
-    let names = definer.get(ENTITIES).and_then(Value::as_array);
+    let names = definer.get(ENTITIES_KEY).and_then(Value::as_array);
     names.into_iter().flatten().filter_map(Value::as_str)
 }
 
@@ -232,8 +680,6 @@ pub fn defined(
     Ok(out)
 }
 
-/// Write which versions define the identifiers of the columns in `manifest`. They
-/// belong to the metadata: a commit of the data brings none.
 fn define(
     project: &Project,
     source: &Object,
@@ -244,15 +690,18 @@ fn define(
     let definers = match part {
         Some(Part::Data) => {
             let entries = published.and_then(|p| p.get(DEFINITIONS)?.as_array());
-            let entries = entries.into_iter().flatten();
-            entries.filter_map(|e| e.as_object().cloned()).collect()
+            entries
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e.as_object().cloned())
+                .collect()
         }
         Some(Part::Meta) => definers(project, source, published)?.0,
         None => {
             let (found, unknown) = definers(project, source, None)?;
             ensure!(
                 unknown.is_empty(),
-                "the version of the definitions of {} is unknown: run `fdl pin`",
+                "fdl-lock.json is missing or out of date for definitions {}: run `fdl lock`",
                 unknown.join(", ")
             );
             found
@@ -268,10 +717,19 @@ pub fn write_definitions(manifest: &mut Object, definers: Vec<Object>) {
     let text = |value: &Value| value.as_str().map(str::to_owned);
     let mut used: BTreeSet<_> = { list(manifest.get("resources")).into_iter() }
         .flat_map(|table| list(table["schema"].get("fields")))
-        .filter_map(|field| text(&field["entity"]))
+        .filter_map(|field| {
+            field
+                .get(ENTITY)
+                .or_else(|| field.get("entity"))
+                .and_then(text)
+        })
         .collect();
     // The definition of the dataset itself comes first.
-    for entity in list(manifest.get(ENTITIES)) {
+    for entity in list(
+        manifest
+            .get(MANIFEST_ENTITIES)
+            .or_else(|| manifest.get(ENTITIES_KEY)),
+    ) {
         used.remove(entity["name"].as_str().unwrap_or_default());
     }
     let entries = definers.into_iter().filter_map(|mut definer| {
@@ -279,7 +737,7 @@ pub fn write_definitions(manifest: &mut Object, definers: Vec<Object>) {
             .filter(|name| used.contains(*name))
             .map(str::to_owned)
             .collect();
-        definer.insert(ENTITIES.into(), json!(names));
+        definer.insert(ENTITIES_KEY.into(), json!(names));
         (!names.is_empty()).then_some(definer)
     });
     let entries: Vec<_> = entries.collect();
@@ -289,8 +747,8 @@ pub fn write_definitions(manifest: &mut Object, definers: Vec<Object>) {
     }
 }
 
-/// Write the upstreams of the data in `manifest`. The metadata of a commit
-/// brings none: the data of `published` keeps its own.
+/// Verify `fdl-lock.json` against `datapackage.json` and attach locked versions
+/// into `fdl:dependencies` and `fdl:definitions` of the commit manifest.
 pub fn attach(
     project: &Project,
     manifest: &mut Object,
@@ -303,19 +761,47 @@ pub fn attach(
         copy(published, manifest);
         return Ok(());
     }
-    let declared = declared(&source, UPSTREAMS)?;
-    let noted = noted(project)?;
+    let deps = declared(&source, DEPENDENCIES)?;
+    let defs = declared(&source, DEFINITIONS)?;
+    let lock = read_lock(project)?;
+
+    // Check for stale entries in fdl-lock.json if lockfile exists.
+    if let Some(lock_obj) = &lock {
+        if let Some(locked_deps) = lock_obj.get("dependencies").and_then(Value::as_object) {
+            for name in locked_deps.keys() {
+                ensure!(
+                    deps.contains_key(name),
+                    "fdl-lock.json has stale dependency {name:?} not in {SOURCE}: run `fdl lock`"
+                );
+            }
+        }
+        if let Some(locked_defs) = lock_obj.get("definitions").and_then(Value::as_object) {
+            for name in locked_defs.keys() {
+                ensure!(
+                    defs.contains_key(name),
+                    "fdl-lock.json has stale definition {name:?} not in {SOURCE}: run `fdl lock`"
+                );
+            }
+        }
+    }
+
     let mut entries = Vec::new();
-    for (name, url) in &declared {
-        let entry = noted.get(name).filter(|p| p["url"] == json!(url));
-        entries.push(entry.cloned().with_context(|| {
-            format!("the version of upstream {name} is unknown: run `fdl pin` before the build")
-        })?);
+    for (name, dep) in &deps {
+        let locked = lock
+            .as_ref()
+            .and_then(|l| l.get("dependencies"))
+            .and_then(|m| m.get(name))
+            .filter(|e| lock_entry_satisfies(e, dep))
+            .with_context(|| {
+                format!("fdl-lock.json is missing or out of date for dependency {name:?}: run `fdl lock`")
+            })?;
+        entries.push(Value::Object(to_manifest_entry(name, locked, false)));
     }
-    manifest.shift_remove(UPSTREAMS);
+    manifest.shift_remove(DEPENDENCIES);
     if !entries.is_empty() {
-        manifest.insert(UPSTREAMS.into(), json!(entries));
+        manifest.insert(DEPENDENCIES.into(), Value::Array(entries));
     }
+
     let resources = manifest["resources"].as_array_mut();
     let mut tables: Vec<_> = { resources.into_iter().flatten() }
         .filter_map(Value::as_object_mut)
@@ -327,16 +813,16 @@ pub fn attach(
         .collect();
     let with_sql = { source.get("fdl:dbt") }.is_some_and(|dbt| dbt["sql"] == true);
     let read = match source.get("fdl:dbt").and_then(|c| c["manifest"].as_str()) {
-        Some(path) => read_tables(&read_object(&project.root.join(path))?, &declared, &names),
+        Some(path) => read_tables(&read_object(&project.root.join(path))?, &deps, &names),
         None => BTreeMap::new(),
     };
     for table in &mut tables {
-        table.shift_remove(UPSTREAMS);
+        table.shift_remove(DEPENDENCIES);
         table.shift_remove(DEPENDS_ON);
         table.shift_remove(SQL);
         if let Some(read) = read.get(&key(table).to_lowercase()) {
             if !read.upstreams.is_empty() {
-                table.insert(UPSTREAMS.into(), json!(read.upstreams));
+                table.insert(DEPENDENCIES.into(), json!(read.upstreams));
             }
             if !read.own.is_empty() {
                 table.insert(DEPENDS_ON.into(), json!(read.own));
@@ -349,28 +835,23 @@ pub fn attach(
     Ok(())
 }
 
-/// Give `to` the upstreams of `from`, whose data it has.
+/// Give `to` the dependencies of `from`, whose data it has.
 pub fn copy(from: Option<&Object>, to: &mut Object) {
-    to.shift_remove(UPSTREAMS);
-    let entries = from.and_then(|from| from.get(UPSTREAMS)).cloned();
-    to.extend(entries.map(|entries| (UPSTREAMS.to_owned(), entries)));
+    to.shift_remove(DEPENDENCIES);
+    let entries = from.and_then(|from| from.get(DEPENDENCIES)).cloned();
+    to.extend(entries.map(|entries| (DEPENDENCIES.to_owned(), entries)));
 }
 
-/// The tables that a dbt model reads itself or through other models.
 #[derive(Default)]
 struct Read {
-    /// `<upstream>.<schema>.<table>`, also those behind tables of this dataset.
     upstreams: BTreeSet<String>,
-    /// The nearest tables of this dataset.
     own: BTreeSet<String>,
     sql: Option<String>,
 }
 
-/// What each dbt model reads. A dbt source belongs to the upstream that its
-/// `database` names. `names` has the tables of this dataset by lowercase name.
 fn read_tables(
     dbt: &Object,
-    declared: &BTreeMap<String, String>,
+    declared: &BTreeMap<String, DeclaredDep>,
     names: &BTreeMap<String, String>,
 ) -> BTreeMap<String, Read> {
     let nothing = json!({});
@@ -420,7 +901,6 @@ fn read_tables(
                 None => pending.extend(next(id)),
             }
         }
-        // The code of a Python model is no SQL.
         let sql = (node["language"] != "python").then_some(&node["compiled_code"]);
         let sql = sql.and_then(Value::as_str).map(str::trim);
         read.sql = sql.filter(|sql| !sql.is_empty()).map(str::to_owned);
@@ -429,13 +909,16 @@ fn read_tables(
     out
 }
 
-/// What makes an upstream another one. A newer version of the same dataset is
+/// What makes a dependency another one. A newer version of the same dataset is
 /// no change by itself: it goes out with the data that it changes.
 pub fn identities(manifest: &Object, key: &str) -> Vec<Value> {
     let entries = manifest.get(key).and_then(Value::as_array);
     let entries = entries.into_iter().flatten();
     entries
-        .map(|e| json!({"name": e["name"], "fdl:id": e["fdl:id"], ENTITIES: e[ENTITIES]}))
+        .map(|e| {
+            let id = e.get("id").or_else(|| e.get("fdl:id"));
+            json!({"name": e["name"], "id": id, ENTITIES_KEY: e[ENTITIES_KEY]})
+        })
         .collect()
 }
 
@@ -460,24 +943,30 @@ mod tests {
     }
 
     #[test]
-    fn urls_that_must_not_be_public_are_refused() {
-        let read = |name: &str, url: &str| {
+    fn urls_and_reserved_names_are_validated() {
+        let read = |name: &str, url: &str, ver: &str| {
             declared(
-                json!({UPSTREAMS: {name: url}}).as_object().unwrap(),
-                UPSTREAMS,
+                json!({DEPENDENCIES: {name: {"url": url, "version": ver}}})
+                    .as_object()
+                    .unwrap(),
+                DEPENDENCIES,
             )
         };
-        let ok = read("shop", "https://example.com/shop").unwrap();
-        assert_eq!(ok["shop"], "https://example.com/shop/");
-        for (name, url) in [
-            ("shop", "https://me:secret@example.com/shop"),
-            ("shop", "https://example.com/shop?key=1"),
-            ("shop", "s3://bucket/shop"),
-            ("shop", "https://example.com/shop\nPATH=/tmp"),
-            ("shop", "../shop"),
-            ("a.b", "https://example.com/shop"),
+        let ok = read("shop", "https://example.com/shop", "^2.0.0").unwrap();
+        assert_eq!(ok["shop"].url, "https://example.com/shop/");
+        for (name, url, ver) in [
+            ("shop", "https://me:secret@example.com/shop", "^1.0.0"),
+            ("shop", "https://example.com/shop?key=1", "^1.0.0"),
+            ("shop", "s3://bucket/shop", "^1.0.0"),
+            ("shop", "https://example.com/shop\nPATH=/tmp", "^1.0.0"),
+            ("shop", "../shop", "^1.0.0"),
+            ("a.b", "https://example.com/shop", "^1.0.0"),
+            ("x_version", "https://example.com/shop", "^1.0.0"),
+            ("x_manifest", "https://example.com/shop", "^1.0.0"),
+            ("x_token", "https://example.com/shop", "^1.0.0"),
+            ("shop", "https://example.com/shop", "not-semver"),
         ] {
-            assert!(read(name, url).is_err(), "{name} {url}");
+            assert!(read(name, url, ver).is_err(), "{name} {url} {ver}");
         }
     }
 
@@ -500,8 +989,12 @@ mod tests {
                 "source.file": source("other", "c"),
             },
         });
-        let declared = BTreeMap::from([("shop".to_owned(), String::new())]);
-        // `main.stg` is not published, so what it reads counts for its readers.
+        let dep = DeclaredDep {
+            url: "https://example.com/shop/".into(),
+            version: "^1.0.0".into(),
+            req: VersionReq::parse("^1.0.0").unwrap(),
+        };
+        let declared = BTreeMap::from([("shop".to_owned(), dep)]);
         let names = ["main.Mart", "main.base", "main.last"];
         let names = names.map(|n| (n.to_lowercase(), n.to_owned())).into();
         let read = read_tables(dbt.as_object().unwrap(), &declared, &names);

@@ -1,6 +1,7 @@
 mod add;
 mod assets;
 mod authorship;
+mod bounds;
 mod checksum;
 mod commit;
 mod credentials;
@@ -10,13 +11,13 @@ mod disk;
 mod documents;
 mod ducklake;
 mod expire;
+mod export;
 mod fetch;
 mod geometry;
 mod host;
+mod http_auth;
 mod keys;
 mod manifest;
-mod mirror;
-mod page;
 mod parts;
 mod profile;
 mod project;
@@ -33,14 +34,13 @@ mod store;
 mod table;
 mod upstream;
 mod versions;
-mod withdraw;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use project::Project;
 use std::path::PathBuf;
 
-/// Distribute datasets from static file hosts as Apache Iceberg tables.
+/// Distribute datasets from static file hosts as Data Package 2.0 and Apache Iceberg v3 tables.
 #[derive(Parser)]
 #[command(name = "fdl", version)]
 struct Cli {
@@ -79,6 +79,49 @@ enum Command {
         #[command(subcommand)]
         action: HostAction,
     },
+    /// Manage dataset dependencies and entity definitions in datapackage.json and fdl-lock.json.
+    Dep {
+        #[command(subcommand)]
+        action: DepAction,
+    },
+    /// Resolve unlocked or changed dependencies into fdl-lock.json.
+    Lock {
+        /// Verify locked hashes and availability online.
+        #[arg(long)]
+        verify: bool,
+    },
+    /// Update dependencies in fdl-lock.json to the highest versions matching their SemVer ranges.
+    Update {
+        /// Dependency or definition names to update. Updates all if omitted.
+        names: Vec<String>,
+    },
+    /// Print build environment variables from fdl-lock.json offline.
+    Env,
+    /// Run a command with dependency environment variables injected from fdl-lock.json offline.
+    Run {
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Export normalized Data Package 2.0 metadata JSON (or a static bundle).
+    Export {
+        /// Write normalized JSON to a file instead of stdout.
+        #[arg(short, long, conflicts_with = "out_dir")]
+        output: Option<PathBuf>,
+        /// Write a self-contained bundle (datapackage.json + assets/) matching the published layout.
+        #[arg(long, value_name = "DIR")]
+        out_dir: Option<PathBuf>,
+        /// Validate and export from description files (+ dbt) without data files.
+        #[arg(long, conflicts_with_all = ["from", "to"])]
+        meta_only: bool,
+        /// Host name from "fdl:publish".
+        #[arg(long, conflicts_with = "from")]
+        to: Option<String>,
+        /// Reader URL of a published dataset. Needs no dataset directory.
+        #[arg(long, value_name = "URL")]
+        from: Option<String>,
+        /// Version number or commit ID (when using --from or --to).
+        version: Option<String>,
+    },
     /// Check table and column descriptions without committing.
     Check,
     /// List tables and their descriptions before committing.
@@ -115,8 +158,6 @@ enum Command {
         #[arg(default_value = "latest")]
         version: String,
     },
-    /// Note the latest version of each upstream and definition dataset for the next commit.
-    Pin,
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
         /// Host name from "fdl:publish".
@@ -168,6 +209,9 @@ enum Command {
     Diff {
         #[arg(long)]
         to: Option<String>,
+        /// Where the dataset is served from. Needs no dataset directory.
+        #[arg(long, value_name = "URL", conflicts_with = "to")]
+        from: Option<String>,
         /// Version number, commit ID or `latest`.
         #[arg(value_name = "OLD")]
         before: String,
@@ -192,20 +236,7 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
-    /// Copy a published version to a store of your own. Run it again to follow the dataset.
-    Mirror {
-        /// Where the dataset is served from.
-        url: String,
-        /// A local folder or s3://<bucket>/<prefix>/.
-        destination: String,
-        /// Version number or commit ID.
-        #[arg(default_value = "latest")]
-        version: String,
-        /// Files to read from the dataset a minute, to stay under its rate limit.
-        #[arg(long, default_value_t = 200)]
-        per_minute: u32,
-    },
-    /// Delete the data of old versions. Their descriptions stay.
+    /// Delete all host files and commit manifests of retired versions.
     Expire {
         #[arg(long)]
         to: Option<String>,
@@ -217,19 +248,6 @@ enum Command {
         /// Also finish what an interrupted run left.
         #[arg(long)]
         resume: bool,
-    },
-    /// Delete the data of versions that must not stay public.
-    Withdraw {
-        #[arg(long)]
-        to: Option<String>,
-        #[arg(required = true)]
-        versions: Vec<semver::Version>,
-        /// Why they are withdrawn. Readers see it, so leave the data out of it.
-        #[arg(short, long, required_if_eq("yes", "true"))]
-        message: Option<String>,
-        /// Delete. Without it, only print what would be deleted.
-        #[arg(long)]
-        yes: bool,
     },
 }
 
@@ -251,15 +269,45 @@ enum HostAction {
     List,
 }
 
+#[derive(Subcommand)]
+enum DepAction {
+    /// Add or update a dependency or definition dataset and lock it in fdl-lock.json.
+    Add {
+        /// Local identifier for the dependency.
+        name: String,
+        /// Reader URL of the upstream dataset.
+        url: String,
+        /// SemVer requirement (defaults to ^<latest>).
+        #[arg(long)]
+        version: Option<String>,
+        /// Declare under fdl:definitions instead of fdl:dependencies.
+        #[arg(long)]
+        definitions: bool,
+    },
+    /// Remove a dependency or definition dataset from datapackage.json and fdl-lock.json.
+    Remove {
+        name: String,
+        /// Remove from fdl:definitions instead of fdl:dependencies.
+        #[arg(long)]
+        definitions: bool,
+    },
+    /// List declared dependencies and their locked versions.
+    List,
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    if let Err(e) = run(Cli::parse()).await {
-        eprintln!("error: {e:#}");
-        std::process::exit(1);
+    match run(Cli::parse()).await {
+        Ok(0) => {}
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            std::process::exit(1);
+        }
     }
 }
 
-async fn run(cli: Cli) -> Result<()> {
+async fn run(cli: Cli) -> Result<i32> {
     match cli.command {
         Command::Init { name } => {
             project::init(&cli.dir, name.as_deref())?;
@@ -293,6 +341,90 @@ async fn run(cli: Cli) -> Result<()> {
                         println!("{name}\t{url}\t{store}");
                     }
                 }
+            }
+        }
+        Command::Dep { action } => {
+            let project = Project::open(&cli.dir)?;
+            match action {
+                DepAction::Add {
+                    name,
+                    url,
+                    version,
+                    definitions,
+                } => {
+                    let (req, resolved) =
+                        upstream::dep_add(&project, &name, &url, version.as_deref(), definitions)
+                            .await?;
+                    println!("added {name} ({req}, locked at {resolved})");
+                }
+                DepAction::Remove { name, definitions } => {
+                    upstream::dep_remove(&project, &name, definitions)?;
+                    println!("removed {name}");
+                }
+                DepAction::List => {
+                    for line in upstream::dep_list(&project)? {
+                        println!("{line}");
+                    }
+                }
+            }
+        }
+        Command::Lock { verify } => {
+            let project = Project::open(&cli.dir)?;
+            let lines = upstream::lock(&project, verify).await?;
+            if lines.is_empty() {
+                println!(
+                    "{}",
+                    if verify {
+                        "lockfile verified"
+                    } else {
+                        "lockfile is up to date"
+                    }
+                );
+            } else {
+                for line in lines {
+                    println!("{line}");
+                }
+            }
+        }
+        Command::Update { names } => {
+            let project = Project::open(&cli.dir)?;
+            let lines = upstream::update(&project, &names).await?;
+            if lines.is_empty() {
+                println!("all dependencies are up to date");
+            } else {
+                for line in lines {
+                    println!("{line}");
+                }
+            }
+        }
+        Command::Env => {
+            let project = Project::open(&cli.dir)?;
+            for (k, v) in upstream::env_vars(&project)? {
+                println!("{k}={v}");
+            }
+        }
+        Command::Run { command } => {
+            let project = Project::open(&cli.dir)?;
+            return upstream::run_command(&project, &command);
+        }
+        Command::Export {
+            output,
+            out_dir,
+            meta_only,
+            to,
+            from,
+            version,
+        } => {
+            let opts = export::Options {
+                output: output.as_deref(),
+                out_dir: out_dir.as_deref(),
+                meta_only,
+                to: to.as_deref(),
+                from: from.as_deref(),
+                version: version.as_deref(),
+            };
+            if let Some(json) = export::export(&cli.dir, opts).await? {
+                println!("{json}");
             }
         }
         Command::Check | Command::Preview => {
@@ -373,12 +505,6 @@ async fn run(cli: Cli) -> Result<()> {
                 None => println!("nothing is published: build from an empty catalog"),
             }
         }
-        Command::Pin => {
-            // Lines for the environment of the build, such as `$GITHUB_ENV`.
-            for (name, catalog) in upstream::pin(&Project::open(&cli.dir)?).await? {
-                println!("FDL_UPSTREAM_{}={catalog}", name.to_uppercase());
-            }
-        }
         Command::Push { to, commit } => {
             let project = Project::open(&cli.dir)?;
             let host = host::host(&project, to.as_deref()).await?;
@@ -434,10 +560,20 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("{line}");
             }
         }
-        Command::Diff { to, before, after } => {
-            let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref()).await?;
-            let changes = publish::diff(&project, &host, &before, &after).await?;
+        Command::Diff {
+            to,
+            from,
+            before,
+            after,
+        } => {
+            let changes = if from.is_some() {
+                let dataset = read::Dataset::open(&cli.dir, None, from.as_deref()).await?;
+                dataset.diff(&before, &after).await?
+            } else {
+                let project = Project::open(&cli.dir)?;
+                let host = host::host(&project, to.as_deref()).await?;
+                publish::diff(&project, &host, &before, &after).await?
+            };
             if changes.is_empty() {
                 println!("no difference");
             }
@@ -474,19 +610,6 @@ async fn run(cli: Cli) -> Result<()> {
                 );
             }
         }
-        Command::Mirror {
-            url,
-            destination,
-            version,
-            per_minute,
-        } => {
-            let store = store::Store::open(&cli.dir, &destination).await?;
-            let done = mirror::mirror(&url, store, &version, per_minute).await?;
-            println!(
-                "version {}: {} files copied, {} were already there, {} deleted",
-                done.version, done.copied, done.kept, done.deleted
-            );
-        }
         Command::Expire {
             to,
             versions,
@@ -498,8 +621,8 @@ async fn run(cli: Cli) -> Result<()> {
             for path in &plan.delete {
                 println!("delete {path}");
             }
-            for (version, id) in &plan.versions {
-                println!("expire {version} (commit {id})");
+            for (version, id, path) in &plan.versions {
+                println!("expire {version} (commit {id}, delete {path})");
             }
             if plan.versions.is_empty() {
                 println!("nothing left to delete");
@@ -514,45 +637,8 @@ async fn run(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::Withdraw {
-            to,
-            versions,
-            message,
-            yes,
-        } => {
-            let host = host::host(&Project::open(&cli.dir)?, to.as_deref()).await?;
-            let reason = if yes { message.as_deref() } else { None };
-            let plan = withdraw::withdraw(&host, &versions, reason).await?;
-            for (version, id) in &plan.versions {
-                println!("withdraw {version} (commit {id})");
-            }
-            for id in &plan.commits {
-                println!("withdraw commit {id}, which has no version");
-            }
-            for path in &plan.delete {
-                println!("delete   {path}");
-            }
-            for (path, version) in &plan.keep {
-                println!("keep     {path}, which {version} reads");
-            }
-            for version in &plan.expired {
-                println!(
-                    "warning: expired version {version} read a deleted file, and its manifest still holds bounds of the columns: withdraw it too"
-                );
-            }
-            if plan.python && !plan.delete.is_empty() {
-                println!(
-                    "warning: versions/ on this host was written by the Python CLI. Its versions are not checked, and those that read a deleted file stop working: withdraw them with that CLI"
-                );
-            }
-            if plan.versions.is_empty() {
-                println!("nothing left to delete");
-            } else if !yes {
-                println!("nothing is deleted yet: add --yes to delete");
-            }
-        }
     }
-    Ok(())
+    Ok(0)
 }
 
 fn resolve(project: &Project, commit: Option<String>) -> Result<String> {

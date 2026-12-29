@@ -96,9 +96,7 @@ fdl url --sql --from https://example.github.io/shop/
 
 DuckDB で `INSTALL iceberg; LOAD iceberg;` を実行し、出力された文を実行します。Pages は、すべてのファイルを 10 分間キャッシュすることをリーダーに許可します。そのため、新しいバージョンが読めるまで 10 分ほどかかることがあります。ブラウザのリーダーに必要な Range リクエストと、ほかのサイトのページからのリクエスト（CORS）も使えます。
 
-この URL はブラウザでも開けます。`fdl publish` が[データセットのページ](/ja/guides/publishing#フォルダのページ)を書き出します。
-
 ## 制限
 
 - [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) のサイトは 1 GB までで、転送量の目安は月 100 GB です。GitHub の Git に入れられるファイルは 100 MB までです。`fdl expire` で古いバージョンのデータを削除するか、大きいデータセットは [S3 互換ストレージ](/ja/guides/publishing#s3-互換ストレージ)に公開してください
-- バージョンは FDL が管理するので、ブランチのコミットは 1 つだけにします。`fdl expire` や `fdl withdraw` で削除したファイルは、ブランチからも消えます。ただし GitHub は、古いコミットの ID を知っている人には、そのコミットを返すことがあります。公開したままにできないデータは、GitHub Support に削除を依頼してください
+- バージョンは FDL が管理するので、ブランチのコミットは 1 つだけにします。`fdl expire` で削除したファイルは、ブランチからも消えます。ただし GitHub は、古いコミットの ID を知っている人には、そのコミットを返すことがあります。公開したままにできないデータは、GitHub Support に削除を依頼してください

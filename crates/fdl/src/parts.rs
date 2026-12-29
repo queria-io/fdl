@@ -2,7 +2,8 @@
 
 use crate::diff::{PHYSICAL_FIELD, PHYSICAL_TABLE};
 use crate::manifest::{
-    self, ABOUT, DEFINITIONS, LANGUAGE, LINKS, PROFILE, ROLE, SCHEMAS, TRANSLATION_OF, qualified,
+    self, ABOUT, ASSET_FIELD, DEFINITIONS, ENTITIES, HIDDEN, LANGUAGE, LINKS, PROFILE, RELATIONS,
+    ROLE, SCHEMAS, TRANSLATION_OF, is_document, is_hidden, qualified,
 };
 use crate::upstream::write_definitions;
 use anyhow::Result;
@@ -12,7 +13,7 @@ use std::collections::BTreeSet;
 /// Properties of a column that stay with the data: a manifest lists the files that
 /// its asset columns name.
 const DATA_FIELD: [&str; PHYSICAL_FIELD.len() + 1] = {
-    let mut all = [crate::manifest::ASSET; PHYSICAL_FIELD.len() + 1];
+    let mut all = [ASSET_FIELD; PHYSICAL_FIELD.len() + 1];
     let mut i = 0;
     while i < PHYSICAL_FIELD.len() {
         all[i] = PHYSICAL_FIELD[i];
@@ -84,7 +85,7 @@ pub fn with_descriptions(
                 replace(field, from, &DATA_FIELD);
             }
         }
-        let own = table.get("primary_key").cloned();
+        let own_pk = table["schema"].get("primaryKey").cloned();
         replace(table, from, &PHYSICAL_TABLE);
         if let (Some(schema), Some(from)) =
             (table["schema"].as_object_mut(), from["schema"].as_object())
@@ -94,16 +95,18 @@ pub fn with_descriptions(
         // A key with a column that the restored data lacks does not hold for it.
         let fields = table["schema"]["fields"].as_array().into_iter().flatten();
         let columns: Vec<_> = fields.map(|f| f["name"].clone()).collect();
-        let key = table.get("primary_key").and_then(Value::as_array);
-        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(c))) {
-            table.shift_remove("primary_key");
-            table.extend(own.clone().map(|key| ("primary_key".to_owned(), key)));
+        let key = table["schema"].get("primaryKey").and_then(Value::as_array);
+        if key.is_some_and(|key| !key.iter().all(|c| columns.contains(c)))
+            && let Some(schema) = table["schema"].as_object_mut()
+        {
+            schema.shift_remove("primaryKey");
+            schema.extend(own_pk.clone().map(|key| ("primaryKey".to_owned(), key)));
         }
         // Nor does a relation of such a column.
-        if let Some(relations) = table.get_mut("relations").and_then(Value::as_array_mut) {
+        if let Some(relations) = table.get_mut(RELATIONS).and_then(Value::as_array_mut) {
             relations.retain(|r| columns.contains(&r["subject"]) && columns.contains(&r["object"]));
             if relations.is_empty() {
-                table.shift_remove("relations");
+                table.shift_remove(RELATIONS);
             }
         }
     }
@@ -111,7 +114,7 @@ pub fn with_descriptions(
     crate::upstream::copy(Some(&old), &mut manifest);
     // A register that the restored data lacks lists nothing.
     for entity in manifest
-        .get_mut("entities")
+        .get_mut(ENTITIES)
         .and_then(Value::as_array_mut)
         .into_iter()
         .flatten()
@@ -153,8 +156,8 @@ pub fn with_descriptions(
             if qualified(table_name).starts_with(&name) {
                 used = true;
                 // A hidden schema hides tables that `new` lacks too.
-                if schema["hidden"] == true {
-                    table.insert("hidden".into(), json!(true));
+                if is_hidden(schema) {
+                    table.insert(HIDDEN.into(), json!(true));
                 }
             }
         }
@@ -162,7 +165,7 @@ pub fn with_descriptions(
     });
     // Profiles show rows, so hidden tables have none.
     for table in &mut resources {
-        if table.get("hidden").is_some() {
+        if table.get(HIDDEN).is_some() {
             table.shift_remove(PROFILE);
         }
     }
@@ -182,11 +185,11 @@ pub fn with_descriptions(
     for kind in ["primary_key", "unique_keys", "foreign_keys"] {
         for i in 0..resources.len() {
             let table = &resources[i];
-            if table.get("path").is_some() {
+            if table.as_object().is_some_and(is_document) {
                 continue;
             }
             let declared = match kind {
-                "primary_key" => table.get(kind),
+                "primary_key" => manifest::primary_key(table),
                 "unique_keys" => table["schema"].get("uniqueKeys"),
                 _ => table["schema"].get("foreignKeys"),
             };
@@ -550,9 +553,13 @@ mod tests {
 
     #[test]
     fn descriptions_come_from_the_latest_version() {
-        let package = |columns: &[&str], extra: Value| {
+        let package = |columns: &[&str], pk: Option<&[&str]>, extra: Value| {
             let fields: Vec<_> = columns.iter().map(|c| json!({"name": c})).collect();
-            let mut table = json!({"name": "t", "schema": {"fields": fields}});
+            let mut schema = json!({"fields": fields});
+            if let Some(pk) = pk {
+                schema["primaryKey"] = json!(pk);
+            }
+            let mut table = json!({"name": "main.t", "schema": schema});
             let extra = extra.as_object().unwrap().clone();
             table.as_object_mut().unwrap().extend(extra);
             let package = json!({"resources": [table]});
@@ -560,76 +567,99 @@ mod tests {
         };
         let old = package(
             &["x"],
-            json!({"primary_key": ["x"], "title": "Old", "fdl:lastColumnId": 1, PROFILE: {}}),
+            Some(&["x"]),
+            json!({"title": "Old", "fdl:lastColumnId": 1, PROFILE: {}}),
         );
-        let mut renamed = package(&["x"], json!({"title": "New"}));
-        renamed["resources"][0]["name"] = json!("main.t");
+        let renamed = package(&["x"], None, json!({"title": "New"}));
         let restored = with_descriptions(old.clone(), &renamed).unwrap();
         assert_eq!(restored["resources"][0]["title"], "New");
-        for (columns, latest, expected) in [
+        for (columns, latest_pk, latest, exp_pk, expected) in [
             // Dropped descriptions stay dropped, and a hidden table has no profile.
             (
                 &["x"][..],
-                json!({"hidden": true, "fdl:lastColumnId": 2}),
-                json!({"hidden": true, "fdl:lastColumnId": 1}),
+                None,
+                json!({HIDDEN: true, "fdl:lastColumnId": 2}),
+                None,
+                json!({HIDDEN: true, "fdl:lastColumnId": 1}),
             ),
             // The latest key names a column that the old data lacks.
             (
                 &["x", "y"],
-                json!({"primary_key": ["x", "y"], "title": "New"}),
-                json!({"primary_key": ["x"], "title": "New", "fdl:lastColumnId": 1, PROFILE: {}}),
+                Some(&["x", "y"][..]),
+                json!({"title": "New"}),
+                Some(&["x"][..]),
+                json!({"title": "New", "fdl:lastColumnId": 1, PROFILE: {}}),
             ),
         ] {
-            let restored = with_descriptions(old.clone(), &package(columns, latest)).unwrap();
-            assert_eq!(restored, package(&["x"], expected));
+            let restored =
+                with_descriptions(old.clone(), &package(columns, latest_pk, latest)).unwrap();
+            assert_eq!(restored, package(&["x"], exp_pk, expected));
         }
         // The mark stays until something checks the latest key against the old data.
-        let checked = json!({"primary_key": ["x"]});
-        let unchecked = |key: &str| json!({"primary_key": [key], UNCHECKED: ["primary_key"]});
-        for (old, latest, expected) in [
+        let unchecked = json!({UNCHECKED: ["primary_key"]});
+        for (old_pk, old_extra, new_pk, new_extra, exp_pk, exp_extra) in [
             (
-                checked.clone(),
-                json!({"primary_key": ["y"]}),
-                unchecked("y"),
+                Some(&["x"][..]),
+                json!({}),
+                Some(&["y"][..]),
+                json!({}),
+                Some(&["y"][..]),
+                unchecked.clone(),
             ),
-            (unchecked("x"), checked, unchecked("x")),
-            (unchecked("x"), json!({}), json!({})),
+            (
+                Some(&["x"][..]),
+                unchecked.clone(),
+                Some(&["x"][..]),
+                json!({}),
+                Some(&["x"][..]),
+                unchecked.clone(),
+            ),
+            (
+                Some(&["x"][..]),
+                unchecked,
+                None,
+                json!({}),
+                None,
+                json!({}),
+            ),
         ] {
             let columns = ["x", "y"];
-            let latest = package(&columns, latest);
-            let restored = with_descriptions(package(&columns, old), &latest).unwrap();
-            assert_eq!(restored, package(&columns, expected));
+            let latest = package(&columns, new_pk, new_extra);
+            let restored =
+                with_descriptions(package(&columns, old_pk, old_extra), &latest).unwrap();
+            assert_eq!(restored, package(&columns, exp_pk, exp_extra));
         }
         // Nor does a relation of a column that the old data lacks hold for it.
         let relation = |object: &str| json!({"subject": "x", "property": "p", "object": object});
         let latest = package(
             &["x", "y", "z"],
-            json!({"relations": [relation("y"), relation("z")]}),
+            None,
+            json!({RELATIONS: [relation("y"), relation("z")]}),
         );
         for (columns, expected) in [
-            (&["x", "y"][..], json!({"relations": [relation("y")]})),
+            (&["x", "y"][..], json!({RELATIONS: [relation("y")]})),
             (&["x"], json!({})),
         ] {
-            let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
-            assert_eq!(restored, package(columns, expected));
+            let restored = with_descriptions(package(columns, None, json!({})), &latest).unwrap();
+            assert_eq!(restored, package(columns, None, expected));
         }
         // A register needs its table and its column, and loses a label that is gone.
         let register = json!({"table": "main.t", "column": "x", "label": "y"});
-        let mut latest = package(&["x", "y"], json!({}));
+        let mut latest = package(&["x", "y"], None, json!({}));
         latest.insert(
-            "entities".into(),
+            ENTITIES.into(),
             json!([{"name": "e", "register": register}]),
         );
         for (columns, expected) in [
-            (&["x", "y"][..], latest["entities"].clone()),
+            (&["x", "y"][..], latest[ENTITIES].clone()),
             (
                 &["x"],
                 json!([{"name": "e", "register": {"table": "main.t", "column": "x"}}]),
             ),
             (&["y"], json!([{"name": "e"}])),
         ] {
-            let restored = with_descriptions(package(columns, json!({})), &latest).unwrap();
-            assert_eq!(restored["entities"], expected);
+            let restored = with_descriptions(package(columns, None, json!({})), &latest).unwrap();
+            assert_eq!(restored[ENTITIES], expected);
         }
     }
 }
