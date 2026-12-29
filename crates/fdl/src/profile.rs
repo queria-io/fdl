@@ -560,11 +560,16 @@ fn restrict(db: &Connection, data: &Path) -> Result<()> {
 }
 
 fn load(db: &Connection, extension: &str) -> Result<()> {
-    if db.execute_batch(&format!("LOAD {extension}")).is_err() {
-        db.execute_batch(&format!("INSTALL {extension}; LOAD {extension}"))
-            .with_context(|| format!("cannot load the DuckDB extension {extension}"))?;
+    if db.execute_batch(&format!("LOAD {extension}")).is_ok() {
+        return Ok(());
     }
-    Ok(())
+    let installed = db.execute_batch(&format!("INSTALL {extension}"));
+    // On Windows, it fails if another process installs the extension at the same
+    // time. The extension is there then.
+    let loaded = db.execute_batch(&format!("LOAD {extension}"));
+    loaded
+        .map_err(|error| installed.err().unwrap_or(error))
+        .with_context(|| format!("cannot load the DuckDB extension {extension}"))
 }
 
 /// A JSON object with the statistics of a column that one scan can compute.
