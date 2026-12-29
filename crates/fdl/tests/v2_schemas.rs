@@ -444,6 +444,68 @@ fn catalog_accepts_legacy_withdrawn_entries_without_hash_created_or_published() 
 }
 
 #[test]
+fn catalog_accepts_expired_entries_without_hash_and_requires_timestamps() {
+    let catalog = compile(CATALOG);
+    let sha = "d".repeat(64);
+
+    // FDL 2.0 expired entry: manifest deleted, so hash and fdl:catalog are absent.
+    let expired_without_hash = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+        "profile": "data-package-catalog",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "resources": [
+            {
+                "name": "1.0.0",
+                "profile": "data-package",
+                "format": "json",
+                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
+                "created": "2026-12-25T01:19:50Z",
+                "fdl:version": "1.0.0",
+                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
+                "fdl:published": "2026-12-25T01:20:00Z",
+                "fdl:expired": "2026-12-29T04:00:00Z"
+            }
+        ]
+    });
+    assert!(
+        catalog.is_valid(&expired_without_hash),
+        "{:?}",
+        catalog
+            .iter_errors(&expired_without_hash)
+            .collect::<Vec<_>>()
+    );
+
+    // Legacy expired entry that still retains hash also passes.
+    let mut expired_with_hash = expired_without_hash.clone();
+    expired_with_hash["resources"][0]["hash"] = json!(format!("sha256:{sha}"));
+    assert!(catalog.is_valid(&expired_with_hash));
+
+    // Expired entry without created or fdl:published must still fail.
+    let mut expired_missing_created = expired_without_hash.clone();
+    expired_missing_created["resources"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("created");
+    assert!(!catalog.is_valid(&expired_missing_created));
+
+    let mut expired_missing_published = expired_without_hash.clone();
+    expired_missing_published["resources"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("fdl:published");
+    assert!(!catalog.is_valid(&expired_missing_published));
+
+    // Active entry (neither expired nor withdrawn) without hash must fail.
+    let mut active_missing_hash = expired_without_hash;
+    active_missing_hash["resources"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("fdl:expired");
+    assert!(!catalog.is_valid(&active_missing_hash));
+}
+
+#[test]
 fn manifest_dependencies_and_definitions_use_version_and_commit_keys() {
     let manifest = compile(MANIFEST);
     let sha = "b".repeat(64);

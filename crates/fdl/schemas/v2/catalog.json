@@ -40,26 +40,46 @@
           "fdl:commit"
         ],
         "additionalProperties": true,
-        "if": {
-          "required": [
-            "fdl:withdrawn"
-          ]
-        },
-        "then": {
-          "properties": {
-            "fdl:withdrawn": {
-              "type": "string",
-              "minLength": 1
+        "allOf": [
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "fdl:withdrawn"
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "created",
+                "fdl:published"
+              ]
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fdl:withdrawn"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fdl:expired"
+                    ]
+                  }
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "hash"
+              ]
             }
           }
-        },
-        "else": {
-          "required": [
-            "hash",
-            "created",
-            "fdl:published"
-          ]
-        },
+        ],
         "properties": {
           "name": {
             "type": "string",

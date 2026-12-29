@@ -58,7 +58,7 @@ FDL core does not generate a human-facing HTML page (such as a root `index.html`
 - The latest version is the entry in `resources` with the highest SemVer `fdl:version` (excluding entries marked `fdl:expired` or `fdl:withdrawn`).
 - Readers must locate each commit manifest by following the entry's `path` rather than assuming a hard-coded directory. Earlier preview hosts may still list `commits/<commit>.json`; following `path` preserves compatibility without moving published files.
 - Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
-- `fdl:expired` marks a version whose data files were deleted by `fdl expire`. Expired version numbers are never reused.
+- `fdl:expired` marks a version retired by `fdl expire`. Expiring a version deletes its data files, profiles, unreferenced assets, DuckLake catalog, Iceberg/REST metadata, and its commit manifest (`datapackage-<commit>.json`) from the host, and removes `hash` and `fdl:catalog` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
 - `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL 2.0 does not write new `fdl:withdrawn` entries.
 
 ## Caching and immutability
@@ -69,11 +69,11 @@ Only three paths are mutated in place:
 - `commits/HEAD` (`no-cache`)
 - `rest/v1/config` (`max-age=60`)
 
-Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl expire` deletes old data files rather than overwriting objects.
+Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl expire` deletes objects rather than overwriting them, removing the commit manifest last so an interrupted run can resume safely. To remove mistakenly published data from a host, publish a clean version without the data first and then run `fdl expire` on the affected version(s) (copies already fetched by readers or external caches cannot be retracted).
 
 ## Publication records
 
-`releases/<version>.json` holds the entry of the version list as originally published. A record never changes. `fdl expire` adds `releases/<version>.expired.json`. `fdl repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
+`releases/<version>.json` holds the version list entry as originally published (metadata entry only, without row data or column bounds). A record never changes. `fdl expire` adds `releases/<version>.expired.json`. `fdl repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
 
 ## Commit manifests
 
