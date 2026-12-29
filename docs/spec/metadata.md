@@ -28,11 +28,11 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 
 | Scope | Source authoring form | Normalized manifest form |
 | --- | --- | --- |
-| Dataset ID | `id` (UUID) | `id` |
+| Dataset ID | `id` (UUID; legacy alias `fdl:id` is also accepted, specifying both is an error) | `id` |
 | Languages | `language: "en"` + multilingual maps `{ "en": "…", "ja": "…" }` | `languages: ["en", "ja"]` ([Language Support recipe](https://datapackage.org/recipes/language-support/)); `languages[0]` is the default language |
 | Multilingual text | `title: { "en": "Shop", "ja": "店舗" }` | `title: "Shop"` (default language string) + `fdl:translations: { "ja": { "title": "店舗" } }` |
-| Dataset keywords | `keywords: ["retail"]` or multilingual map | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |
-| Schema / table / column keywords | `keywords: [...]` | `fdl:keywords: [...]` + `fdl:translations.<lang>.keywords` |
+| Dataset keywords | `keywords: ["retail"]` or multilingual map (legacy alias `topics` is also accepted, specifying both is an error) | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |
+| Schema / table / column keywords | `keywords: [...]` (legacy alias `topics` is also accepted, specifying both is an error) | `fdl:keywords: [...]` + `fdl:translations.<lang>.keywords` |
 | Licenses | `["CC-BY-4.0"]` or `{ id, url, title, commercial_use, share_alike, attribution_required }` | `licenses: [{ name, path, title, fdl:commercialUse, fdl:shareAlike, fdl:attributionRequired }]` |
 | Sources | `[{ id, title, url }]` or `["id"]` | `sources: [{ fdl:id, title, path }]` |
 | Contributors | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |

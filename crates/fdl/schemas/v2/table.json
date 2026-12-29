@@ -15,6 +15,12 @@
       "pattern": "^fdl:"
     }
   },
+  "not": {
+    "required": [
+      "keywords",
+      "topics"
+    ]
+  },
   "properties": {
     "$schema": {
       "const": "https://fdl.queria.io/schemas/v2/table.json"
@@ -31,6 +37,10 @@
     },
     "keywords": {
       "$ref": "./dataset.json#/$defs/texts"
+    },
+    "topics": {
+      "$ref": "./dataset.json#/$defs/texts",
+      "description": "Legacy alias for keywords. Must not be combined with keywords."
     },
     "synonyms": {
       "$ref": "./dataset.json#/$defs/texts"
@@ -184,6 +194,12 @@
           "pattern": "^fdl:"
         }
       },
+      "not": {
+        "required": [
+          "keywords",
+          "topics"
+        ]
+      },
       "properties": {
         "name": {
           "type": "string",
@@ -197,6 +213,10 @@
         },
         "keywords": {
           "$ref": "./dataset.json#/$defs/texts"
+        },
+        "topics": {
+          "$ref": "./dataset.json#/$defs/texts",
+          "description": "Legacy alias for keywords. Must not be combined with keywords."
         },
         "synonyms": {
           "$ref": "./dataset.json#/$defs/texts"

@@ -36,13 +36,30 @@
           "profile",
           "format",
           "path",
-          "hash",
-          "created",
           "fdl:version",
-          "fdl:commit",
-          "fdl:published"
+          "fdl:commit"
         ],
         "additionalProperties": true,
+        "if": {
+          "required": [
+            "fdl:withdrawn"
+          ]
+        },
+        "then": {
+          "properties": {
+            "fdl:withdrawn": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "else": {
+          "required": [
+            "hash",
+            "created",
+            "fdl:published"
+          ]
+        },
         "properties": {
           "name": {
             "type": "string",
@@ -116,6 +133,11 @@
           },
           "fdl:expiring": {
             "const": true
+          },
+          "fdl:withdrawn": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Read-only legacy marker on previously withdrawn versions. FDL 2.0 does not write new fdl:withdrawn entries."
           }
         }
       }

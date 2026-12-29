@@ -98,6 +98,22 @@ FDL 2.0 はデータセットをバージョン付きパッケージとして扱
 
 ## コミット時の整合性検査と CI 運用
 
-- `fdl commit` は `datapackage.json` の全宣言と `fdl-lock.json` が一致すること（URL の一致、ロック済みバージョンが `version` 範囲を満たすこと、未ロックや余分な項目がないこと）を検証し、解決済みバージョンを目録の `fdl:dependencies`・`fdl:definitions` に記録します。
+- `fdl commit` は `datapackage.json` の全宣言と `fdl-lock.json` が一致すること（URL の一致、ロック済みバージョンが `version` 範囲を満たすこと、未ロックや余分な項目がないこと）を検証し、解決済みバージョンを目録の `fdl:dependencies`・`fdl:definitions` に記録します。目録内でも `fdl-lock.json` と同じ `version` と `commit` を使います（`fdl:version` や `fdl:commit` は使いません）。
+
+```json
+{
+  "fdl:dependencies": [
+    {
+      "name": "places",
+      "url": "https://data.example.org/places/",
+      "id": "0199a000-0000-7000-8000-000000000001",
+      "version": "2.1.3",
+      "commit": "019b57a1-0000-7000-8000-000000000001",
+      "hash": "sha256:..."
+    }
+  ]
+}
+```
+
 - **再現ビルドを行う CI** では、Git にコミット済みの `fdl-lock.json` に対してそのまま `fdl run -- <ビルド>` を実行します。
 - **定期実行で上流更新に自動追従する CI** では、`fdl update && fdl run -- <ビルド> && fdl commit` を実行することで、宣言した SemVer 範囲内の互換更新だけを自動的に取り込めます。

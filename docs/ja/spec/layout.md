@@ -59,6 +59,7 @@ FDL コアは `index.html` ページを生成しません。静的なカタロ�
 - 読む人はディレクトリを決め打ちせず、必ず各項目の `path` をたどってコミットの目録を取得する必要があります。以前のプレビュー公開先に残る `commits/<commit>.json` も、公開済みファイルを動かさずに `path` 経由で互換性を保ちます。
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
 - `fdl:expired` は `fdl expire` でデータファイルを削除したバージョンに付きます。そのバージョン番号は再利用しません。
+- `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL 2.0 が新しく `fdl:withdrawn` を書き込むことはありません。
 
 ## キャッシュと不変性
 
@@ -68,7 +69,7 @@ FDL コアは `index.html` ページを生成しません。静的なカタロ�
 - `commits/HEAD`（`no-cache`）
 - `rest/v1/config`（`max-age=60`）
 
-それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl expire` はオブジェクトを上書きせず削除します。
+それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl expire` はオブジェクトを上書きせず古いデータファイルを削除します。誤って公開したデータの削除方法（コミットの目録ごと消すかどうかを含む）は未決です。
 
 ## 公開の記録
 

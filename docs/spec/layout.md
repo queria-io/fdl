@@ -59,6 +59,7 @@ FDL core does not generate `index.html` pages. Static catalog websites and human
 - Readers must locate each commit manifest by following the entry's `path` rather than assuming a hard-coded directory. Earlier preview hosts may still list `commits/<commit>.json`; following `path` preserves compatibility without moving published files.
 - Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
 - `fdl:expired` marks a version whose data files were deleted by `fdl expire`. Expired version numbers are never reused.
+- `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL 2.0 does not write new `fdl:withdrawn` entries.
 
 ## Caching and immutability
 
@@ -68,7 +69,7 @@ Only three paths are mutated in place:
 - `commits/HEAD` (`no-cache`)
 - `rest/v1/config` (`max-age=60`)
 
-Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl expire` deletes objects rather than overwriting them.
+Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl expire` deletes old data files rather than overwriting objects. How to remove mistakenly published data (including whether `fdl expire` or another mechanism should also delete commit manifests) is still undecided.
 
 ## Publication records
 

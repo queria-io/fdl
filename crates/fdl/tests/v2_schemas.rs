@@ -25,121 +25,9 @@ fn compile(raw: &str) -> Validator {
     options.build(&target).expect("schema compiles")
 }
 
-#[test]
-fn all_v2_schemas_compile_and_validate_examples() {
-    let dataset = compile(DATASET);
-    let schema = compile(SCHEMA);
-    let table = compile(TABLE);
-    let catalog = compile(CATALOG);
-    let manifest = compile(MANIFEST);
-    let lock = compile(LOCK);
-
-    // 1. Source dataset.json: valid with dependencies and custom namespace; rejects unknown fdl:* and plain typos.
-    let valid_dataset = json!({
-        "$schema": "https://fdl.queria.io/schemas/v2/dataset.json",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "language": "en",
-        "title": { "en": "Shop", "ja": "店舗" },
-        "keywords": ["retail"],
-        "licenses": ["CC-BY-4.0"],
-        "fdl:dependencies": {
-            "places": { "url": "https://data.example.org/places/", "version": "^2.0.0" }
-        },
-        "fdl:definitions": {
-            "acme": { "url": "https://data.example.org/acme/", "version": "^1.0.0" }
-        },
-        "myorg:owner": "data-team"
-    });
-    assert!(
-        dataset.is_valid(&valid_dataset),
-        "{:?}",
-        dataset.iter_errors(&valid_dataset).collect::<Vec<_>>()
-    );
-
-    let typo_fdl = json!({ "name": "shop", "fdl:typo": true });
-    assert!(!dataset.is_valid(&typo_fdl));
-
-    let typo_plain = json!({ "name": "shop", "unknown_field": 1 });
-    assert!(!dataset.is_valid(&typo_plain));
-
-    // 2. Source schema.json and table.json.
-    let valid_schema = json!({
-        "$schema": "https://fdl.queria.io/schemas/v2/schema.json",
-        "schema": "main",
-        "title": "Store records",
-        "myorg:tier": "gold"
-    });
-    assert!(schema.is_valid(&valid_schema));
-    assert!(!schema.is_valid(&json!({ "schema": "main", "fdl:hidden": true })));
-
-    let valid_table = json!({
-        "$schema": "https://fdl.queria.io/schemas/v2/table.json",
-        "table": "main.sales",
-        "title": "Sales",
-        "primary_key": ["id"],
-        "unique_keys": [["store_id", "sale_number"]],
-        "foreign_keys": [{ "fields": ["store_id"], "reference": { "resource": "main.stores", "fields": ["id"] } }],
-        "columns": [{ "name": "amount", "description": "Total price", "myorg:pii": false }]
-    });
-    assert!(
-        table.is_valid(&valid_table),
-        "{:?}",
-        table.iter_errors(&valid_table).collect::<Vec<_>>()
-    );
-    // Unqualified table name must be rejected.
-    assert!(!table.is_valid(&json!({ "table": "sales" })));
-
-    // 3. Published catalog.json (version list): allows forward-compatible properties & legacy commits/ path.
+fn sample_manifest() -> Value {
     let sha = "a".repeat(64);
-    let valid_catalog = json!({
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "fdl:futureArchive": "archive/2026.json",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "mediatype": "application/json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
-                "hash": format!("sha256:{sha}"),
-                "created": "2026-12-25T01:19:50Z",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-                "fdl:published": "2026-12-25T01:20:00Z"
-            },
-            {
-                "name": "2.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "mediatype": "application/json",
-                "path": "datapackage-019b57a2-0000-7000-8000-000000000002.json",
-                "hash": format!("sha256:{sha}"),
-                "created": "2026-12-26T01:19:50Z",
-                "fdl:version": "2.0.0",
-                "fdl:commit": "019b57a2-0000-7000-8000-000000000002",
-                "fdl:catalog": "catalog/019b57a2-0000-7000-8000-000000000002/",
-                "fdl:published": "2026-12-26T01:20:00Z"
-            }
-        ]
-    });
-    assert!(
-        catalog.is_valid(&valid_catalog),
-        "{:?}",
-        catalog.iter_errors(&valid_catalog).collect::<Vec<_>>()
-    );
-    assert!(!catalog.is_valid(&json!({
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": []
-    })));
-
-    // 4. Published manifest.json: DP 2.0 compliant, table with path, table without path (deletes), and document.
-    let valid_manifest = json!({
+    json!({
         "$schema": "https://fdl.queria.io/schemas/v2/manifest.json",
         "id": "019a3c4e-7b2a-7000-8000-000000000001",
         "name": "shop",
@@ -151,7 +39,6 @@ fn all_v2_schemas_compile_and_validate_examples() {
         "licenses": [{ "name": "CC-BY-4.0", "path": "https://creativecommons.org/licenses/by/4.0/", "fdl:commercialUse": true }],
         "fdl:translations": { "ja": { "title": "店舗", "keywords": ["小売"] } },
         "fdl:commit": "019b57a2-0000-7000-8000-000000000002",
-        "fdl:futureField": "ignored-by-v2.0",
         "resources": [
             {
                 "name": "main.sales",
@@ -204,19 +91,124 @@ fn all_v2_schemas_compile_and_validate_examples() {
                 "fdl:role": "guide"
             }
         ]
+    })
+}
+
+#[test]
+fn all_v2_schemas_compile_and_validate_examples() {
+    let dataset = compile(DATASET);
+    let schema = compile(SCHEMA);
+    let table = compile(TABLE);
+    let catalog = compile(CATALOG);
+    let manifest = compile(MANIFEST);
+    let lock = compile(LOCK);
+
+    let valid_dataset = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/dataset.json",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "language": "en",
+        "title": { "en": "Shop", "ja": "店舗" },
+        "keywords": ["retail"],
+        "licenses": ["CC-BY-4.0"],
+        "fdl:dependencies": {
+            "places": { "url": "https://data.example.org/places/", "version": "^2.0.0" }
+        },
+        "fdl:definitions": {
+            "acme": { "url": "https://data.example.org/acme/", "version": "^1.0.0" }
+        },
+        "myorg:owner": "data-team"
     });
+    assert!(
+        dataset.is_valid(&valid_dataset),
+        "{:?}",
+        dataset.iter_errors(&valid_dataset).collect::<Vec<_>>()
+    );
+    assert!(!dataset.is_valid(&json!({ "name": "shop", "fdl:typo": true })));
+    assert!(!dataset.is_valid(&json!({ "name": "shop", "unknown_field": 1 })));
+
+    let valid_schema = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/schema.json",
+        "schema": "main",
+        "title": "Store records",
+        "myorg:tier": "gold"
+    });
+    assert!(schema.is_valid(&valid_schema));
+    assert!(!schema.is_valid(&json!({ "schema": "main", "fdl:hidden": true })));
+
+    let valid_table = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/table.json",
+        "table": "main.sales",
+        "title": "Sales",
+        "primary_key": ["id"],
+        "unique_keys": [["store_id", "sale_number"]],
+        "foreign_keys": [{ "fields": ["store_id"], "reference": { "resource": "main.stores", "fields": ["id"] } }],
+        "columns": [{ "name": "amount", "description": "Total price", "myorg:pii": false }]
+    });
+    assert!(
+        table.is_valid(&valid_table),
+        "{:?}",
+        table.iter_errors(&valid_table).collect::<Vec<_>>()
+    );
+    assert!(!table.is_valid(&json!({ "table": "sales" })));
+
+    let sha = "a".repeat(64);
+    let valid_catalog = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+        "profile": "data-package-catalog",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "fdl:futureArchive": "archive/2026.json",
+        "resources": [
+            {
+                "name": "1.0.0",
+                "profile": "data-package",
+                "format": "json",
+                "mediatype": "application/json",
+                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
+                "hash": format!("sha256:{sha}"),
+                "created": "2026-12-25T01:19:50Z",
+                "fdl:version": "1.0.0",
+                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
+                "fdl:published": "2026-12-25T01:20:00Z"
+            },
+            {
+                "name": "2.0.0",
+                "profile": "data-package",
+                "format": "json",
+                "mediatype": "application/json",
+                "path": "datapackage-019b57a2-0000-7000-8000-000000000002.json",
+                "hash": format!("sha256:{sha}"),
+                "created": "2026-12-26T01:19:50Z",
+                "fdl:version": "2.0.0",
+                "fdl:commit": "019b57a2-0000-7000-8000-000000000002",
+                "fdl:catalog": "catalog/019b57a2-0000-7000-8000-000000000002/",
+                "fdl:published": "2026-12-26T01:20:00Z"
+            }
+        ]
+    });
+    assert!(
+        catalog.is_valid(&valid_catalog),
+        "{:?}",
+        catalog.iter_errors(&valid_catalog).collect::<Vec<_>>()
+    );
+    assert!(!catalog.is_valid(&json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "resources": []
+    })));
+
+    let valid_manifest = sample_manifest();
     assert!(
         manifest.is_valid(&valid_manifest),
         "{:?}",
         manifest.iter_errors(&valid_manifest).collect::<Vec<_>>()
     );
-
-    // Unqualified table name in manifest must fail.
-    let mut bad_manifest = valid_manifest.clone();
+    let mut bad_manifest = valid_manifest;
     bad_manifest["resources"][0]["name"] = json!("sales");
     assert!(!manifest.is_valid(&bad_manifest));
 
-    // 5. Lockfile lock.json: catalog optional, definitions require entities.
     let valid_lock = json!({
         "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
         "lockfileVersion": 1,
@@ -260,4 +252,213 @@ fn all_v2_schemas_compile_and_validate_examples() {
         lock.iter_errors(&valid_lock).collect::<Vec<_>>()
     );
     assert!(!lock.is_valid(&json!({ "lockfileVersion": 2 })));
+}
+
+#[test]
+fn source_schemas_accept_legacy_aliases_and_reject_duplicates() {
+    let dataset = compile(DATASET);
+    let schema = compile(SCHEMA);
+    let table = compile(TABLE);
+    let id = "019a3c4e-7b2a-7000-8000-000000000001";
+
+    // dataset.json: legacy fdl:id and topics are accepted individually.
+    assert!(dataset.is_valid(&json!({
+        "name": "shop",
+        "fdl:id": id,
+        "topics": ["retail"]
+    })));
+    // dataset.json: specifying both id and fdl:id is rejected.
+    assert!(!dataset.is_valid(&json!({
+        "name": "shop",
+        "id": id,
+        "fdl:id": id
+    })));
+    // dataset.json: specifying both keywords and topics is rejected.
+    assert!(!dataset.is_valid(&json!({
+        "name": "shop",
+        "keywords": ["retail"],
+        "topics": ["retail"]
+    })));
+
+    // schema.json: legacy topics accepted, combined with keywords rejected.
+    assert!(schema.is_valid(&json!({ "schema": "main", "topics": ["sales"] })));
+    assert!(!schema.is_valid(&json!({
+        "schema": "main",
+        "keywords": ["sales"],
+        "topics": ["sales"]
+    })));
+
+    // table.json: legacy topics accepted on table and column, duplicates rejected on both.
+    assert!(table.is_valid(&json!({
+        "table": "main.sales",
+        "topics": ["sales"],
+        "columns": [{ "name": "amount", "topics": ["money"] }]
+    })));
+    assert!(!table.is_valid(&json!({
+        "table": "main.sales",
+        "keywords": ["sales"],
+        "topics": ["sales"]
+    })));
+    assert!(!table.is_valid(&json!({
+        "table": "main.sales",
+        "columns": [{ "name": "amount", "keywords": ["money"], "topics": ["money"] }]
+    })));
+}
+
+#[test]
+fn manifest_allows_unknown_properties_inside_nested_objects() {
+    // Compile manifest.json standalone (without loading source schemas) to ensure it is self-contained.
+    let doc: Value = serde_json::from_str(MANIFEST).expect("valid JSON");
+    let manifest = jsonschema::options()
+        .should_validate_formats(true)
+        .with_format("bcp47", |tag: &str| {
+            language_tags::LanguageTag::parse(tag).is_ok_and(|parsed| parsed.validate().is_ok())
+        })
+        .build(&doc)
+        .expect("manifest schema is self-contained");
+
+    let mut m = sample_manifest();
+    m["fdl:futureRoot"] = json!("ok");
+    m["fdl:temporalCoverage"] = json!({
+        "start": "2020-04",
+        "end": null,
+        "fdl:calendar": "gregorian"
+    });
+    m["fdl:annotations"] = json!({
+        "viewer": { "theme": "compact", "extra": 1 }
+    });
+    m["resources"][0]["fdl:temporalCoverage"] = json!({
+        "start": "2024",
+        "fdl:precision": "year"
+    });
+    m["resources"][0]["fdl:relations"] = json!([
+        {
+            "subject": "id",
+            "property": "parentOrganization",
+            "object": "id",
+            "fdl:confidence": 0.99
+        }
+    ]);
+    m["resources"][0]["fdl:metrics"] = json!([
+        {
+            "name": "total_sales",
+            "agg": "sum",
+            "expr": "amount",
+            "fdl:unit": "JPY"
+        }
+    ]);
+    assert!(
+        manifest.is_valid(&m),
+        "{:?}",
+        manifest.iter_errors(&m).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn catalog_accepts_legacy_withdrawn_entries_without_hash_created_or_published() {
+    let catalog = compile(CATALOG);
+
+    let with_withdrawn = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+        "profile": "data-package-catalog",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "resources": [
+            {
+                "name": "1.0.0",
+                "profile": "data-package",
+                "format": "json",
+                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
+                "fdl:version": "1.0.0",
+                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
+                "fdl:withdrawn": "Removed mistakenly published personal data"
+            }
+        ]
+    });
+    assert!(
+        catalog.is_valid(&with_withdrawn),
+        "{:?}",
+        catalog.iter_errors(&with_withdrawn).collect::<Vec<_>>()
+    );
+
+    // Non-withdrawn entry without hash/created/fdl:published must still fail.
+    let missing_required = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+        "profile": "data-package-catalog",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "resources": [
+            {
+                "name": "1.0.0",
+                "profile": "data-package",
+                "format": "json",
+                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
+                "fdl:version": "1.0.0",
+                "fdl:commit": "019b57a1-0000-7000-8000-000000000001"
+            }
+        ]
+    });
+    assert!(!catalog.is_valid(&missing_required));
+}
+
+#[test]
+fn manifest_dependencies_and_definitions_use_version_and_commit_keys() {
+    let manifest = compile(MANIFEST);
+    let sha = "b".repeat(64);
+
+    let mut valid = sample_manifest();
+    valid["fdl:dependencies"] = json!([
+        {
+            "name": "places",
+            "url": "https://data.example.org/places/",
+            "id": "0199a000-0000-7000-8000-000000000001",
+            "version": "2.1.3",
+            "commit": "019b57a1-0000-7000-8000-000000000001",
+            "hash": format!("sha256:{sha}")
+        }
+    ]);
+    valid["fdl:definitions"] = json!([
+        {
+            "name": "acme",
+            "url": "https://data.example.org/acme/",
+            "id": "0198a000-0000-7000-8000-000000000001",
+            "version": "1.0.0",
+            "commit": "019a0000-0000-7000-8000-000000000001",
+            "hash": format!("sha256:{sha}"),
+            "entities": ["acme.customer"]
+        }
+    ]);
+    assert!(
+        manifest.is_valid(&valid),
+        "{:?}",
+        manifest.iter_errors(&valid).collect::<Vec<_>>()
+    );
+
+    // Legacy fdl:version / fdl:commit without version / commit must fail.
+    let mut legacy_dep = sample_manifest();
+    legacy_dep["fdl:dependencies"] = json!([
+        {
+            "name": "places",
+            "url": "https://data.example.org/places/",
+            "id": "0199a000-0000-7000-8000-000000000001",
+            "fdl:version": "2.1.3",
+            "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
+            "hash": format!("sha256:{sha}")
+        }
+    ]);
+    assert!(!manifest.is_valid(&legacy_dep));
+
+    let mut legacy_def = sample_manifest();
+    legacy_def["fdl:definitions"] = json!([
+        {
+            "name": "acme",
+            "url": "https://data.example.org/acme/",
+            "id": "0198a000-0000-7000-8000-000000000001",
+            "fdl:version": "1.0.0",
+            "fdl:commit": "019a0000-0000-7000-8000-000000000001",
+            "hash": format!("sha256:{sha}"),
+            "entities": ["acme.customer"]
+        }
+    ]);
+    assert!(!manifest.is_valid(&legacy_def));
 }

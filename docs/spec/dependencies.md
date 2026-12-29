@@ -98,6 +98,22 @@ Builds read data directly over HTTP using these pinned endpoints; FDL does not m
 
 ## Commit integrity and CI workflows
 
-- `fdl commit` verifies that `fdl-lock.json` matches every entry in `datapackage.json` (same URLs, locked version satisfies `version`, no missing or stale lock entries) and copies the resolved versions into `fdl:dependencies` and `fdl:definitions` of the commit manifest.
+- `fdl commit` verifies that `fdl-lock.json` matches every entry in `datapackage.json` (same URLs, locked version satisfies `version`, no missing or stale lock entries) and copies the resolved versions into `fdl:dependencies` and `fdl:definitions` of the commit manifest using the same `version` and `commit` keys as `fdl-lock.json` (not `fdl:version` or `fdl:commit`):
+
+```json
+{
+  "fdl:dependencies": [
+    {
+      "name": "places",
+      "url": "https://data.example.org/places/",
+      "id": "0199a000-0000-7000-8000-000000000001",
+      "version": "2.1.3",
+      "commit": "019b57a1-0000-7000-8000-000000000001",
+      "hash": "sha256:..."
+    }
+  ]
+}
+```
+
 - **Reproducible CI builds** run `fdl run -- <build>` directly against the committed `fdl-lock.json`.
 - **Scheduled auto-tracking CI builds** run `fdl update && fdl run -- <build> && fdl commit` to pick up compatible updates within declared SemVer ranges automatically.

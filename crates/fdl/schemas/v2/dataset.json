@@ -20,6 +20,7 @@
       },
       {
         "enum": [
+          "fdl:id",
           "fdl:undescribed",
           "fdl:publish",
           "fdl:ducklake",
@@ -30,6 +31,24 @@
       }
     ]
   },
+  "allOf": [
+    {
+      "not": {
+        "required": [
+          "id",
+          "fdl:id"
+        ]
+      }
+    },
+    {
+      "not": {
+        "required": [
+          "keywords",
+          "topics"
+        ]
+      }
+    }
+  ],
   "properties": {
     "$schema": {
       "enum": [
@@ -41,6 +60,11 @@
       "type": "string",
       "format": "uuid",
       "description": "Permanent dataset ID. Written once by fdl init; Iceberg table UUIDs derive from it."
+    },
+    "fdl:id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Legacy alias for id. Must not be combined with id."
     },
     "name": {
       "$ref": "#/$defs/name"
@@ -55,6 +79,10 @@
     "keywords": {
       "$ref": "#/$defs/texts",
       "description": "Keywords or topics describing the dataset."
+    },
+    "topics": {
+      "$ref": "#/$defs/texts",
+      "description": "Legacy alias for keywords. Must not be combined with keywords."
     },
     "synonyms": {
       "$ref": "#/$defs/texts",

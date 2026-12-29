@@ -28,11 +28,11 @@ FDL 2.0 の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://f
 
 | 対象 | ソース記述の形式 | 正規化後の目録形式 |
 | --- | --- | --- |
-| データセット ID | `id`（UUID） | `id` |
+| データセット ID | `id`（UUID。既存の `fdl:id` も受理。両方同時記載はエラー） | `id` |
 | 言語 | `language: "en"` + 多言語マップ `{ "en": "…", "ja": "…" }` | `languages: ["en", "ja"]`（[Language Support レシピ](https://datapackage.org/recipes/language-support/)）。先頭 `languages[0]` が既定言語 |
 | 多言語テキスト | `title: { "en": "Shop", "ja": "店舗" }` | `title: "Shop"`（既定言語の文字列） + `fdl:translations: { "ja": { "title": "店舗" } }` |
-| データセットのキーワード | `keywords: ["retail"]` または多言語マップ | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |
-| スキーマ・表・列のキーワード | `keywords: [...]` | `fdl:keywords: [...]` + `fdl:translations.<lang>.keywords` |
+| データセットのキーワード | `keywords: ["retail"]` または多言語マップ（既存の `topics` も受理。両方同時記載はエラー） | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |
+| スキーマ・表・列のキーワード | `keywords: [...]`（既存の `topics` も受理。両方同時記載はエラー） | `fdl:keywords: [...]` + `fdl:translations.<lang>.keywords` |
 | ライセンス | `["CC-BY-4.0"]` または `{ id, url, title, commercial_use, share_alike, attribution_required }` | `licenses: [{ name, path, title, fdl:commercialUse, fdl:shareAlike, fdl:attributionRequired }]` |
 | 出典 | `[{ id, title, url }]` または `["id"]` | `sources: [{ fdl:id, title, path }]` |
 | 作成者・貢献者 | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
