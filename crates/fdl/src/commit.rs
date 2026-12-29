@@ -503,6 +503,9 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
             resource.remove(crate::manifest::PROFILE);
             resource.remove(crate::manifest::UNCHECKED);
             resource.remove(crate::manifest::SQL);
+            if !crate::manifest::is_document(resource) {
+                resource.remove("path");
+            }
             if let Some(schema) = resource.get_mut("schema").and_then(Value::as_object_mut) {
                 crate::diff::normalize_keys(schema);
             }

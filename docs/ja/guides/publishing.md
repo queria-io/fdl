@@ -109,7 +109,7 @@ credential_process = /path/to/print-credentials
 
 コマンドは、AWS CLI の場合と同じく `Version`（`1`）、`AccessKeyId`、`SecretAccessKey`、`SessionToken`、`Expiration` を含む JSON を出力します。
 
-ストアは条件付き PUT に対応している必要があります。ストアが条件付きの書き込みを未対応として拒否すると、FDL は止まります。
+ストアは条件付き PUT に対応している必要があります。ストアが条件付きの書き込みを未対応として拒否すると、FDL は止まります。`fdl push` と `fdl publish` にはデータセットのプレフィックスに対する読み取り・書き込み・一覧取得の権限（書き込み前に `releases/` を一覧してバージョン一覧を照合するため）が必要です。`fdl expire` には削除権限も必要です。
 
 ## コミットする
 

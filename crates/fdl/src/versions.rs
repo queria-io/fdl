@@ -108,7 +108,7 @@ impl Listed {
         if Some(hash) != self.hash {
             bail!("{path} differs from what was published (SHA-256 mismatch)");
         }
-        serde_json::from_slice(bytes).with_context(|| format!("invalid {path}"))
+        crate::manifest::parse_manifest(bytes).with_context(|| format!("invalid {path}"))
     }
 }
 
@@ -167,18 +167,24 @@ where
     bail!("conditional write conflict after {MAX_RETRIES} retries")
 }
 
+/// Read a commit manifest at an exact host path and normalize legacy manifests.
+pub async fn stored_manifest_at(store: &Store, path: &str) -> Result<Option<Map<String, Value>>> {
+    store
+        .read(path)
+        .await?
+        .map(|o| {
+            crate::manifest::parse_manifest(&o.bytes).with_context(|| format!("invalid {path}"))
+        })
+        .transpose()
+}
+
 /// Read a commit manifest from the store, checking root `datapackage-<id>.json`
 /// first and falling back to legacy `commits/<id>.json`.
 pub async fn stored_manifest_opt(store: &Store, id: &str) -> Result<Option<Map<String, Value>>> {
-    let object = match store.read(&manifest_name(id)).await? {
-        Some(object) => Some(object),
-        None => store.read(&legacy_manifest_name(id)).await?,
-    };
-    object
-        .map(|o| {
-            serde_json::from_slice(&o.bytes).with_context(|| format!("invalid manifest of {id}"))
-        })
-        .transpose()
+    match stored_manifest_at(store, &manifest_name(id)).await? {
+        Some(manifest) => Ok(Some(manifest)),
+        None => stored_manifest_at(store, &legacy_manifest_name(id)).await,
+    }
 }
 
 pub async fn stored_manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {

@@ -86,6 +86,8 @@ fdl url --sql
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
 | `fdl repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |
 
+On S3-compatible storage, `fdl push` and `fdl publish` require read, write, and list permissions on the dataset prefix (to verify `datapackage.json` against `releases/` before writing); `fdl expire` also requires delete permission.
+
 ## Earlier releases
 
 FDL 0.x (Python CLI for DuckLake metadata snapshots) is preserved on the [`legacy`](https://github.com/queria-io/fdl/tree/legacy) branch. See [Moving from FDL 0.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing 0.x dataset in the FDL 2.0 layout.

@@ -337,7 +337,7 @@ pub async fn pushed_manifest(host: &Host, id: &str) -> Result<Option<Map<String,
     let Some(object) = object else {
         return Ok(None);
     };
-    let manifest: Map<String, Value> = serde_json::from_slice(&object.bytes)?;
+    let manifest = crate::manifest::parse_manifest(&object.bytes)?;
     if manifest.contains_key(WITHDRAWN) {
         return Ok(None);
     }

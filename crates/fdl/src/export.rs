@@ -3,14 +3,15 @@
 use crate::descriptions::{self, Document};
 use crate::disk::{slashed, write_json};
 use crate::documents::mediatype;
-use crate::manifest::{ABOUT, LANGUAGE, LINKS, MANIFEST_SCHEMA, ROLE, TRANSLATION_OF, is_document};
+use crate::manifest::{ABOUT, LANGUAGE, LINKS, MANIFEST_SCHEMA, ROLE, TRANSLATION_OF};
 use crate::project::{Project, SOURCE};
 use crate::read::Dataset;
-use anyhow::{Context, Result};
-use serde_json::{Map, Value, json};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::Path;
+use tempfile::TempDir;
 
 pub struct Options<'a> {
     pub output: Option<&'a Path>,
@@ -37,15 +38,16 @@ pub async fn export(dir: &Path, opts: Options<'_>) -> Result<Option<String>> {
     manifest.insert("$schema".into(), json!(MANIFEST_SCHEMA));
 
     if let Some(out_dir) = opts.out_dir {
-        fs::create_dir_all(out_dir)?;
-        let doc_resources = write_bundle_documents(&project, &docs, out_dir)?;
+        let stage = prepare_staging_dir(out_dir)?;
+        let doc_resources = write_bundle_documents(&project, &docs, stage.path())?;
         let resources = manifest
             .entry("resources")
             .or_insert_with(|| json!([]))
             .as_array_mut()
             .context("manifest has no resources array")?;
         resources.extend(doc_resources);
-        write_json(&out_dir.join(SOURCE), &Value::Object(manifest))?;
+        write_json(&stage.path().join(SOURCE), &Value::Object(manifest))?;
+        commit_staging_dir(stage, out_dir)?;
         return Ok(None);
     }
 
@@ -66,23 +68,96 @@ async fn export_published(dir: &Path, opts: Options<'_>) -> Result<Option<String
     let manifest = dataset.manifest(version).await?;
 
     if let Some(out_dir) = opts.out_dir {
-        fs::create_dir_all(out_dir)?;
+        let stage = prepare_staging_dir(out_dir)?;
         for doc in crate::manifest::documents(&manifest)? {
-            if let Some(rel) = doc["path"].as_str()
-                && let Some(bytes) = dataset.find(rel).await?
-            {
-                let dest = out_dir.join(rel);
-                if let Some(parent) = dest.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::write(&dest, bytes)?;
+            let rel = doc["path"]
+                .as_str()
+                .context("published document resource is missing \"path\"")?;
+            let expected_hex = validate_asset_path(rel)?;
+            let expected_hash = doc["hash"]
+                .as_str()
+                .with_context(|| format!("published document {rel:?} is missing \"hash\""))?;
+            ensure!(
+                expected_hash == format!("sha256:{expected_hex}"),
+                "published document {rel:?} hash {expected_hash:?} does not match path"
+            );
+            let bytes = dataset
+                .find(rel)
+                .await?
+                .with_context(|| format!("missing published document {rel}"))?;
+            let actual_hex = hex::encode(Sha256::digest(&bytes));
+            ensure!(
+                actual_hex == expected_hex,
+                "published document {rel} SHA-256 mismatch (expected {expected_hex}, got {actual_hex})"
+            );
+            let dest = stage.path().join(rel);
+            if let Some(parent) = dest.parent() {
+                fs::create_dir_all(parent)?;
             }
+            fs::write(&dest, &bytes)?;
         }
-        write_json(&out_dir.join(SOURCE), &Value::Object(manifest))?;
+        write_json(&stage.path().join(SOURCE), &Value::Object(manifest))?;
+        commit_staging_dir(stage, out_dir)?;
         return Ok(None);
     }
 
     emit_json(&Value::Object(manifest), opts.output)
+}
+
+/// Validate that a published document/asset path is strictly `assets/<64-lowercase-hex>`.
+fn validate_asset_path(rel: &str) -> Result<&str> {
+    let Some(hex) = rel.strip_prefix("assets/") else {
+        bail!("invalid asset path {rel:?}: expected assets/<sha256>");
+    };
+    let valid = hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    ensure!(
+        valid,
+        "invalid asset path {rel:?}: expected 64 lowercase hex digits"
+    );
+    Ok(hex)
+}
+
+/// Refuse to overwrite a non-empty existing directory and create a sibling staging dir
+/// on the same filesystem so failures never leave partial output behind.
+fn prepare_staging_dir(out_dir: &Path) -> Result<TempDir> {
+    if out_dir.exists() {
+        ensure!(
+            out_dir.is_dir(),
+            "output path {} already exists and is not a directory",
+            out_dir.display()
+        );
+        if fs::read_dir(out_dir)?.next().is_some() {
+            bail!(
+                "output directory {} already exists and is not empty",
+                out_dir.display()
+            );
+        }
+    }
+    let parent = match out_dir.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    fs::create_dir_all(parent)?;
+    tempfile::tempdir_in(parent)
+        .with_context(|| format!("cannot create staging directory in {}", parent.display()))
+}
+
+fn commit_staging_dir(stage: TempDir, out_dir: &Path) -> Result<()> {
+    if out_dir.exists() {
+        fs::remove_dir(out_dir).with_context(|| {
+            format!(
+                "output directory {} is no longer empty or cannot be replaced",
+                out_dir.display()
+            )
+        })?;
+    }
+    let stage_path = stage.keep();
+    if let Err(err) = fs::rename(&stage_path, out_dir) {
+        let _ = fs::remove_dir_all(&stage_path);
+        return Err(err)
+            .with_context(|| format!("cannot move exported bundle to {}", out_dir.display()));
+    }
+    Ok(())
 }
 
 fn emit_json(value: &Value, output: Option<&Path>) -> Result<Option<String>> {
@@ -163,9 +238,4 @@ fn write_bundle_documents(
     }
     out.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
     Ok(out)
-}
-
-#[allow(dead_code)]
-fn _keep_import(_: &Map<String, Value>) {
-    let _ = is_document;
 }

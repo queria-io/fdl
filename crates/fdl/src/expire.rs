@@ -4,7 +4,7 @@ use crate::host::Host;
 use crate::manifest::{self, EXPIRED, EXPIRING, all_paths, catalog_dir};
 use crate::releases::{self, Recorded};
 use crate::store::Store;
-use crate::versions::{Listed, read_list, retry_conflicts, stored_manifest_opt, write_list};
+use crate::versions::{Listed, read_list, retry_conflicts, stored_manifest_at, write_list};
 use anyhow::{Result, bail, ensure};
 use futures::{StreamExt, TryStreamExt};
 use semver::Version;
@@ -21,12 +21,17 @@ pub struct Plan {
 }
 
 /// Delete the Iceberg and static REST catalog files of a commit.
-async fn delete_catalog(store: &Store, id: &str) -> Result<()> {
-    for dir in [
-        catalog_dir(id),
-        format!("rest/{id}/"),
-        format!("rest/v1/{id}/"),
-    ] {
+async fn delete_catalog(store: &Store, id: &str, manifest_path: &str) -> Result<()> {
+    store.delete_dir(&catalog_dir(id)).await?;
+    // Name the REST responses explicitly: objects such as `namespaces` and
+    // `namespaces/<ns>/tables` are also prefixes of child keys, and some S3
+    // stores (including MinIO) omit them from recursive directory listings.
+    if let Some(manifest) = stored_manifest_at(store, manifest_path).await? {
+        for key in crate::rest::keys(store, id, &manifest::tables(&manifest)?)? {
+            store.delete(&key).await?;
+        }
+    }
+    for dir in [format!("rest/{id}/"), format!("rest/v1/{id}/")] {
         store.delete_dir(&dir).await?;
     }
     Ok(())
@@ -86,8 +91,8 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
         .buffered(16)
         .try_collect::<()>()
         .await?;
-    for (_, id, _) in &plan.versions {
-        delete_catalog(store, id).await?;
+    for (_, id, path) in &plan.versions {
+        delete_catalog(store, id, path).await?;
     }
     // Delete commit manifests last so an interrupted run can resume safely.
     for (_, _, path) in &plan.versions {
@@ -127,46 +132,57 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     }
     let latest = &Listed::latest(versions)?.number;
     let mut plan = Plan::default();
-    // Commits without a version may be waiting for their publication.
-    let mut readers = BTreeSet::new();
-    for name in store.list("").await? {
-        if let Some(id) = name
-            .strip_prefix("datapackage-")
-            .and_then(|rest| rest.strip_suffix(".json"))
-            && uuid::Uuid::parse_str(id).is_ok()
-        {
-            readers.insert(id.to_owned());
-        }
-    }
-    for name in store.list("commits/").await? {
-        if let Some(id) = name.strip_suffix(".json")
-            && uuid::Uuid::parse_str(id).is_ok()
-        {
-            readers.insert(id.to_owned());
-        }
-    }
+    let mut known_commits = BTreeSet::new();
+    let mut target_manifests: Vec<(String, bool)> = Vec::new();
+    let mut kept_manifests: BTreeSet<String> = BTreeSet::new();
     for version in versions {
+        known_commits.insert(version.commit.clone());
         // Versions that an interrupted run marked are finished with the others.
         let target = targets.contains(&version.number) || version.expiring;
         if target && version.number == *latest {
             bail!("version {latest} is the latest: its data stays");
         }
         if version.withdrawn.is_some() || (version.expired.is_some() && !version.expiring) {
-            readers.remove(&version.commit);
-        } else if target {
-            readers.remove(&version.commit);
+            continue;
+        }
+        if target {
             plan.versions.push((
                 version.number.clone(),
                 version.commit.clone(),
                 version.path.clone(),
             ));
+            target_manifests.push((version.path.clone(), version.expiring));
+        } else {
+            kept_manifests.insert(version.path.clone());
         }
     }
-    let read = async |ids: Vec<&String>| -> Result<BTreeSet<String>> {
-        let read = ids.into_iter().map(async |id| {
-            let Some(manifest) = stored_manifest_opt(store, id).await? else {
-                // An interrupted expire may have already deleted the manifest.
-                return Ok(BTreeSet::new());
+    // Commits without a version may be waiting for their publication.
+    for name in store.list("").await? {
+        if let Some(id) = name
+            .strip_prefix("datapackage-")
+            .and_then(|rest| rest.strip_suffix(".json"))
+            && uuid::Uuid::parse_str(id).is_ok()
+            && !known_commits.contains(id)
+        {
+            kept_manifests.insert(name);
+        }
+    }
+    for name in store.list("commits/").await? {
+        if let Some(id) = name.strip_suffix(".json")
+            && uuid::Uuid::parse_str(id).is_ok()
+            && !known_commits.contains(id)
+        {
+            kept_manifests.insert(format!("commits/{name}"));
+        }
+    }
+    let read_paths = async |items: Vec<(String, bool)>| -> Result<BTreeSet<String>> {
+        let read = items.into_iter().map(async |(path, allow_missing)| {
+            let Some(manifest) = stored_manifest_at(store, &path).await? else {
+                if allow_missing {
+                    // An interrupted expire may have already deleted the target manifest.
+                    return Ok(BTreeSet::new());
+                }
+                bail!("missing manifest {path}: refusing to expire while a manifest is unreadable");
             };
             if manifest.contains_key(manifest::WITHDRAWN) {
                 return Ok(BTreeSet::new());
@@ -182,8 +198,8 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     if plan.versions.is_empty() {
         return Ok(plan);
     }
-    let old = read(plan.versions.iter().map(|(_, id, _)| id).collect()).await?;
-    let needed = read(readers.iter().collect()).await?;
+    let old = read_paths(target_manifests).await?;
+    let needed = read_paths(kept_manifests.into_iter().map(|p| (p, false)).collect()).await?;
     plan.kept = old.intersection(&needed).count();
     plan.delete = old.difference(&needed).cloned().collect();
     Ok(plan)

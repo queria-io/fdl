@@ -16,15 +16,49 @@ use crate::store::{RETRIES, check_key, note_retry};
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue, LOCATION};
 use reqwest::{Client, StatusCode};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::env;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use url::Url;
 
 const MAX_REDIRECTS: usize = 10;
+
+/// Per-process cache of `credential_process` command outputs so the external
+/// command is executed at most once per CLI invocation.
+static PROCESS_CACHE: LazyLock<Mutex<HashMap<Vec<String>, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Typed HTTP status error returned on non-success responses (excluding 404).
+/// Always carries a query-stripped URL.
+#[derive(Debug)]
+pub struct HttpStatusError {
+    pub status: StatusCode,
+    pub url: String,
+}
+
+impl fmt::Display for HttpStatusError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "HTTP {} reading {}", self.status, self.url)
+    }
+}
+
+impl std::error::Error for HttpStatusError {}
+
+/// Strip query string, fragment, and userinfo from a URL before printing it in
+/// error messages or retry warnings so signed redirect URLs never leak.
+pub fn redact_url(url: &Url) -> String {
+    let mut clean = url.clone();
+    clean.set_query(None);
+    clean.set_fragment(None);
+    let _ = clean.set_username("");
+    let _ = clean.set_password(None);
+    clean.to_string()
+}
 
 /// Controls which environment variable tokens are eligible for a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,24 +69,76 @@ pub enum Scope<'a> {
     Dependency(&'a str),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct CredentialEntry {
     pub token: Option<String>,
     pub headers: BTreeMap<String, String>,
     pub credential_process: Option<Vec<String>>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl fmt::Debug for CredentialEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let headers: BTreeMap<&String, &str> =
+            self.headers.keys().map(|k| (k, "[REDACTED]")).collect();
+        f.debug_struct("CredentialEntry")
+            .field("token", &self.token.as_ref().map(|_| "[REDACTED]"))
+            .field("headers", &headers)
+            .field(
+                "credential_process",
+                &self
+                    .credential_process
+                    .as_ref()
+                    .map(|c| c.first().map(String::as_str).unwrap_or("[EMPTY]")),
+            )
+            .finish()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub enum ResolvedAuth {
     None,
     Bearer(String),
     Headers(BTreeMap<String, String>),
 }
 
+impl fmt::Debug for ResolvedAuth {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::None => f.write_str("ResolvedAuth::None"),
+            Self::Bearer(_) => f.write_str("ResolvedAuth::Bearer([REDACTED])"),
+            Self::Headers(map) => {
+                let redacted: BTreeMap<&String, &str> =
+                    map.keys().map(|k| (k, "[REDACTED]")).collect();
+                f.debug_tuple("ResolvedAuth::Headers")
+                    .field(&redacted)
+                    .finish()
+            }
+        }
+    }
+}
+
+/// Reject percent-encoded traversal (`%2e`, `%2f`, `%5c`), queries, fragments,
+/// or control characters in a host-relative key.
+pub fn check_url_key(key: &str) -> Result<()> {
+    check_key(key)?;
+    ensure!(
+        !key.contains(|c: char| matches!(c, '?' | '#') || c.is_control()),
+        "invalid path {key:?}: must not contain query, fragment, or control characters"
+    );
+    let lower = key.to_ascii_lowercase();
+    for forbidden in ["%2e", "%2f", "%5c"] {
+        ensure!(
+            !lower.contains(forbidden),
+            "invalid path {key:?}: encoded path traversal is not allowed"
+        );
+    }
+    Ok(())
+}
+
 /// Read an object at `<root_url><key>` (supporting `file://`, `https://`, `http://`).
 /// Returns `Ok(None)` on 404 / NotFound.
 pub async fn fetch(root_url: &str, key: &str, scope: Scope<'_>) -> Result<Option<Vec<u8>>> {
-    check_key(key)?;
+    check_url_key(key)?;
     if let Some(dir) = from_file_url(root_url) {
         return match fs::read(dir.join(key)) {
             Ok(data) => Ok(Some(data)),
@@ -60,10 +146,18 @@ pub async fn fetch(root_url: &str, key: &str, scope: Scope<'_>) -> Result<Option
             Err(e) => Err(e).with_context(|| format!("cannot read {root_url}{key}")),
         };
     }
-    let full = format!("{}{key}", root_url.trim_end_matches('/').to_owned() + "/");
+    let normalized_root = format!("{}/", root_url.trim_end_matches('/'));
+    let base =
+        Url::parse(&normalized_root).with_context(|| format!("invalid root URL {root_url:?}"))?;
+    let full = format!("{normalized_root}{key}");
     let url = Url::parse(&full).with_context(|| format!("invalid URL {full:?}"))?;
-    let auth = resolve(&url, scope)?;
-    get_with_auth(&url, &auth).await
+    ensure!(
+        match_prefix(&url, &base).is_some(),
+        "path {key:?} escapes dataset root {}",
+        redact_url(&base)
+    );
+    let (auth, allowed_prefix) = resolve_with_prefix(&url, &base, scope)?;
+    get_with_auth(&url, &auth, allowed_prefix.as_ref()).await
 }
 
 /// Whether credentials are configured for `root_url` under `scope` (without executing
@@ -95,11 +189,15 @@ pub fn has_credentials(root_url: &str, scope: Scope<'_>) -> bool {
         .is_some()
 }
 
-/// Resolve credentials for `url` under `scope` according to FDL 2.0 precedence
-/// and transport security rules.
-pub fn resolve(url: &Url, scope: Scope<'_>) -> Result<ResolvedAuth> {
+/// Resolve credentials and the exact URL prefix within which those credentials
+/// may be sent (including on same-host redirects).
+fn resolve_with_prefix(
+    url: &Url,
+    root: &Url,
+    scope: Scope<'_>,
+) -> Result<(ResolvedAuth, Option<Url>)> {
     if !matches!(url.scheme(), "https" | "http") {
-        return Ok(ResolvedAuth::None);
+        return Ok((ResolvedAuth::None, None));
     }
     let env_token = match scope {
         Scope::Dependency(name) => {
@@ -110,30 +208,33 @@ pub fn resolve(url: &Url, scope: Scope<'_>) -> Result<ResolvedAuth> {
     };
     if let Some(token) = env_token {
         if !is_transport_safe(url) {
-            return Ok(ResolvedAuth::None);
+            return Ok((ResolvedAuth::None, None));
         }
-        return Ok(ResolvedAuth::Bearer(token));
+        return Ok((ResolvedAuth::Bearer(token), Some(root.clone())));
     }
     let Some(entries) = load_credentials_file()? else {
-        return Ok(ResolvedAuth::None);
+        return Ok((ResolvedAuth::None, None));
     };
-    let Some(entry) = match_entry(url, &entries) else {
-        return Ok(ResolvedAuth::None);
+    let Some((matched_prefix, entry)) = match_entry_with_prefix(url, &entries) else {
+        return Ok((ResolvedAuth::None, None));
     };
     if !is_transport_safe(url) {
-        return Ok(ResolvedAuth::None);
+        return Ok((ResolvedAuth::None, None));
     }
     if let Some(token) = &entry.token {
-        return Ok(ResolvedAuth::Bearer(token.clone()));
+        return Ok((ResolvedAuth::Bearer(token.clone()), Some(matched_prefix)));
     }
     if !entry.headers.is_empty() {
-        return Ok(ResolvedAuth::Headers(entry.headers.clone()));
+        return Ok((
+            ResolvedAuth::Headers(entry.headers.clone()),
+            Some(matched_prefix),
+        ));
     }
     if let Some(cmd) = &entry.credential_process {
         let token = run_credential_process(cmd)?;
-        return Ok(ResolvedAuth::Bearer(token));
+        return Ok((ResolvedAuth::Bearer(token), Some(matched_prefix)));
     }
-    Ok(ResolvedAuth::None)
+    Ok((ResolvedAuth::None, None))
 }
 
 fn non_empty_env(name: &str) -> Option<String> {
@@ -182,15 +283,22 @@ fn match_entry<'a>(
     target: &Url,
     entries: &'a BTreeMap<String, CredentialEntry>,
 ) -> Option<&'a CredentialEntry> {
+    match_entry_with_prefix(target, entries).map(|(_, entry)| entry)
+}
+
+fn match_entry_with_prefix<'a>(
+    target: &Url,
+    entries: &'a BTreeMap<String, CredentialEntry>,
+) -> Option<(Url, &'a CredentialEntry)> {
     entries
         .iter()
         .filter_map(|(prefix_str, entry)| {
             let prefix = Url::parse(prefix_str).ok()?;
             let score = match_prefix(target, &prefix)?;
-            Some((score, entry))
+            Some((score, prefix, entry))
         })
-        .max_by_key(|(score, _)| *score)
-        .map(|(_, entry)| entry)
+        .max_by_key(|(score, _, _)| *score)
+        .map(|(_, prefix, entry)| (prefix, entry))
 }
 
 fn credentials_path() -> Option<PathBuf> {
@@ -243,16 +351,22 @@ fn check_permissions(_path: &Path) -> Result<()> {
 
 fn run_credential_process(cmd: &[String]) -> Result<String> {
     ensure!(!cmd.is_empty(), "credential_process must not be empty");
+    let key = cmd.to_vec();
+    if let Ok(cache) = PROCESS_CACHE.lock()
+        && let Some(cached) = cache.get(&key)
+    {
+        return Ok(cached.clone());
+    }
     let output = Command::new(&cmd[0])
         .args(&cmd[1..])
         .output()
         .with_context(|| format!("failed to run credential_process {:?}", cmd[0]))?;
+    // Do not include stderr from the external process in returned errors.
     ensure!(
         output.status.success(),
-        "credential_process {:?} exited with {}: {}",
+        "credential_process {:?} exited with {}",
         cmd[0],
-        output.status,
-        String::from_utf8_lossy(&output.stderr).trim()
+        output.status
     );
     let token = String::from_utf8(output.stdout)
         .context("credential_process output is not UTF-8")?
@@ -262,16 +376,23 @@ fn run_credential_process(cmd: &[String]) -> Result<String> {
         !token.is_empty(),
         "credential_process returned an empty token"
     );
+    if let Ok(mut cache) = PROCESS_CACHE.lock() {
+        cache.insert(key, token.clone());
+    }
     Ok(token)
 }
 
-async fn get_with_auth(origin_url: &Url, auth: &ResolvedAuth) -> Result<Option<Vec<u8>>> {
+async fn get_with_auth(
+    origin_url: &Url,
+    auth: &ResolvedAuth,
+    allowed_prefix: Option<&Url>,
+) -> Result<Option<Vec<u8>>> {
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let mut attempt = 0usize;
     loop {
-        match get_once(&client, origin_url, auth).await {
+        match get_once(&client, origin_url, auth, allowed_prefix).await {
             Ok(Some(bytes)) => return Ok(Some(bytes)),
             Ok(None) => return Ok(None),
             Err((err, retryable)) if retryable && attempt < RETRIES => {
@@ -289,18 +410,23 @@ async fn get_once(
     client: &Client,
     origin_url: &Url,
     auth: &ResolvedAuth,
+    allowed_prefix: Option<&Url>,
 ) -> std::result::Result<Option<Vec<u8>>, (anyhow::Error, bool)> {
     let mut current = origin_url.clone();
     for _ in 0..=MAX_REDIRECTS {
         let mut req = client.get(current.clone());
-        // Only attach credentials on the exact origin and safe transport.
-        if same_origin(&current, origin_url) && is_transport_safe(&current) {
+        // Only attach credentials on exact origin, safe transport, AND matching path prefix.
+        let path_allowed =
+            allowed_prefix.is_some_and(|prefix| match_prefix(&current, prefix).is_some());
+        if same_origin(&current, origin_url) && is_transport_safe(&current) && path_allowed {
             let headers = auth_headers(auth).map_err(|e| (e, false))?;
             req = req.headers(headers);
         }
         let resp = req.send().await.map_err(|e| {
+            let sanitized = e.without_url();
             (
-                anyhow::Error::new(e).context(format!("cannot read {current}")),
+                anyhow::Error::new(sanitized)
+                    .context(format!("cannot read {}", redact_url(&current))),
                 true,
             )
         })?;
@@ -312,7 +438,10 @@ async fn get_once(
                 .and_then(|v| v.to_str().ok())
                 .ok_or_else(|| {
                     (
-                        anyhow::anyhow!("redirect from {current} without Location header"),
+                        anyhow::anyhow!(
+                            "redirect from {} without Location header",
+                            redact_url(&current)
+                        ),
                         false,
                     )
                 })?;
@@ -325,21 +454,35 @@ async fn get_once(
             return Ok(None);
         }
         if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
-            return Err((anyhow::anyhow!("HTTP {status} reading {current}"), true));
+            return Err((
+                anyhow::Error::new(HttpStatusError {
+                    status,
+                    url: redact_url(&current),
+                }),
+                true,
+            ));
         }
         if !status.is_success() {
-            return Err((anyhow::anyhow!("HTTP {status} reading {current}"), false));
+            return Err((
+                anyhow::Error::new(HttpStatusError {
+                    status,
+                    url: redact_url(&current),
+                }),
+                false,
+            ));
         }
         let bytes = resp.bytes().await.map_err(|e| {
+            let sanitized = e.without_url();
             (
-                anyhow::Error::new(e).context(format!("cannot read {current}")),
+                anyhow::Error::new(sanitized)
+                    .context(format!("cannot read {}", redact_url(&current))),
                 true,
             )
         })?;
         return Ok(Some(bytes.to_vec()));
     }
     Err((
-        anyhow::anyhow!("too many redirects reading {origin_url}"),
+        anyhow::anyhow!("too many redirects reading {}", redact_url(origin_url)),
         false,
     ))
 }
@@ -704,7 +847,13 @@ credential_process = ["acme-auth", "print-token"]
         });
 
         let url = Url::parse(&format!("http://127.0.0.1:{origin_port}/datapackage.json"))?;
-        let body = get_with_auth(&url, &ResolvedAuth::Bearer("topsecret".into())).await?;
+        let prefix = Url::parse(&format!("http://127.0.0.1:{origin_port}/"))?;
+        let body = get_with_auth(
+            &url,
+            &ResolvedAuth::Bearer("topsecret".into()),
+            Some(&prefix),
+        )
+        .await?;
         assert_eq!(body.as_deref(), Some(&b"{}"[..]));
 
         let h1 = t1.join().unwrap()?.to_ascii_lowercase();
@@ -713,6 +862,122 @@ credential_process = ["acme-auth", "print-token"]
         assert!(
             !h2.contains("authorization:"),
             "leaked auth on redirect: {h2}"
+        );
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn strips_credentials_on_same_host_redirect_outside_prefix() -> Result<()> {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let server = TcpListener::bind("127.0.0.1:0")?;
+        let port = server.local_addr()?.port();
+
+        let t = std::thread::spawn(move || -> Result<(String, String)> {
+            let read_req = |resp: &str| -> Result<String> {
+                let (mut s, _) = server.accept()?;
+                let mut r = BufReader::new(&s);
+                let mut hdr = String::new();
+                while !hdr.ends_with("\r\n\r\n") {
+                    r.read_line(&mut hdr)?;
+                }
+                s.write_all(resp.as_bytes())?;
+                Ok(hdr)
+            };
+            let h1 = read_req(
+                "HTTP/1.1 302 Found\r\nLocation: /b/secret.json?sig=TOPSECRET\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )?;
+            let h2 = read_req(
+                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            )?;
+            Ok((h1, h2))
+        });
+
+        let url = Url::parse(&format!("http://127.0.0.1:{port}/a/datapackage.json"))?;
+        let prefix = Url::parse(&format!("http://127.0.0.1:{port}/a"))?;
+        let err = get_with_auth(
+            &url,
+            &ResolvedAuth::Bearer("secret-a".into()),
+            Some(&prefix),
+        )
+        .await
+        .unwrap_err();
+        // Query string of signed redirect URL must be stripped from error.
+        let msg = format!("{err:#}");
+        assert!(!msg.contains("TOPSECRET"), "signed query leaked: {msg}");
+        assert!(msg.contains("/b/secret.json"), "{msg}");
+        assert!(err.downcast_ref::<HttpStatusError>().is_some());
+
+        let (h1, h2) = t.join().unwrap()?;
+        assert!(
+            h1.to_ascii_lowercase()
+                .contains("authorization: bearer secret-a"),
+            "{h1}"
+        );
+        assert!(
+            !h2.to_ascii_lowercase().contains("authorization:"),
+            "leaked /a credentials to /b on same-host redirect: {h2}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn debug_redacts_secrets_and_key_rejects_encoded_traversal() {
+        let mut headers = BTreeMap::new();
+        headers.insert("X-Api-Key".into(), "super-secret-header".into());
+        let entry = CredentialEntry {
+            token: Some("super-secret-token".into()),
+            headers: headers.clone(),
+            credential_process: Some(vec!["helper".into(), "--secret".into()]),
+        };
+        let entry_dbg = format!("{entry:?}");
+        assert!(!entry_dbg.contains("super-secret-token"), "{entry_dbg}");
+        assert!(!entry_dbg.contains("super-secret-header"), "{entry_dbg}");
+        assert!(!entry_dbg.contains("--secret"), "{entry_dbg}");
+
+        let auth_b = format!("{:?}", ResolvedAuth::Bearer("bearer-secret".into()));
+        assert!(!auth_b.contains("bearer-secret"), "{auth_b}");
+        let auth_h = format!("{:?}", ResolvedAuth::Headers(headers));
+        assert!(!auth_h.contains("super-secret-header"), "{auth_h}");
+
+        for bad in [
+            "%2e%2e/secret.json",
+            "%2E%2E/secret.json",
+            "a/%2e%2e/b",
+            "a%2fb",
+            "a%5cb",
+            "a?sig=1",
+            "a#frag",
+        ] {
+            assert!(check_url_key(bad).is_err(), "{bad} must be rejected");
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn credential_process_caches_output_and_hides_stderr() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let counter = tmp.path().join("count");
+        let ok_script = tmp.path().join("ok.sh");
+        fs::write(
+            &ok_script,
+            format!("echo x >> '{}'\necho cached-tok\n", counter.display()),
+        )?;
+        let cmd = vec!["/bin/sh".to_owned(), ok_script.display().to_string()];
+        assert_eq!(run_credential_process(&cmd)?, "cached-tok");
+        assert_eq!(run_credential_process(&cmd)?, "cached-tok");
+        // Executed only once across both calls!
+        assert_eq!(fs::read_to_string(&counter)?.lines().count(), 1);
+
+        let fail_script = tmp.path().join("fail.sh");
+        fs::write(&fail_script, "echo sensitive-stderr-secret >&2\nexit 1\n")?;
+        let fail_cmd = vec!["/bin/sh".to_owned(), fail_script.display().to_string()];
+        let err = run_credential_process(&fail_cmd).unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(
+            !msg.contains("sensitive-stderr-secret"),
+            "stderr leaked: {msg}"
         );
         Ok(())
     }

@@ -608,3 +608,649 @@ fn add_temporal_bounds_and_nested_json_columns() {
         );
     }
 }
+
+#[test]
+fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export() {
+    use sha2::{Digest, Sha256};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("legacy_shop");
+    let site = base.join("legacy_site");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+
+    // Create a dataset and add a table + rich metadata, then fabricate an authentic
+    // alpha.8-format published host (`commits/<id>.json`, `fdl:id`, `language`,
+    // multilingual maps, `topics`, `primary_key`, `hidden`, `entities`, `relations`,
+    // `licenses`, `sources`, `contributors`, unqualified table name, boolean bounds "0"/"1").
+    fdl(&root, &["init", "--name", "legacy_shop"]);
+    let site_url = format!("file://{}/", site.display());
+    fdl(
+        &root,
+        &["host", "add", site.to_str().unwrap(), "--url", &site_url],
+    );
+    let csv = root.join("sales.csv");
+    fs::write(&csv, "id,flag,amount\n1,true,100\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    let mut src = read_json(&root.join("datapackage.json"));
+    let ds_id = src["id"].as_str().unwrap().to_owned();
+    src["language"] = json!("en");
+    src["title"] = json!({"en": "Legacy Shop", "ja": "旧ショップ"});
+    src["description"] = json!("Sales records");
+    src["keywords"] = json!({"en": ["retail"], "ja": ["小売"]});
+    src["synonyms"] = json!(["store"]);
+    src["licenses"] = json!([{"id": "CC-BY-4.0", "title": "Creative Commons Attribution 4.0 International", "url": "https://creativecommons.org/licenses/by/4.0/", "commercial_use": true, "share_alike": false, "attribution_required": true}]);
+    src["sources"] = json!([{"id": "pos", "title": "POS", "url": "https://example.org/pos"}]);
+    src["contributors"] = json!([{"id": "alice", "title": "Alice", "url": "https://example.org/alice", "roles": ["author"]}]);
+    src["entities"] = json!([{"name": "acme.sale", "title": {"en": "Sale", "ja": "売上"}, "former_names": ["acme.order"], "register": {"table": "main.sales", "column": "id"}}]);
+    fs::write(
+        root.join("datapackage.json"),
+        serde_json::to_vec_pretty(&src).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("sales.fdl.yml"),
+        "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\ncolumns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n",
+    )
+    .unwrap();
+
+    // Commit & push with v2 first so data/profile/assets/catalog exist on `site`,
+    // then rewrite the published manifest on `site` into exact alpha.8 legacy format!
+    let c1 = fdl(&root, &["commit", "-m", "v1"]);
+    fdl(&root, &["publish"]);
+    let v2_m = read_json(&site.join(format!("datapackage-{c1}.json")));
+    let table_v2 = v2_m["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "main.sales")
+        .unwrap();
+    let readme_v2 = v2_m["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "README.md")
+        .unwrap();
+    let mut legacy_file = table_v2["fdl:files"][0].clone();
+    // Simulate legacy DuckLake boolean lower/upper written as "1".
+    let flag_id = table_v2["schema"]["fields"][1]["fdl:id"].to_string();
+    legacy_file["lower"][&flag_id] = json!("1");
+    legacy_file["upper"][&flag_id] = json!("1");
+
+    let legacy_manifest = json!({
+        "$schema": "https://fdl.queria.io/profiles/2/datapackage.json",
+        "name": "legacy_shop",
+        "fdl:id": ds_id,
+        "fdl:commit": c1,
+        "created": v2_m["created"],
+        "fdl:author": v2_m["fdl:author"],
+        "fdl:message": "v1",
+        "language": "en",
+        "title": {"en": "Legacy Shop", "ja": "旧ショップ"},
+        "description": {"en": "Sales records"},
+        "topics": {"en": ["retail"], "ja": ["小売"]},
+        "synonyms": {"en": ["store"]},
+        "licenses": [{"id": "CC-BY-4.0", "title": "Creative Commons Attribution 4.0 International", "url": "https://creativecommons.org/licenses/by/4.0/", "commercial_use": true, "share_alike": false, "attribution_required": true}],
+        "sources": [{"id": "pos", "title": "POS", "url": "https://example.org/pos"}],
+        "contributors": [{"id": "alice", "title": "Alice", "url": "https://example.org/alice", "roles": ["author"]}],
+        "entities": [{"name": "acme.sale", "title": {"en": "Sale", "ja": "売上"}, "former_names": ["acme.order"], "register": {"table": "main.sales", "column": "id"}}],
+        "resources": [
+            {
+                "name": "sales",
+                "format": "parquet",
+                "mediatype": "application/vnd.apache.parquet",
+                "title": {"en": "Sales", "ja": "売上"},
+                "topics": {"en": ["orders"]},
+                "primary_key": ["id"],
+                "fdl:lastColumnId": table_v2["fdl:lastColumnId"],
+                "fdl:profile": table_v2["fdl:profile"],
+                "fdl:unchecked": [],
+                "schema": {
+                    "fields": [
+                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "entity": "acme.sale", "description": {"en": "Sale ID"}},
+                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean"},
+                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long"}
+                    ]
+                },
+                "fdl:files": [legacy_file]
+            },
+            readme_v2
+        ]
+    });
+    fs::create_dir_all(site.join("commits")).unwrap();
+    let legacy_bytes = serde_json::to_vec_pretty(&legacy_manifest).unwrap();
+    let legacy_hash = format!("sha256:{}", hex::encode(Sha256::digest(&legacy_bytes)));
+    fs::remove_file(site.join(format!("datapackage-{c1}.json"))).unwrap();
+    fs::write(site.join(format!("commits/{c1}.json")), &legacy_bytes).unwrap();
+    let mut cat = read_json(&site.join("datapackage.json"));
+    cat["resources"][0]["path"] = json!(format!("commits/{c1}.json"));
+    cat["resources"][0]["hash"] = json!(legacy_hash);
+    fs::write(
+        site.join("datapackage.json"),
+        serde_json::to_vec_pretty(&cat).unwrap(),
+    )
+    .unwrap();
+    fs::write(
+        site.join("releases/1.0.0.json"),
+        serde_json::to_vec_pretty(&cat["resources"][0]).unwrap(),
+    )
+    .unwrap();
+    // Clear local `.fdl` to simulate continuing from the legacy host.
+    fs::remove_dir_all(root.join(".fdl")).unwrap();
+
+    // 1. `fdl export --from` normalizes the legacy manifest so it passes v2/manifest.json!
+    let exported_text = fdl(&base, &["export", "--from", &site_url]);
+    let exported: Value = serde_json::from_str(&exported_text).unwrap();
+    let schema_doc: Value =
+        serde_json::from_str(include_str!("../schemas/v2/manifest.json")).unwrap();
+    let validator = jsonschema::options()
+        .should_validate_formats(true)
+        .with_format("bcp47", |tag: &str| {
+            language_tags::LanguageTag::parse(tag).is_ok_and(|p| p.validate().is_ok())
+        })
+        .build(&schema_doc)
+        .unwrap();
+    let errs: Vec<String> = validator
+        .iter_errors(&exported)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(
+        errs.is_empty(),
+        "normalized legacy manifest failed v2/manifest.json: {errs:?}"
+    );
+
+    // 2. Identical source produces `nothing to commit` (zero phantom diff!).
+    assert_eq!(
+        fdl(&root, &["commit", "--to", "default"]),
+        "nothing to commit"
+    );
+
+    // 3. Adding 1 row publishes as PATCH `1.0.1` (NOT minor!).
+    fs::write(&csv, "id,flag,amount\n1,true,100\n2,false,200\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    let c2 = fdl(&root, &["commit", "--to", "default", "-m", "add row"]);
+    assert_ne!(c2, "nothing to commit");
+    let pub2 = fdl(&root, &["publish"]);
+    assert!(
+        pub2.contains("as 1.0.1"),
+        "expected patch 1.0.1, got: {pub2}"
+    );
+
+    // 4. `restore 1.0.0`, `restore 1.0.0 --data-only`, `commit --data-only`, `commit --meta-only` all succeed!
+    let r_full = fdl(&root, &["restore", "1.0.0", "-m", "Restore legacy 1.0.0"]);
+    assert!(!r_full.is_empty());
+    let r_data = fdl(
+        &root,
+        &[
+            "restore",
+            "1.0.0",
+            "--data-only",
+            "-m",
+            "Restore legacy data",
+        ],
+    );
+    assert!(!r_data.is_empty());
+    // Reset site back to only 1.0.0 (legacy) so `--data-only` and `--meta-only` run directly against legacy latest!
+    fs::write(
+        site.join("datapackage.json"),
+        serde_json::to_vec_pretty(&cat).unwrap(),
+    )
+    .unwrap();
+    fs::remove_file(site.join("releases/1.0.1.json")).unwrap();
+    let d_only = fdl(
+        &root,
+        &["commit", "--to", "default", "--data-only", "-m", "data"],
+    );
+    assert_ne!(d_only, "nothing to commit");
+    src["title"] = json!({"en": "Renamed Shop", "ja": "新ショップ"});
+    fs::write(
+        root.join("datapackage.json"),
+        serde_json::to_vec_pretty(&src).unwrap(),
+    )
+    .unwrap();
+    let m_only = fdl(
+        &root,
+        &["commit", "--to", "default", "--meta-only", "-m", "meta"],
+    );
+    assert_ne!(m_only, "nothing to commit");
+}
+
+#[test]
+fn expire_refuses_to_delete_when_kept_manifest_is_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("exp_guard");
+    let site = base.join("exp_guard_site");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+
+    // Publish 1.0.0, then 1.1.0 with `shared`, then 1.1.1 changing only `sales`
+    // so `shared` is referenced by BOTH 1.1.0 and 1.1.1.
+    let shared_csv = root.join("shared.csv");
+    fs::write(&shared_csv, "k\na\n").unwrap();
+    let (_c1, _) = publish_sample(&root, &site, "id\n1\n", "v1");
+    fdl(&root, &["add", shared_csv.to_str().unwrap()]);
+    let c2 = fdl(&root, &["commit", "-m", "v2"]);
+    fdl(&root, &["publish"]);
+    let (c3, _) = publish_sample(&root, &site, "id\n1\n2\n", "v3");
+
+    // Find the shared file path from c3's manifest, then delete c3's manifest!
+    let m3 = read_json(&site.join(format!("datapackage-{c3}.json")));
+    let shared_path = m3["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "main.shared")
+        .unwrap()["fdl:files"][0]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let m2_path = site.join(format!("datapackage-{c2}.json"));
+    assert!(site.join(&shared_path).is_file());
+    fs::remove_file(site.join(format!("datapackage-{c3}.json"))).unwrap();
+
+    // Expiring 1.1.0 MUST FAIL and delete nothing because kept latest (1.1.1) manifest is missing!
+    let dry = run(&root, &["expire", "1.1.0"], &[]);
+    assert!(
+        !dry.status.success(),
+        "dry-run expire must fail on missing kept manifest"
+    );
+    let real = run(&root, &["expire", "1.1.0", "--yes"], &[]);
+    assert!(
+        !real.status.success(),
+        "expire --yes must fail on missing kept manifest"
+    );
+    assert!(
+        site.join(&shared_path).is_file(),
+        "shared file of kept version was deleted!"
+    );
+    assert!(
+        m2_path.is_file(),
+        "target manifest should remain untouched on abort"
+    );
+}
+
+#[test]
+fn export_out_dir_validates_paths_hashes_missing_docs_nonempty_and_atomic() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("exp_sec");
+    let site = base.join("exp_sec_site");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+
+    let (c1, _) = publish_sample(&root, &site, "id\n1\n", "v1");
+    let site_url = format!("file://{}/", site.display());
+
+    // 1. Non-empty existing output directory must be refused without touching existing files.
+    let existing = base.join("nonempty");
+    fs::create_dir_all(&existing).unwrap();
+    fs::write(existing.join("datapackage.json"), "KEEP-ME").unwrap();
+    let out = run(
+        &base,
+        &[
+            "export",
+            "--from",
+            &site_url,
+            "--out-dir",
+            existing.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(!out.status.success(), "must refuse non-empty output dir");
+    assert_eq!(
+        fs::read_to_string(existing.join("datapackage.json")).unwrap(),
+        "KEEP-ME"
+    );
+    let out_local = run(
+        &root,
+        &["export", "--out-dir", existing.to_str().unwrap()],
+        &[],
+    );
+    assert!(
+        !out_local.status.success(),
+        "local export must refuse non-empty dir"
+    );
+
+    // Helper to resign `site` manifest after mutating it.
+    let rewrite_manifest = |m: &Value| {
+        let bytes = serde_json::to_vec_pretty(m).unwrap();
+        let h = format!("sha256:{}", hex::encode(Sha256::digest(&bytes)));
+        fs::write(site.join(format!("datapackage-{c1}.json")), &bytes).unwrap();
+        let mut cat = read_json(&site.join("datapackage.json"));
+        cat["resources"][0]["hash"] = json!(h);
+        fs::write(
+            site.join("datapackage.json"),
+            serde_json::to_vec_pretty(&cat).unwrap(),
+        )
+        .unwrap();
+    };
+
+    // 2. Malicious document path (`.git/config`) must be rejected and leave no output dir.
+    let orig_m = read_json(&site.join(format!("datapackage-{c1}.json")));
+    let mut bad_m = orig_m.clone();
+    let readme_idx = bad_m["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|r| r["name"] == "README.md")
+        .unwrap();
+    let real_asset_rel = bad_m["resources"][readme_idx]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let real_asset_bytes = fs::read(site.join(&real_asset_rel)).unwrap();
+    bad_m["resources"][readme_idx]["path"] = json!(".git/config");
+    fs::create_dir_all(site.join(".git")).unwrap();
+    fs::write(site.join(".git/config"), b"pwned").unwrap();
+    rewrite_manifest(&bad_m);
+    let bad_out = base.join("out_bad_path");
+    let out = run(
+        &base,
+        &[
+            "export",
+            "--from",
+            &site_url,
+            "--out-dir",
+            bad_out.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(
+        !out.status.success(),
+        "must reject non-asset path .git/config"
+    );
+    assert!(
+        !bad_out.exists(),
+        "must leave no partial output dir on failure"
+    );
+
+    // Restore valid manifest, then tamper with the asset bytes -> SHA-256 mismatch!
+    rewrite_manifest(&orig_m);
+    fs::write(site.join(&real_asset_rel), b"tampered-bytes").unwrap();
+    let tamper_out = base.join("out_tampered");
+    let out = run(
+        &base,
+        &[
+            "export",
+            "--from",
+            &site_url,
+            "--out-dir",
+            tamper_out.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(!out.status.success(), "must reject SHA-256 tampered asset");
+    assert!(
+        !tamper_out.exists(),
+        "must leave no partial output dir on hash failure"
+    );
+
+    // 3. Missing document on host (404) must error, NOT silently skip!
+    fs::remove_file(site.join(&real_asset_rel)).unwrap();
+    let missing_out = base.join("out_missing");
+    let out = run(
+        &base,
+        &[
+            "export",
+            "--from",
+            &site_url,
+            "--out-dir",
+            missing_out.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert!(!out.status.success(), "must fail when document is missing");
+    assert!(
+        !missing_out.exists(),
+        "must leave no partial output dir on 404"
+    );
+
+    // Restoring valid bytes succeeds cleanly into a new directory.
+    fs::write(site.join(&real_asset_rel), &real_asset_bytes).unwrap();
+    let ok_out = base.join("out_ok");
+    fdl(
+        &base,
+        &[
+            "export",
+            "--from",
+            &site_url,
+            "--out-dir",
+            ok_out.to_str().unwrap(),
+        ],
+    );
+    assert!(ok_out.join("datapackage.json").is_file());
+    assert!(ok_out.join(&real_asset_rel).is_file());
+}
+
+#[test]
+fn lockfile_validates_catalog_tampering_newlines_and_dataset_id_change() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let up_root = base.join("up");
+    let up_site = base.join("up_site");
+    fs::create_dir_all(&up_root).unwrap();
+    fs::create_dir_all(&up_site).unwrap();
+    publish_sample(&up_root, &up_site, "id\n1\n", "v1");
+
+    let down = base.join("down");
+    fs::create_dir_all(&down).unwrap();
+    fdl(&down, &["init", "--name", "down"]);
+    let up_url = format!("file://{}/", up_site.display());
+    fdl(&down, &["dep", "add", "up", &up_url, "--version", "^1.0.0"]);
+
+    let lock_path = down.join("fdl-lock.json");
+    let orig_lock = read_json(&lock_path);
+
+    // 1. Tampering `catalog` to another host must fail BOTH `lock --verify` and `env`!
+    let mut bad_cat = orig_lock.clone();
+    bad_cat["dependencies"]["up"]["catalog"] = json!("https://evil.example/rest/fake");
+    fs::write(&lock_path, serde_json::to_vec_pretty(&bad_cat).unwrap()).unwrap();
+    assert!(!run(&down, &["lock", "--verify"], &[]).status.success());
+    assert!(!run(&down, &["env"], &[]).status.success());
+
+    // 2. Injecting newline into `url`, `version`, or `path` must fail `env`!
+    for (field, val) in [
+        ("url", format!("{up_url}\nEVIL=1")),
+        ("version", "1.0.0\nEVIL=1".to_owned()),
+        ("path", "datapackage-1.json\nEVIL=1".to_owned()),
+    ] {
+        let mut inj = orig_lock.clone();
+        inj["dependencies"]["up"][field] = json!(val);
+        fs::write(&lock_path, serde_json::to_vec_pretty(&inj).unwrap()).unwrap();
+        let out = run(&down, &["env"], &[]);
+        assert!(
+            !out.status.success(),
+            "newline injection in {field} must fail"
+        );
+    }
+
+    // Restore valid lockfile, then replace upstream host with a dataset with a DIFFERENT `id`!
+    fs::write(&lock_path, serde_json::to_vec_pretty(&orig_lock).unwrap()).unwrap();
+    let other_root = base.join("other_up");
+    let other_site = base.join("other_site");
+    fs::create_dir_all(&other_root).unwrap();
+    fs::create_dir_all(&other_site).unwrap();
+    publish_sample(&other_root, &other_site, "id\n99\n", "other");
+    fs::remove_dir_all(&up_site).unwrap();
+    fs::rename(&other_site, &up_site).unwrap();
+    let out = run(&down, &["update"], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("changed dataset id"),
+        "expected dataset id mismatch error, got: {stderr}"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn http_auth_blocks_same_host_redirect_leak_encoded_traversal_and_caches_process() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("ds");
+    let site = base.join("site");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let url_a = format!("http://127.0.0.1:{port}/a/");
+
+    fdl(&root, &["init", "--name", "sec_ds"]);
+    fdl(
+        &root,
+        &["host", "add", site.to_str().unwrap(), "--url", &url_a],
+    );
+    let csv = root.join("sales.csv");
+    fs::write(&csv, "id\n1\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
+    let c1 = fdl(&root, &["commit", "-m", "v1"]);
+    fdl(&root, &["publish"]);
+
+    let seen = Arc::new(Mutex::new(Vec::<(String, Option<String>)>::new()));
+    let seen_bg = seen.clone();
+    let site_bg = site.clone();
+    std::thread::spawn(move || {
+        while let Ok((mut stream, _)) = listener.accept() {
+            let mut reader = BufReader::new(&stream);
+            let mut req_line = String::new();
+            if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
+                continue;
+            }
+            let path = req_line.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let mut auth = None;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some((k, v)) = line.split_once(':')
+                    && k.eq_ignore_ascii_case("authorization")
+                {
+                    auth = Some(v.trim().to_owned());
+                }
+            }
+            seen_bg.lock().unwrap().push((path.clone(), auth));
+
+            if path == "/redir/datapackage.json" {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 302 Found\r\nLocation: /outside/target.json?X-Amz-Signature=LEAKME\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            if path.starts_with("/outside/") {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                continue;
+            }
+            let rel = path.strip_prefix("/a/").unwrap_or("");
+            let file = site_bg.join(rel);
+            if file.is_file() {
+                let bytes = fs::read(file).unwrap();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    bytes.len()
+                );
+                let _ = stream.write_all(&bytes);
+            } else {
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        }
+    });
+
+    // 1. credential_process runs ONCE across `fdl export --from /a/ --out-dir` (catalog + manifest + README asset).
+    let counter = base.join("proc_count");
+    let script = base.join("cred.sh");
+    fs::write(
+        &script,
+        format!("echo x >> '{}'\necho proc-tok-1\n", counter.display()),
+    )
+    .unwrap();
+    let creds = base.join("credentials.toml");
+    fs::write(
+        &creds,
+        format!(
+            "[\"http://127.0.0.1:{port}/a\"]\ncredential_process = [\"/bin/sh\", \"{}\"]\n\
+             [\"http://127.0.0.1:{port}/redir\"]\ntoken = \"redir-secret\"\n",
+            script.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&creds, fs::Permissions::from_mode(0o600)).unwrap();
+
+    let bundle = base.join("proc_bundle");
+    fdl_env(
+        &base,
+        &[
+            "export",
+            "--from",
+            &url_a,
+            "--out-dir",
+            bundle.to_str().unwrap(),
+        ],
+        &[("FDL_CREDENTIALS_FILE", creds.to_str().unwrap())],
+    );
+    assert_eq!(
+        fs::read_to_string(&counter).unwrap().lines().count(),
+        1,
+        "credential_process must be cached within a single CLI run"
+    );
+
+    // 2. Same-host redirect `/redir/datapackage.json` -> `/outside/target.json?X-Amz-Signature=LEAKME`
+    // must NOT send `redir-secret` to `/outside/` and must NOT print `LEAKME` in stderr!
+    let redir_url = format!("http://127.0.0.1:{port}/redir/");
+    let out = run(
+        &base,
+        &["log", "--from", &redir_url],
+        &[("FDL_CREDENTIALS_FILE", creds.to_str().unwrap())],
+    );
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains("LEAKME"),
+        "signed URL query leaked: {stderr}"
+    );
+
+    // 3. Encoded traversal (`%2e%2e/outside.json`) in catalog `path` must be rejected before hitting the server!
+    let mut cat = read_json(&site.join("datapackage.json"));
+    cat["resources"][0]["path"] = json!(format!("%2e%2e/outside-{c1}.json"));
+    fs::write(
+        site.join("datapackage.json"),
+        serde_json::to_vec_pretty(&cat).unwrap(),
+    )
+    .unwrap();
+    let out = run(
+        &base,
+        &["export", "--from", &url_a],
+        &[("FDL_CREDENTIALS_FILE", creds.to_str().unwrap())],
+    );
+    assert!(!out.status.success(), "encoded traversal must be rejected");
+
+    let log = seen.lock().unwrap().clone();
+    assert!(
+        log.iter()
+            .any(|(p, a)| p == "/redir/datapackage.json"
+                && a.as_deref() == Some("Bearer redir-secret")),
+        "{log:?}"
+    );
+    assert!(
+        !log.iter()
+            .any(|(p, a)| p.starts_with("/outside/") && a.is_some()),
+        "leaked auth to /outside/ on same-host redirect: {log:?}"
+    );
+    assert!(
+        !log.iter().any(|(p, _)| p.contains("outside-")),
+        "encoded traversal reached the HTTP server: {log:?}"
+    );
+}

@@ -105,10 +105,14 @@ async fn get(url: &str, key: &str, name: &str, with_data: bool) -> Result<Vec<u8
 fn refused(found: &Result<Option<Vec<u8>>>) -> bool {
     match found {
         Ok(found) => found.is_none(),
-        Err(e) => {
-            let msg = format!("{e:#}");
-            msg.contains("HTTP 401") || msg.contains("HTTP 403")
-        }
+        Err(err) => err
+            .downcast_ref::<http_auth::HttpStatusError>()
+            .is_some_and(|e| {
+                matches!(
+                    e.status,
+                    reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+                )
+            }),
     }
 }
 
@@ -121,6 +125,48 @@ fn location(url: &str, endpoint: Option<&str>) -> Option<String> {
     check_location(&location).is_ok().then_some(location)
 }
 
+fn validate_lock_entry(section: &str, name: &str, entry: &Value) -> Result<()> {
+    let at = format!("{LOCKFILE}/{section}/{name}");
+    ensure!(
+        dependency_name(name),
+        "{at}: invalid dependency name {name:?}"
+    );
+    let url = entry["url"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"url\""))?;
+    let normalized_url = validate_url(url, &at)?;
+    ensure!(
+        url == normalized_url,
+        "{at}: \"url\" must end with '/' and contain no whitespace, query, fragment, or userinfo"
+    );
+    let version = entry["version"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"version\""))?;
+    Version::parse(version).with_context(|| format!("{at}: invalid SemVer version {version:?}"))?;
+    let commit = entry["commit"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"commit\""))?;
+    uuid::Uuid::parse_str(commit)
+        .with_context(|| format!("{at}: invalid commit UUID {commit:?}"))?;
+    let path = entry["path"]
+        .as_str()
+        .with_context(|| format!("{at}: missing \"path\""))?;
+    http_auth::check_url_key(path)
+        .with_context(|| format!("{at}: invalid manifest path {path:?}"))?;
+    ensure!(
+        !path.contains(char::is_whitespace),
+        "{at}: manifest path must not contain whitespace"
+    );
+    if let Some(catalog) = entry.get("catalog").and_then(Value::as_str) {
+        let expected = format!("{url}rest/{commit}");
+        ensure!(
+            catalog == expected,
+            "{at}: \"catalog\" ({catalog:?}) does not match expected {expected:?}"
+        );
+    }
+    Ok(())
+}
+
 fn read_lock(project: &Project) -> Result<Option<Object>> {
     let path = lockfile_path(project);
     if !path.is_file() {
@@ -128,6 +174,13 @@ fn read_lock(project: &Project) -> Result<Option<Object>> {
     }
     let obj = read_object(&path)?;
     crate::descriptions::check_lockfile(&Value::Object(obj.clone()))?;
+    for section in ["dependencies", "definitions"] {
+        if let Some(entries) = obj.get(section).and_then(Value::as_object) {
+            for (name, entry) in entries {
+                validate_lock_entry(section, name, entry)?;
+            }
+        }
+    }
     Ok(Some(obj))
 }
 
@@ -183,20 +236,15 @@ async fn resolve_one(
         "hash": hash,
     });
     if is_definition {
-        let entities = manifest
-            .get(MANIFEST_ENTITIES)
-            .or_else(|| manifest.get(ENTITIES_KEY))
-            .and_then(Value::as_array);
+        let entities = manifest.get(MANIFEST_ENTITIES).and_then(Value::as_array);
         let mut names = BTreeSet::new();
         for entity in entities.into_iter().flatten() {
             if let Some(n) = entity["name"].as_str() {
                 names.insert(n.to_owned());
             }
-            for key in ["fdl:formerNames", "former_names"] {
-                for former in entity[key].as_array().into_iter().flatten() {
-                    if let Some(f) = former.as_str() {
-                        names.insert(f.to_owned());
-                    }
+            for former in entity["fdl:formerNames"].as_array().into_iter().flatten() {
+                if let Some(f) = former.as_str() {
+                    names.insert(f.to_owned());
                 }
             }
         }
@@ -421,17 +469,44 @@ async fn verify_locked(name: &str, entry: &Value, is_def: bool) -> Result<()> {
     let expected_ver = entry["version"]
         .as_str()
         .context("locked entry missing version")?;
+    let expected_commit = entry["commit"]
+        .as_str()
+        .context("locked entry missing commit")?;
+    let expected_id = entry["id"].as_str().context("locked entry missing id")?;
     let list_bytes = get(url, SOURCE, name, !is_def).await?;
     let list: Value = serde_json::from_slice(&list_bytes).context("invalid version list")?;
     let versions = Listed::read(&list)?;
     let found = Listed::find(&versions, expected_ver)
         .with_context(|| format!("locked version {expected_ver} of {name} is unavailable"))?;
+    ensure!(
+        found.commit == expected_commit && found.path == path,
+        "locked commit or path for {name}@{expected_ver} does not match host catalog"
+    );
     let manifest_bytes = get(url, path, name, !is_def).await?;
     let actual_hash = format!("sha256:{}", hex::encode(Sha256::digest(&manifest_bytes)));
     ensure!(
         actual_hash == expected_hash && found.hash.as_deref() == Some(expected_hash),
         "hash mismatch for locked {name}@{expected_ver}"
     );
+    let manifest = found.verified(&manifest_bytes)?;
+    ensure!(
+        dataset_id(&manifest) == Some(expected_id),
+        "dataset id mismatch for locked {name}@{expected_ver}"
+    );
+    if !is_def && let Some(catalog) = entry.get("catalog").and_then(Value::as_str) {
+        let expected_catalog = format!("{url}rest/{expected_commit}");
+        ensure!(
+            catalog == expected_catalog,
+            "locked catalog URL {catalog:?} for {name} does not match {expected_catalog:?}"
+        );
+        let rest_cfg = format!("rest/{expected_commit}/v1/config");
+        ensure!(
+            http_auth::fetch(url, &rest_cfg, Scope::Dependency(name))
+                .await?
+                .is_some(),
+            "locked catalog endpoint {catalog} is unavailable"
+        );
+    }
     Ok(())
 }
 
@@ -470,6 +545,15 @@ pub async fn update(project: &Project, targets: &[String]) -> Result<Vec<String>
                 let (entry, ver) = resolve_one(name, dep, is_def)
                     .await
                     .with_context(|| format!("updating {name}"))?;
+                if let Some(old_id) = old.and_then(|e| e["id"].as_str())
+                    && entry["id"].as_str() != Some(old_id)
+                {
+                    bail!(
+                        "{name} at {} changed dataset id from {old_id} to {}: remove and re-add it if this is intentional",
+                        dep.url,
+                        entry["id"].as_str().unwrap_or("<missing>")
+                    );
+                }
                 let old_ver = old.and_then(|e| e["version"].as_str());
                 if old_ver != Some(&ver.to_string()) {
                     match old_ver {
@@ -496,11 +580,18 @@ pub fn env_vars(project: &Project) -> Result<Vec<(String, String)>> {
     if let Some(deps) = lock.get("dependencies").and_then(Value::as_object) {
         for (name, entry) in deps {
             let upper = name.to_uppercase();
-            let url = entry["url"].as_str().unwrap_or_default();
-            let path = entry["path"].as_str().unwrap_or_default();
-            let version = entry["version"].as_str().unwrap_or_default();
-            if let Some(catalog) = entry.get("catalog").and_then(Value::as_str) {
-                vars.push((format!("FDL_DEP_{upper}"), catalog.to_owned()));
+            let url = entry["url"].as_str().context("locked entry missing url")?;
+            let path = entry["path"]
+                .as_str()
+                .context("locked entry missing path")?;
+            let version = entry["version"]
+                .as_str()
+                .context("locked entry missing version")?;
+            let commit = entry["commit"]
+                .as_str()
+                .context("locked entry missing commit")?;
+            if entry.get("catalog").and_then(Value::as_str).is_some() {
+                vars.push((format!("FDL_DEP_{upper}"), format!("{url}rest/{commit}")));
             }
             vars.push((format!("FDL_DEP_{upper}_MANIFEST"), format!("{url}{path}")));
             vars.push((format!("FDL_DEP_{upper}_VERSION"), version.to_owned()));
@@ -707,7 +798,6 @@ pub fn attach(
         entries.push(Value::Object(to_manifest_entry(name, locked, false)));
     }
     manifest.shift_remove(DEPENDENCIES);
-    manifest.shift_remove("fdl:upstreams");
     if !entries.is_empty() {
         manifest.insert(DEPENDENCIES.into(), Value::Array(entries));
     }
@@ -728,7 +818,6 @@ pub fn attach(
     };
     for table in &mut tables {
         table.shift_remove(DEPENDENCIES);
-        table.shift_remove("fdl:upstreams");
         table.shift_remove(DEPENDS_ON);
         table.shift_remove(SQL);
         if let Some(read) = read.get(&key(table).to_lowercase()) {
@@ -749,10 +838,7 @@ pub fn attach(
 /// Give `to` the dependencies of `from`, whose data it has.
 pub fn copy(from: Option<&Object>, to: &mut Object) {
     to.shift_remove(DEPENDENCIES);
-    to.shift_remove("fdl:upstreams");
-    let entries = from
-        .and_then(|from| from.get(DEPENDENCIES).or_else(|| from.get("fdl:upstreams")))
-        .cloned();
+    let entries = from.and_then(|from| from.get(DEPENDENCIES)).cloned();
     to.extend(entries.map(|entries| (DEPENDENCIES.to_owned(), entries)));
 }
 

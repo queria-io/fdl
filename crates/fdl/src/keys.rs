@@ -429,15 +429,14 @@ mod tests {
                 "COPY (SELECT 1 AS id, 1 AS parent_id) TO {} (FORMAT PARQUET)",
                 sql_string(&path.to_string_lossy())
             ))?;
-            tables.push(
-                json!({"name":name,"primary_key":["id"],"fdl:files":[{"path":file}],"schema":{
-                    "fields":[{"name":"id"},{"name":"parent_id"}],
-                    "foreignKeys":[
-                        {"fields":["parent_id"],"reference":{"fields":["id"]}},
-                        {"fields":["parent_id"],"reference":{"resource":other,"fields":["id"]}}
-                    ]
-                }}),
-            );
+            tables.push(json!({"name":name,"fdl:files":[{"path":file}],"schema":{
+                "primaryKey":["id"],
+                "fields":[{"name":"id"},{"name":"parent_id"}],
+                "foreignKeys":[
+                    {"fields":["parent_id"],"reference":{"fields":["id"]}},
+                    {"fields":["parent_id"],"reference":{"resource":other,"fields":["id"]}}
+                ]
+            }}));
         }
         check(&mut tables, None, &mut sources).await?;
         assert!(tables.iter().all(|r| r[UNCHECKED] == json!([])));

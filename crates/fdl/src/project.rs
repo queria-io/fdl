@@ -52,8 +52,9 @@ impl Project {
     }
 
     pub fn commit_manifest(&self, id: &str) -> Result<Map<String, Value>> {
-        read_object(&self.commit_dir(id).join(SOURCE))
-            .with_context(|| format!("commit {id} not found"))
+        let bytes = fs::read(self.commit_dir(id).join(SOURCE))
+            .with_context(|| format!("commit {id} not found"))?;
+        crate::manifest::parse_manifest(&bytes).with_context(|| format!("invalid commit {id}"))
     }
 }
 

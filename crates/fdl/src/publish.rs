@@ -39,7 +39,7 @@ pub async fn publish(
             host.name
         );
     }
-    let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
+    let manifest = manifest::parse_manifest(&remote.bytes)?;
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
     releases::append(host).await?;
     sync_latest(host).await?;

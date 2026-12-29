@@ -165,7 +165,7 @@ pub fn with_descriptions(
     });
     // Profiles show rows, so hidden tables have none.
     for table in &mut resources {
-        if table.get(HIDDEN).is_some() || table.get("hidden").is_some() {
+        if table.get(HIDDEN).is_some() {
             table.shift_remove(PROFILE);
         }
     }

@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(lines.len(), 8);
         assert!(lines[0].contains("target needs") && lines[0].contains("main.companies"));
         assert!(lines[1].contains("unique_keys"));
-        dataset["resources"][0]["primary_key"] = json!(["code"]);
+        dataset["resources"][0]["schema"]["primaryKey"] = json!(["code"]);
         dataset["resources"][1]["schema"]["uniqueKeys"] = json!([["code"]]);
         let lines = candidates(&manifest, true, &dataset);
         assert_eq!(lines.len(), 7);

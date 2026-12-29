@@ -36,7 +36,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let listed = Listed::read(&crate::versions::parse_list(&current.bytes)?)?;
         crate::versions::check_expired(&listed, Some(&serde_json::json!(id)))?;
     }
-    let manifest: Map<String, Value> = serde_json::from_slice(&bytes)?;
+    let manifest = manifest::parse_manifest(&bytes)?;
     let namespace = dataset_id(&manifest)
         .context("missing dataset id")
         .and_then(|v| uuid::Uuid::parse_str(v).context("invalid dataset id"))?;
