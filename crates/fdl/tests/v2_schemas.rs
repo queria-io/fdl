@@ -261,7 +261,12 @@ fn source_schemas_accept_legacy_aliases_and_reject_duplicates() {
     let table = compile(TABLE);
     let id = "019a3c4e-7b2a-7000-8000-000000000001";
 
-    // dataset.json: legacy fdl:id and topics are accepted individually.
+    // dataset.json: canonical id/keywords and legacy fdl:id/topics are accepted individually.
+    assert!(dataset.is_valid(&json!({
+        "name": "shop",
+        "id": id,
+        "keywords": ["retail"]
+    })));
     assert!(dataset.is_valid(&json!({
         "name": "shop",
         "fdl:id": id,
@@ -280,7 +285,8 @@ fn source_schemas_accept_legacy_aliases_and_reject_duplicates() {
         "topics": ["retail"]
     })));
 
-    // schema.json: legacy topics accepted, combined with keywords rejected.
+    // schema.json: canonical keywords and legacy topics accepted, combined rejected.
+    assert!(schema.is_valid(&json!({ "schema": "main", "keywords": ["sales"] })));
     assert!(schema.is_valid(&json!({ "schema": "main", "topics": ["sales"] })));
     assert!(!schema.is_valid(&json!({
         "schema": "main",
@@ -288,7 +294,12 @@ fn source_schemas_accept_legacy_aliases_and_reject_duplicates() {
         "topics": ["sales"]
     })));
 
-    // table.json: legacy topics accepted on table and column, duplicates rejected on both.
+    // table.json: canonical keywords and legacy topics accepted on table and column, duplicates rejected.
+    assert!(table.is_valid(&json!({
+        "table": "main.sales",
+        "keywords": ["sales"],
+        "columns": [{ "name": "amount", "keywords": ["money"] }]
+    })));
     assert!(table.is_valid(&json!({
         "table": "main.sales",
         "topics": ["sales"],
@@ -352,6 +363,17 @@ fn manifest_allows_unknown_properties_inside_nested_objects() {
         "{:?}",
         manifest.iter_errors(&m).collect::<Vec<_>>()
     );
+
+    // Forbidden source-only keys and malformed nested objects are still rejected.
+    let mut bad_root = sample_manifest();
+    bad_root["fdl:dbt"] = json!({ "manifest": "target/manifest.json" });
+    assert!(!manifest.is_valid(&bad_root));
+
+    let mut bad_relation = sample_manifest();
+    bad_relation["resources"][0]["fdl:relations"] = json!([
+        { "subject": "id", "property": "parentOrganization" }
+    ]);
+    assert!(!manifest.is_valid(&bad_relation));
 }
 
 #[test]
@@ -399,6 +421,26 @@ fn catalog_accepts_legacy_withdrawn_entries_without_hash_created_or_published() 
         ]
     });
     assert!(!catalog.is_valid(&missing_required));
+
+    // Empty withdrawal reason must fail.
+    let empty_withdrawn = json!({
+        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+        "profile": "data-package-catalog",
+        "id": "019a3c4e-7b2a-7000-8000-000000000001",
+        "name": "shop",
+        "resources": [
+            {
+                "name": "1.0.0",
+                "profile": "data-package",
+                "format": "json",
+                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
+                "fdl:version": "1.0.0",
+                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
+                "fdl:withdrawn": ""
+            }
+        ]
+    });
+    assert!(!catalog.is_valid(&empty_withdrawn));
 }
 
 #[test]
@@ -461,4 +503,96 @@ fn manifest_dependencies_and_definitions_use_version_and_commit_keys() {
         }
     ]);
     assert!(!manifest.is_valid(&legacy_def));
+}
+
+#[test]
+fn dependency_names_reject_reserved_env_suffixes() {
+    let dataset = compile(DATASET);
+    let lock = compile(LOCK);
+    let sha = "c".repeat(64);
+    let dep = json!({ "url": "https://data.example.org/x/", "version": "^1.0.0" });
+    let locked_dep = json!({
+        "url": "https://data.example.org/x/",
+        "requested": "^1.0.0",
+        "id": "0199a000-0000-7000-8000-000000000001",
+        "version": "1.0.0",
+        "commit": "019b57a1-0000-7000-8000-000000000001",
+        "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
+        "hash": format!("sha256:{sha}")
+    });
+    let locked_def = json!({
+        "url": "https://data.example.org/x/",
+        "requested": "^1.0.0",
+        "id": "0198a000-0000-7000-8000-000000000001",
+        "version": "1.0.0",
+        "commit": "019a0000-0000-7000-8000-000000000001",
+        "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
+        "hash": format!("sha256:{sha}"),
+        "entities": ["x.id"]
+    });
+
+    // Safe names (including non-colliding words and prefixes) pass in both dataset.json and lock.json.
+    for ok_name in [
+        "places",
+        "version",
+        "x_versions",
+        "manifest_v2",
+        "token_store",
+    ] {
+        assert!(
+            dataset.is_valid(&json!({
+                "name": "shop",
+                "fdl:dependencies": { ok_name: dep },
+                "fdl:definitions": { ok_name: dep }
+            })),
+            "dataset should accept dependency name {ok_name}"
+        );
+        assert!(
+            lock.is_valid(&json!({
+                "lockfileVersion": 1,
+                "dependencies": { ok_name: locked_dep },
+                "definitions": { ok_name: locked_def }
+            })),
+            "lock should accept dependency name {ok_name}"
+        );
+    }
+
+    // Reserved suffixes colliding with FDL_DEP_<NAME>_{VERSION,MANIFEST,TOKEN} are rejected.
+    for bad_name in [
+        "x_version",
+        "x_manifest",
+        "x_token",
+        "_version",
+        "_manifest",
+        "_token",
+    ] {
+        assert!(
+            !dataset.is_valid(&json!({
+                "name": "shop",
+                "fdl:dependencies": { bad_name: dep }
+            })),
+            "dataset fdl:dependencies should reject {bad_name}"
+        );
+        assert!(
+            !dataset.is_valid(&json!({
+                "name": "shop",
+                "fdl:definitions": { bad_name: dep }
+            })),
+            "dataset fdl:definitions should reject {bad_name}"
+        );
+        assert!(
+            !lock.is_valid(&json!({
+                "lockfileVersion": 1,
+                "dependencies": { bad_name: locked_dep }
+            })),
+            "lock dependencies should reject {bad_name}"
+        );
+        assert!(
+            !lock.is_valid(&json!({
+                "lockfileVersion": 1,
+                "definitions": { bad_name: locked_def }
+            })),
+            "lock definitions should reject {bad_name}"
+        );
+    }
 }

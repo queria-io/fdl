@@ -218,7 +218,10 @@
     "dependencyMap": {
       "type": "object",
       "propertyNames": {
-        "pattern": "^[a-z_][a-z0-9_]*$"
+        "pattern": "^[a-z_][a-z0-9_]*$",
+        "not": {
+          "pattern": "_(version|manifest|token)$"
+        }
       },
       "additionalProperties": {
         "type": "object",

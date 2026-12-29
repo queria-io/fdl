@@ -36,7 +36,7 @@ FDL 2.0 の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://f
 | ライセンス | `["CC-BY-4.0"]` または `{ id, url, title, commercial_use, share_alike, attribution_required }` | `licenses: [{ name, path, title, fdl:commercialUse, fdl:shareAlike, fdl:attributionRequired }]` |
 | 出典 | `[{ id, title, url }]` または `["id"]` | `sources: [{ fdl:id, title, path }]` |
 | 作成者・貢献者 | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
-| テーブル名 | `sales` または `main.sales` | 常に `<schema>.<table>`（例：`main.sales`） |
+| テーブル名 | ソースファイル（`table.json`）では常に `<schema>.<table>`（例：`main.sales`）。`main.` を省略できるのは CLI の引数だけ | 常に `<schema>.<table>`（例：`main.sales`） |
 | キー | `primary_key`、`unique_keys`、`foreign_keys` | `schema.primaryKey`、`schema.uniqueKeys`、`schema.foreignKeys` |
 | その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`entities`、`hidden`、`relations`、`metrics`、`entity`、`dimension`、`granularity`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:entities`、`fdl:hidden`、`fdl:relations`、`fdl:metrics`、`fdl:entity`、`fdl:dimension`、`fdl:granularity`、`fdl:asset`、`fdl:annotations` |
 

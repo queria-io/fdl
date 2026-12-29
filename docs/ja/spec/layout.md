@@ -23,7 +23,7 @@ description: FDL 2.0 が公開先に書くファイル、Data Package 2.0 と Ic
 
 `<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付ける SemVer ラベルです。
 
-FDL コアは `index.html` ページを生成しません。静的なカタログサイトや人向けのドキュメントは、正規化された Data Package 2.0 の目録から別ツールで生成します。
+FDL コアは公開先のルートに人向けの HTML ページ（ルート直下の `index.html` など）を作りません。静的なカタログサイトや人向けのドキュメントは、正規化された Data Package 2.0 の目録から別ツールで生成します。
 
 ## バージョンの一覧
 
@@ -55,11 +55,11 @@ FDL コアは `index.html` ページを生成しません。静的なカタロ�
 ```
 
 - `$schema` と `profile: "data-package-catalog"` の両方が必須です。
-- 最新のバージョンは、`resources` の中で SemVer の `fdl:version` が最も大きい項目です。
+- 最新のバージョンは、`resources` の中で SemVer の `fdl:version` が最も大きい項目です（`fdl:expired` や `fdl:withdrawn` が付いた項目は除きます）。
 - 読む人はディレクトリを決め打ちせず、必ず各項目の `path` をたどってコミットの目録を取得する必要があります。以前のプレビュー公開先に残る `commits/<commit>.json` も、公開済みファイルを動かさずに `path` 経由で互換性を保ちます。
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
 - `fdl:expired` は `fdl expire` でデータファイルを削除したバージョンに付きます。そのバージョン番号は再利用しません。
-- `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL 2.0 が新しく `fdl:withdrawn` を書き込むことはありません。
+- `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。読み手は `fdl:withdrawn` の付いた行を読めないバージョンとして扱います（バージョン解決から除外し、データ読み取りを拒否します）。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL 2.0 が新しく `fdl:withdrawn` を書き込むことはありません。
 
 ## キャッシュと不変性
 
@@ -69,7 +69,7 @@ FDL コアは `index.html` ページを生成しません。静的なカタロ�
 - `commits/HEAD`（`no-cache`）
 - `rest/v1/config`（`max-age=60`）
 
-それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl expire` はオブジェクトを上書きせず古いデータファイルを削除します。誤って公開したデータの削除方法（コミットの目録ごと消すかどうかを含む）は未決です。
+それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl expire` はオブジェクトを上書きせず古いデータファイルを削除します。
 
 ## 公開の記録
 
@@ -90,7 +90,20 @@ FDL コアは `index.html` ページを生成しません。静的なカタロ�
   2. すべての Parquet ファイルの物理スキーマ（列名と型）が、テーブルの現在の論理スキーマと一致していること（書き換え前の列名変更・型変更・列削除後の同名再追加が残っていないこと）。
   両方を確認できないテーブルでは `path` を省略し、`fdl:files` または Iceberg 経由で読みます。
 - `fdl:files` の各項目は `path`・`bytes`・`rows` を持ち、利用可能な場合は `hash`・`lower`・`upper`・`nulls`・`deletes` も持ちます。
-  - `lower` と `upper` は、`boolean`・整数・浮動小数・`string`・`date`・`time`・`timestamp`・`timestamptz` の各列について、ファイル単位の最小値・最大値を `fdl:id` キーで記録します（DuckLake テーブルと `fdl add` で取り込んだテーブルの両方が対象です）。
+  - `lower` と `upper` は、DuckLake テーブルと `fdl add` で取り込んだテーブルの両方について、ファイル単位の最小値・最大値を `fdl:id` キーの JSON 文字列として列型ごとに次の形式で記録します。
+
+    | 列の型 | 文字列の形式 | 例 |
+    | --- | --- | --- |
+    | `boolean` | 小文字の `"false"` または `"true"` | `"true"` |
+    | `int`、`long` | 先頭ゼロや `+` なしの 10 進符号付き整数 | `"-42"`、`"1000"` |
+    | `float`、`double` | 有限な 10 進浮動小数文字列。`NaN` や非有限値を含むファイルではその列の `lower`・`upper` を省略 | `"-1.5"`、`"0.0"`、`"1e-6"` |
+    | `string` | UTF-8 文字列そのまま（UTF-8 バイト順） | `"Tokyo"` |
+    | `date` | ISO 8601 の日付 `YYYY-MM-DD`（4 桁ゼロ埋めの年 `0000`–`9999`） | `"2026-12-25"` |
+    | `time` | タイムゾーンなしの ISO 8601 時刻 `HH:MM:SS.ffffff`（小数点以下 6 桁固定、マイクロ秒精度） | `"09:30:00.000000"` |
+    | `timestamp` | タイムゾーンなしの ISO 8601 日時 `YYYY-MM-DDTHH:MM:SS.ffffff`（区切りは `T`、小数点以下 6 桁固定、マイクロ秒精度） | `"2026-12-25T09:30:00.000000"` |
+    | `timestamptz` | UTC に正規化した末尾 `Z` の ISO 8601 / RFC 3339 瞬間時刻 `YYYY-MM-DDTHH:MM:SS.ffffffZ`（区切りは `T`、小数点以下 6 桁固定、マイクロ秒精度。`+09:00` や `+00:00` などのオフセットは書き込み前に `Z` へ変換） | `"2026-12-25T01:20:00.123456Z"` |
+
+    秒・ミリ秒などマイクロ秒より粗い精度は末尾をゼロ埋めして 6 桁にします。ナノ秒などマイクロ秒より細かい精度は、プルーニングが安全になる方向へ丸めます（`lower` は切り捨て、`upper` は切り上げ）。浮動小数のゼロ境界（`0`・`0.0`・`-0.0`）を Iceberg のように符号付きゼロを区別する形式へ変換するときは、`lower` を `-0.0`、`upper` を `+0.0` に広げます。4 桁年で表せない日付など上記形式で表現できない値がある場合は、その列の境界を省略し、読み手がファイルを走査するようにします。
   - `nulls` はトップレベル列の NULL 件数を `fdl:id` キーで記録します。
 - 要約がある場合は、`fdl:profile` が `profiles/<SHA-256>.json` の `path`・`bytes`・`hash` を指します。
 

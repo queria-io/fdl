@@ -36,7 +36,7 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 | Licenses | `["CC-BY-4.0"]` or `{ id, url, title, commercial_use, share_alike, attribution_required }` | `licenses: [{ name, path, title, fdl:commercialUse, fdl:shareAlike, fdl:attributionRequired }]` |
 | Sources | `[{ id, title, url }]` or `["id"]` | `sources: [{ fdl:id, title, path }]` |
 | Contributors | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
-| Table name | `sales` or `main.sales` | Always `<schema>.<table>` (e.g., `main.sales`) |
+| Table name | Always `<schema>.<table>` (e.g., `main.sales`) in source files (`table.json`); omitting `main.` is accepted only in CLI arguments | Always `<schema>.<table>` (e.g., `main.sales`) |
 | Keys | `primary_key`, `unique_keys`, `foreign_keys` | `schema.primaryKey`, `schema.uniqueKeys`, `schema.foreignKeys` |
 | Other metadata | `synonyms`, `repository`, `update_frequency`, `temporal_coverage`, `spatial_coverage`, `entities`, `hidden`, `relations`, `metrics`, `entity`, `dimension`, `granularity`, `asset`, `annotations` | `fdl:synonyms`, `fdl:repository`, `fdl:updateFrequency`, `fdl:temporalCoverage`, `fdl:spatialCoverage`, `fdl:entities`, `fdl:hidden`, `fdl:relations`, `fdl:metrics`, `fdl:entity`, `fdl:dimension`, `fdl:granularity`, `fdl:asset`, `fdl:annotations` |
 

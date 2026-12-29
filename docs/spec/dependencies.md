@@ -26,7 +26,7 @@ Declare data dependencies under `fdl:dependencies` and external entity-definitio
 }
 ```
 
-- Keys are local identifiers matching `[a-z_][a-z0-9_]*`.
+- Keys are local identifiers matching `[a-z_][a-z0-9_]*` and must **not** end with `_version`, `_manifest`, or `_token`. Those suffixes are reserved for the generated environment variables (`FDL_DEP_<NAME>_VERSION`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_TOKEN`) so names like `x` and `x_version` cannot collide. Both `dataset.json` and `lock.json` reject these suffixes.
 - `url` is the dataset's reader URL (`https://`, `http://`, or `file://`) and must never contain credentials, queries or fragments.
 - `version` is a SemVer requirement (such as `^2.0.0`, `~2.1.0`, `=2.0.3`, `>=1.0.0 <2.0.0`, or `*`).
 - Because `fdl publish` bumps the major version on breaking schema changes, `^2.0.0` tracks compatible minor and patch updates while preventing unexpected breaking changes.
@@ -68,7 +68,7 @@ Declare data dependencies under `fdl:dependencies` and external entity-definitio
 
 - `catalog` is **optional** so datasets without Iceberg metadata (Data Package–only hosts) can still be locked and consumed via `path`.
 - `definitions.<name>.entities` caches the entity names (and `former_names`) defined by that version so `fdl check` runs offline.
-- Resolution skips versions marked `fdl:expired` and picks the highest non-expired version matching `requested`.
+- Resolution skips versions marked `fdl:expired` or `fdl:withdrawn` and picks the highest remaining version matching `requested`.
 
 ## Commands
 

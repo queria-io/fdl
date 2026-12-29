@@ -23,7 +23,7 @@ A host is a prefix of an object-storage bucket or a directory served over HTTP. 
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a SemVer label that the version list assigns to a commit.
 
-FDL core does not generate `index.html` pages. Static catalog websites and human-readable renderings are built separately from the normalized Data Package 2.0 manifests.
+FDL core does not generate a human-facing HTML page (such as a root `index.html`) at the host root. Static catalog websites and human-readable renderings are built separately from the normalized Data Package 2.0 manifests.
 
 ## The version list
 
@@ -55,11 +55,11 @@ FDL core does not generate `index.html` pages. Static catalog websites and human
 ```
 
 - Both `$schema` and `profile: "data-package-catalog"` are required.
-- The latest version is the entry in `resources` with the highest SemVer `fdl:version`.
+- The latest version is the entry in `resources` with the highest SemVer `fdl:version` (excluding entries marked `fdl:expired` or `fdl:withdrawn`).
 - Readers must locate each commit manifest by following the entry's `path` rather than assuming a hard-coded directory. Earlier preview hosts may still list `commits/<commit>.json`; following `path` preserves compatibility without moving published files.
 - Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
 - `fdl:expired` marks a version whose data files were deleted by `fdl expire`. Expired version numbers are never reused.
-- `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL 2.0 does not write new `fdl:withdrawn` entries.
+- `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL 2.0 does not write new `fdl:withdrawn` entries.
 
 ## Caching and immutability
 
@@ -69,7 +69,7 @@ Only three paths are mutated in place:
 - `commits/HEAD` (`no-cache`)
 - `rest/v1/config` (`max-age=60`)
 
-Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl expire` deletes old data files rather than overwriting objects. How to remove mistakenly published data (including whether `fdl expire` or another mechanism should also delete commit manifests) is still undecided.
+Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl expire` deletes old data files rather than overwriting objects.
 
 ## Publication records
 
@@ -90,7 +90,20 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` a
   2. Every Parquet file's physical schema (column names and types) matches the table's current logical schema (no unrewritten column renames, type changes, or drop-and-readd collisions).
   Tables that do not satisfy both conditions omit `path` and are read through `fdl:files` or Iceberg.
 - Each entry in `fdl:files` has `path`, `bytes`, `rows` and, when available, `hash`, `lower`, `upper`, `nulls`, and `deletes`.
-  - `lower` and `upper` record per-file column bounds keyed by `fdl:id` for `boolean`, integer, floating-point, `string`, `date`, `time`, `timestamp`, and `timestamptz` columns, both for DuckLake tables and for tables imported with `fdl add`.
+  - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl add`, normalized by column type:
+
+    | Column type | String format | Example |
+    | --- | --- | --- |
+    | `boolean` | Lowercase `"false"` or `"true"` | `"true"` |
+    | `int`, `long` | Base-10 signed integer without leading zeros or `+` | `"-42"`, `"1000"` |
+    | `float`, `double` | Finite base-10 decimal string; files containing `NaN` or non-finite values omit `lower` and `upper` for that column | `"-1.5"`, `"0.0"`, `"1e-6"` |
+    | `string` | Raw UTF-8 string value (ordered by UTF-8 bytes) | `"Tokyo"` |
+    | `date` | ISO 8601 calendar date `YYYY-MM-DD` (4-digit zero-padded year `0000`–`9999`) | `"2026-12-25"` |
+    | `time` | ISO 8601 local time without timezone, `HH:MM:SS.ffffff` (exactly 6 fractional digits, microsecond precision) | `"09:30:00.000000"` |
+    | `timestamp` | ISO 8601 local date-time without timezone, `YYYY-MM-DDTHH:MM:SS.ffffff` (`T` separator, exactly 6 fractional digits, microsecond precision) | `"2026-12-25T09:30:00.000000"` |
+    | `timestamptz` | ISO 8601 / RFC 3339 instant normalized to UTC with trailing `Z`, `YYYY-MM-DDTHH:MM:SS.ffffffZ` (`T` separator, exactly 6 fractional digits, microsecond precision; offsets such as `+09:00` or `+00:00` are converted to `Z`) | `"2026-12-25T01:20:00.123456Z"` |
+
+    Coarser temporal precisions are zero-padded to 6 fractional digits; finer precisions (such as nanoseconds) are widened conservatively to microseconds (floor for `lower`, ceil for `upper`). When converting floating-point zero bounds (`0`, `0.0`, `-0.0`) to formats with signed-zero ordering such as Iceberg, readers widen `lower` to `-0.0` and `upper` to `+0.0`. If a value cannot be represented in these formats (for example, dates outside 4-digit years), that column's bound is omitted so readers scan the file.
   - `nulls` records top-level null counts keyed by `fdl:id`.
 - When available, `fdl:profile` points to `profiles/<SHA-256>.json` with `path`, `bytes` and `hash`.
 

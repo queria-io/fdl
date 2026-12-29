@@ -18,7 +18,7 @@
     "dependencies": {
       "type": "object",
       "propertyNames": {
-        "pattern": "^[a-z_][a-z0-9_]*$"
+        "$ref": "#/$defs/dependencyName"
       },
       "additionalProperties": {
         "$ref": "#/$defs/lockedDependency"
@@ -27,7 +27,7 @@
     "definitions": {
       "type": "object",
       "propertyNames": {
-        "pattern": "^[a-z_][a-z0-9_]*$"
+        "$ref": "#/$defs/dependencyName"
       },
       "additionalProperties": {
         "$ref": "#/$defs/lockedDefinition"
@@ -35,6 +35,13 @@
     }
   },
   "$defs": {
+    "dependencyName": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]*$",
+      "not": {
+        "pattern": "_(version|manifest|token)$"
+      }
+    },
     "lockedBase": {
       "type": "object",
       "required": [

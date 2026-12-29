@@ -23,12 +23,12 @@ FDL resolves credentials for a target URL in the following order (first match wi
 
 1. **Dependency-specific environment variable** (when operating on a named dependency `<name>`):
    - `FDL_DEP_<NAME>_TOKEN` — Bearer token for that dependency.
-2. **Global environment variable** (for `--from <URL>` and single-host commands):
-   - `FDL_TOKEN` — Bearer token.
+2. **Global environment variable** (for `--from <URL>` only):
+   - `FDL_TOKEN` — Bearer token sent only to the host given to `--from`, never to dependencies (`fdl:dependencies` / `fdl:definitions`).
 3. **Local credentials file**:
    - Default path: `~/.config/fdl/credentials.toml` (override with `FDL_CREDENTIALS_FILE`).
    - On Unix systems, FDL warns or refuses to read the file if it is readable by group or others (recommended mode `0600`).
-   - Entries are keyed by URL prefix; the **longest matching prefix** applies.
+   - Entries are keyed by URL prefix; the **longest matching path** on the same origin applies.
 
 ```toml
 ["https://data.acme.internal/"]
@@ -40,6 +40,15 @@ headers = { "CF-Access-Client-Id" = "...", "CF-Access-Client-Secret" = "..." }
 ["https://sso.acme.internal/"]
 credential_process = ["acme-auth", "print-token"]
 ```
+
+## Where credentials are sent
+
+To prevent leaking tokens or headers to unintended origins, FDL enforces the following rules for all credential sources:
+
+- **Exact origin and `/` path-boundary matching (`credentials.toml`)**: An entry applies to a request URL only when the **scheme**, **host** (case-insensitive), and **effective port** (`443` for `https`, `80` for `http`, or the explicit port) match exactly, and the request path matches the configured path at a `/` segment boundary (after stripping any trailing `/`, the request path equals the prefix or starts with `<prefix>/`; a root `/` matches any path on that origin). For example, an entry for `https://data.example.org/a` matches `https://data.example.org/a/datapackage.json` and does **not** match `https://data.example.org/ab/datapackage.json`. When multiple entries match, the entry with the longest path wins.
+- **No credentials on cross-host redirects**: Credentials (Bearer tokens and custom headers) must never be forwarded when an HTTP redirect targets a different host, scheme, or port.
+- **HTTPS required**: Credentials must never be sent over plain `http://`, except to `localhost` (including loopback `127.0.0.1` and `[::1]`) for local development and testing.
+- **`FDL_TOKEN` scope**: `FDL_TOKEN` is sent only to the host specified by `--from <URL>` and is never sent to upstream dependencies (`fdl:dependencies` / `fdl:definitions`). Upstream dependencies authenticate using `FDL_DEP_<NAME>_TOKEN` or a matching entry in `credentials.toml`.
 
 ## Safe CLI output
 

@@ -23,12 +23,12 @@ FDL は対象 URL に対する認証情報を、次の順序で解決します�
 
 1. **依存名ごとの環境変数**（名前付き依存 `<name>` を扱う場合）：
    - `FDL_DEP_<NAME>_TOKEN`：その依存用の Bearer トークン
-2. **共通の環境変数**（`--from <URL>` や単一公開先コマンド用）：
-   - `FDL_TOKEN`：Bearer トークン
+2. **共通の環境変数**（`--from <URL>` 専用）：
+   - `FDL_TOKEN`：`--from` で指定した公開先だけに送る Bearer トークン。依存先（`fdl:dependencies`・`fdl:definitions`）には送りません。
 3. **ローカル認証設定ファイル**：
    - 既定のパス：`~/.config/fdl/credentials.toml`（`FDL_CREDENTIALS_FILE` で変更できます）。
    - Unix 環境では、グループまたは他ユーザーに読み取り権限がある場合、警告または読み込み拒否を行います（推奨パーミッションは `0600` です）。
-   - エントリは URL プレフィックスをキーとし、**最長一致するプレフィックス**を適用します。
+   - エントリは URL プレフィックスをキーとし、同じオリジン内で**最も長い一致パス**を適用します。
 
 ```toml
 ["https://data.acme.internal/"]
@@ -40,6 +40,15 @@ headers = { "CF-Access-Client-Id" = "...", "CF-Access-Client-Secret" = "..." }
 ["https://sso.acme.internal/"]
 credential_process = ["acme-auth", "print-token"]
 ```
+
+## 認証情報の送り先
+
+トークンや認証ヘッダが意図しない宛先へ漏れるのを防ぐため、FDL はすべての認証方式に次の規則を適用します。
+
+- **オリジン完全一致と `/` 区切りのパス一致（`credentials.toml`）**：**スキーム**・**ホスト**（大文字小文字を区別しない）・**実効ポート**（`https` は `443`、`http` は `80`、または明示ポート）がすべて一致し、かつパスが `/` の区切りで一致したときだけ認証情報を送ります（設定パスの末尾 `/` を除いた文字列と完全一致するか、`<prefix>/` で始まる場合。ルート `/` は同じオリジンの全パスに一致します）。たとえば `https://data.example.org/a` の設定は `https://data.example.org/a/datapackage.json` には送りますが、`https://data.example.org/ab/datapackage.json` には送りません。複数一致する場合は、パスが最も長い設定を採用します。
+- **別ホストへのリダイレクトには送らない**：HTTP リダイレクト先が別のホスト（または別のスキーム・ポート）である場合、Bearer トークンやカスタムヘッダは絶対に引き継ぎません。
+- **`http://` には送らない（`localhost` を除く）**：平文の `http://` には認証情報を送りません。ローカル開発・検証用の `localhost`（ループバックの `127.0.0.1`・`[::1]` を含む）だけを例外とします。
+- **`FDL_TOKEN` の適用範囲**：`FDL_TOKEN` は `--from <URL>` で指定した公開先だけに送り、依存先（`fdl:dependencies`・`fdl:definitions`）には送りません。依存先への認証には `FDL_DEP_<NAME>_TOKEN` または `credentials.toml` の一致エントリを使います。
 
 ## 安全な CLI 出力
 
