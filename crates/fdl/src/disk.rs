@@ -19,9 +19,18 @@ pub fn slashed(path: &Path) -> String {
     }
 }
 
-/// The folder or file that a `file://` URL names. On Windows both `file://C:/data`
-/// and `file:///C:/data` work.
+/// The folder or file that a `file://` URL names. Standard `file://` URLs
+/// (including percent-encoded paths and Windows drive letters) are decoded
+/// via `Url::to_file_path`; non-standard Windows `file://C:/data` also works.
 pub fn from_file_url(url: &str) -> Option<PathBuf> {
+    if !url.starts_with("file://") {
+        return None;
+    }
+    if let Ok(parsed) = url::Url::parse(url)
+        && let Ok(path) = parsed.to_file_path()
+    {
+        return Some(path);
+    }
     let path = url.strip_prefix("file://")?;
     let drive = { path.strip_prefix('/') }.filter(|p| cfg!(windows) && p.get(1..2) == Some(":"));
     Some(PathBuf::from(drive.unwrap_or(path)))
@@ -78,6 +87,18 @@ mod tests {
         for path in [r"..\a", r"C:\a", "C:a", "C:/a"] {
             assert_eq!(inside(path), !cfg!(windows), "{path}");
         }
+    }
+
+    #[test]
+    fn round_trips_directory_file_urls_including_spaces() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("my dataset");
+        fs::create_dir_all(&dir).unwrap();
+        let canon = dir.canonicalize().unwrap();
+        let url = url::Url::from_directory_path(&canon).unwrap();
+        let resolved = from_file_url(url.as_str()).unwrap();
+        assert_eq!(resolved.canonicalize().unwrap(), canon);
+        assert!(from_file_url("https://example.org/data/").is_none());
     }
 
     #[cfg(windows)]

@@ -48,7 +48,12 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     doc["language"] = json!("en");
     doc["fdl:undescribed"] = json!("hidden");
     doc["title"] = json!({"en":"Shop","ja":"店舗"});
-    doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"store":site}});
+    doc["fdl:publish"] = json!({
+        "local": {
+            "url": url::Url::from_directory_path(&site).unwrap().as_str(),
+            "store": site
+        }
+    });
     doc["fdl:dbt"] = json!({"manifest":"target/manifest.json"});
     // Without a description, with only a guide, and visible against the default.
     for name in ["plain", "guided", "shown"] {
@@ -214,7 +219,12 @@ fn dbt_keys_from_preview_to_commit() -> anyhow::Result<()> {
     let source = root.join("datapackage.json");
     let site = tmp.path().canonicalize()?.join("site");
     let mut doc = read_json(&source);
-    doc["fdl:publish"] = json!({"local":{"url":format!("file://{}/",site.display()),"store":site}});
+    doc["fdl:publish"] = json!({
+        "local": {
+            "url": url::Url::from_directory_path(&site).unwrap().as_str(),
+            "store": site
+        }
+    });
     doc["fdl:dbt"] = json!({"manifest":"manifest.json"});
     let mut customer = doc["resources"][0].clone();
     customer["name"] = json!("customers");
