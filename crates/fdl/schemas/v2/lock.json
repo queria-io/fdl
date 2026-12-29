@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fdl.queria.io/schemas/v2/lock.json",
+  "title": "FDL v2 lockfile (fdl-lock.json)",
+  "description": "Resolved versions and hashes of dataset dependencies and entity definitions. Committed to version control for reproducible builds.",
+  "type": "object",
+  "required": [
+    "lockfileVersion"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "const": "https://fdl.queria.io/schemas/v2/lock.json"
+    },
+    "lockfileVersion": {
+      "const": 1
+    },
+    "dependencies": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z_][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/lockedDependency"
+      }
+    },
+    "definitions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z_][a-z0-9_]*$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/lockedDefinition"
+      }
+    }
+  },
+  "$defs": {
+    "lockedBase": {
+      "type": "object",
+      "required": [
+        "url",
+        "requested",
+        "id",
+        "version",
+        "commit",
+        "path",
+        "hash"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requested": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^(datapackage-[0-9a-f-]{36}\\.json|commits/[0-9a-f-]{36}\\.json)$"
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "lockedDependency": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/lockedBase"
+        },
+        {
+          "properties": {
+            "catalog": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Pinned Iceberg REST catalog endpoint URL, when the upstream dataset publishes Iceberg metadata."
+            }
+          }
+        }
+      ]
+    },
+    "lockedDefinition": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/lockedBase"
+        },
+        {
+          "required": [
+            "entities"
+          ],
+          "properties": {
+            "entities": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Cached entity names and former names defined by this version, used for offline fdl check."
+            }
+          }
+        }
+      ]
+    }
+  }
+}

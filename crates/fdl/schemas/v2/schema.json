@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fdl.queria.io/schemas/v2/schema.json",
+  "title": "FDL v2 schema description",
+  "type": "object",
+  "required": [
+    "schema"
+  ],
+  "additionalProperties": false,
+  "patternProperties": {
+    "^[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+  },
+  "propertyNames": {
+    "not": {
+      "pattern": "^fdl:"
+    }
+  },
+  "properties": {
+    "$schema": {
+      "const": "https://fdl.queria.io/schemas/v2/schema.json"
+    },
+    "schema": {
+      "type": "string",
+      "pattern": "^[a-z_][a-z0-9_]*$"
+    },
+    "title": {
+      "$ref": "./dataset.json#/$defs/text"
+    },
+    "description": {
+      "$ref": "./dataset.json#/$defs/text"
+    },
+    "keywords": {
+      "$ref": "./dataset.json#/$defs/texts"
+    },
+    "synonyms": {
+      "$ref": "./dataset.json#/$defs/texts"
+    },
+    "hidden": {
+      "type": "boolean",
+      "description": "True keeps all tables in this schema out of listings. Default false."
+    },
+    "documents": {
+      "$ref": "./dataset.json#/$defs/paths",
+      "description": "Paths of the schema's documents, relative to the dataset root."
+    },
+    "annotations": {
+      "$ref": "./dataset.json#/$defs/annotations"
+    }
+  }
+}

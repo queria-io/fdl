@@ -1,68 +1,111 @@
 ---
 title: 配置
-description: FDL が公開先に書くファイルと、読む人が最初に読むファイル。
+description: FDL 2.0 が公開先に書くファイル、Data Package 2.0 と Iceberg v3 の形式、公開先に必要な条件。
 ---
 
-公開先は、バケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、その下のファイルの一覧です。形式は、プレビューのリリースの間で変わることがあります。
+公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL 2.0 で公開先のルート以下に置くファイルを定義します。
 
 | パス | 内容 |
 | --- | --- |
-| `datapackage.json` | バージョンの一覧 |
-| `releases/<version>.json` | 公開ごとの記録 |
-| `commits/<commit>.json` | コミットの目録 |
+| `datapackage.json` | バージョンの一覧（Data Package Catalog） |
+| `datapackage-<commit>.json` | 不変なコミットの目録（Data Package 2.0） |
+| `releases/<version>.json` | 公開ごとの不変な記録 |
+| `releases/<version>.expired.json` | バージョンのデータを削除したときの記録 |
 | `commits/<commit>.db` | DuckLake カタログのコピー（データセットにカタログがある場合） |
 | `commits/HEAD` | DuckLake カタログを最後に push したコミット |
-| `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg メタデータ |
-| `rest/v1/config` | Iceberg REST カタログ。最新のバージョンを指します |
-| `rest/v1/<commit>/…` | 最新のバージョンを読む人への REST の応答 |
-| `rest/<commit>/v1/…` | 1 つのコミットを読む人への REST の応答 |
-| `tables/…` | データファイル |
-| `assets/<SHA-256>` | 文書と、テーブルが名前を挙げるファイル |
-| `profiles/<SHA-256>.json` | 1 つのテーブルの要約 |
-| `index.html` | 人が読むページ（ローカルのフォルダだけ） |
+| `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg v3 メタデータ |
+| `rest/v1/config` | 最新のバージョンを指す静的 Iceberg REST カタログの入口 |
+| `rest/v1/<commit>/…` | 最新のバージョンを読む人への静的 REST 応答 |
+| `rest/<commit>/v1/…` | 固定した 1 つのコミットを読む人への静的 REST 応答 |
+| `tables/…` | Parquet データファイル |
+| `assets/<SHA-256>` | 文書、ガイド、アセット列が参照するファイル |
+| `profiles/<SHA-256>.json` | 1 つのテーブルの統計要約と先頭の行 |
 
-`<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付けるラベルです。
+`<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付ける SemVer ラベルです。
+
+FDL コアは `index.html` ページを生成しません。静的なカタログサイトや人向けのドキュメントは、正規化された Data Package 2.0 の目録から別ツールで生成します。
 
 ## バージョンの一覧
 
-ルートの `datapackage.json` は [Data Package](https://datapackage.org/) で、公開済みのバージョンを resource として持ちます。読む人はここから読み始めます。
+公開先のルートにある `datapackage.json` は、[Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/)に従う [Data Package](https://datapackage.org/) です。読む人はここから読み始めます。
 
 ```json
 {
-  "name": "shop",
+  "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
   "profile": "data-package-catalog",
+  "id": "019a3c4e-7b2a-7000-8000-000000000001",
+  "name": "shop",
   "resources": [
     {
       "name": "1.0.0",
       "profile": "data-package",
       "format": "json",
-      "path": "commits/<commit>.json",
+      "mediatype": "application/json",
+      "path": "datapackage-<commit>.json",
       "hash": "sha256:<SHA-256 of the manifest>",
+      "created": "2026-12-25T01:19:50Z",
       "fdl:version": "1.0.0",
       "fdl:commit": "<commit>",
-      "fdl:catalog": "catalog/<commit>/"
+      "fdl:catalog": "catalog/<commit>/",
+      "fdl:published": "2026-12-25T01:20:00Z",
+      "fdl:author": { "name": "Alice" }
     }
   ]
 }
 ```
 
-- 最新のバージョンは、番号が最も大きいものです
-- 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます
-- `fdl:expired` と `fdl:withdrawn` は、データを削除したバージョンに付きます。その番号は再利用しません
+- `$schema` と `profile: "data-package-catalog"` の両方が必須です。
+- 最新のバージョンは、`resources` の中で SemVer の `fdl:version` が最も大きい項目です。
+- 読む人はディレクトリを決め打ちせず、必ず各項目の `path` をたどってコミットの目録を取得する必要があります。以前のプレビュー公開先に残る `commits/<commit>.json` も、公開済みファイルを動かさずに `path` 経由で互換性を保ちます。
+- 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
+- `fdl:expired` は `fdl expire` でデータファイルを削除したバージョンに付きます。そのバージョン番号は再利用しません。
 
-バージョンの一覧、`rest/v1/config`、`commits/` 以下のファイルのキャッシュ期間は最長 1 分にします。FDL は一覧、設定、`commits/HEAD` を更新します。公開を取り下げると対象の目録を置き換えます。ローカルのフォルダでは、FDL が生成した `index.html` も最新のバージョンに合わせて更新します。ほかの公開ファイルは一度だけ書き込みます。
+## キャッシュと不変性
+
+上書き更新するパスは、次の 3 つだけです。
+
+- `datapackage.json`（`no-cache`）
+- `commits/HEAD`（`no-cache`）
+- `rest/v1/config`（`max-age=60`）
+
+それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl expire` はオブジェクトを上書きせず削除します。
 
 ## 公開の記録
 
-`releases/<version>.json` は、公開した時点のバージョンの一覧の項目を持ちます。記録は変更しません。`fdl expire` と `fdl withdraw` は `releases/<version>.expired.json` と `releases/<version>.withdrawn.json` を追加します。`fdl repair` は、これらの記録からバージョンの一覧を作り直します。読む人には必要ありません。
+`releases/<version>.json` は、公開時点のバージョン一覧の項目をそのまま持ちます。記録は変更しません。`fdl expire` は `releases/<version>.expired.json` を追加します。`fdl repair` は `releases/` から `datapackage.json` を作り直します。読む人には必要ありません。
 
 ## コミットの目録
 
-`commits/<commit>.json` は、1 つのコミットを記述する Data Package です。ルートにデータセットの題名・説明・ライセンス、`fdl:schemas` にスキーマ、resource にテーブルと文書を 1 つずつ持ちます。
+`datapackage-<commit>.json` を公開先のルートに置くことで、目録内のすべての相対 `path`（`tables/…` や `assets/…`）が、Data Package 2.0 仕様に従って上位ディレクトリ参照なしで直接解決できます。
 
-テーブルの resource の名前は `<schema>.<table>` です。`fdl add` でスキーマ `main` に取り込んだテーブルは、名前がテーブル名だけです。テーブルの resource は、`schema.fields` に列、`fdl:files` にデータファイル、要約がある場合は `fdl:profile` にその参照を持ちます。パスはデータセットのルートからの相対パスです。各ファイルは `path` と `bytes` を持ち、FDL が読めた場合は `hash` も持ちます。
+コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` と Data Package 2.0 に準拠します。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
 
-文書の resource は、`fdl:files` の代わりに `assets/` の下の `path` を持ちます。
+### テーブルの resource
+
+- すべてのテーブルの resource は、`type: "table"`、`format: "parquet"`、`mediatype: "application/vnd.apache.parquet"`、`schema`、`fdl:files` を持ちます。
+- `name` は `fdl add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
+- `path`（相対 Parquet パスの配列）は、**標準の Data Package / Parquet リーダーが列名ベースで直接安全に読める場合だけ**出力します。
+  1. 削除ファイルを持たないこと（`fdl:files` のどの項目にも `deletes` がないこと）。
+  2. すべての Parquet ファイルの物理スキーマ（列名と型）が、テーブルの現在の論理スキーマと一致していること（書き換え前の列名変更・型変更・列削除後の同名再追加が残っていないこと）。
+  両方を確認できないテーブルでは `path` を省略し、`fdl:files` または Iceberg 経由で読みます。
+- `fdl:files` の各項目は `path`・`bytes`・`rows` を持ち、利用可能な場合は `hash`・`lower`・`upper`・`nulls`・`deletes` も持ちます。
+  - `lower` と `upper` は、`boolean`・整数・浮動小数・`string`・`date`・`time`・`timestamp`・`timestamptz` の各列について、ファイル単位の最小値・最大値を `fdl:id` キーで記録します（DuckLake テーブルと `fdl add` で取り込んだテーブルの両方が対象です）。
+  - `nulls` はトップレベル列の NULL 件数を `fdl:id` キーで記録します。
+- 要約がある場合は、`fdl:profile` が `profiles/<SHA-256>.json` の `path`・`bytes`・`hash` を指します。
+
+### コミットの目録に記録するキー
+
+テーブルの制約は Table Schema 2.0 に合わせて `schema` の下に記録します。
+
+- `schema.primaryKey`: 列名の配列（NULL と重複を許しません）
+- `schema.uniqueKeys`: 列名配列の配列（構成する列のいずれかが NULL の行は検査から除きます）
+- `schema.foreignKeys`: `{ "fields": [...], "reference": { "resource"?: "<schema>.<table>", "fields": [...] } }` の配列（自己参照は `resource` を省略します。参照先の列は主キーまたは一意キーである必要があり、全列に値がある行には参照先の行が必要です）
+
+`fdl:unchecked` には、コミット時に検証できなかった制約の種類（`primary_key`・`unique_keys`・`foreign_keys`）を記録します。空配列の場合は、宣言されたすべてのキーが検査を通過したことを意味します。
+
+### 文書とアセットの resource
+
+`fdl:files` を持たない resource は、`assets/<SHA-256>` の下にある文書またはアセットです。
 
 ```json
 {
@@ -76,46 +119,46 @@ description: FDL が公開先に書くファイルと、読む人が最初に読
 }
 ```
 
-`fdl:about` は、その文書が説明するスキーマとテーブルの一覧です。データセットは空文字列で表します。`fdl:role` は `guide`・`image`・`asset` のいずれかです。ガイドの翻訳は、このどちらも持ちません。`fdl:translationOf` に元のガイドの名前を、`fdl:language` に BCP 47 の言語タグを書きます。元のガイドの言語は、データセットの `language` です。
+- `fdl:about` は、その文書が説明するスキーマとテーブル（`<schema>.<table>`）の一覧です。データセット全体は `""` で表します。
+- `fdl:role` は `guide`・`image`・`asset` のいずれかです。
+- ガイドの翻訳は `fdl:about` や `fdl:role` を持たず、`fdl:translationOf` に元のガイド名、`fdl:language` に BCP 47 言語タグを持ちます。元のガイドの言語は `languages[0]` です。
 
-目録のほかのプロパティは次のとおりです。
+### コミット全体のプロパティ
 
 | プロパティ | 内容 |
 | --- | --- |
-| `fdl:id` | データセットの変わらない ID |
-| `fdl:commit` | このコミットの ID |
+| `id` | データセットの変わらない UUID |
+| `fdl:commit` | このコミットの UUIDv7 |
+| `fdl:parent` | 親コミットの ID（ある場合） |
 | `created`・`fdl:author`・`fdl:message` | コミットの時刻・作者・メッセージ |
-| `fdl:gitHead` | チェックアウトしていた Git のコミット（ある場合） |
+| `fdl:gitHead` | チェックアウトしていた Git のコミットハッシュ（ある場合） |
 | `fdl:restored` | 内容を復元した元のコミット（ある場合） |
-| `fdl:base` | `--data-only` と `--meta-only` で、もう一方の部分を取った元のコミット |
-| `fdl:ducklakeCatalog` | DuckLake カタログのコピー（データセットにカタログがある場合） |
-| `fdl:upstreams` | データを作るのに読んだデータセットのバージョン（ある場合） |
-| `fdl:definitions` | 識別子の定義を参照したデータセットのバージョンと識別子名 |
+| `fdl:base` | `--data-only` / `--meta-only` で、もう一方の部分を取った元のコミット |
+| `fdl:ducklakeCatalog` | DuckLake カタログのコピー（`commits/<commit>.db`、任意） |
+| `fdl:dependencies` | データの作成に使った上流データセットの固定バージョン |
+| `fdl:definitions` | 列の識別子定義を参照したデータセットの固定バージョン |
 
-`fdl withdraw` の後、取り下げたバージョンの目録は、理由と削除したパス（`fdl:deleted`）の記録に置き換わります。
+## Iceberg メタデータと静的 REST カタログ
 
-## Iceberg メタデータ
+FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Version 3** を書き出します。
 
-`fdl push` は、コミットの各テーブルについて、Iceberg v3 のメタデータを `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に書きます。メタデータは、データファイルを公開先の読み取り用 URL の下の完全な URL で指します。そのため、ファイルはその URL から配信する必要があります。
-
-`fdl push` は静的な Iceberg REST カタログも書きます。名前空間とテーブルの一覧と読み込みの応答を、`rest/<commit>/v1/` と `rest/v1/<commit>/` の下に置きます。`fdl publish` は `rest/v1/config` を書きます。その `overrides.prefix` が最新のバージョンのコミット ID です。
-
-ローカルのフォルダでは `namespaces` をファイルとディレクトリの両方にできないので、一覧は `namespaces/index.html` のように各ディレクトリの `index.html` に書きます。中身は同じ JSON です。Web サーバーは、ディレクトリへのリクエストに、その `index.html` を返す必要があります。末尾に `/` を付ける URL へリダイレクトしてから返してもかまいません。
+- テーブルメタデータは `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に置きます。
+- データファイルは公開先の読み取り用 URL の下の完全な URL で指します。
+- DuckLake の削除ファイルは、Puffin ファイル（`data/deletes.puffin`）内の Iceberg v3 削除ベクタに変換します。
+- トップレベルのジオメトリ列は、Parquet フッターの CRS を保ったまま Iceberg v3 の `geometry` 型として公開します。
+- `fdl push` は読み取り専用の静的 Iceberg REST カタログの応答を `rest/<commit>/v1/`（コミット固定）と `rest/v1/<commit>/`（最新用）の両方に書きます。`fdl publish` は `rest/v1/config` の `overrides.prefix` を最新コミット ID に更新します。
+- ローカルのフォルダ（GitHub Pages に配備するフォルダを含む）では、`namespaces` をファイルとディレクトリの両方にできないため、一覧は各ディレクトリ内の `index.html`（例：`namespaces/index.html`）に書きます。HTTP サーバーはディレクトリへのリクエストに `index.html` を返す必要があります。
 
 ## データファイル
 
-データファイルは書いた場所に残り、書き換えません。変更の無いファイルは、バージョンの間で共有します。`fdl add` で取り込んだテーブルのファイルは `tables/` の下にあります。DuckLake のデータセットでは、DuckLake が書いた場所、つまり `fdl:ducklake` が指すパスの下にあります。
+データファイルは不変で、バージョンの間で共有されます。`fdl add` で取り込んだテーブルは `tables/` の下に置きます。DuckLake データセットでは、`fdl:ducklake.path` に指定した相対プレフィックスの下に置きます。
 
 ## 公開先に必要なこと
 
-- 読み取り用 URL の下のファイルを、HTTP の GET と Range リクエストで配信すること
-- 書き込みには、読み取り、書き込み、条件付き PUT が必要です。`fdl repair` には一覧の権限、`fdl expire` と `fdl withdraw` には一覧と削除の権限が必要です
-- Amazon S3 では、`fdl push` と `fdl publish` にも一覧の権限が必要です。一覧の権限が無いと、S3 は存在しないファイルに 404 ではなく 403 を返すためです
+- **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（`hyparquet` や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
+- **認証（任意）**：非公開・エンタープライズ運用では、同じ静的ファイル配置の手前に認証プロキシやゲートウェイを置けます（[認証情報](/ja/spec/credentials)を参照してください）。
+- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl publish`・`fdl push`（Amazon S3 での 404/403 判別を含む）・`fdl repair`・`fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
 
-## コミットのマニフェストに記録するキー
+## 前方互換性
 
-テーブルの主キーは `primary_key`、一意な列の組は `schema.uniqueKeys`、外部キーは `schema.foreignKeys` に記録します。外部キーの `fields` と `reference.fields` は同じ位置の列どうしが対応します。`reference.resource` には同じコミットの参照先テーブル名を指定し、自己参照では省略します。参照先には主キーか一意キーが必要です。
-
-主キーは NULL を許しません。一意キーと外部キーは、構成する列のどれかが NULL の行を検査から除きます。全列に値がある外部キーには参照先の行が必要です。`fdl:unchecked` に `primary_key`、`unique_keys`、`foreign_keys` がある場合、該当する種類の制約は未確認です。
-
-一意キーまたは外部キーがあるテーブルでは、すべての検査に通ると `fdl:unchecked` は空配列になります。この配列がない古いマニフェストには、検査せずに転記したキーが含まれることがあります。どちらのテーブルが変わっても参照を再検査します。一方のデータだけが手元にあり、もう一方が公開先にしかない場合は、外部キーを未確認と記録します。
+公開される記述子（`datapackage.json`、`datapackage-<commit>.json`、`fdl-lock.json`）は未知のプロパティを許容します（`additionalProperties: true`）。読む側は未知のプロパティを無視する必要があります。これにより、将来の 2.x での拡張（Iceberg のパーティション定義や、古いバージョン一覧のアーカイブ分割など）を、FDL 2.0 のリーダーを壊さずに追加できます。

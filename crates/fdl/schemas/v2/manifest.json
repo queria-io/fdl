@@ -1,0 +1,951 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fdl.queria.io/schemas/v2/manifest.json",
+  "title": "FDL v2 commit manifest (Data Package 2.0)",
+  "description": "Immutable Data Package 2.0 descriptor written at datapackage-<commit>.json at the host root. Readers must ignore unknown properties for forward compatibility.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "id",
+    "name",
+    "fdl:commit",
+    "created",
+    "resources"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "const": "https://fdl.queria.io/schemas/v2/manifest.json"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "languages": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "format": "bcp47"
+      },
+      "description": "BCP 47 language tags following the Data Package Language Support recipe. The first tag is the language of root text properties."
+    },
+    "homepage": {
+      "type": "string",
+      "minLength": 1
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "licenses": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/license"
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "contributors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/contributor"
+      }
+    },
+    "fdl:translations": {
+      "$ref": "#/$defs/translations"
+    },
+    "fdl:synonyms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "fdl:repository": {
+      "type": "string",
+      "format": "uri"
+    },
+    "fdl:updateFrequency": {
+      "$ref": "./dataset.json#/$defs/updateFrequency"
+    },
+    "fdl:temporalCoverage": {
+      "$ref": "./dataset.json#/$defs/temporalCoverage"
+    },
+    "fdl:spatialCoverage": {
+      "$ref": "./dataset.json#/$defs/spatialCoverage"
+    },
+    "fdl:entities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/entity"
+      }
+    },
+    "fdl:annotations": {
+      "$ref": "./dataset.json#/$defs/annotations"
+    },
+    "fdl:commit": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fdl:parent": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fdl:author": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "email": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "fdl:message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "fdl:gitHead": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "fdl:restored": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fdl:base": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "fdl:ducklakeCatalog": {
+      "type": "object",
+      "required": [
+        "path",
+        "bytes",
+        "hash"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^commits/[0-9a-f-]{36}\\.db$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^commits/[0-9a-f-]{36}\\.db$"
+        },
+        "dataPath": {
+          "type": "string",
+          "pattern": "^https?://.+/$"
+        }
+      }
+    },
+    "fdl:dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/dependency"
+      }
+    },
+    "fdl:definitions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/dependency"
+          },
+          {
+            "required": [
+              "entities"
+            ],
+            "properties": {
+              "entities": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "fdl:schemas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]*$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "fdl:keywords": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "fdl:synonyms": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "fdl:translations": {
+            "$ref": "#/$defs/translations"
+          },
+          "fdl:hidden": {
+            "type": "boolean"
+          },
+          "fdl:annotations": {
+            "$ref": "./dataset.json#/$defs/annotations"
+          }
+        }
+      }
+    },
+    "fdl:dbt": false,
+    "fdl:ducklake": false,
+    "fdl:publish": false,
+    "fdl:undescribed": false,
+    "resources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "if": {
+          "required": [
+            "fdl:files"
+          ]
+        },
+        "then": {
+          "$ref": "#/$defs/tableResource"
+        },
+        "else": {
+          "$ref": "#/$defs/documentResource"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "translations": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "format": "bcp47"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": true,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "synonyms": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "license": {
+      "type": "object",
+      "anyOf": [
+        {
+          "required": [
+            "name"
+          ]
+        },
+        {
+          "required": [
+            "path"
+          ]
+        }
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fdl:commercialUse": {
+          "type": "boolean"
+        },
+        "fdl:shareAlike": {
+          "type": "boolean"
+        },
+        "fdl:attributionRequired": {
+          "type": "boolean"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": true,
+      "properties": {
+        "fdl:id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "contributor": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": true,
+      "properties": {
+        "fdl:id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "./dataset.json#/$defs/role"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "entity": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "fdl:synonyms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fdl:translations": {
+          "$ref": "#/$defs/translations"
+        },
+        "fdl:formerNames": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "register": {
+          "type": "object",
+          "required": [
+            "table",
+            "column"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "table": {
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$"
+            },
+            "column": {
+              "type": "string",
+              "minLength": 1
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "required": [
+        "name",
+        "url",
+        "id",
+        "fdl:version",
+        "fdl:commit",
+        "hash"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*$"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "fdl:version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fdl:commit": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "documentResource": {
+      "type": "object",
+      "required": [
+        "name",
+        "path",
+        "bytes",
+        "hash"
+      ],
+      "additionalProperties": true,
+      "dependentRequired": {
+        "fdl:translationOf": [
+          "fdl:language"
+        ],
+        "fdl:language": [
+          "fdl:translationOf"
+        ]
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^assets/[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "mediatype": {
+          "type": "string"
+        },
+        "fdl:about": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "fdl:role": {
+          "enum": [
+            "guide",
+            "image",
+            "asset"
+          ]
+        },
+        "fdl:translationOf": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fdl:language": {
+          "type": "string",
+          "format": "bcp47"
+        },
+        "fdl:links": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fdl:files": false,
+        "schema": false
+      }
+    },
+    "tableResource": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "format",
+        "schema",
+        "fdl:files"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$",
+          "description": "Always fully qualified as <schema>.<table>."
+        },
+        "type": {
+          "const": "table"
+        },
+        "format": {
+          "const": "parquet"
+        },
+        "mediatype": {
+          "const": "application/vnd.apache.parquet"
+        },
+        "path": {
+          "description": "Present only when the table has no delete files and every Parquet file matches the current logical schema (column names and types).",
+          "oneOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string"
+        },
+        "licenses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/license"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          }
+        },
+        "fdl:translations": {
+          "$ref": "#/$defs/translations"
+        },
+        "fdl:keywords": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fdl:synonyms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fdl:hidden": {
+          "const": true
+        },
+        "fdl:temporalCoverage": {
+          "$ref": "./dataset.json#/$defs/temporalCoverage"
+        },
+        "fdl:spatialCoverage": {
+          "$ref": "./dataset.json#/$defs/spatialCoverage"
+        },
+        "fdl:relations": {
+          "$ref": "./table.json#/properties/relations"
+        },
+        "fdl:metrics": {
+          "$ref": "./table.json#/properties/metrics"
+        },
+        "fdl:annotations": {
+          "$ref": "./dataset.json#/$defs/annotations"
+        },
+        "fdl:dependencies": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "fdl:dependsOn": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$"
+          }
+        },
+        "fdl:sql": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fdl:sourcePath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fdl:lastColumnId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fdl:unchecked": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "primary_key",
+              "unique_keys",
+              "foreign_keys"
+            ]
+          }
+        },
+        "fdl:profile": {
+          "type": "object",
+          "required": [
+            "path",
+            "bytes",
+            "hash"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^profiles/[0-9a-f]{64}\\.json$"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        },
+        "schema": {
+          "type": "object",
+          "required": [
+            "fields"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "primaryKey": {
+              "$ref": "./table.json#/$defs/columnNames"
+            },
+            "uniqueKeys": {
+              "$ref": "./table.json#/properties/unique_keys"
+            },
+            "foreignKeys": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "fields",
+                  "reference"
+                ],
+                "properties": {
+                  "fields": {
+                    "$ref": "./table.json#/$defs/columnNames"
+                  },
+                  "reference": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "required": [
+                      "fields"
+                    ],
+                    "properties": {
+                      "resource": {
+                        "type": "string",
+                        "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$"
+                      },
+                      "fields": {
+                        "$ref": "./table.json#/$defs/columnNames"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "type"
+                ],
+                "additionalProperties": true,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "fdl:id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "fdl:type": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "fdl:translations": {
+                    "$ref": "#/$defs/translations"
+                  },
+                  "fdl:keywords": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "fdl:synonyms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "fdl:entity": {
+                    "$ref": "./table.json#/$defs/entity"
+                  },
+                  "fdl:dimension": {
+                    "$ref": "./table.json#/$defs/dimension"
+                  },
+                  "fdl:granularity": {
+                    "$ref": "./table.json#/$defs/granularity"
+                  },
+                  "fdl:asset": {
+                    "type": "boolean"
+                  },
+                  "fdl:annotations": {
+                    "$ref": "./dataset.json#/$defs/annotations"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "fdl:files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dataFile"
+          }
+        }
+      }
+    },
+    "dataFile": {
+      "type": "object",
+      "required": [
+        "path",
+        "bytes",
+        "rows"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "lower": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[0-9]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "upper": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[0-9]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "nulls": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[0-9]+$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "deletes": {
+          "type": "object",
+          "required": [
+            "path",
+            "bytes",
+            "rows"
+          ],
+          "additionalProperties": true,
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hash": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}
