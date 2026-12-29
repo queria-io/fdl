@@ -7,7 +7,7 @@
 use crate::checksum;
 use crate::disk::sha256_file;
 use crate::documents::mediatype;
-use crate::manifest::{ABOUT, ASSET, Part, ROLE, is_asset, qualified};
+use crate::manifest::{ABOUT, ASSET, ASSET_FIELD, Part, ROLE, is_asset, qualified};
 use crate::profile::{Source, Sources, data};
 use crate::project::Project;
 use crate::sql::sql_ident;
@@ -158,9 +158,12 @@ fn keep_columns(resources: &mut [Value], before: &[Value]) {
         {
             let own = previous.and_then(|p| p["schema"]["fields"].as_array());
             let own = { own.into_iter().flatten() }.find(|f| f["name"] == field["name"]);
-            field.shift_remove(ASSET);
-            if let Some(asset) = own.and_then(|own| own.get(ASSET)) {
-                field.insert(ASSET.into(), asset.clone());
+            field.shift_remove(ASSET_FIELD);
+            field.shift_remove("asset");
+            if let Some(asset) =
+                own.and_then(|own| own.get(ASSET_FIELD).or_else(|| own.get("asset")))
+            {
+                field.insert(ASSET_FIELD.into(), asset.clone());
             }
         }
     }
@@ -169,7 +172,7 @@ fn keep_columns(resources: &mut [Value], before: &[Value]) {
 fn columns(resource: &Value) -> Vec<&str> {
     let fields = resource["schema"]["fields"].as_array();
     { fields.into_iter().flatten() }
-        .filter(|field| field[ASSET] == true)
+        .filter(|field| field[ASSET_FIELD] == true || field["asset"] == true)
         .filter_map(|field| field["name"].as_str())
         .collect()
 }

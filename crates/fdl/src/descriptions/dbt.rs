@@ -8,6 +8,7 @@ pub(super) use keys::candidates;
 
 const TABLE_META: &[&str] = &[
     "title",
+    "keywords",
     "topics",
     "synonyms",
     "hidden",
@@ -22,7 +23,14 @@ const TABLE_META: &[&str] = &[
     "documents",
     "annotations",
 ];
-const COLUMN_META: &[&str] = &["title", "topics", "synonyms", "asset", "annotations"];
+const COLUMN_META: &[&str] = &[
+    "title",
+    "keywords",
+    "topics",
+    "synonyms",
+    "asset",
+    "annotations",
+];
 
 /// Leave unrelated dbt metadata in the manifest. Older manifests expose
 /// metadata directly on a node rather than under its config.

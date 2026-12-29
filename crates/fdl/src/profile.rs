@@ -66,7 +66,7 @@ pub async fn attach(
         .map_or(&[][..], Vec::as_slice);
     for resource in resources.iter_mut() {
         let name = resource["name"].as_str().unwrap_or_default().to_owned();
-        if resource.get("hidden").is_some() || resource.get("fdl:files").is_none() {
+        if crate::manifest::is_hidden(resource) || resource.get("fdl:files").is_none() {
             continue;
         }
         let kept = previous

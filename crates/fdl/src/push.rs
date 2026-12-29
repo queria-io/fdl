@@ -1,7 +1,7 @@
 //! `fdl push`: copy a commit to a host and write Iceberg metadata with the host's URL.
 
 use crate::host::{Host, absent, place};
-use crate::manifest::{self, StoredFile, WITHDRAWN, catalog_dir, manifest_name};
+use crate::manifest::{self, StoredFile, catalog_dir, dataset_id, default_language, manifest_name};
 use crate::profile;
 use crate::project::{Project, SOURCE};
 use crate::table::{table_keys, verify_table, write_table};
@@ -30,23 +30,17 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     };
     let existing = host.store.read(&target).await?;
     if let Some(object) = &existing {
-        let remote: Value = serde_json::from_slice(&object.bytes)?;
-        if let Some(reason) = remote.get(WITHDRAWN) {
-            bail!(
-                "commit {id} was withdrawn from host {}: {reason}",
-                host.name
-            );
-        }
         verify(&object.bytes)?;
     }
+    if let Some(current) = crate::releases::current(&host.store).await? {
+        let listed = Listed::read(&crate::versions::parse_list(&current.bytes)?)?;
+        crate::versions::check_expired(&listed, Some(&serde_json::json!(id)))?;
+    }
     let manifest: Map<String, Value> = serde_json::from_slice(&bytes)?;
-    let namespace = manifest
-        .get("fdl:id")
-        .and_then(Value::as_str)
-        .context("missing fdl:id")
-        .and_then(|v| uuid::Uuid::parse_str(v).context("invalid fdl:id"))?;
+    let namespace = dataset_id(&manifest)
+        .context("missing dataset id")
+        .and_then(|v| uuid::Uuid::parse_str(v).context("invalid dataset id"))?;
     let resources = manifest::tables(&manifest)?;
-    crate::withdraw::check(&host.store, &manifest).await?;
     // Reading every file of a large dataset on each push would take long, so
     // the contents of files that an earlier push checked are not read again.
     let checked = if existing.is_some() {
@@ -101,10 +95,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         !absent(&host.store, keys).await?.is_empty()
     };
     let mut catalog = crate::rest::Catalog::default();
-    let language = manifest
-        .get("language")
-        .and_then(Value::as_str)
-        .unwrap_or("und");
+    let language = default_language(&manifest);
     let written = resources.iter().map(async |resource| {
         let name = resource
             .get("name")

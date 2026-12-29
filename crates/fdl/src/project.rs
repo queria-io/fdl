@@ -7,8 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const SOURCE: &str = "datapackage.json";
+pub const LOCKFILE: &str = "fdl-lock.json";
 pub const STATE_DIR: &str = ".fdl";
-const PROFILE: &str = "https://fdl.queria.io/schemas/dataset/v1.json";
+const PROFILE: &str = crate::manifest::DATASET_SCHEMA;
 
 /// A dataset directory on the author's machine.
 pub struct Project {
@@ -77,8 +78,8 @@ pub fn init(root: &Path, name: Option<&str>) -> Result<()> {
         &source,
         &json!({
             "$schema": PROFILE,
+            "id": uuid::Uuid::now_v7().to_string(),
             "name": name,
-            "fdl:id": uuid::Uuid::now_v7().to_string(),
             "resources": []
         }),
     )?;
@@ -128,4 +129,12 @@ pub fn identifier(name: &str) -> bool {
     let mut bytes = name.bytes();
     matches!(bytes.next(), Some(b'a'..=b'z' | b'_'))
         && bytes.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
+/// Valid dependency / definition key: `[a-z_][a-z0-9_]*` without reserved env var suffixes.
+pub fn dependency_name(name: &str) -> bool {
+    identifier(name)
+        && !["_version", "_manifest", "_token"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
 }

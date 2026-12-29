@@ -3,7 +3,9 @@
 use crate::diff::{Change, Level, compare, level};
 use crate::disk;
 use crate::host::Host;
-use crate::manifest::{self, BASE, RESTORED, WITHDRAWN, catalog_dir, manifest_name};
+use crate::manifest::{
+    self, BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id, manifest_name,
+};
 use crate::project::{Project, SOURCE};
 use crate::push::missing;
 use crate::releases::{self, sync_latest};
@@ -30,12 +32,6 @@ pub async fn publish(
             host.name
         )
     })?;
-    if serde_json::from_slice::<Value>(&remote.bytes)?
-        .get(WITHDRAWN)
-        .is_some()
-    {
-        bail!("commit {id} was withdrawn from host {}", host.name);
-    }
     let hash = disk::sha256_file(&project.commit_dir(id).join(SOURCE))?;
     if hash != hex::encode(Sha256::digest(&remote.bytes)) {
         bail!(
@@ -44,7 +40,6 @@ pub async fn publish(
         );
     }
     let manifest: Map<String, Value> = serde_json::from_slice(&remote.bytes)?;
-    crate::withdraw::check(&host.store, &manifest).await?;
     let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
     releases::append(host).await?;
     sync_latest(host).await?;
@@ -72,12 +67,23 @@ async fn publish_once(
 ) -> Result<Option<Version>> {
     let store = &host.store;
     let current = releases::current(store).await?;
+    let ds_id = dataset_id(manifest).context("commit manifest has no dataset id")?;
     let mut list: Value = match &current {
-        Some(object) => parse_list(&object.bytes)?,
+        Some(object) => {
+            let mut list = parse_list(&object.bytes)?;
+            list["$schema"] = json!(CATALOG_SCHEMA);
+            list["profile"] = json!("data-package-catalog");
+            if list.get("id").is_none() {
+                list["id"] = json!(ds_id);
+            }
+            list
+        }
         None => json!({
-            "name":manifest.get("name").cloned().unwrap_or(json!("dataset")),
-            "profile":"data-package-catalog",
-            "resources":[],
+            "$schema": CATALOG_SCHEMA,
+            "profile": "data-package-catalog",
+            "id": ds_id,
+            "name": manifest.get("name").cloned().unwrap_or(json!("dataset")),
+            "resources": [],
         }),
     };
     let path = manifest_name(id);
@@ -95,13 +101,14 @@ async fn publish_once(
             shown.join("\n  ")
         );
     }
-    if let Some(published) = versions.iter().find(|v| v.path == path) {
+    if let Some(published) = versions.iter().find(|v| v.commit == id) {
         return Ok(Some(published.number.clone()));
     }
     let version = if versions.is_empty() {
         FIRST
     } else {
         let latest = Listed::latest(&versions)?;
+        let highest = versions.iter().map(|v| &v.number).max().unwrap();
         // One part of the commit is that of its base. Publishing it would undo
         // what came after.
         if manifest
@@ -116,13 +123,14 @@ async fn publish_once(
         }
         let changes = compare(&latest.manifest(host).await?, manifest)?;
         let level = level(&changes).max(at_least.unwrap_or(Level::Patch));
-        bump(&latest.number, level)
+        bump(highest, level)
     };
     let entries = list["resources"].as_array_mut().unwrap();
     let mut entry = json!({
         "name": version.to_string(),
         "profile": "data-package",
         "format": "json",
+        "mediatype": "application/json",
         "path": path,
         "hash": format!("sha256:{hash}"),
         "fdl:version": version.to_string(),

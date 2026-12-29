@@ -2,7 +2,9 @@
 
 use crate::diff::Level;
 use crate::host::Host;
-use crate::manifest::{EXPIRED, EXPIRING, Published, WITHDRAWN, manifest_name};
+use crate::manifest::{
+    EXPIRED, EXPIRING, Published, WITHDRAWN, legacy_manifest_name, manifest_name,
+};
 use crate::project::SOURCE;
 use crate::store::{Object, Store};
 use anyhow::{Context, Result, bail};
@@ -17,9 +19,9 @@ pub struct Listed {
     pub position: usize,
     pub number: Version,
     pub commit: String,
-    /// Why the files were deleted, if they were.
+    /// Legacy read-only withdrawal marker, if present.
     pub withdrawn: Option<String>,
-    /// When the data was deleted for its age, if it was.
+    /// When the version was expired, if it was.
     pub expired: Option<String>,
     pub expiring: bool,
     pub path: String,
@@ -50,13 +52,21 @@ impl Listed {
         entries.iter().enumerate().map(read).collect()
     }
 
-    /// The latest version is the one with the highest number.
+    pub fn is_active(&self) -> bool {
+        self.expired.is_none() && self.withdrawn.is_none()
+    }
+
+    /// The latest active version (excluding expired and withdrawn entries).
     pub fn latest(versions: &[Self]) -> Result<&Self> {
-        let latest = versions.iter().max_by_key(|v| &v.number);
+        let latest = versions
+            .iter()
+            .filter(|v| v.is_active())
+            .max_by_key(|v| &v.number);
         latest.context("no version is published")
     }
 
     /// A version by its number or commit ID, or `latest`.
+    /// Readers treat expired and withdrawn entries as unreadable versions.
     pub fn find<'a>(versions: &'a [Self], name: &str) -> Result<&'a Self> {
         if name == "latest" {
             return Self::latest(versions);
@@ -67,11 +77,17 @@ impl Listed {
         if let Some(reason) = &version.withdrawn {
             bail!("version {} was withdrawn: {reason}", version.number);
         }
+        if let Some(time) = &version.expired {
+            bail!("version {} was expired at {time}", version.number);
+        }
         Ok(version)
     }
 
-    /// An expired version can be described, but not read or built on.
+    /// An expired or withdrawn version cannot be read or built on.
     pub fn has_data(&self) -> Result<()> {
+        if let Some(reason) = &self.withdrawn {
+            bail!("version {} was withdrawn: {reason}", self.number);
+        }
         if let Some(time) = &self.expired {
             bail!("the data of version {} was deleted at {time}", self.number);
         }
@@ -121,7 +137,7 @@ pub async fn latest(host: &Host) -> Result<Option<Published>> {
     Ok(Some((latest.commit.clone(), latest.manifest(host).await?)))
 }
 
-/// The commit with the highest version number in a list.
+/// The commit with the highest active version number in a list.
 pub fn latest_commit(list: &Value) -> Result<String> {
     Ok(Listed::latest(&Listed::read(list)?)?.commit.clone())
 }
@@ -151,12 +167,24 @@ where
     bail!("conditional write conflict after {MAX_RETRIES} retries")
 }
 
+/// Read a commit manifest from the store, checking root `datapackage-<id>.json`
+/// first and falling back to legacy `commits/<id>.json`.
+pub async fn stored_manifest_opt(store: &Store, id: &str) -> Result<Option<Map<String, Value>>> {
+    let object = match store.read(&manifest_name(id)).await? {
+        Some(object) => Some(object),
+        None => store.read(&legacy_manifest_name(id)).await?,
+    };
+    object
+        .map(|o| {
+            serde_json::from_slice(&o.bytes).with_context(|| format!("invalid manifest of {id}"))
+        })
+        .transpose()
+}
+
 pub async fn stored_manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {
-    let object = store
-        .read(&manifest_name(id))
+    stored_manifest_opt(store, id)
         .await?
-        .with_context(|| format!("missing manifest of commit {id}"))?;
-    serde_json::from_slice(&object.bytes).with_context(|| format!("invalid manifest of {id}"))
+        .with_context(|| format!("missing manifest of commit {id}"))
 }
 
 /// Refuse to write while files are being deleted, and to bring back an expired
@@ -177,16 +205,6 @@ pub fn check_expired(versions: &[Listed], commit: Option<&Value>) -> Result<()> 
 
 pub const FIRST: Version = Version::new(1, 0, 0);
 
-/// The numbers that the next version can get.
-pub fn next(versions: &[Listed]) -> Result<Vec<Version>> {
-    if versions.is_empty() {
-        return Ok(vec![FIRST]);
-    }
-    let latest = &Listed::latest(versions)?.number;
-    let levels = [Level::Patch, Level::Minor, Level::Major];
-    Ok(levels.map(|level| bump(latest, level)).into())
-}
-
 pub fn bump(v: &Version, level: Level) -> Version {
     match level {
         Level::Major => Version::new(v.major + 1, 0, 0),
@@ -204,13 +222,19 @@ mod tests {
     fn versions_are_found_by_number_and_commit() -> Result<()> {
         let entry = |number: &str, commit: &str| json!({"fdl:version": number, "fdl:commit": commit, "path": "p", "hash": "h"});
         let list = json!({"resources": [
-            entry("1.9.0", "a"), entry("1.10.0", "b"), entry("1.2.0", "c")
+            entry("1.9.0", "a"),
+            entry("1.10.0", "b"),
+            entry("1.2.0", "c"),
+            {"fdl:version": "2.0.0", "fdl:commit": "d", "path": "p", "fdl:withdrawn": "bad"},
+            {"fdl:version": "2.1.0", "fdl:commit": "e", "path": "p", "fdl:expired": "2026-12-29T00:00:00Z"}
         ]});
         let versions = Listed::read(&list)?;
         for (name, commit) in [("latest", "b"), ("1.9.0", "a"), ("c", "c")] {
             assert_eq!(Listed::find(&versions, name)?.commit, commit, "{name}");
         }
         assert!(Listed::find(&versions, "1.9").is_err());
+        assert!(Listed::find(&versions, "2.0.0").is_err());
+        assert!(Listed::find(&versions, "2.1.0").is_err());
         assert_eq!(latest_commit(&list)?, "b");
         Ok(())
     }

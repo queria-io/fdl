@@ -230,7 +230,10 @@ impl<'a> Catalog<'a> {
 
 fn unique(resource: &Value, fields: &Value) -> bool {
     let id = signature(fields, "");
-    std::iter::once(&resource["primary_key"])
+    let pk = crate::manifest::primary_key(resource)
+        .cloned()
+        .unwrap_or(Value::Null);
+    std::iter::once(&pk)
         .chain(array(&resource["schema"]["uniqueKeys"]))
         .any(|key| key.is_array() && signature(key, "") == id)
 }

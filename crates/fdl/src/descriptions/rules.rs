@@ -5,52 +5,68 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-const DATASET: &str = include_str!("../../schemas/dataset/v1.json");
+const DATASET: &str = include_str!("../../schemas/v2/dataset.json");
+const SCHEMA_SRC: &str = include_str!("../../schemas/v2/schema.json");
+const TABLE_SRC: &str = include_str!("../../schemas/v2/table.json");
+const MANIFEST_SRC: &str = include_str!("../../schemas/v2/manifest.json");
+const LOCK_SRC: &str = include_str!("../../schemas/v2/lock.json");
 
 fn compile(schema: &str) -> Validator {
-    let dataset: Value = serde_json::from_str(DATASET).unwrap();
     let source: Value = serde_json::from_str(schema).unwrap();
     let mut options = jsonschema::options()
         .should_validate_formats(true)
         .with_format("bcp47", |tag: &str| {
             language_tags::LanguageTag::parse(tag).is_ok_and(|parsed| parsed.validate().is_ok())
         });
-    if source["$id"] != dataset["$id"] {
-        let id = dataset["$id"].as_str().unwrap().to_owned();
-        options = options.with_resource(id, Resource::from_contents(dataset).unwrap());
-    }
-    let table: Value = serde_json::from_str(include_str!("../../schemas/table/v1.json")).unwrap();
-    if source["$id"] != table["$id"] {
-        options = options.with_resource(
-            table["$id"].as_str().unwrap().to_owned(),
-            Resource::from_contents(table).unwrap(),
-        );
+    for bundled in [DATASET, SCHEMA_SRC, TABLE_SRC, MANIFEST_SRC, LOCK_SRC] {
+        let doc: Value = serde_json::from_str(bundled).unwrap();
+        if doc["$id"] != source["$id"] {
+            let id = doc["$id"].as_str().unwrap().to_owned();
+            options = options.with_resource(id, Resource::from_contents(doc).unwrap());
+        }
     }
     options.build(&source).expect("valid bundled schema")
 }
 
-static MANIFEST: LazyLock<Validator> =
-    LazyLock::new(|| compile(include_str!("../../schemas/manifest.json")));
+static MANIFEST: LazyLock<Validator> = LazyLock::new(|| compile(MANIFEST_SRC));
+static LOCK: LazyLock<Validator> = LazyLock::new(|| compile(LOCK_SRC));
 static RESOURCE: LazyLock<Validator> = LazyLock::new(|| {
-    let schema: Value = serde_json::from_str(include_str!("../../schemas/manifest.json")).unwrap();
-    let mut item = schema["properties"]["resources"]["items"]["else"].clone();
-    item["required"] = json!(["name", "schema"]);
-    // Normalize legacy foreign keys before validating the committed form.
-    for key in ["uniqueKeys", "foreignKeys"] {
-        item["properties"]["schema"]["properties"]
-            .as_object_mut()
-            .unwrap()
-            .remove(key);
-    }
-    // The author can write `hidden: false`.
-    item["properties"].as_object_mut().unwrap().remove("hidden");
-    compile(&item.to_string())
+    // Source table resource before normalization (accepts unqualified names,
+    // shorthand inline metadata, and legacy string primaryKey/foreignKeys).
+    let schema = json!({
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://fdl.queria.io/schemas/v2/internal-source-resource.json",
+        "type": "object",
+        "required": ["name", "schema"],
+        "additionalProperties": true,
+        "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "schema": {
+                "type": "object",
+                "required": ["fields"],
+                "additionalProperties": true,
+                "properties": {
+                    "fields": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["name", "type"],
+                            "additionalProperties": true,
+                            "properties": {
+                                "name": { "type": "string", "minLength": 1 },
+                                "type": { "type": "string" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    compile(&schema.to_string())
 });
 static ROOT: LazyLock<Validator> = LazyLock::new(|| compile(DATASET));
-static SCHEMA: LazyLock<Validator> =
-    LazyLock::new(|| compile(include_str!("../../schemas/schema/v1.json")));
-static TABLE: LazyLock<Validator> =
-    LazyLock::new(|| compile(include_str!("../../schemas/table/v1.json")));
+static SCHEMA: LazyLock<Validator> = LazyLock::new(|| compile(SCHEMA_SRC));
+static TABLE: LazyLock<Validator> = LazyLock::new(|| compile(TABLE_SRC));
 static LICENSES: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/licenses.json")).unwrap());
 static ENTITIES: LazyLock<Value> =
@@ -67,6 +83,7 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
     let schema = match kind {
         "dataset" => &*ROOT,
         "manifest" => &*MANIFEST,
+        "lock" => &*LOCK,
         "resource" => &*RESOURCE,
         "schema" => &*SCHEMA,
         "table" => &*TABLE,
@@ -89,7 +106,7 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
             _ => errors.push(format!("{path}: {err}")),
         }
     }
-    if matches!(kind, "manifest" | "resource") {
+    if matches!(kind, "manifest" | "resource" | "lock") {
         return;
     }
     let mut contributors = BTreeMap::new();
@@ -97,7 +114,9 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
         if let Some(id) = person["id"].as_str()
             && let Some(previous) = contributors.insert(id, i)
         {
-            errors.push(format!("/contributors/{i}/id: duplicate contributor {id} (also /contributors/{previous}/id)"));
+            errors.push(format!(
+                "/contributors/{i}/id: duplicate contributor {id} (also /contributors/{previous}/id)"
+            ));
         }
     }
     let mut names = BTreeMap::new();
@@ -170,7 +189,13 @@ fn normalize_fields(value: &mut Value, language: &str) {
     let Some(record) = value.as_object_mut() else {
         return;
     };
-    for key in ["title", "description", "topics", "synonyms"] {
+    // Canonicalize legacy `topics` alias into `keywords`.
+    if !record.contains_key("keywords")
+        && let Some(topics) = record.shift_remove("topics")
+    {
+        record.insert("keywords".into(), topics);
+    }
+    for key in ["title", "description", "keywords", "synonyms"] {
         if let Some(field) = record.get_mut(key) {
             if let Some(map) = field.as_object_mut() {
                 map.retain(|_, v| present(v));
@@ -217,57 +242,55 @@ pub fn resolve_key(
     errors: &mut Vec<String>,
     warnings: &mut Vec<String>,
 ) {
-    {
-        let mut definitions: BTreeMap<String, (Value, String)> = BTreeMap::new();
-        for (origin, record) in records.iter() {
-            for (i, entry) in items(record, key).iter().enumerate() {
-                let Some(id) = entry["id"].as_str() else {
-                    continue;
-                };
-                let here = format!("{origin}/{key}/{i}");
-                if let Some((other, there)) = definitions.get(id)
-                    && !subset(other, entry)
-                {
-                    if !subset(entry, other) {
-                        errors.push(format!(
-                            "{here}: conflicting definitions of {id} (also {there})"
-                        ));
-                    }
-                    continue;
-                }
-                definitions.insert(id.to_owned(), (entry.clone(), here));
-            }
-        }
-        for (origin, record) in records.iter_mut() {
-            let Some(list) = record.get_mut(key).and_then(Value::as_array_mut) else {
+    let mut definitions: BTreeMap<String, (Value, String)> = BTreeMap::new();
+    for (origin, record) in records.iter() {
+        for (i, entry) in items(record, key).iter().enumerate() {
+            let Some(id) = entry["id"].as_str() else {
                 continue;
             };
-            for (i, entry) in list.iter_mut().enumerate() {
-                let Some(id) = entry.as_str().or_else(|| entry["id"].as_str()) else {
-                    continue;
-                };
-                let mut resolved = if let Some((v, _)) = definitions.get(id) {
-                    v.clone()
-                } else {
-                    if key == "sources" {
-                        errors.push(format!("{origin}/{key}/{i}: undefined source {id}"));
-                    }
-                    json!({"id":id})
-                };
-                if key == "licenses"
-                    && let Some(known) = LICENSES.get(id)
-                {
-                    let mut canonical = known.clone();
-                    canonical["id"] = json!(id);
-                    if !subset(&resolved, &canonical) {
-                        warnings.push(format!(
-                            "{origin}/{key}/{i}: using standard terms for known license {id}"
-                        ));
-                    }
-                    resolved = canonical;
+            let here = format!("{origin}/{key}/{i}");
+            if let Some((other, there)) = definitions.get(id)
+                && !subset(other, entry)
+            {
+                if !subset(entry, other) {
+                    errors.push(format!(
+                        "{here}: conflicting definitions of {id} (also {there})"
+                    ));
                 }
-                *entry = resolved;
+                continue;
             }
+            definitions.insert(id.to_owned(), (entry.clone(), here));
+        }
+    }
+    for (origin, record) in records.iter_mut() {
+        let Some(list) = record.get_mut(key).and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for (i, entry) in list.iter_mut().enumerate() {
+            let Some(id) = entry.as_str().or_else(|| entry["id"].as_str()) else {
+                continue;
+            };
+            let mut resolved = if let Some((v, _)) = definitions.get(id) {
+                v.clone()
+            } else {
+                if key == "sources" {
+                    errors.push(format!("{origin}/{key}/{i}: undefined source {id}"));
+                }
+                json!({"id":id})
+            };
+            if key == "licenses"
+                && let Some(known) = LICENSES.get(id)
+            {
+                let mut canonical = known.clone();
+                canonical["id"] = json!(id);
+                if !subset(&resolved, &canonical) {
+                    warnings.push(format!(
+                        "{origin}/{key}/{i}: using standard terms for known license {id}"
+                    ));
+                }
+                resolved = canonical;
+            }
+            *entry = resolved;
         }
     }
 }
@@ -346,12 +369,13 @@ mod tests {
             &[
                 (
                     "$schema",
-                    json!("https://fdl.queria.io/schemas/dataset/v1.json"),
+                    json!("https://fdl.queria.io/schemas/v2/dataset.json"),
                     json!("wrong"),
                 ),
                 ("title", json!({"zh-Hant":"資料"}), json!({"en_US":"bad"})),
                 ("description", json!("text"), json!({})),
                 ("language", json!("ja-JP"), json!("en_US")),
+                ("keywords", json!({"en":["word"]}), json!({"en":[]})),
                 ("topics", json!({"en":["word"]}), json!({"en":[]})),
                 ("synonyms", json!(["one"]), json!("one")),
                 (
@@ -445,13 +469,31 @@ mod tests {
 
     #[test]
     fn manifest_file_layout() {
-        let mut v = json!({"$schema":crate::manifest::MANIFEST_PROFILE,"name":"d","fdl:id":uuid::Uuid::now_v7().to_string(),
-        "fdl:commit":uuid::Uuid::now_v7().to_string(),"created":"2026-01-01T00:00:00Z",
-        "resources":[{"name":"t","schema":{"fields":[{"name":"id","type":"integer"}]},"fdl:files":[{"path":"t.parquet","rows":1,"bytes":123}]}]});
-        assert!(check("manifest", &v).is_empty());
-        v["resources"][0]["path"] = json!("t.parquet");
-        assert!(!check("manifest", &v).is_empty());
-        v["resources"][0].as_object_mut().unwrap().remove("path");
+        let mut v = json!({
+            "$schema": crate::manifest::MANIFEST_SCHEMA,
+            "id": uuid::Uuid::now_v7().to_string(),
+            "name": "d",
+            "fdl:commit": uuid::Uuid::now_v7().to_string(),
+            "created": "2026-01-01T00:00:00Z",
+            "resources": [{
+                "name": "main.t",
+                "type": "table",
+                "format": "parquet",
+                "schema": {"fields": [{"name": "id", "type": "integer"}]},
+                "fdl:files": [{"path": "tables/main/t/1.parquet", "rows": 1, "bytes": 123}]
+            }]
+        });
+        assert!(
+            check("manifest", &v).is_empty(),
+            "{:?}",
+            check("manifest", &v)
+        );
+        v["resources"][0]["path"] = json!(["tables/main/t/1.parquet"]);
+        assert!(
+            check("manifest", &v).is_empty(),
+            "{:?}",
+            check("manifest", &v)
+        );
         v["resources"][0]["fdl:files"][0]["rows"] = json!(-1);
         assert!(!check("manifest", &v).is_empty());
     }
@@ -464,7 +506,7 @@ mod tests {
             &[
                 (
                     "$schema",
-                    json!("https://fdl.queria.io/schemas/schema/v1.json"),
+                    json!("https://fdl.queria.io/schemas/v2/schema.json"),
                     json!("wrong"),
                 ),
                 ("hidden", json!(true), json!(0)),
@@ -477,7 +519,7 @@ mod tests {
             &[
                 (
                     "$schema",
-                    json!("https://fdl.queria.io/schemas/table/v1.json"),
+                    json!("https://fdl.queria.io/schemas/v2/table.json"),
                     json!("wrong"),
                 ),
                 ("primary_key", json!(["id", "type"]), json!(["id", "id"])),
@@ -559,7 +601,7 @@ mod tests {
         normalize("table", &mut record, "ja");
         assert_eq!(
             record,
-            json!({"title":{"ja":"a"},"topics":{"ja":["b"]},"columns":[{"name":"n","title":{"en":"x"},"description":{"ja":"d"}}],"metrics":[{"name":"m","description":"d"}]})
+            json!({"title":{"ja":"a"},"keywords":{"ja":["b"]},"columns":[{"name":"n","title":{"en":"x"},"description":{"ja":"d"}}],"metrics":[{"name":"m","description":"d"}]})
         );
     }
 

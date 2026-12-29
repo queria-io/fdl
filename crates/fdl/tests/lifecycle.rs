@@ -152,13 +152,13 @@ fn lifecycle() {
         .join("catalog")
         .join(&first)
         .join("main.sales/metadata/v1.metadata.json");
-    // The manifest sits under commits/; its data paths are relative to the dataset root.
-    let pushed = read_json(&site.join(format!("commits/{first}.json")));
+    // The manifest sits at the dataset root; its data paths are relative to it.
+    let pushed = read_json(&site.join(format!("datapackage-{first}.json")));
     let data = pushed["resources"][0]["fdl:files"][0]["path"]
         .as_str()
         .unwrap();
     assert!(site.join(data).is_file());
-    assert!(pushed["resources"][0].get("path").is_none());
+    assert_eq!(pushed["resources"][0]["path"], json!([data]));
     let before = fs::read(&metadata).unwrap();
     fdl(&root, &["push"]);
     assert_eq!(
@@ -383,7 +383,7 @@ fn mismatched_files_block_push_and_publish() {
     let root = project(tmp.path());
     let site = tmp.path().join("site");
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
-    let manifest = site.join(format!("commits/{id}.json"));
+    let manifest = site.join(format!("datapackage-{id}.json"));
     let source = read_json(&root.join("datapackage.json"));
     let path = source["resources"][0]["path"][0].as_str().unwrap();
     let data = site.join(path);
@@ -488,15 +488,12 @@ fn the_version_list_is_made_again_from_the_records() {
         .as_str()
         .unwrap()
         .to_owned();
-    let manifest = read_json(&site.join(format!("commits/{id}.json")));
-    let data = &resource(&manifest, "daily")["fdl:files"][0]["path"];
+    let manifest_path = site.join(format!("datapackage-{id}.json"));
+    let manifest_bytes = fs::read(&manifest_path).unwrap();
+    let manifest = read_json(&manifest_path);
+    let data = &resource(&manifest, "main.daily")["fdl:files"][0]["path"];
     let data = site.join(data.as_str().unwrap());
-    fdl(&root, &["expire", "1.0.0", "1.0.1", "--yes"]);
-    fdl(&root, &["withdraw", "1.0.1", "--yes", "-m", "Wrong"]);
-    fdl(
-        &root,
-        &["withdraw", "1.0.2", "--yes", "-m", "Personal data"],
-    );
+    fdl(&root, &["expire", "1.0.0", "1.0.1", "1.0.2", "--yes"]);
     let mut whole = list();
     whole["title"] = json!("Written by hand");
     fs::write(&path, whole.to_string()).unwrap();
@@ -510,7 +507,7 @@ fn the_version_list_is_made_again_from_the_records() {
         names.collect::<std::collections::BTreeSet<_>>()
     };
     let recorded = names();
-    assert_eq!(recorded.len(), 8, "{recorded:?}");
+    assert_eq!(recorded.len(), 7, "{recorded:?}");
     fs::remove_dir_all(site.join("releases")).unwrap();
     assert!(repair().contains("is complete"));
     assert_eq!(names(), recorded);
@@ -527,19 +524,19 @@ fn the_version_list_is_made_again_from_the_records() {
     let mut damaged = whole.clone();
     let entries = damaged["resources"].as_array_mut().unwrap();
     entries.pop();
-    entries[1].as_object_mut().unwrap().remove("fdl:withdrawn");
+    entries[1].as_object_mut().unwrap().remove("fdl:expired");
     fs::write(&path, damaged.to_string()).unwrap();
     refused(&["publish"]);
     refused(&["push"]);
     refused(&["expire", "1.0.2", "--yes"]);
-    refused(&["withdraw", "1.0.2", "--yes", "-m", "x"]);
     assert!(repair().contains("4 versions"));
+    fdl(&root, &["expire", "1.0.1", "--yes", "--resume"]);
     assert_eq!(list(), whole);
 
     // The same if only the mark is lost.
     let mut damaged = whole.clone();
     let entry = damaged["resources"][2].as_object_mut().unwrap();
-    entry.remove("fdl:withdrawn");
+    entry.remove("fdl:expired");
     fs::write(&path, damaged.to_string()).unwrap();
     refused(&["push"]);
     refused(&["publish"]);
@@ -563,7 +560,7 @@ fn the_version_list_is_made_again_from_the_records() {
     assert_eq!(names(), recorded);
 
     // Without the list, a number is not given twice. An expiry may have been
-    // interrupted, so what it left is deleted.
+    // interrupted before its manifest was deleted, so what it left is deleted.
     whole.as_object_mut().unwrap().remove("title");
     for broken in [None, Some("{")] {
         commit(if broken.is_none() { "five" } else { "six" });
@@ -573,13 +570,18 @@ fn the_version_list_is_made_again_from_the_records() {
         }
         refused(&["publish"]);
         fs::write(&data, "left").unwrap();
+        fs::write(&manifest_path, &manifest_bytes).unwrap();
         assert!(repair().contains("4 versions"));
         assert!(data.exists());
         // Saying so again until it is done.
         assert!(repair().contains("--resume"));
-        fdl(&root, &["expire", "1.0.0", "--yes", "--resume"]);
+        fdl(
+            &root,
+            &["expire", "1.0.0", "1.0.1", "1.0.2", "--yes", "--resume"],
+        );
         assert_eq!(list(), whole);
         assert!(!data.exists());
+        assert!(!manifest_path.exists());
     }
     commit("seven");
     assert!(fdl(&root, &["publish"]).contains("1.0.4"));
@@ -675,7 +677,7 @@ fn table_uuid_follows_the_dataset_id_not_its_name() {
         let source = root.join("datapackage.json");
         let mut doc = read_json(&source);
         doc["name"] = json!(name);
-        doc["fdl:id"] = json!(id);
+        doc["id"] = json!(id);
         fs::write(&source, doc.to_string()).unwrap();
         let commit = fdl(&root, &["commit", "-m", "Update"]);
         fdl(&root, &["push"]);
@@ -697,12 +699,12 @@ fn commit_requires_a_dataset_id() {
     let root = project(tmp.path());
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    assert!(doc["fdl:id"].as_str().is_some());
-    doc.as_object_mut().unwrap().remove("fdl:id");
+    assert!(doc["id"].as_str().is_some());
+    doc.as_object_mut().unwrap().remove("id");
     fs::write(&source, doc.to_string()).unwrap();
     let result = run(&root, &["commit", "-m", "Update"]);
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("fdl:id"));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("\"id\""));
 }
 
 #[test]
@@ -850,7 +852,7 @@ fn conflicting_geometry_files_block_push() {
     );
     assert!(
         !tmp.path()
-            .join(format!("site/commits/{}.json", id.trim()))
+            .join(format!("site/datapackage-{}.json", id.trim()))
             .exists()
     );
 }
@@ -1015,9 +1017,9 @@ fn profiles_summarize_tables_and_are_shared_between_commits() {
     );
     let first = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
-    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
     let m = manifest(&first);
-    let p = profile(&site, resource(&m, "kinds"));
+    let p = profile(&site, resource(&m, "main.kinds"));
     assert_eq!(p["rows"], 3000);
     let column = |name: &str| {
         p["columns"]
@@ -1077,15 +1079,15 @@ fn profiles_summarize_tables_and_are_shared_between_commits() {
     assert!(head[0].get("bin").is_none());
 
     // Only the changed table gets a new profile. The unchanged one is not read again.
-    let kept = resource(&m, "t")["fdl:profile"].clone();
+    let kept = resource(&m, "main.t")["fdl:profile"].clone();
     fs::remove_dir_all(root.join(".fdl/profiles")).unwrap();
     import("SELECT 1::INTEGER AS i");
     let second = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     assert_eq!(fs::read_dir(root.join(".fdl/profiles")).unwrap().count(), 1);
     fdl(&root, &["push"]);
     let m = manifest(&second);
-    assert_eq!(resource(&m, "t")["fdl:profile"], kept);
-    assert_eq!(profile(&site, resource(&m, "kinds"))["rows"], 1);
+    assert_eq!(resource(&m, "main.t")["fdl:profile"], kept);
+    assert_eq!(profile(&site, resource(&m, "main.kinds"))["rows"], 1);
 
     // A hidden table has no profile.
     fs::write(
@@ -1096,7 +1098,7 @@ fn profiles_summarize_tables_and_are_shared_between_commits() {
     let third = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
     assert!(
-        resource(&manifest(&third), "kinds")
+        resource(&manifest(&third), "main.kinds")
             .get("fdl:profile")
             .is_none()
     );
@@ -1135,7 +1137,7 @@ fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
     fs::write(&source, doc.to_string()).unwrap();
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
-    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let m = read_json(&site.join(format!("datapackage-{id}.json")));
     let p = profile(&site, resource(&m, "main.p"));
     assert_eq!(p["rows"], 41);
     assert_eq!(p["columns"][0]["max"].as_f64(), Some(39.0));
@@ -1170,7 +1172,7 @@ fn ducklake_profiles_leave_out_deleted_rows_and_sample_shapes() {
     .unwrap();
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
-    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let m = read_json(&site.join(format!("datapackage-{id}.json")));
     assert_eq!(profile(&site, resource(&m, "main.p"))["rows"], 30);
 }
 
@@ -1190,8 +1192,8 @@ fn profiles_keep_every_digit_and_an_unreadable_table_is_committed_without_one() 
     fdl(&root, &["add", file.to_str().unwrap()]);
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
-    let m = read_json(&site.join(format!("commits/{id}.json")));
-    let p = profile(&site, resource(&m, "digits"));
+    let m = read_json(&site.join(format!("datapackage-{id}.json")));
+    let p = profile(&site, resource(&m, "main.digits"));
     let v = &p["columns"][0];
     assert_eq!(v["min"].as_f64(), Some(22.878154609952578));
     assert_eq!(p["head"][0]["v"].as_f64(), Some(22.878154609952578));
@@ -1213,13 +1215,13 @@ fn profiles_keep_every_digit_and_an_unreadable_table_is_committed_without_one() 
         .as_array_mut()
         .unwrap()
         .iter_mut()
-        .find(|r| r["name"] == "digits")
+        .find(|r| r["name"] == "main.digits")
         .unwrap()["schema"]["fields"][0];
     field["name"] = json!("missing");
     fs::write(&source, doc.to_string()).unwrap();
     let out = run(&root, &["commit", "-m", "Update"]);
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("no profile for table digits"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no profile for table main.digits"));
 }
 
 /// A dataset whose tables come from a DuckLake catalog made by `sql`, as `l`.
@@ -1268,7 +1270,7 @@ fn nested_columns_become_iceberg_structs_maps_and_lists() {
     fs::write(&source, doc.to_string()).unwrap();
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
-    let m = read_json(&site.join(format!("commits/{id}.json")));
+    let m = read_json(&site.join(format!("datapackage-{id}.json")));
     let fields = &resource(&m, "main.n")["schema"]["fields"];
     assert_eq!(
         (&fields[1]["type"], &fields[1]["fdl:type"]),
@@ -1421,7 +1423,7 @@ fn versions_are_compared_and_restored() {
     fs::write(&source, doc.to_string()).unwrap();
     let csv = tmp.path().join("v.csv");
     let list = || read_json(&site.join("datapackage.json"))["resources"].clone();
-    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
     let refused = |args: &[&str]| {
         let out = run(&root, args);
         assert!(!out.status.success(), "{args:?}");
@@ -1441,7 +1443,7 @@ fn versions_are_compared_and_restored() {
         let mut doc = read_json(&source);
         doc["title"] = json!(title);
         for table in doc["resources"].as_array_mut().unwrap() {
-            if table["name"] == "v" {
+            if table["name"] == "main.v" {
                 table["description"] = json!(title);
                 table["columns"] = json!([{"name": column, "title": title}]);
             }
@@ -1521,14 +1523,14 @@ fn versions_are_compared_and_restored() {
     assert_eq!(release(), "2.2.1");
     let m = manifest(&id);
     assert_eq!(m["fdl:base"], json!(latest.trim()));
-    assert_eq!(m["title"], json!({"und": "Values"}));
-    let table = resource(&m, "v");
-    assert_eq!(table["description"], json!({"und": "Values"}));
+    assert_eq!(m["title"], json!("Values"));
+    let table = resource(&m, "main.v");
+    assert_eq!(table["description"], json!("Values"));
+    assert_eq!(table["schema"]["fields"][0]["title"], json!("Values"));
     assert_eq!(
-        table["schema"]["fields"][0]["title"],
-        json!({"und": "Values"})
+        table["fdl:files"],
+        resource(&original, "main.v")["fdl:files"]
     );
-    assert_eq!(table["fdl:files"], resource(&original, "v")["fdl:files"]);
 }
 
 #[test]
@@ -1560,7 +1562,10 @@ fn data_and_descriptions_are_committed_apart() {
         fdl(root, &["push"]);
         let version = fdl(root, &["publish"]);
         let version = version.trim().rsplit(' ').next().unwrap().to_owned();
-        (version, read_json(&site.join(format!("commits/{id}.json"))))
+        (
+            version,
+            read_json(&site.join(format!("datapackage-{id}.json"))),
+        )
     };
 
     assert!(refused(&root, &["commit", "--data-only"]).contains("nothing is published"));
@@ -1604,7 +1609,7 @@ fn data_and_descriptions_are_committed_apart() {
     });
     let describe = |column: &str, more: &str| {
         let text = format!(
-            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.v\n\
+            "$schema: https://fdl.queria.io/schemas/v2/table.json\ntable: main.v\n\
              columns:\n  - name: {column}\n    title: Second\n{more}"
         );
         fs::write(editor.join("docs/v.fdl.yml"), text).unwrap();
@@ -1618,14 +1623,11 @@ fn data_and_descriptions_are_committed_apart() {
     assert_eq!(version, "1.1.0");
     assert_eq!(second["fdl:parent"], first["fdl:commit"]);
     assert_eq!(second["fdl:base"], first["fdl:commit"]);
-    assert_eq!(second["title"], json!({"und": "Second"}));
-    let (old, new) = (resource(&first, "v"), resource(&second, "v"));
+    assert_eq!(second["title"], json!("Second"));
+    let (old, new) = (resource(&first, "main.v"), resource(&second, "main.v"));
     // A description that the source no longer has is gone.
     assert!(new.get("description").is_none());
-    assert_eq!(
-        new["schema"]["fields"][1]["title"],
-        json!({"und": "Second"})
-    );
+    assert_eq!(new["schema"]["fields"][1]["title"], json!("Second"));
     for key in ["fdl:files", "fdl:profile", "fdl:lastColumnId"] {
         assert_eq!(old[key], new[key], "{key}");
     }
@@ -1638,10 +1640,10 @@ fn data_and_descriptions_are_committed_apart() {
     add("v.csv", "a,b\n1,2\n3,4\n");
     let (version, third) = release(&root, &data);
     assert_eq!(version, "1.1.1");
-    assert_eq!(third["title"], json!({"und": "Second"}));
-    let v = resource(&third, "v");
+    assert_eq!(third["title"], json!("Second"));
+    let v = resource(&third, "main.v");
     assert!(v.get("description").is_none());
-    assert_eq!(v["schema"]["fields"][1]["title"], json!({"und": "Second"}));
+    assert_eq!(v["schema"]["fields"][1]["title"], json!("Second"));
     assert_ne!(v["fdl:profile"], new["fdl:profile"]);
     let commit = third["fdl:commit"].as_str().unwrap();
     assert_eq!(rows(&site, commit, "main.v"), 2);
@@ -1651,7 +1653,7 @@ fn data_and_descriptions_are_committed_apart() {
     });
     let (version, fourth) = release(&root, &data);
     assert_eq!(version, "1.2.0");
-    assert_eq!(resource(&fourth, "w")["title"], json!({"und": "New table"}));
+    assert_eq!(resource(&fourth, "main.w")["title"], json!("New table"));
 
     // A commit of one part does not undo a version published since it was made.
     add("w.csv", "x\n1\n2\n");
@@ -1662,22 +1664,21 @@ fn data_and_descriptions_are_committed_apart() {
     assert!(refused(&root, &["publish"]).contains("make the commit again from that host"));
     let (_, again) = release(&root, &data);
     assert_ne!(again["fdl:commit"], json!(stale));
-    let third = json!({"und": "Third"});
-    assert_eq!(resource(&again, "v")["description"], third);
+    assert_eq!(resource(&again, "main.v")["description"], json!("Third"));
 
     // A hidden table loses its profile, which shows rows.
     describe("b", "hidden: true\n");
     let (_, fifth) = release(&editor, &descriptions);
-    let v = resource(&fifth, "v");
-    assert_eq!(v["hidden"], json!(true));
+    let v = resource(&fifth, "main.v");
+    assert_eq!(v["fdl:hidden"], json!(true));
     assert!(v.get("fdl:profile").is_none());
-    assert!(resource(&fifth, "w").get("title").is_none());
+    assert!(resource(&fifth, "main.w").get("title").is_none());
 
     // So does a new table in a hidden schema, whose description only the editor has.
     describe("b", "primary_key: [b]\n");
     let schema = |hidden: &str| {
         let text = format!(
-            "$schema: https://fdl.queria.io/schemas/schema/v1.json\nschema: main\ntitle: All\n{hidden}"
+            "$schema: https://fdl.queria.io/schemas/v2/schema.json\nschema: main\ntitle: All\n{hidden}"
         );
         fs::write(editor.join("docs/main.fdl.yml"), text).unwrap();
     };
@@ -1689,20 +1690,19 @@ fn data_and_descriptions_are_committed_apart() {
         doc["resources"][1]["schema"]["primaryKey"] = json!(["a"]);
     });
     let (_, sixth) = release(&root, &data);
-    let x = resource(&sixth, "x");
-    assert_eq!(x["hidden"], json!(true));
+    let x = resource(&sixth, "main.x");
+    assert_eq!(x["fdl:hidden"], json!(true));
     assert!(x.get("fdl:profile").is_none());
-    let v = resource(&sixth, "v");
-    assert_eq!(v["primary_key"], json!(["b"]));
-    assert!(v["schema"].get("primaryKey").is_none());
+    let v = resource(&sixth, "main.v");
+    assert_eq!(v["schema"]["primaryKey"], json!(["b"]));
     assert_eq!(fdl(&root, &data).trim(), "nothing to commit");
     assert_eq!(fdl(&editor, &descriptions).trim(), "nothing to commit");
 
     refused(&root, &["commit", "--data-only", "--meta-only"]);
     set(&root, &|doc| {
-        doc["fdl:id"] = json!("019b76da-a800-7000-8000-000000000001");
+        doc["id"] = json!("019b76da-a800-7000-8000-000000000001");
     });
-    assert!(refused(&root, &data).contains("another \"fdl:id\""));
+    assert!(refused(&root, &data).contains("another dataset id"));
 }
 
 #[test]
@@ -1894,7 +1894,7 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     assert_eq!(bound(first, "upper", "f"), None);
     assert_eq!(bound(second, "lower", "f"), Some(json!("-1.5")));
     assert_eq!(bound(first, "upper", "s"), Some(json!("é")));
-    assert_eq!(bound(first, "lower", "b"), Some(json!("1")));
+    assert_eq!(bound(first, "lower", "b"), Some(json!("true")));
     let nulls = |file: &Value, column: &str| file["nulls"].get(&ids[column]).cloned();
     assert_eq!(nulls(first, "b"), Some(json!(1)));
     assert_eq!(nulls(second, "b"), Some(json!(0)));
@@ -1914,7 +1914,7 @@ fn publish_needs_every_file_and_push_brings_them_back() {
     let site = tmp.path().join("site");
     let id = fdl(&root, &["commit"]).trim().to_owned();
     fdl(&root, &["push"]);
-    let manifest = read_json(&site.join(format!("commits/{id}.json")));
+    let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
     let table = &manifest["resources"][0];
     let metadata = |name: &str| json!(format!("catalog/{id}/main.t/metadata/{name}"));
     for path in [
@@ -2076,7 +2076,8 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     let storage: String = db.query_row(sql, [], |r| r.get(0)).unwrap();
     assert_eq!(storage, "v1.5.0+");
     drop(db);
-    let entry = read_json(&site.join(format!("commits/{id}.json")))["fdl:ducklakeCatalog"].clone();
+    let entry =
+        read_json(&site.join(format!("datapackage-{id}.json")))["fdl:ducklakeCatalog"].clone();
     assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
     assert_eq!(data_path(&next.join("metadata.db")), "tables/");
     // An existing catalog may hold work that is not published.
@@ -2101,7 +2102,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     fdl(&next, &["push"]);
     assert!(fdl(&next, &["publish"]).contains("1.0.1"));
     let files = |id: &str| {
-        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
         let files = resource(&manifest, "main.a")["fdl:files"].clone();
         files.as_array().unwrap().clone()
     };
@@ -2125,8 +2126,8 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     fdl(&next, &["push"]);
     fdl(&next, &["publish"]);
 
-    // Its statistics hold values of the rows, so it is withdrawn with them.
-    fdl(&next, &["withdraw", "1.0.1", "--yes", "-m", "Wrong"]);
+    // Its statistics hold values of the rows, so expiring deletes it too.
+    fdl(&next, &["expire", "1.0.1", "--yes"]);
     assert!(!site.join(format!("commits/{added}.db")).exists());
     assert!(kept.exists());
 }
@@ -2173,7 +2174,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
         fdl(dir, &["push"]);
         id
     };
-    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
 
     let none = checkout("none");
     assert!(fdl(&none, &["fetch", "--pushed"]).contains("nothing is published"));
@@ -2437,7 +2438,7 @@ fn deleted_rows_are_restored_without_local_files() {
     let id = fdl(&root, &["commit"]).trim().to_owned();
     fdl(&root, &["push"]);
     fdl(&root, &["publish"]);
-    let manifest = read_json(&site.join(format!("commits/{id}.json")));
+    let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
     let deletes = &resource(&manifest, "main.a")["fdl:files"][0]["deletes"];
     assert!(deletes["hash"].as_str().unwrap().starts_with("sha256:"));
     let path = site.join(deletes["path"].as_str().unwrap());
@@ -2466,7 +2467,7 @@ fn deleted_rows_are_restored_without_local_files() {
 }
 
 #[test]
-fn an_expired_version_keeps_its_description_and_loses_its_data() {
+fn an_expired_version_loses_its_data_and_manifest() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
@@ -2480,12 +2481,16 @@ fn an_expired_version_keeps_its_description_and_loses_its_data() {
         id
     };
     let ids = ["one", "two", "three"].map(release);
-    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
+    let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
     let file = |id: &str, table: &str| {
         let manifest = manifest(id);
         let file = &resource(&manifest, table)["fdl:files"][0]["path"];
         site.join(file.as_str().unwrap())
     };
+    let daily0 = file(&ids[0], "main.daily");
+    let daily1 = file(&ids[1], "main.daily");
+    let daily2 = file(&ids[2], "main.daily");
+    let shared_t = file(&ids[0], "main.t");
     let refused = |args: &[&str]| {
         let out = run(&root, args);
         assert!(!out.status.success(), "{args:?}");
@@ -2509,19 +2514,24 @@ fn an_expired_version_keeps_its_description_and_loses_its_data() {
     fs::remove_dir_all(site.join("versions")).unwrap();
 
     fdl(&root, &["expire", "1.0.0", "1.0.1", "--yes"]);
-    assert!(!file(&ids[0], "daily").exists());
+    assert!(!daily0.exists());
+    assert!(!site.join(format!("datapackage-{}.json", ids[0])).exists());
     assert!(!site.join(format!("catalog/{}", ids[0])).exists());
     // Read by the waiting commit, and by the latest version.
-    assert!(file(&ids[1], "daily").exists());
-    assert!(file(&ids[0], "t").exists());
+    assert!(daily1.exists());
+    assert!(shared_t.exists());
     let entry = &list()["resources"][0];
     assert!(entry["fdl:expired"].is_string());
-    assert!(entry.get("fdl:expiring").is_none() && entry.get("fdl:catalog").is_none());
+    assert!(
+        entry.get("fdl:expiring").is_none()
+            && entry.get("fdl:catalog").is_none()
+            && entry.get("hash").is_none()
+    );
     assert!(fdl(&root, &["expire", "1.0.0", "--yes"]).contains("nothing left to delete"));
 
-    // What changed can still be told. The data cannot come back.
-    assert!(fdl(&root, &["diff", "1.0.0", "1.0.2"]).contains("daily"));
-    assert!(refused(&["restore", "1.0.0", "-m", "x"]).contains("was deleted"));
+    // Neither the data nor the manifest remains; the version cannot be diffed, restored, or republished.
+    assert!(refused(&["diff", "1.0.0", "1.0.2"]).contains("was expired"));
+    assert!(refused(&["restore", "1.0.0", "-m", "x"]).contains("was expired"));
     assert!(refused(&["push", &ids[0]]).contains("was deleted"));
     assert!(refused(&["publish", &ids[0]]).contains("was deleted"));
 
@@ -2535,44 +2545,15 @@ fn an_expired_version_keeps_its_description_and_loses_its_data() {
     fdl(&root, &["expire", "1.0.1", "--yes", "--resume"]);
     assert!(list()["resources"][0].get("fdl:expiring").is_none());
     assert!(fdl(&root, &["publish"]).contains("1.0.3"));
-    assert!(file(&ids[2], "daily").exists());
-
-    // An expired version can still be withdrawn: its manifest holds bounds.
-    // Withdrawing also ends an interrupted expiry.
-    let mut stopped = list();
-    stopped["resources"][0]["fdl:expiring"] = json!(true);
-    fs::write(site.join("datapackage.json"), stopped.to_string()).unwrap();
-    fdl(&root, &["withdraw", "1.0.0", "--yes", "-m", "Wrong"]);
-    assert!(manifest(&ids[0]).get("resources").is_none());
-    assert!(list()["resources"][0].get("fdl:expiring").is_none());
-    // 1.0.1 is expired and read the same file as 1.0.3.
-    release("four");
-    let shown = fdl(&root, &["withdraw", "1.0.3"]);
-    assert!(
-        shown.contains("expired version 1.0.1 read a deleted file"),
-        "{shown}"
-    );
+    assert!(daily2.exists());
 }
 
 #[test]
-fn a_withdrawn_version_loses_its_data() {
+fn legacy_withdrawn_and_commits_dir_manifests_stay_readable() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let site = tmp.path().join("site");
     let csv = tmp.path().join("people.csv");
-    let source = root.join("datapackage.json");
-    let describe = |text: &str| {
-        let mut doc = read_json(&source);
-        doc["description"] = json!(text);
-        for table in doc["resources"].as_array_mut().unwrap() {
-            if table["name"] == "extra" {
-                table["title"] = json!("Extra");
-            }
-        }
-        fs::write(&source, doc.to_string()).unwrap();
-        fdl(&root, &["commit", "-m", text]).trim().to_owned()
-    };
-    let manifest = |id: &str| read_json(&site.join(format!("commits/{id}.json")));
     let release = |value: &str| -> String {
         fs::write(&csv, format!("name\n{value}\n")).unwrap();
         fdl(&root, &["add", csv.to_str().unwrap()]);
@@ -2581,137 +2562,66 @@ fn a_withdrawn_version_loses_its_data() {
         fdl(&root, &["publish"]);
         id
     };
-    let secret = release("secret");
-    // Pushed without a version, and it reads the same file.
-    fs::write(&csv, "name\nextra\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap(), "--name", "extra"]);
-    let draft = describe("Draft");
-    fdl(&root, &["push"]);
-    let extra = manifest(&draft)["resources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "extra")
-        .map(|r| {
-            [&r["fdl:files"][0]["path"], &r["fdl:profile"]["path"]]
-                .map(|p| p.as_str().unwrap().to_owned())
-        })
-        .unwrap();
-    let mut doc = read_json(&source);
-    doc["resources"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|r| r["name"] != "extra");
-    fs::write(&source, doc.to_string()).unwrap();
-    // Not pushed yet.
-    let late = describe("Late");
-    let before = manifest(&secret);
-    let path = |table: &str, key: &str| {
-        let resources = before["resources"].as_array().unwrap();
-        let found = resources.iter().find(|r| r["name"] == table).unwrap();
-        found.pointer(key).unwrap().as_str().unwrap().to_owned()
-    };
-    let data = path("people", "/fdl:files/0/path");
-    let profile = path("people", "/fdl:profile/path");
-    let shared = path("t", "/fdl:files/0/path");
-    let public = release("public");
-    assert_eq!(manifest(&draft).to_string().matches(&data).count(), 1);
-    let refused = |args: &[&str]| {
-        let out = run(&root, args);
-        assert!(!out.status.success(), "{args:?}");
-        String::from_utf8_lossy(&out.stderr).into_owned()
-    };
+    let first = release("one");
+    let second = release("two");
 
-    assert!(refused(&["withdraw", "9.0.0", "--yes", "-m", "x"]).contains("no version"));
-    assert!(refused(&["withdraw", "1.1.0", "--yes", "-m", "x"]).contains("is the latest"));
-    refused(&["withdraw", "1.0.0", "--yes"]);
-    refused(&["withdraw", "1.0.0", "--yes", "-m", " "]);
-    let shown = fdl(&root, &["withdraw", "1.0.0"]);
-    for line in [
-        format!("delete   {data}"),
-        format!("delete   {profile}"),
-        format!("keep     {shared}, which 1.1.0 reads"),
-        format!("withdraw commit {draft}"),
-        "nothing is deleted yet".into(),
-    ] {
-        assert!(shown.contains(&line), "{shown}");
-    }
-    assert!(site.join(&data).exists());
+    // Simulate a legacy host with `commits/<id>.json` for 1.0.1 and a legacy `fdl:withdrawn` entry for 1.0.0.
+    fs::create_dir_all(site.join("commits")).unwrap();
+    fs::rename(
+        site.join(format!("datapackage-{second}.json")),
+        site.join(format!("commits/{second}.json")),
+    )
+    .unwrap();
+    let list_path = site.join("datapackage.json");
+    let mut list = read_json(&list_path);
+    let entries = list["resources"].as_array_mut().unwrap();
+    entries[0].as_object_mut().unwrap().remove("hash");
+    entries[0].as_object_mut().unwrap().remove("created");
+    entries[0].as_object_mut().unwrap().remove("fdl:published");
+    entries[0].as_object_mut().unwrap().remove("fdl:catalog");
+    entries[0]["fdl:withdrawn"] = json!("Personal data");
+    entries[1]["path"] = json!(format!("commits/{second}.json"));
+    fs::write(&list_path, serde_json::to_string_pretty(&list).unwrap()).unwrap();
+    fs::write(
+        site.join("releases/1.0.0.withdrawn.json"),
+        json!({"reason": "Personal data"}).to_string(),
+    )
+    .unwrap();
+    let mut rec = read_json(&site.join("releases/1.0.1.json"));
+    rec["path"] = json!(format!("commits/{second}.json"));
+    fs::write(
+        site.join("releases/1.0.1.json"),
+        serde_json::to_string_pretty(&rec).unwrap(),
+    )
+    .unwrap();
 
-    let withdraw = ["withdraw", "1.0.0", "--yes", "-m", "Personal data"];
-    // Stop half way: the list says withdrawn, one file is gone, the rest stays.
-    let copy = |keys: &[String]| -> Vec<(String, Vec<u8>)> {
-        let read = |k: &String| (k.clone(), fs::read(site.join(k)).unwrap());
-        keys.iter().map(read).collect()
-    };
-    let saved = copy(&[format!("commits/{secret}.json"), profile.clone()]);
-    fdl(&root, &withdraw);
-    for (key, bytes) in saved {
-        fs::write(site.join(key), bytes).unwrap();
-    }
-    let complete = manifest(&draft);
-    // Until it is finished, nothing that it deletes can come back.
-    for args in [
-        &["push", &secret][..],
-        &["push", &late],
-        &["publish", &public],
-    ] {
-        assert!(refused(args).contains("withdrawing version 1.0.0 did not finish"));
-    }
-    assert!(!site.join(&data).exists());
-    fdl(&root, &withdraw);
-    assert_eq!(manifest(&secret), complete);
-    for path in extra {
-        assert!(!site.join(&path).exists(), "{path}");
-    }
-    for gone in [
-        data.clone(),
-        profile,
-        format!("catalog/{secret}"),
-        format!("catalog/{draft}"),
-    ] {
-        assert!(!site.join(&gone).exists(), "{gone}");
-    }
-    assert!(site.join(&shared).exists());
-    assert!(site.join(format!("catalog/{public}")).exists());
-    let entry = &read_json(&site.join("datapackage.json"))["resources"][0];
-    assert_eq!(entry["fdl:withdrawn"], "Personal data");
-    assert!(entry.get("hash").is_none());
-    for id in [&secret, &draft] {
-        let record = manifest(id);
-        assert_eq!(record["fdl:withdrawn"], "Personal data");
-        assert!(record["fdl:deleted"].to_string().contains(&data));
-        assert!(record.get("resources").is_none());
-    }
-    let again = fdl(&root, &["withdraw", "1.0.0", "--yes", "-m", "Again"]);
-    assert!(again.contains("nothing left to delete"));
+    // `fdl log` shows the withdrawn marker, `fdl url` refuses 1.0.0, and 1.0.1 via commits/ works.
+    let log = fdl(&root, &["log"]);
+    assert!(log.contains("(withdrawn: Personal data)"), "{log}");
+    let out = run(&root, &["url", "1.0.0"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("was withdrawn: Personal data"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(fdl(&root, &["url", "1.0.1"]).contains(&second));
+    let _ = first;
 
-    // Neither the commits nor a new one brings the data back.
-    assert!(refused(&["push", &secret]).contains("was withdrawn"));
-    assert!(refused(&["publish", &draft]).contains("withdrawn"));
-    for args in [
-        &["restore", "1.0.0", "-m", "x"][..],
-        &["diff", "1.0.0", "latest"],
-    ] {
-        assert!(refused(args).contains("version 1.0.0 was withdrawn: Personal data"));
-    }
-    assert!(refused(&["push", &late]).contains("with version 1.0.0: Personal data"));
-    assert!(!site.join(&data).exists());
+    // A downstream `fdl lock` skips withdrawn entries and follows legacy `commits/<id>.json`.
+    let down = tmp.path().join("down");
+    fdl(&down, &["init", "--name", "down"]);
+    let from = format!("file://{}/", site.display());
+    fdl(&down, &["dep", "add", "up", &from, "--version", "^1.0.0"]);
+    fdl(&down, &["lock"]);
+    let lock = read_json(&down.join("fdl-lock.json"));
+    assert_eq!(lock["dependencies"]["up"]["version"], "1.0.1");
+    assert_eq!(lock["dependencies"]["up"]["commit"], second);
 
-    // The same tables with the same descriptions can come back without the data.
-    fs::write(&csv, "name\nclean\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap(), "--name", "extra"]);
-    describe("Draft");
-    fdl(&root, &["push"]);
-
-    // The number of a withdrawn version is not used again.
-    release("next");
-    fdl(&root, &["withdraw", "1.1.0", "--yes", "-m", "Also wrong"]);
-    release("last");
-    let list = read_json(&site.join("datapackage.json"));
-    // The first one added the table `extra`.
-    assert_eq!(list["resources"][2]["fdl:version"], "1.2.0");
-    assert_eq!(list["resources"][3]["fdl:version"], "1.2.1");
+    // Publishing a new version bumps past the existing numbers and never reuses them.
+    let _third = release("three");
+    let updated = read_json(&list_path);
+    assert_eq!(updated["resources"][2]["fdl:version"], "1.0.2");
 }
 
 #[test]
@@ -2734,7 +2644,7 @@ fn documents_are_distributed_and_versioned() {
     write("README.md", "![plan](img/plan.svg)\n");
     write("img/plan.svg", "<svg/>");
     let guide =
-        format!("---\ntable: main.{table}\ndocuments: [a.pdf, a/b.txt]\n---\n# How to read it\n");
+        format!("---\ntable: {table}\ndocuments: [a.pdf, a/b.txt]\n---\n# How to read it\n");
     write("docs/t.fdl.md", &guide);
     write("a.pdf", "%PDF");
     write("a/b.txt", "b");
@@ -2743,7 +2653,10 @@ fn documents_are_distributed_and_versioned() {
         fdl(&root, &["push"]);
         let version = fdl(&root, &["publish"]);
         let version = version.trim().rsplit(' ').next().unwrap().to_owned();
-        (version, read_json(&site.join(format!("commits/{id}.json"))))
+        (
+            version,
+            read_json(&site.join(format!("datapackage-{id}.json"))),
+        )
     };
     let text = |manifest: &Value, name: &str| {
         let path = resource(manifest, name)["path"].as_str().unwrap();
@@ -2751,7 +2664,7 @@ fn documents_are_distributed_and_versioned() {
     };
 
     let (_, first) = release(&["commit"]);
-    let subject = json!([format!("main.{table}")]);
+    let subject = json!([table]);
     for (name, about, role, mediatype) in [
         ("README.md", json!([""]), json!("guide"), "text/markdown"),
         ("cover.png", json!([""]), json!("image"), "image/png"),
@@ -2818,14 +2731,9 @@ fn documents_are_distributed_and_versioned() {
     fdl(&root, &["push"]);
     assert!(asset.exists());
 
-    // Those that only a withdrawn version had go with it.
+    // Those that only an expired version had go with it.
     let only = site.join(resource(&second, "README.md")["path"].as_str().unwrap());
-    fdl(
-        &root,
-        &[
-            "withdraw", "1.1.0", "1.2.0", "2.0.0", "--yes", "-m", "wrong",
-        ],
-    );
+    fdl(&root, &["expire", "1.1.0", "1.2.0", "2.0.0", "--yes"]);
     assert!(!only.exists());
     assert!(asset.exists());
 }
@@ -2857,7 +2765,7 @@ fn files_that_tables_name_are_distributed_with_the_data() {
         let id = fdl(&root, args).trim().to_owned();
         fdl(&root, &["push"]);
         fdl(&root, &["publish"]);
-        read_json(&site.join(format!("commits/{id}.json")))
+        read_json(&site.join(format!("datapackage-{id}.json")))
     };
     let listed = |manifest: &Value| -> Vec<String> {
         let resources = manifest["resources"].as_array().unwrap().iter();
@@ -2980,6 +2888,10 @@ fn a_catalog_reaches_no_files_but_its_data() {
 
     // A data path that is not the one of the dataset.
     catalog("DELETE FROM ducklake_view");
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["resources"] = json!([]);
+    fs::write(&source, doc.to_string()).unwrap();
     let other = tmp.path().join("other");
     fs::create_dir(&other).unwrap();
     fs::rename(root.join("tables/main"), other.join("main")).unwrap();
@@ -3026,7 +2938,7 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
         fs::write(root.join("data/assets").join(hash(text)), text).unwrap();
     }
     let listed = |id: &str| -> Vec<String> {
-        let manifest = read_json(&site.join(format!("commits/{id}.json")));
+        let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
         let resources = manifest["resources"].as_array().unwrap().iter();
         let mut names: Vec<_> = resources
             .filter(|r| r["fdl:role"] == "asset")
@@ -3073,8 +2985,8 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
     let third = release(&next, &["commit", "--meta-only"]);
     assert_eq!(listed(&third), sorted(&[&a, &b, &c]));
     let asset = |id: &str| {
-        let manifest = read_json(&site.join(format!("commits/{id}.json")));
-        resource(&manifest, "main.photos")["schema"]["fields"][1]["asset"].clone()
+        let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
+        resource(&manifest, "main.photos")["schema"]["fields"][1]["fdl:asset"].clone()
     };
     assert_eq!(asset(&third), true);
     let fourth = release(&next, &["commit", "--to", "h"]);
@@ -3085,8 +2997,8 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
     assert_eq!(asset(&back), true);
 }
 
-/// Serve the files under `root` to requests with the session token `token`. For
-/// others there is no such file.
+/// Serve the files under `root` to requests with the Bearer token `token`. For
+/// others return 401.
 fn private_store(root: std::path::PathBuf, token: &'static str) -> String {
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -3104,12 +3016,15 @@ fn private_store(root: std::path::PathBuf, token: &'static str) -> String {
             };
             let mut request = request.split(' ');
             let (method, path) = (request.next().unwrap(), request.next().unwrap());
-            let named = format!("x-amz-security-token: {token}");
-            let data = head.iter().any(|l| l.eq_ignore_ascii_case(&named));
-            let data = data.then(|| fs::read(root.join(path.trim_start_matches('/'))));
-            let (status, body) = match data {
-                Some(Ok(body)) => ("200 OK", body),
-                _ => ("404 Not Found", Vec::new()),
+            let expected = format!("authorization: bearer {token}");
+            let authed = head.iter().any(|l| l.eq_ignore_ascii_case(&expected));
+            let (status, body) = if !authed {
+                ("401 Unauthorized", Vec::new())
+            } else {
+                match fs::read(root.join(path.trim_start_matches('/'))) {
+                    Ok(body) => ("200 OK", body),
+                    Err(_) => ("404 Not Found", Vec::new()),
+                }
             };
             let length = body.len();
             let head = format!(
@@ -3125,7 +3040,7 @@ fn private_store(root: std::path::PathBuf, token: &'static str) -> String {
 }
 
 #[test]
-fn private_definitions_are_read_with_the_credentials_of_the_store() {
+fn private_definitions_are_read_with_http_credentials() {
     let tmp = tempfile::tempdir().unwrap();
     let edit = |root: &Path, key: &str, value: Value| {
         let source = root.join("datapackage.json");
@@ -3147,45 +3062,37 @@ fn private_definitions_are_read_with_the_credentials_of_the_store() {
     let text = "table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n";
     fs::write(down.join("t.fdl.yml"), text).unwrap();
     let url = format!("{endpoint}/datasets/shop/");
-    edit(&down, "fdl:definitions", json!({"shop": url}));
-    let pin = |endpoint: &str, token: &str| {
-        Command::new(env!("CARGO_BIN_EXE_fdl"))
-            .env("AWS_ENDPOINT_URL", endpoint)
-            .env("AWS_REGION", "auto")
-            .env("AWS_ACCESS_KEY_ID", "key")
-            .env("AWS_SECRET_ACCESS_KEY", "secret")
-            .env("AWS_SESSION_TOKEN", token)
+    edit(
+        &down,
+        "fdl:definitions",
+        json!({"shop": {"url": url, "version": "^1.0.0"}}),
+    );
+    let lock_with = |token: Option<&str>| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fdl"));
+        cmd.env("FDL_CREDENTIALS_FILE", tmp.path().join("none.toml"))
             .env("NO_PROXY", "127.0.0.1")
             .arg("-C")
             .arg(&down)
-            .arg("pin")
-            .output()
-            .unwrap()
+            .arg("lock");
+        if let Some(t) = token {
+            cmd.env("FDL_DEP_SHOP_TOKEN", t);
+        }
+        cmd.output().unwrap()
     };
-    let refused = |out: Output| {
-        assert!(!out.status.success());
-        let text = String::from_utf8(out.stderr).unwrap();
-        assert!(text.contains("definitions of shop"), "{text}");
-        assert!(text.contains("not found"), "{text}");
-    };
-    refused(pin(&endpoint, "theirs"));
-    refused(pin("https://example.com", "ours"));
+    assert!(!lock_with(None).status.success());
+    assert!(!lock_with(Some("theirs")).status.success());
     let unknown = |dir: &Path| {
         let out = run(dir, &["check"]);
         String::from_utf8_lossy(&out.stderr).contains("unknown entity")
     };
     assert!(unknown(&down));
-    let out = pin(&endpoint, "ours");
+    let out = lock_with(Some("ours"));
     assert!(
         out.status.success(),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(!unknown(&down));
-
-    // Queries would read the data of an upstream without the credentials.
-    edit(&down, "fdl:upstreams", json!({"shop": url}));
-    assert!(!pin(&endpoint, "ours").status.success());
 }
 
 #[test]
@@ -3204,7 +3111,10 @@ fn definitions_of_other_datasets_are_recorded() {
         let version = fdl(root, &["publish"]);
         let version = version.trim().rsplit(' ').next().unwrap().to_owned();
         let site = root.parent().unwrap().join("site");
-        (version, read_json(&site.join(format!("commits/{id}.json"))))
+        (
+            version,
+            read_json(&site.join(format!("datapackage-{id}.json"))),
+        )
     };
     // Datasets of definitions alone.
     let define = |name: &str, entities: Value| {
@@ -3242,30 +3152,33 @@ fn definitions_of_other_datasets_are_recorded() {
 
     fs::create_dir(tmp.path().join("down")).unwrap();
     let down = project(&tmp.path().join("down"));
-    let url = |name: &str| format!("file://{}/{name}/site", tmp.path().display());
+    let url = |name: &str| format!("file://{}/{name}/site/", tmp.path().display());
     let column = |entity: &str| {
         let text = format!("table: main.t\ncolumns:\n  - {{name: a, entity: {entity}}}\n");
         fs::write(down.join("t.fdl.yml"), text).unwrap();
     };
     column("acme.customer");
     set(&down, &|doc| {
-        doc["fdl:definitions"] = json!({"shop": url("shop"), "other": url("other")});
+        doc["fdl:definitions"] = json!({
+            "shop": {"url": url("shop"), "version": "^1.0.0"},
+            "other": {"url": url("other"), "version": "^1.0.0"}
+        });
     });
     let said = |args: &[&str]| String::from_utf8(run(&down, args).stderr).unwrap();
     assert!(said(&["check"]).contains("unknown entity acme.customer"));
-    assert!(said(&["commit"]).contains("definitions of other, shop is unknown: run `fdl pin`"));
-    // Nothing is built from them.
-    assert_eq!(fdl(&down, &["pin"]), "");
+    assert!(said(&["commit"]).contains("run `fdl lock`"));
+    fdl(&down, &["lock"]);
     assert!(said(&["commit"]).contains("other and shop define the entity acme.customer"));
     set(&down, &|doc| {
-        doc["fdl:definitions"] = json!({"shop": url("shop")});
+        doc["fdl:definitions"] = json!({"shop": {"url": url("shop"), "version": "^1.0.0"}});
     });
+    fdl(&down, &["lock"]);
     assert!(!said(&["check"]).contains("unknown entity"));
     let (_, one) = release(&down, &["commit"]);
-    assert!(one.get("fdl:upstreams").is_none());
+    assert!(one.get("fdl:dependencies").is_none());
     let entry = &one["fdl:definitions"][0];
     assert_eq!(entry["entities"], json!(["acme.customer"]));
-    assert_eq!(entry["fdl:commit"], first["fdl:commit"]);
+    assert_eq!(entry["commit"], first["fdl:commit"]);
     assert_eq!(one["fdl:definitions"].as_array().unwrap().len(), 1);
 
     // A new version goes out with the next change of the metadata, not of the data.
@@ -3274,19 +3187,20 @@ fn definitions_of_other_datasets_are_recorded() {
     });
     let (version, second) = release(&shop, &["commit"]);
     assert_eq!(version, "1.1.0");
-    fdl(&down, &["pin"]);
+    fdl(&down, &["update"]);
     assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
     let csv = tmp.path().join("down/t.csv");
     fs::write(&csv, "a\n1\n2\n").unwrap();
     fdl(&down, &["add", csv.to_str().unwrap()]);
-    fs::remove_file(down.join(".fdl/upstreams.json")).unwrap();
+    let saved_lock = fs::read(down.join("fdl-lock.json")).unwrap();
+    fs::remove_file(down.join("fdl-lock.json")).unwrap();
     let (version, data) = release(&down, &["commit", "--data-only"]);
-    fdl(&down, &["pin"]);
+    fs::write(down.join("fdl-lock.json"), &saved_lock).unwrap();
     assert_eq!(version, "1.0.1");
     assert_eq!(data["fdl:definitions"], one["fdl:definitions"]);
     set(&down, &|doc| doc["title"] = json!("Down"));
     let (_, meta) = release(&down, &["commit", "--meta-only"]);
-    let commit = |m: &Value| m["fdl:definitions"][0]["fdl:commit"].clone();
+    let commit = |m: &Value| m["fdl:definitions"][0]["commit"].clone();
     assert_eq!(commit(&meta), second["fdl:commit"]);
     let diff = fdl(&down, &["diff", "1.0.1", "1.1.0"]);
     assert!(
@@ -3294,8 +3208,8 @@ fn definitions_of_other_datasets_are_recorded() {
         "{diff}"
     );
 
-    // Whoever edits descriptions elsewhere need not pin.
-    fs::remove_file(down.join(".fdl/upstreams.json")).unwrap();
+    // Whoever edits descriptions elsewhere need not re-lock.
+    fs::remove_file(down.join("fdl-lock.json")).unwrap();
     set(&down, &|doc| doc["title"] = json!("Elsewhere"));
     let (_, kept) = release(&down, &["commit", "--meta-only"]);
     assert_eq!(kept["fdl:definitions"], meta["fdl:definitions"]);
@@ -3312,7 +3226,7 @@ fn definitions_of_other_datasets_are_recorded() {
 }
 
 #[test]
-fn versions_of_upstreams_are_recorded() {
+fn versions_of_dependencies_are_recorded() {
     let tmp = tempfile::tempdir().unwrap();
     let release = |root: &Path, args: &[&str]| {
         let id = fdl(root, args).trim().to_owned();
@@ -3320,7 +3234,10 @@ fn versions_of_upstreams_are_recorded() {
         let version = fdl(root, &["publish"]);
         let version = version.trim().rsplit(' ').next().unwrap().to_owned();
         let site = root.parent().unwrap().join("site");
-        (version, read_json(&site.join(format!("commits/{id}.json"))))
+        (
+            version,
+            read_json(&site.join(format!("datapackage-{id}.json"))),
+        )
     };
     let set = |root: &Path, change: &dyn Fn(&mut Value)| {
         let source = root.join("datapackage.json");
@@ -3340,9 +3257,9 @@ fn versions_of_upstreams_are_recorded() {
     let (_, first) = release(&up, &["commit"]);
     let (version, before) = release(&down, &["commit"]);
     assert_eq!(version, "1.0.0");
-    assert!(before.get("fdl:upstreams").is_none());
+    assert!(before.get("fdl:dependencies").is_none());
 
-    let url = format!("file://{}/up/site", tmp.path().display());
+    let url = format!("file://{}/up/site/", tmp.path().display());
     let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
     let mut model = json!({"resource_type": "model", "name": "t", "schema": "main",
         "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
@@ -3357,31 +3274,40 @@ fn versions_of_upstreams_are_recorded() {
     add(&down, "u.csv", "a\n1\n");
     fs::write(down.join("dbt.json"), dbt.to_string()).unwrap();
     set(&down, &|doc| {
-        doc["fdl:upstreams"] = json!({ "shop": url });
+        doc["fdl:dependencies"] = json!({ "shop": { "url": url, "version": "^1.0.0" } });
         doc["fdl:dbt"] = json!({"manifest": "dbt.json", "sql": true});
     });
     let out = run(&down, &["commit"]);
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("run `fdl pin` before the build"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("run `fdl lock`"));
 
-    let line = |upstream: &Value| {
-        let commit = upstream["fdl:commit"].as_str().unwrap();
-        format!("FDL_UPSTREAM_SHOP={url}/rest/{commit}\n")
-    };
-    assert_eq!(fdl(&down, &["pin"]), line(&first));
+    fdl(&down, &["lock"]);
+    let env_out = fdl(&down, &["env"]);
+    let first_commit = first["fdl:commit"].as_str().unwrap();
+    assert!(
+        env_out.contains(&format!("FDL_DEP_SHOP={url}rest/{first_commit}\n")),
+        "{env_out}"
+    );
+    assert!(
+        env_out.contains("FDL_DEP_SHOP_VERSION=1.0.0\n"),
+        "{env_out}"
+    );
     let (version, one) = release(&down, &["commit"]);
     assert_eq!(version, "1.1.0");
-    let entry = &one["fdl:upstreams"][0];
+    let entry = &one["fdl:dependencies"][0];
     assert_eq!(entry["name"], "shop");
-    assert_eq!(entry["url"], json!(format!("{url}/")));
-    assert_eq!(entry["fdl:id"], first["fdl:id"]);
-    assert_eq!(entry["fdl:version"], "1.0.0");
-    assert_eq!(entry["fdl:commit"], first["fdl:commit"]);
-    assert_eq!(resource(&one, "t")["fdl:upstreams"], json!(["shop.main.t"]));
-    assert!(resource(&one, "t").get("fdl:dependsOn").is_none());
-    assert_eq!(resource(&one, "u")["fdl:dependsOn"], json!(["main.t"]));
-    assert!(resource(&one, "t").get("fdl:sql").is_none());
-    assert_eq!(resource(&one, "u")["fdl:sql"], "SELECT * FROM t");
+    assert_eq!(entry["url"], json!(url));
+    assert_eq!(entry["id"], first["id"]);
+    assert_eq!(entry["version"], "1.0.0");
+    assert_eq!(entry["commit"], first["fdl:commit"]);
+    assert_eq!(
+        resource(&one, "main.t")["fdl:dependencies"],
+        json!(["shop.main.t"])
+    );
+    assert!(resource(&one, "main.t").get("fdl:dependsOn").is_none());
+    assert_eq!(resource(&one, "main.u")["fdl:dependsOn"], json!(["main.t"]));
+    assert!(resource(&one, "main.t").get("fdl:sql").is_none());
+    assert_eq!(resource(&one, "main.u")["fdl:sql"], "SELECT * FROM t");
     let other = dbt.to_string().replace("SELECT *", "SELECT a");
     fs::write(down.join("dbt.json"), other).unwrap();
     assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
@@ -3395,43 +3321,54 @@ fn versions_of_upstreams_are_recorded() {
     let id = fdl(&down, &["commit"]);
     let path = format!(".fdl/commits/{}/datapackage.json", id.trim());
     let silent = read_json(&down.join(path));
-    assert!(resource(&silent, "u").get("fdl:sql").is_none());
+    assert!(resource(&silent, "main.u").get("fdl:sql").is_none());
     fs::write(down.join("datapackage.json"), source).unwrap();
     fs::write(down.join(".fdl/HEAD"), one["fdl:commit"].as_str().unwrap()).unwrap();
 
-    // A new version of the upstream alone is nothing to commit.
+    // A new version of the dependency alone is nothing to commit.
     add(&up, "t.csv", "a\n1\n2\n");
     let (_, second) = release(&up, &["commit"]);
-    assert_eq!(fdl(&down, &["pin"]), line(&second));
+    fdl(&down, &["update"]);
+    let second_commit = second["fdl:commit"].as_str().unwrap();
+    assert!(fdl(&down, &["env"]).contains(&format!("FDL_DEP_SHOP={url}rest/{second_commit}\n")));
     assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
 
-    // The upstreams belong to the data.
+    // The dependencies belong to the data.
     set(&down, &|doc| doc["title"] = json!("Down"));
     let (version, meta) = release(&down, &["commit", "--meta-only"]);
     assert_eq!(version, "1.2.0");
-    assert_eq!(meta["fdl:upstreams"], one["fdl:upstreams"]);
-    assert_eq!(resource(&meta, "u")["fdl:dependsOn"], json!(["main.t"]));
-    assert_eq!(resource(&meta, "u")["fdl:sql"], "SELECT * FROM t");
+    assert_eq!(meta["fdl:dependencies"], one["fdl:dependencies"]);
     assert_eq!(
-        resource(&meta, "t")["fdl:upstreams"],
+        resource(&meta, "main.u")["fdl:dependsOn"],
+        json!(["main.t"])
+    );
+    assert_eq!(resource(&meta, "main.u")["fdl:sql"], "SELECT * FROM t");
+    assert_eq!(
+        resource(&meta, "main.t")["fdl:dependencies"],
         json!(["shop.main.t"])
     );
     add(&down, "t.csv", "a\n1\n2\n3\n");
     let (version, data) = release(&down, &["commit", "--data-only"]);
     assert_eq!(version, "1.2.1");
-    assert_eq!(data["fdl:upstreams"][0]["fdl:version"], "1.0.1");
+    assert_eq!(data["fdl:dependencies"][0]["version"], "1.0.1");
     assert_eq!(
-        resource(&data, "t")["fdl:upstreams"],
+        resource(&data, "main.t")["fdl:dependencies"],
         json!(["shop.main.t"])
     );
     let diff = fdl(&down, &["diff", "1.2.0", "1.2.1"]);
-    assert!(diff.contains("patch  upstream shop: version 1.0.0 to 1.0.1"));
+    assert!(
+        diff.contains("patch  dependency shop: version 1.0.0 to 1.0.1"),
+        "{diff}"
+    );
     let restored = ["restore", "1.1.0", "--data-only", "-m", "Wrong rows"];
     let (_, restored) = release(&down, &restored);
-    assert_eq!(restored["title"]["und"], "Down");
-    assert_eq!(restored["fdl:upstreams"], one["fdl:upstreams"]);
-    assert_eq!(resource(&restored, "u")["fdl:dependsOn"], json!(["main.t"]));
-    assert_eq!(resource(&restored, "u")["fdl:sql"], "SELECT * FROM t");
+    assert_eq!(restored["title"], "Down");
+    assert_eq!(restored["fdl:dependencies"], one["fdl:dependencies"]);
+    assert_eq!(
+        resource(&restored, "main.u")["fdl:dependsOn"],
+        json!(["main.t"])
+    );
+    assert_eq!(resource(&restored, "main.u")["fdl:sql"], "SELECT * FROM t");
 
     // A list must not add lines to the environment of the build.
     let list = tmp.path().join("up/site/datapackage.json");
@@ -3439,16 +3376,18 @@ fn versions_of_upstreams_are_recorded() {
     let mut forged: Value = serde_json::from_str(&published).unwrap();
     forged["resources"][1]["fdl:commit"] = json!("x\nPATH=/tmp");
     fs::write(&list, forged.to_string()).unwrap();
-    let out = run(&down, &["pin"]);
-    assert!(out.stdout.is_empty());
+    let out = run(&down, &["update"]);
+    assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("invalid commit ID"));
     fs::write(&list, published).unwrap();
 
     // Whoever changes what was published is found out.
     let commit = second["fdl:commit"].as_str().unwrap();
-    let manifest = tmp.path().join(format!("up/site/commits/{commit}.json"));
+    let manifest = tmp
+        .path()
+        .join(format!("up/site/datapackage-{commit}.json"));
     fs::write(&manifest, "{}").unwrap();
-    let out = run(&down, &["pin"]);
+    let out = run(&down, &["update"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("SHA-256 mismatch"));
 }
 
@@ -3630,7 +3569,7 @@ fn add_takes_or_finds_the_name_and_the_types() {
     fdl(&root, &["publish"]);
     let list = read_json(&root.join("site/datapackage.json"));
     let id = list["resources"][0]["fdl:commit"].as_str().unwrap();
-    let manifest = read_json(&root.join(format!("site/commits/{id}.json")));
+    let manifest = read_json(&root.join(format!("site/datapackage-{id}.json")));
     let sales = resource(&manifest, "shop.sales");
     let path = sales["fdl:files"][0]["path"].as_str().unwrap();
     assert!(path.starts_with("tables/shop/sales/"));
@@ -3802,13 +3741,17 @@ fn upstreams_are_read_over_http() {
     });
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:upstreams"] = json!({"shop": format!("{url}/site")});
+    doc["fdl:dependencies"] = json!({"shop": {"url": format!("{url}/site/"), "version": "^1.0.0"}});
     fs::write(&source, doc.to_string()).unwrap();
-    let line = format!("FDL_UPSTREAM_SHOP={url}/site/rest/{}\n", id.trim());
-    assert_eq!(fdl(&root, &["pin"]), line);
-    doc["fdl:upstreams"] = json!({"shop": format!("{url}/gone")});
+    fdl(&root, &["lock"]);
+    let env_out = fdl(&root, &["env"]);
+    assert!(
+        env_out.contains(&format!("FDL_DEP_SHOP={url}/site/rest/{}\n", id.trim())),
+        "{env_out}"
+    );
+    doc["fdl:dependencies"] = json!({"shop": {"url": format!("{url}/gone/"), "version": "^1.0.0"}});
     fs::write(&source, doc.to_string()).unwrap();
-    let out = run(&root, &["pin"]);
+    let out = run(&root, &["lock"]);
     let error = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(
         error.contains("/gone/datapackage.json not found"),
@@ -3833,7 +3776,7 @@ fn primary_keys_have_to_identify_rows() {
     fs::create_dir(root.join("docs")).unwrap();
     let describe = |key: &str| {
         let text = format!(
-            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.p\nprimary_key: [{key}]\n"
+            "$schema: https://fdl.queria.io/schemas/v2/table.json\ntable: main.p\nprimary_key: [{key}]\n"
         );
         fs::write(root.join("docs/p.fdl.yml"), text).unwrap();
     };
@@ -3844,7 +3787,7 @@ fn primary_keys_have_to_identify_rows() {
     // The data stays, and the key no longer holds.
     describe("City");
     let error = refused();
-    let expected = "p: 1 values of (City) repeat, in 2 rows, such as (a)";
+    let expected = "main.p: 1 values of (City) repeat, in 2 rows, such as (a)";
     assert!(error.contains(expected), "{error}");
 
     // The key stays, and the data no longer keeps it.
@@ -3853,12 +3796,12 @@ fn primary_keys_have_to_identify_rows() {
     let error = refused();
     let expected = "2 values of (City, year) repeat, in 5 rows, such as (b, 2020), (a, 2020)";
     assert!(error.contains(expected), "{error}");
-    let expected = "p: (City, year) is empty in 2 rows";
+    let expected = "main.p: (City, year) is empty in 2 rows";
     assert!(error.contains(expected), "{error}");
     // A column may have the name of a count.
     describe("n");
     let error = refused();
-    let expected = "p: 1 values of (n) repeat, in 4 rows, such as (1)";
+    let expected = "main.p: 1 values of (n) repeat, in 4 rows, such as (1)";
     assert!(error.contains(expected), "{error}");
     // Nothing was committed.
     assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), first);
@@ -3933,7 +3876,7 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     fs::create_dir(root.join("docs")).unwrap();
     let describe = |key: &str| {
         let text = format!(
-            "$schema: https://fdl.queria.io/schemas/table/v1.json\ntable: main.p\nprimary_key: [{key}]\n"
+            "$schema: https://fdl.queria.io/schemas/v2/table.json\ntable: main.p\nprimary_key: [{key}]\n"
         );
         fs::write(root.join("docs/p.fdl.yml"), text).unwrap();
     };
@@ -3944,7 +3887,7 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
 
     // Files that are only on the host cannot be read.
     let away = tmp.path().join("away");
-    fs::rename(root.join("tables/main"), &away).unwrap();
+    fs::rename(root.join("tables/main/p"), &away).unwrap();
     describe("n");
     let out = run(&root, &["commit"]);
     assert!(out.status.success(), "{out:?}");
@@ -3960,7 +3903,7 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
 
     // The next commit that can read them checks the key.
-    fs::rename(&away, root.join("tables/main")).unwrap();
+    fs::rename(&away, root.join("tables/main/p")).unwrap();
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
     doc["title"] = json!("Numbers");
@@ -3973,123 +3916,6 @@ fn primary_keys_of_ducklake_tables_ignore_deleted_rows() {
     describe("i");
     fdl(&root, &["commit"]);
     assert!(table().get("fdl:unchecked").is_none());
-}
-
-#[test]
-fn a_mirror_follows_the_dataset() {
-    let tmp = tempfile::tempdir().unwrap();
-    let root = project(tmp.path());
-    let site = tmp.path().join("site");
-    let csv = tmp.path().join("daily.csv");
-    let release = |value: &str| -> String {
-        fs::write(&csv, format!("day\n{value}\n")).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
-        let id = fdl(&root, &["commit"]).trim().to_owned();
-        fdl(&root, &["push"]);
-        fdl(&root, &["publish"]);
-        id
-    };
-    let url = format!("file://{}", site.display());
-    let copy = tmp.path().join("copy");
-    let mirror = |more: &[&str]| fdl(tmp.path(), &[&["mirror", &url, "copy"], more].concat());
-    let versions = || -> Vec<String> {
-        let list = read_json(&copy.join("datapackage.json"));
-        let list = list["resources"].as_array().unwrap();
-        assert!(list.iter().all(|v| v.get("fdl:catalog").is_none()));
-        list.iter().map(|v| v["name"].to_string()).collect()
-    };
-    let file = |id: &str| {
-        let manifest = read_json(&site.join(format!("commits/{id}.json")));
-        let file = &resource(&manifest, "daily")["fdl:files"][0]["path"];
-        copy.join(file.as_str().unwrap())
-    };
-
-    let first = release("one");
-    let first_file = file(&first);
-    assert!(mirror(&[]).starts_with("version 1.0.0: 5 files copied, 0 were already there"));
-    let manifest = format!("commits/{first}.json");
-    let bytes = fs::read(site.join(&manifest)).unwrap();
-    assert_eq!(fs::read(copy.join(&manifest)).unwrap(), bytes);
-    assert!(first_file.exists() && !copy.join("catalog").exists());
-    assert!(mirror(&[]).starts_with("version 1.0.0: 0 files copied, 5 were already there"));
-
-    // Only what is new is copied. A version that was never copied is not listed.
-    let second = release("two");
-    let third = release("three");
-    assert!(mirror(&[]).starts_with("version 1.0.2: 2 files copied, 3 were already there"));
-    assert_eq!(versions(), [r#""1.0.0""#, r#""1.0.2""#]);
-    assert!(!file(&second).exists());
-    mirror(&["1.0.1"]);
-    let second_file = file(&second);
-    assert_eq!(versions().len(), 3);
-
-    // What the dataset takes back goes from the copy too.
-    fdl(
-        &root,
-        &["withdraw", "1.0.0", "--yes", "-m", "Personal data"],
-    );
-    fdl(&root, &["expire", "1.0.1", "--yes"]);
-    let out = mirror(&[]);
-    assert!(out.ends_with("4 deleted\n"), "{out}");
-    assert!(!first_file.exists() && !second_file.exists() && file(&third).exists());
-    let record = read_json(&copy.join(&manifest));
-    assert_eq!(record["fdl:withdrawn"], "Personal data");
-    let list = read_json(&copy.join("datapackage.json"));
-    assert_eq!(list["resources"][0]["fdl:withdrawn"], "Personal data");
-    assert!(list["resources"][1]["fdl:expired"].is_string());
-    assert!(mirror(&[]).ends_with(" 0 deleted\n"));
-
-    // A file that the new version shares with an expired one stays.
-    let fourth = release("shared");
-    fdl(&root, &["expire", "1.0.2", "--yes"]);
-    let out = mirror(&[]);
-    assert!(
-        out.starts_with("version 1.0.3: 2 files copied, 3 were already there, 2 deleted"),
-        "{out}"
-    );
-    let manifest = read_json(&copy.join(format!("commits/{fourth}.json")));
-    let shared = &resource(&manifest, "t")["fdl:files"][0]["path"];
-    assert!(copy.join(shared.as_str().unwrap()).exists());
-
-    let refused = |args: &[&str]| {
-        let out = run(tmp.path(), args);
-        assert!(!out.status.success(), "{args:?}");
-        String::from_utf8_lossy(&out.stderr).into_owned()
-    };
-    assert!(refused(&["mirror", &url, "copy", "1.0.0"]).contains("was withdrawn"));
-    assert!(refused(&["mirror", &url, "copy", "1.0.1"]).contains("was deleted"));
-    // Files that do not match the manifest are not listed.
-    let fifth = release("five");
-    let changed = site.join(file(&fifth).strip_prefix(&copy).unwrap());
-    let mut bytes = fs::read(&changed).unwrap();
-    bytes[10] ^= 1;
-    fs::write(&changed, bytes).unwrap();
-    assert!(refused(&["mirror", &url, "copy"]).contains("differs"));
-    assert_eq!(versions().len(), 4);
-    let interrupted = copy.join(format!("commits/{fifth}.json"));
-    assert!(interrupted.exists());
-    // What was copied of it goes too, and also if the version asked for is gone.
-    release("six");
-    fdl(&root, &["expire", "1.0.4", "--yes"]);
-    let last = file(&fourth);
-    fdl(
-        &root,
-        &["withdraw", "1.0.3", "--yes", "-m", "Personal data"],
-    );
-    assert!(refused(&["mirror", &url, "copy", "1.0.3"]).contains("was withdrawn"));
-    assert!(!interrupted.exists() && !last.exists());
-
-    let other = tempfile::tempdir().unwrap();
-    let shop = project(other.path());
-    for command in ["commit", "push", "publish"] {
-        fdl(&shop, &[command]);
-    }
-    let url = format!("file://{}/site", other.path().display());
-    assert!(refused(&["mirror", &url, "copy"]).contains("another dataset"));
-    assert!(refused(&["mirror", &url, "."]).contains("other files"));
-    // Not even a dataset without tables.
-    fdl(&tmp.path().join("new"), &["init"]);
-    assert!(refused(&["mirror", &url, "new"]).contains("other files"));
 }
 
 #[test]
@@ -4109,38 +3935,38 @@ fn importing_the_same_rows_again_is_nothing_to_commit() {
     fdl(&root, &add);
     let commit = || fdl(&root, &["commit", "--to", "h"]);
     assert_eq!(commit(), "nothing to commit\n");
-    assert_eq!(fs::read_dir(root.join("tables/t")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(root.join("tables/main/t")).unwrap().count(), 1);
     fs::write(&csv, "a\n2\n").unwrap();
     fdl(&root, &add);
     assert_ne!(commit(), "nothing to commit\n");
 }
 
 #[test]
-fn a_folder_gets_a_page_of_the_latest_version() {
+fn publish_writes_no_html_page_and_export_outputs_manifest() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let page = tmp.path().join("site/index.html");
-    let release = |rows: &str| {
-        let csv = tmp.path().join("t.csv");
-        fs::write(&csv, rows).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
-        fdl(&root, &["commit"]);
-        fdl(&root, &["push"]);
-        fdl(&root, &["publish"]);
-    };
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\nfirst\n").unwrap();
+    fdl(&root, &["add", csv.to_str().unwrap()]);
     fs::write(root.join("README.md"), "# Ds\n\nAbout **this**.\n").unwrap();
-    release("a\nfirst\n");
-    let html = fs::read_to_string(&page).unwrap();
-    for shown in ["1.0.0", "<strong>this</strong>", "main.t", "<td>first"] {
-        assert!(html.contains(shown), "{shown}: {html}");
-    }
-    release("a\nsecond\n");
-    let html = fs::read_to_string(&page).unwrap();
-    assert!(html.contains("1.0.1") && html.contains("<td>second") && !html.contains("<td>first"));
-    // The author's own page stays.
-    fs::write(&page, "mine").unwrap();
-    release("a\nthird\n");
-    assert_eq!(fs::read_to_string(&page).unwrap(), "mine");
+    fdl(&root, &["commit"]);
+    fdl(&root, &["push"]);
+    fdl(&root, &["publish"]);
+    // FDL 2.0 core does not generate a human-facing index.html page at the host root.
+    assert!(!page.exists());
+    let out_dir = tmp.path().join("exported");
+    fdl(&root, &["export", "--out-dir", out_dir.to_str().unwrap()]);
+    let exported = read_json(&out_dir.join("datapackage.json"));
+    assert_eq!(
+        exported["$schema"],
+        "https://fdl.queria.io/schemas/v2/manifest.json"
+    );
+    let readme = resource(&exported, "README.md");
+    assert_eq!(
+        fs::read_to_string(out_dir.join(readme["path"].as_str().unwrap())).unwrap(),
+        "# Ds\n\nAbout **this**.\n"
+    );
 }
 
 #[test]
@@ -4188,13 +4014,9 @@ fn versions_are_listed_and_located() {
     let served = fdl(tmp.path(), &["url", "--from", &from]);
     assert!(served.starts_with(&format!("{from}/catalog/{second}/main.t/")));
 
-    fdl(tmp.path(), &["mirror", &from, "copy"]);
-    let copy = format!("file://{}/copy", tmp.path().display());
-    assert!(refused(&["url", "--from", &copy]).contains("fdl mirror"));
-
     fdl(&root, &["expire", "1.0.0", "--yes"]);
     assert!(fdl(&root, &["log"]).contains("  Tester  (expired)\n"));
-    assert!(refused(&["url", "1.0.0"]).contains("was deleted"));
+    assert!(refused(&["url", "1.0.0"]).contains("was expired"));
 }
 
 #[test]

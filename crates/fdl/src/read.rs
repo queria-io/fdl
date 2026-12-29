@@ -1,12 +1,13 @@
-//! `fdl log` and `fdl url`: which versions a dataset has, and where to read one.
+//! `fdl log`, `fdl url`, `fdl diff --from`, and `fdl export --from`: reading published datasets.
 
+use crate::diff::{self, Change};
 use crate::host::{self, Host};
+use crate::http_auth::{self, Scope};
 use crate::manifest::{self, qualified};
 use crate::project::{Project, SOURCE};
-use crate::upstream;
 use crate::versions::{Listed, parse_list};
 use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::path::Path;
 
 /// A published dataset: a host of this project, or a URL that anyone can read.
@@ -24,17 +25,17 @@ impl Dataset {
         })
     }
 
-    fn url(&self) -> &str {
+    pub fn url(&self) -> &str {
         match self {
             Self::Host(host) => &host.url,
             Self::Served(url) => url,
         }
     }
 
-    async fn find(&self, key: &str) -> Result<Option<Vec<u8>>> {
+    pub async fn find(&self, key: &str) -> Result<Option<Vec<u8>>> {
         match self {
             Self::Host(host) => Ok(host.store.read(key).await?.map(|object| object.bytes)),
-            Self::Served(url) => upstream::find(url, key).await,
+            Self::Served(url) => http_auth::fetch(url, key, Scope::FromHost).await,
         }
     }
 
@@ -42,6 +43,26 @@ impl Dataset {
         let list = self.find(SOURCE).await?;
         let list = list.with_context(|| format!("nothing is published at {}", self.url()))?;
         parse_list(&list)
+    }
+
+    /// Fetch and hash-verify the commit manifest of `version` (or `"latest"`).
+    pub async fn manifest(&self, version: &str) -> Result<Map<String, Value>> {
+        let list = self.list().await?;
+        let versions = Listed::read(&list).context("no versions of FDL v2")?;
+        let wanted = Listed::find(&versions, version)?;
+        wanted.has_data()?;
+        let bytes = self
+            .find(&wanted.path)
+            .await?
+            .with_context(|| format!("missing {}", wanted.path))?;
+        wanted.verified(&bytes)
+    }
+
+    /// Diff two published versions of this dataset.
+    pub async fn diff(&self, before: &str, after: &str) -> Result<Vec<Change>> {
+        let a = self.manifest(before).await?;
+        let b = self.manifest(after).await?;
+        diff::compare(&a, &b)
     }
 
     /// The versions, the newest first, with the message of each below it.
@@ -69,7 +90,7 @@ impl Dataset {
         uuid::Uuid::parse_str(&wanted.commit).context("invalid commit ID")?;
         let catalog = list["resources"][wanted.position]["fdl:catalog"].as_str();
         let catalog = catalog.context(
-            "this copy has no Iceberg metadata, since `fdl mirror` made it: read the dataset that it was copied from, or read the copy through its manifest",
+            "this dataset has no Iceberg metadata: read it through its Data Package manifest",
         )?;
         let manifest = self.find(&wanted.path).await?;
         let manifest = manifest.with_context(|| format!("missing {}", wanted.path))?;
@@ -81,6 +102,8 @@ impl Dataset {
             .collect::<Vec<_>>();
 
         let url = self.url();
+        let authenticated =
+            matches!(self, Self::Served(_)) && http_auth::has_credentials(url, Scope::FromHost);
         let pinned = format!("rest/{}", wanted.commit);
         // An Iceberg client needs a server for the catalog, but not for files.
         let served = !url.starts_with("file://");
@@ -91,7 +114,7 @@ impl Dataset {
             };
             let name = list["name"].as_str().unwrap_or("dataset");
             return Ok(vec![if sql {
-                attach(&endpoint, name, &names)
+                attach(&endpoint, name, &names, authenticated)
             } else {
                 endpoint
             }]);
@@ -132,14 +155,23 @@ fn describe(version: &Listed, entry: &Value) -> Vec<String> {
 
 /// Before 2.0, DuckDB finds the tables of `main` only if it is the default
 /// schema, and 2.0 refuses a default schema that does not exist.
-pub fn attach(endpoint: &str, name: &str, tables: &[String]) -> String {
+/// Never leaks raw secret tokens: authenticated hosts emit a secret placeholder.
+pub fn attach(endpoint: &str, name: &str, tables: &[String], authenticated: bool) -> String {
     let main = tables.iter().any(|table| table.starts_with("main."));
-    format!(
-        "ATTACH 'x' AS \"{}\" (TYPE iceberg, ENDPOINT '{}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none'{});",
-        quoted(name, '"'),
-        quoted(endpoint, '\''),
-        if main { ", DEFAULT_SCHEMA 'main'" } else { "" }
-    )
+    let default_schema = if main { ", DEFAULT_SCHEMA 'main'" } else { "" };
+    if authenticated {
+        format!(
+            "CREATE SECRET fdl_auth (TYPE iceberg, TOKEN '<FDL_TOKEN>', ENDPOINT '{ep}');\nATTACH 'x' AS \"{n}\" (TYPE iceberg, ENDPOINT '{ep}', SECRET fdl_auth, ACCESS_DELEGATION_MODE 'none'{default_schema});",
+            ep = quoted(endpoint, '\''),
+            n = quoted(name, '"'),
+        )
+    } else {
+        format!(
+            "ATTACH 'x' AS \"{}\" (TYPE iceberg, ENDPOINT '{}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none'{default_schema});",
+            quoted(name, '"'),
+            quoted(endpoint, '\''),
+        )
+    }
 }
 
 fn quoted(text: &str, quote: char) -> String {
@@ -152,11 +184,26 @@ mod tests {
 
     #[test]
     fn attach_names_the_default_schema_only_if_it_exists() {
-        let sql = attach("https://example.org/ds/rest", "a\"b", &["main.t".into()]);
+        let sql = attach(
+            "https://example.org/ds/rest",
+            "a\"b",
+            &["main.t".into()],
+            false,
+        );
         assert_eq!(
             sql,
             "ATTACH 'x' AS \"a\"\"b\" (TYPE iceberg, ENDPOINT 'https://example.org/ds/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');"
         );
-        assert!(!attach("https://example.org/", "ds", &["other.t".into()]).contains("SCHEMA"));
+        assert!(
+            !attach("https://example.org/", "ds", &["other.t".into()], false).contains("SCHEMA")
+        );
+        let auth_sql = attach(
+            "https://example.org/ds/rest",
+            "ds",
+            &["main.t".into()],
+            true,
+        );
+        assert!(auth_sql.contains("TOKEN '<FDL_TOKEN>'"));
+        assert!(!auth_sql.contains("AUTHORIZATION_TYPE 'none'"));
     }
 }

@@ -7,19 +7,19 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::{BTreeSet, HashMap};
 
-/// Commit manifests follow Data Package 2.0 but list data files only in
-/// `fdl:files`, so they name FDL's own profile.
-pub const MANIFEST_PROFILE: &str = "https://fdl.queria.io/profiles/2/datapackage.json";
+/// Bundled v2 JSON Schema URLs.
+pub const CATALOG_SCHEMA: &str = "https://fdl.queria.io/schemas/v2/catalog.json";
+pub const MANIFEST_SCHEMA: &str = "https://fdl.queria.io/schemas/v2/manifest.json";
+pub const DATASET_SCHEMA: &str = "https://fdl.queria.io/schemas/v2/dataset.json";
+pub const LOCK_SCHEMA: &str = "https://fdl.queria.io/schemas/v2/lock.json";
 
 /// The version that one part of a commit was taken from.
 pub const BASE: &str = "fdl:base";
 /// The commit whose content was restored.
 pub const RESTORED: &str = "fdl:restored";
-/// The reason, in the entry of the version list and in the record that
-/// replaces the manifest.
+/// Legacy read-only withdrawal marker in published version lists.
 pub const WITHDRAWN: &str = "fdl:withdrawn";
-pub const DELETED: &str = "fdl:deleted";
-/// When the data was deleted, in the entry of the version list.
+/// When the version was expired, in the entry of the version list.
 pub const EXPIRED: &str = "fdl:expired";
 /// Set while the files are being deleted, so that no publication relies on them.
 pub const EXPIRING: &str = "fdl:expiring";
@@ -30,18 +30,33 @@ pub const DATA_PATH: &str = "dataPath";
 
 /// The property of a resource that refers to its profile.
 pub const PROFILE: &str = "fdl:profile";
-/// On a table whose primary key was not checked, so that a later commit checks it.
+/// On a table whose constraints could not be verified at commit time.
 pub const UNCHECKED: &str = "fdl:unchecked";
-/// In the source, a map from names to URLs. In a commit manifest, the versions
-/// at its root and the tables that were read in each resource.
-pub const UPSTREAMS: &str = "fdl:upstreams";
-/// The datasets that define identifiers of columns: a map from names to URLs in
-/// the source, and the versions in a commit manifest.
+/// In the source, a map from names to `{url, version}`. In a commit manifest,
+/// the locked versions at root and the upstream table references on each table.
+pub const DEPENDENCIES: &str = "fdl:dependencies";
+/// The datasets that define identifiers of columns.
 pub const DEFINITIONS: &str = "fdl:definitions";
 /// On a table, the other tables of the dataset that it is built from.
 pub const DEPENDS_ON: &str = "fdl:dependsOn";
 /// On a table, the compiled SQL of its model, if the source asks for it.
 pub const SQL: &str = "fdl:sql";
+/// On a table or schema, whether it is hidden from listings.
+pub const HIDDEN: &str = "fdl:hidden";
+/// On a table, the source path of its dbt model in the repository.
+pub const SOURCE_PATH: &str = "fdl:sourcePath";
+/// On a dataset, the entities it defines.
+pub const ENTITIES: &str = "fdl:entities";
+/// On a table, the entity relations between its columns.
+pub const RELATIONS: &str = "fdl:relations";
+/// On a column, the entity identifier name.
+pub const ENTITY: &str = "fdl:entity";
+/// On a column, true when values are SHA-256 hashes of attached assets.
+pub const ASSET_FIELD: &str = "fdl:asset";
+/// On a dataset, schema, table, column or entity, non-default translations.
+pub const TRANSLATIONS: &str = "fdl:translations";
+/// On a schema, table or column, keywords in the default language.
+pub const KEYWORDS: &str = "fdl:keywords";
 
 /// `guide` or `image`, and `asset` for a file that a table names.
 pub const ROLE: &str = "fdl:role";
@@ -55,8 +70,7 @@ pub const TRANSLATION_OF: &str = "fdl:translationOf";
 pub const LANGUAGE: &str = "fdl:language";
 pub const ASSET: &str = "asset";
 
-/// The commit whose catalog was pushed last, published or not. Stores need not
-/// allow writers to list them.
+/// The commit whose catalog was pushed last, published or not.
 pub const HEAD: &str = "commits/HEAD";
 
 /// What a manifest says about the commit, not about its content.
@@ -84,6 +98,36 @@ pub(crate) fn qualified(name: &str) -> String {
     }
 }
 
+/// Dataset UUID (`id` in FDL 2.0, with fallback to legacy `fdl:id`).
+pub fn dataset_id(obj: &Map<String, Value>) -> Option<&str> {
+    obj.get("id")
+        .or_else(|| obj.get("fdl:id"))
+        .and_then(Value::as_str)
+}
+
+/// Primary key array of a table resource (`schema.primaryKey`, with legacy fallback).
+pub fn primary_key(resource: &Value) -> Option<&Value> {
+    resource
+        .pointer("/schema/primaryKey")
+        .or_else(|| resource.get("primary_key"))
+}
+
+/// Whether a table or schema is hidden in a manifest (`fdl:hidden`, with legacy fallback).
+pub fn is_hidden(obj: &Value) -> bool {
+    obj.get(HIDDEN) == Some(&Value::Bool(true)) || obj.get("hidden") == Some(&Value::Bool(true))
+}
+
+/// Default language tag of a manifest (`languages[0]`, with legacy fallback).
+pub fn default_language(manifest: &Map<String, Value>) -> &str {
+    manifest
+        .get("languages")
+        .and_then(Value::as_array)
+        .and_then(|langs| langs.first())
+        .and_then(Value::as_str)
+        .or_else(|| manifest.get("language").and_then(Value::as_str))
+        .unwrap_or("und")
+}
+
 fn resources(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>>> {
     manifest
         .get("resources")
@@ -108,9 +152,10 @@ pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>
     Ok(resources)
 }
 
-/// Tables list their files in `fdl:files`.
+/// Documents and assets never carry `fdl:files` or `schema`.
+/// Tables always carry `schema` (and `fdl:files` in commits), and may also carry `path`.
 pub fn is_document(resource: &Map<String, Value>) -> bool {
-    resource.contains_key("path")
+    !resource.contains_key("fdl:files") && !resource.contains_key("schema")
 }
 
 pub fn is_asset(resource: &Map<String, Value>) -> bool {
@@ -234,9 +279,14 @@ pub fn all_paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
     Ok(files.map(|file| file.path).collect())
 }
 
-/// Where a commit manifest is written on a host. Paths in it are relative to
-/// the dataset root.
+/// Where a commit manifest is written on a host (at the host root so relative
+/// Data Package paths resolve directly without parent traversal).
 pub fn manifest_name(id: &str) -> String {
+    format!("datapackage-{id}.json")
+}
+
+/// Legacy commit manifest location from preview hosts.
+pub fn legacy_manifest_name(id: &str) -> String {
     format!("commits/{id}.json")
 }
 
@@ -287,5 +337,21 @@ mod tests {
             let r = json!({"name": "t", "path": [p]});
             assert!(paths(r.as_object().unwrap()).is_err(), "{p}");
         }
+    }
+
+    #[test]
+    fn distinguishes_tables_with_path_from_documents() {
+        let table_with_path = json!({
+            "name": "main.sales",
+            "path": ["tables/main/sales/a.parquet"],
+            "schema": {"fields": []},
+            "fdl:files": []
+        });
+        let doc = json!({
+            "name": "README.md",
+            "path": "assets/0000"
+        });
+        assert!(!is_document(table_with_path.as_object().unwrap()));
+        assert!(is_document(doc.as_object().unwrap()));
     }
 }

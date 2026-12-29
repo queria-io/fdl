@@ -58,7 +58,7 @@ fn target<'a>(resources: &'a [Value], table: &'a Value, fk: &Value) -> Option<&'
 // Structure checks have already established that the referenced columns
 // form exactly the primary key or one of the unique keys.
 fn target_kind(table: &Value, fk: &Value) -> &'static str {
-    let pk = list(&table[PRIMARY]);
+    let pk = crate::manifest::primary_key(table).map(list).unwrap_or(&[]);
     let fields = list(&fk["reference"]["fields"]);
     if pk.len() == fields.len() && fields.iter().all(|f| pk.contains(f)) {
         PRIMARY
@@ -96,7 +96,8 @@ pub(crate) fn reusable(resources: &[Value], previous: &[Value], table: &Value, k
                     && !unchecked(p, key)
                     && p["fdl:files"] == current["fdl:files"]
                     && data(p) == data(current)
-                    && (kind == UNIQUE || p[PRIMARY] == current[PRIMARY])
+                    && (kind == UNIQUE
+                        || crate::manifest::primary_key(p) == crate::manifest::primary_key(current))
                     && (kind == PRIMARY || definitions(p, kind) == definitions(current, kind))
             })
     };
@@ -128,7 +129,9 @@ pub async fn check(
                 continue;
             }
             let keys = match kind {
-                PRIMARY => table.get(PRIMARY).map_or(&[][..], std::slice::from_ref),
+                PRIMARY => {
+                    crate::manifest::primary_key(table).map_or(&[][..], std::slice::from_ref)
+                }
                 UNIQUE => list(&table["schema"]["uniqueKeys"]),
                 _ => list(&table["schema"]["foreignKeys"]),
             };

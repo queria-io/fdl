@@ -256,7 +256,7 @@ fn minio_push_publish_and_read() -> Result<()> {
         );
     }
     let commit: Value = serde_json::from_str(&output(
-        curl(&format!("{url}commits/{first}.json")).arg("-f"),
+        curl(&format!("{url}datapackage-{first}.json")).arg("-f"),
     )?)?;
     let profile = commit["resources"]
         .as_array()
@@ -375,20 +375,24 @@ fn minio_push_publish_and_read() -> Result<()> {
     for version in ["1.0.0", "1.0.1", "1.0.2", "1.0.3"] {
         assert!(entries.iter().any(|entry| entry["fdl:version"] == version));
     }
-    // Withdrawing removes the catalog and the data of one version only.
+    // Expiring removes the catalog, the commit manifest, and the data of one version only.
     let entries: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let commit = |i: usize| entries["resources"][i]["fdl:commit"].as_str().unwrap();
     let file = |i: usize| -> Result<String> {
-        let manifest = output(curl(&format!("{url}commits/{}.json", commit(i))).arg("-f"))?;
+        let manifest = output(curl(&format!("{url}datapackage-{}.json", commit(i))).arg("-f"))?;
         let manifest: Value = serde_json::from_str(&manifest)?;
         let resources = manifest["resources"].as_array().unwrap();
-        let sales = resources.iter().find(|r| r["name"] == "sales").unwrap();
+        let sales = resources
+            .iter()
+            .find(|r| r["name"] == "main.sales")
+            .unwrap();
         Ok(sales["fdl:files"][0]["path"].as_str().unwrap().to_owned())
     };
     let keys = |i: usize, data: String| {
         let id = commit(i);
         [
             data,
+            format!("datapackage-{id}.json"),
             format!("rest/{id}/v1/config"),
             format!("rest/{id}/v1/namespaces/main/tables"),
             format!("rest/v1/{id}/namespaces/main/tables/sales"),
@@ -396,7 +400,7 @@ fn minio_push_publish_and_read() -> Result<()> {
         ]
     };
     let (gone, kept) = (keys(1, file(1)?), keys(0, file(0)?));
-    fdl(&["withdraw", "1.0.1", "--yes", "-m", "Personal data"])?;
+    fdl(&["expire", "1.0.1", "--yes"])?;
     for key in gone {
         assert!(
             output(curl(&format!("{url}{key}")).arg("-f")).is_err(),
@@ -406,12 +410,11 @@ fn minio_push_publish_and_read() -> Result<()> {
     for key in kept {
         output(curl(&format!("{url}{key}")).args(["-f", "-o", "/dev/null"]))?;
     }
-    let record: Value = serde_json::from_str(&output(
-        curl(&format!("{url}commits/{}.json", commit(1))).arg("-f"),
-    )?)?;
-    assert_eq!(record["fdl:withdrawn"], "Personal data");
+    let after: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
+    assert!(after["resources"][1]["fdl:expired"].is_string());
+    assert!(after["resources"][1].get("hash").is_none());
 
-    for name in ["1.0.0", "1.0.1", "1.0.1.withdrawn"] {
+    for name in ["1.0.0", "1.0.1", "1.0.1.expired"] {
         output(curl(&format!("{url}releases/{name}.json")).args(["-f", "-o", "/dev/null"]))?;
     }
     assert!(fdl(&["repair"])?.contains("is complete"));
@@ -509,22 +512,7 @@ fn minio_push_publish_and_read() -> Result<()> {
         std::mem::forget(reader);
     }
 
-    // Copied over HTTP, once into a store and once into a folder.
     fdl_in(&root, &["publish"])?;
-    let from = format!("{url}photos/");
-    let to = "s3://fdl-test/datasets/test/copy/";
-    let copied = fdl_in(&root, &["mirror", &from, to, "--per-minute", "6000"])?;
-    assert!(copied.contains(" 0 were already there"), "{copied}");
-    let list = output(curl(&format!("{url}copy/datapackage.json")).arg("-f"))?;
-    assert!(list.contains(head.trim()), "{list}");
-    let again = fdl_in(&root, &["mirror", &from, to, "--per-minute", "6000"])?;
-    assert!(again.contains(": 0 files copied"), "{again}");
-    let from = format!("{url}copy/");
-    fdl_in(&root, &["mirror", &from, "copy", "--per-minute", "6000"])?;
-    // Other files are next to it.
-    let to = "s3://fdl-test/datasets/test/";
-    assert!(fdl_in(&root, &["mirror", &from, to]).is_err());
-    assert!(root.join(format!("copy/assets/{first}")).exists());
     let head = head.trim();
     let count = "SELECT count(*) FROM iceberg_scan(?)";
     let metadata = format!("{url}photos/catalog/{head}/main.photos/metadata/v1.metadata.json");

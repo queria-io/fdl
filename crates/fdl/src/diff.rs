@@ -2,8 +2,8 @@
 //! is what `fdl diff` prints.
 
 use crate::manifest::{
-    self, CIRCUMSTANCES, DEFINITIONS, DEPENDS_ON, DataFile, PROFILE, SQL, UNCHECKED, UPSTREAMS,
-    files, qualified,
+    self, CIRCUMSTANCES, DEFINITIONS, DEPENDENCIES, DEPENDS_ON, DataFile, PROFILE, SOURCE_PATH,
+    SQL, UNCHECKED, files, qualified,
 };
 use anyhow::Result;
 use serde_json::{Map, Value};
@@ -46,7 +46,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 15] = [
+pub const PHYSICAL_TABLE: [&str; 17] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -56,12 +56,14 @@ pub const PHYSICAL_TABLE: [&str; 15] = [
     "mediatype",
     "materialized",
     "source_path",
+    SOURCE_PATH,
     "fdl:files",
     PROFILE,
     UNCHECKED,
     DEPENDS_ON,
     SQL,
-    UPSTREAMS,
+    DEPENDENCIES,
+    "fdl:upstreams",
 ];
 /// Properties of a column that do not describe it.
 pub const PHYSICAL_FIELD: [&str; 8] = [
@@ -127,7 +129,8 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
             "$schema",
             "resources",
             "fdl:schemas",
-            UPSTREAMS,
+            DEPENDENCIES,
+            "fdl:upstreams",
             DEFINITIONS,
         ])
         .collect();
@@ -141,20 +144,36 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.descriptions(&format!("schema {name}"), a, b, &["name"]);
     }
 
-    for (key, kind) in [(UPSTREAMS, "upstream"), (DEFINITIONS, "definitions of")] {
-        let (old, new) = (named(before.get(key)), named(after.get(key)));
+    for (key, legacy, kind) in [
+        (DEPENDENCIES, Some("fdl:upstreams"), "dependency"),
+        (DEFINITIONS, None, "definitions of"),
+    ] {
+        let get =
+            |m: &Map<String, Value>| named(m.get(key).or_else(|| legacy.and_then(|k| m.get(k))));
+        let (old, new) = (get(before), get(after));
         let names: BTreeSet<_> = old.iter().chain(&new).map(|(name, _)| name).collect();
         for name in names {
             let at = format!("{kind} {name}");
-            let version = |u: &Map<String, Value>| u["fdl:version"].as_str().map(str::to_owned);
+            let version = |u: &Map<String, Value>| {
+                u.get("version")
+                    .or_else(|| u.get("fdl:version"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            };
+            fn id(u: &Map<String, Value>) -> Option<&Value> {
+                u.get("id").or_else(|| u.get("fdl:id"))
+            }
+            fn commit(u: &Map<String, Value>) -> Option<&Value> {
+                u.get("commit").or_else(|| u.get("fdl:commit"))
+            }
             match (find(&old, name), find(&new, name)) {
-                (Some(a), Some(b)) if a["fdl:id"] != b["fdl:id"] => {
+                (Some(a), Some(b)) if id(a) != id(b) => {
                     changes.add(Level::Minor, &at, "another dataset")
                 }
                 (Some(a), Some(b)) if a.get("entities") != b.get("entities") => {
                     changes.add(Level::Minor, &at, "entities changed")
                 }
-                (Some(a), Some(b)) if a["fdl:commit"] != b["fdl:commit"] => {
+                (Some(a), Some(b)) if commit(a) != commit(b) => {
                     let [a, b] = [a, b].map(|u| version(u).unwrap_or_default());
                     changes.add(Level::Patch, &at, format!("version {a} to {b}"));
                 }
@@ -193,7 +212,9 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         changes.fields(name, &a["schema"]["fields"], &b["schema"]["fields"]);
         changes.keys(name, &a["schema"], &b["schema"]);
         changes.descriptions(name, a, b, &PHYSICAL_TABLE);
-        if a.get(UPSTREAMS) != b.get(UPSTREAMS) {
+        let a_deps = a.get(DEPENDENCIES).or_else(|| a.get("fdl:upstreams"));
+        let b_deps = b.get(DEPENDENCIES).or_else(|| b.get("fdl:upstreams"));
+        if a_deps != b_deps {
             changes.add(Level::Minor, name, "upstream tables changed");
         }
         if a.get(DEPENDS_ON) != b.get(DEPENDS_ON) {
@@ -255,6 +276,9 @@ impl Changes {
     }
 
     fn keys(&mut self, at: &str, before: &Value, after: &Value) {
+        if before.get("primaryKey") != after.get("primaryKey") {
+            self.add(Level::Minor, at, "primaryKey changed");
+        }
         let [old, new] = [before, after].map(|schema| {
             let mut keys = Map::new();
             for kind in ["uniqueKeys", "foreignKeys"] {
