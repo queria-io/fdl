@@ -6,7 +6,11 @@ use crate::disk::inside;
 use crate::sql::sql_string;
 use anyhow::{Context, Result, bail, ensure};
 use futures::TryStreamExt;
-use opendal::{ErrorKind, Operator, services::S3};
+use opendal::{
+    ErrorKind, Operator,
+    layers::{RetryEvent, RetryLayer},
+    services::S3,
+};
 use reqsign_aws_v4::Credential;
 use reqsign_core::ProvideCredentialChain;
 use sha2::{Digest, Sha256};
@@ -102,6 +106,24 @@ pub fn duckdb_secret(credential: &Credential) -> Result<String> {
     Ok(format!("CREATE SECRET ({})", options.join(", ")))
 }
 
+/// Try a request again when the connection breaks or the server is busy: waits of
+/// 1, 2, 4, 8 and 16 seconds. This includes conditional writes. If the store made
+/// such a write but its answer was lost, the next try fails the condition, as if
+/// another run had been first: see `Store::is_ours`.
+pub fn retrying(op: Operator, times: usize) -> Operator {
+    let notify = |event: RetryEvent<'_>| note_retry(event.retry_after, &event.err.kind());
+    let layer = RetryLayer::new().with_max_times(times);
+    op.layer(layer.with_notify(notify))
+}
+
+pub const RETRIES: usize = 5;
+
+/// The wait is long enough to look like a hang.
+pub fn note_retry(wait: Duration, reason: &dyn std::fmt::Display) {
+    let wait = wait.as_secs();
+    eprintln!("warning: a request failed ({reason}), trying again in {wait} s");
+}
+
 fn conditional(result: opendal::Result<opendal::Metadata>, key: &str) -> Result<bool> {
     match result {
         Ok(_) => Ok(true),
@@ -167,6 +189,10 @@ pub fn check_location(value: &str) -> Result<()> {
 
 impl Store {
     pub async fn open(root: &Path, value: &str) -> Result<Self> {
+        Self::open_with(root, value, RETRIES).await
+    }
+
+    pub async fn open_with(root: &Path, value: &str, retries: usize) -> Result<Self> {
         let Some(s3) = value.strip_prefix("s3://") else {
             ensure!(
                 !value.is_empty() && !value.contains("://"),
@@ -189,7 +215,7 @@ impl Store {
         if let Ok(endpoint) = environment("AWS_ENDPOINT_URL") {
             builder = builder.endpoint(&endpoint);
         }
-        Ok(Self::S3(Operator::new(builder)?))
+        Ok(Self::S3(retrying(Operator::new(builder)?, retries)))
     }
 
     pub async fn lock(&self) -> Result<Option<Lock>> {
@@ -251,29 +277,37 @@ impl Store {
         check_key(key)?;
         match self {
             Self::Local(root) => atomic(&root.join(key), false, |f| Ok(f.write_all(&bytes)?)),
-            Self::S3(op) => conditional(
-                op.write_with(key, bytes)
+            Self::S3(op) => {
+                let written = op
+                    .write_with(key, bytes.clone())
                     .content_type("application/json")
                     .cache_control(json_cache_control(key))
                     .if_not_exists(true)
-                    .await,
-                key,
-            ),
+                    .await;
+                Ok(conditional(written, key)? || self.is_ours(key, &bytes).await?)
+            }
         }
+    }
+
+    /// Whether an object that a conditional write found is what it was to write:
+    /// an earlier try can have written it, whose answer was lost.
+    async fn is_ours(&self, key: &str, bytes: &[u8]) -> Result<bool> {
+        Ok(self.read(key).await?.is_some_and(|o| o.bytes == bytes))
     }
 
     pub async fn replace(&self, key: &str, bytes: Vec<u8>, etag: Option<&str>) -> Result<bool> {
         check_key(key)?;
         match self {
             Self::Local(root) => atomic(&root.join(key), true, |f| Ok(f.write_all(&bytes)?)),
-            Self::S3(op) => conditional(
-                op.write_with(key, bytes)
+            Self::S3(op) => {
+                let written = op
+                    .write_with(key, bytes.clone())
                     .content_type("application/json")
                     .cache_control(json_cache_control(key))
                     .if_match(etag.context("cannot replace without ETag")?)
-                    .await,
-                key,
-            ),
+                    .await;
+                Ok(conditional(written, key)? || self.is_ours(key, &bytes).await?)
+            }
         }
     }
 
@@ -436,7 +470,12 @@ impl Store {
                         remaining -= buf.len() as u64;
                         writer.write(buf).await?;
                     }
-                    conditional(writer.close().await, key)
+                    match writer.close().await {
+                        // An earlier try can have finished the upload, which is gone then.
+                        // Callers check what is there.
+                        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+                        closed => conditional(closed, key),
+                    }
                 }
                 .await;
                 if !matches!(result, Ok(true)) {
@@ -482,6 +521,79 @@ mod tests {
         ] {
             assert!(check_key(invalid).is_err());
         }
+    }
+
+    /// Reads one request and returns its first line.
+    fn request_line(stream: &std::net::TcpStream) -> Result<String> {
+        use std::io::{BufRead, BufReader};
+
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        let mut request = BufReader::new(stream);
+        let mut headers = String::new();
+        while !headers.ends_with("\r\n\r\n") {
+            ensure!(request.read_line(&mut headers)? != 0);
+        }
+        let length = headers.lines().find_map(|line| {
+            let (name, value) = line.split_once(": ")?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.parse().ok())?
+        });
+        request.read_exact(&mut vec![0; length.unwrap_or(0)])?;
+        Ok(headers.lines().next().unwrap_or_default().to_owned())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn broken_connections_and_busy_servers_are_tried_again() -> Result<()> {
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("http://{}", listener.local_addr()?);
+        let server = std::thread::spawn(move || -> Result<Vec<String>> {
+            let answers = [
+                // The first request gets no answer.
+                "",
+                "503 Service Unavailable\r\nContent-Length: 0",
+                "200 OK\r\nContent-Length: 7",
+                // This write is made, but its answer is lost.
+                "",
+                "412 Precondition Failed\r\nContent-Length: 0",
+                "200 OK\r\nETag: \"1\"\r\nContent-Length: 2",
+                "200 OK\r\nETag: \"1\"\r\nContent-Length: 2\r\n\r\n{}",
+            ];
+            let mut lines = Vec::new();
+            for answer in answers {
+                let (mut stream, _) = listener.accept()?;
+                lines.push(request_line(&stream)?);
+                if let Some((status, rest)) = answer.split_once("\r\n") {
+                    write!(stream, "HTTP/1.1 {status}\r\nConnection: close\r\n{rest}")?;
+                    if !rest.contains("\r\n\r\n") {
+                        write!(stream, "\r\n\r\n")?;
+                    }
+                }
+            }
+            Ok(lines)
+        });
+        opendal::install_default();
+        let op = Operator::new(
+            S3::default()
+                .bucket("test-bucket")
+                .endpoint(&endpoint)
+                .disable_config_load()
+                .disable_ec2_metadata()
+                .region("us-east-1")
+                .access_key_id("fixture")
+                .secret_access_key("fixture"),
+        )?;
+        let store = Store::S3(retrying(op, RETRIES));
+        assert_eq!(store.matches("file", None, 7).await?, Some(true));
+        assert!(store.create("list", b"{}".to_vec()).await?);
+        let lines = server.join().unwrap()?;
+        let methods: Vec<_> = lines.iter().filter_map(|l| l.split(' ').next()).collect();
+        assert_eq!(
+            methods,
+            ["HEAD", "HEAD", "HEAD", "PUT", "PUT", "HEAD", "GET"]
+        );
+        Ok(())
     }
 
     #[tokio::test(flavor = "current_thread")]

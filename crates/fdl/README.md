@@ -96,7 +96,7 @@ Create the bucket first. Supply `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
 fdl publish --to remote
 ```
 
-`fdl publish` pushes the commit first if the host does not have it. `fdl push` copies a commit without giving it a version. Both commands accept a commit ID after the host selection. The store needs read and write access, and also list and delete access for `fdl withdraw` and `fdl expire`, and list access for `fdl repair`. On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it. Large files are written with multipart uploads. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported.
+`fdl publish` pushes the commit first if the host does not have it. `fdl push` copies a commit without giving it a version. Both commands accept a commit ID after the host selection. The store needs read and write access, and also list and delete access for `fdl withdraw` and `fdl expire`, and list access for `fdl repair`. On Amazon S3, `fdl push` and `fdl publish` need list access too, because S3 answers 403 instead of 404 for a missing file without it. Large files are written with multipart uploads. Conditional PUT support is required. FDL stops if the store rejects a conditional write as unsupported. When the connection to the store breaks or the store is busy, FDL sends the request again up to five times, over about half a minute. `fdl status` does not wait.
 
 ### GitHub Pages
 

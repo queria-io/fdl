@@ -11,7 +11,8 @@ use anyhow::Result;
 pub async fn status(project: &Project, to: Option<&str>) -> Result<Vec<String>> {
     let configured = to.is_some() || project.source()?.contains_key("fdl:publish");
     let host = match configured {
-        true => match host::host(project, to).await {
+        // Offline, retries would only delay the warning.
+        true => match host::host_with(project, to, 0).await {
             Err(e) if to.is_none() => {
                 eprintln!("warning: {e:#}");
                 None
