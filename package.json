@@ -7,8 +7,9 @@
   },
   "scripts": {
     "dev": "blume dev",
-    "build": "blume build",
-    "check": "blume build --strict && blume validate --strict"
+    "sync-schemas": "node -e \"import('node:fs').then(fs => { fs.mkdirSync('dist/schemas/v2', { recursive: true }); for (const f of fs.readdirSync('crates/fdl/schemas/v2')) if (f.endsWith('.json')) fs.copyFileSync('crates/fdl/schemas/v2/' + f, 'dist/schemas/v2/' + f); })\"",
+    "build": "blume build && npm run sync-schemas",
+    "check": "blume build --strict && npm run sync-schemas && blume validate --strict"
   },
   "dependencies": {
     "blume": "^2.2.6"
