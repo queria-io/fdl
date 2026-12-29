@@ -559,7 +559,8 @@ fn restrict(db: &Connection, data: &Path) -> Result<()> {
     Ok(())
 }
 
-fn load(db: &Connection, extension: &str) -> Result<()> {
+/// Load a DuckDB extension, installing it first if it is not there.
+pub(crate) fn load(db: &Connection, extension: &str) -> Result<()> {
     if db.execute_batch(&format!("LOAD {extension}")).is_ok() {
         return Ok(());
     }

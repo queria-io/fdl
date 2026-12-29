@@ -507,6 +507,7 @@ fn types(kind: &str) -> Result<(&'static str, String)> {
 /// Deleted row positions in a DuckLake delete file, sorted.
 pub fn positions(file: &Path) -> Result<Vec<u64>> {
     let db = Connection::open_in_memory()?;
+    crate::profile::load(&db, "parquet")?;
     let mut query = db.prepare(&format!(
         "SELECT DISTINCT pos FROM read_parquet({}) ORDER BY pos",
         sql_path(file)

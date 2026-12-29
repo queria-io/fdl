@@ -192,6 +192,9 @@ pub fn add(
     let name = table_name(&name)?;
 
     let db = Connection::open_in_memory()?;
+    for extension in ["json", "parquet"] {
+        crate::profile::load(&db, extension)?;
+    }
     let decoded = encoding.map(|label| decode(file, label)).transpose()?;
     let input = match &decoded {
         Some(decoded) => decoded.path().to_owned(),

@@ -367,6 +367,7 @@ mod tests {
         };
         let mut sources = Sources::new(&project, None, None);
         let db = Connection::open_in_memory()?;
+        crate::profile::load(&db, "parquet")?;
         let write = |name: &str, sql: &str| {
             let path = project.root.join(format!("{name}.parquet"));
             db.execute_batch(&format!(
@@ -421,6 +422,7 @@ mod tests {
         };
         let mut sources = Sources::new(&project, None, None);
         let db = Connection::open_in_memory()?;
+        crate::profile::load(&db, "parquet")?;
         let mut tables = Vec::new();
         for (name, other) in [("a", "b"), ("b", "a")] {
             let file = format!("{name}.parquet");
