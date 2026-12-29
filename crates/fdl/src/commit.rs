@@ -505,6 +505,13 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
             resource.remove(crate::manifest::SQL);
             if !crate::manifest::is_document(resource) {
                 resource.remove("path");
+                // They follow from the files too, and an earlier FDL left some out.
+                let files = resource.get_mut("fdl:files").and_then(Value::as_array_mut);
+                for file in files.into_iter().flatten().filter_map(Value::as_object_mut) {
+                    for key in ["lower", "upper", "nulls"] {
+                        file.remove(key);
+                    }
+                }
             }
             if let Some(schema) = resource.get_mut("schema").and_then(Value::as_object_mut) {
                 crate::diff::normalize_keys(schema);

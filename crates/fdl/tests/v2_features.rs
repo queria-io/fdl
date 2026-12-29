@@ -677,6 +677,13 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     let flag_id = table_v2["schema"]["fields"][1]["fdl:id"].to_string();
     legacy_file["lower"][&flag_id] = json!("1");
     legacy_file["upper"][&flag_id] = json!("1");
+    // alpha.8 left out some statistics, such as the bounds of dates.
+    legacy_file.as_object_mut().unwrap().remove("nulls");
+    let amount_id = table_v2["schema"]["fields"][2]["fdl:id"].to_string();
+    for bound in ["lower", "upper"] {
+        let bounds = legacy_file[bound].as_object_mut().unwrap();
+        bounds.remove(&amount_id).unwrap();
+    }
 
     let legacy_manifest = json!({
         "$schema": "https://fdl.queria.io/profiles/2/datapackage.json",
