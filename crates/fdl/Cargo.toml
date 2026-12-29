@@ -37,7 +37,7 @@ reqsign-command-execute-tokio = "3"
 reqsign-file-read-tokio = "3"
 reqsign-http-send-reqwest = "4"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
-opendal = { version = "0.58", default-features = false, features = ["services-http", "services-s3", "reqwest-rustls-tls"] }
+opendal = { version = "0.58", default-features = false, features = ["layers-retry", "services-http", "services-s3", "reqwest-rustls-tls"] }
 
 serde_yaml = "0.9"
 regex = "1"

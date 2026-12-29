@@ -7,7 +7,7 @@
 //! object that was sent in parts.
 
 use crate::credentials::Current;
-use crate::store::environment;
+use crate::store::{RETRIES, environment, note_retry};
 use anyhow::{Context, Result, bail, ensure};
 use base64::prelude::{BASE64_STANDARD, Engine};
 use opendal::Operator;
@@ -33,10 +33,13 @@ pub fn named(key: &str) -> Option<&str> {
 
 /// The SHA-256 that the store keeps with an object, if it has both.
 pub async fn recorded(op: &Operator, key: &str) -> Result<Option<String>> {
-    let mut request = request(op, Method::HEAD, key).await?;
-    let headers = request.headers_mut();
-    headers.insert("x-amz-checksum-mode", "ENABLED".parse()?);
-    let response = send(request).await?;
+    let response = send(async || {
+        let mut request = request(op, Method::HEAD, key).await?;
+        let headers = request.headers_mut();
+        headers.insert("x-amz-checksum-mode", "ENABLED".parse()?);
+        Ok(request)
+    })
+    .await?;
     if response.status() == StatusCode::NOT_FOUND {
         return Ok(None);
     }
@@ -58,21 +61,23 @@ pub async fn upload(
     hash: &str,
     mediatype: Option<&str>,
 ) -> Result<()> {
-    let file = tokio::fs::File::open(path).await?;
-    let bytes = file.metadata().await?.len();
+    let bytes = tokio::fs::metadata(path).await?.len();
     if bytes > LIMIT {
         bail!("{} is larger than 5 GiB", path.display());
     }
-    let mut request = request(op, Method::PUT, key).await?;
-    let headers = request.headers_mut();
     let checksum = BASE64_STANDARD.encode(hex::decode(hash)?);
-    headers.insert(CHECKSUM, checksum.parse()?);
-    headers.insert("x-amz-content-sha256", hash.parse()?);
-    headers.insert("content-length", bytes.into());
     let mediatype = mediatype.unwrap_or("application/octet-stream");
-    headers.insert("content-type", mediatype.parse()?);
-    *request.body_mut() = Some(file.into());
-    let response = send(request).await?;
+    let response = send(async || {
+        let mut request = request(op, Method::PUT, key).await?;
+        let headers = request.headers_mut();
+        headers.insert(CHECKSUM, checksum.parse()?);
+        headers.insert("x-amz-content-sha256", hash.parse()?);
+        headers.insert("content-length", bytes.into());
+        headers.insert("content-type", mediatype.parse()?);
+        *request.body_mut() = Some(tokio::fs::File::open(path).await?.into());
+        Ok(request)
+    })
+    .await?;
     let status = response.status();
     if !status.is_success() {
         // The rest of the body can repeat the signed headers.
@@ -95,14 +100,80 @@ async fn request(op: &Operator, method: Method, key: &str) -> Result<Request> {
     Ok(Request::new(method, url))
 }
 
-async fn send(request: Request) -> Result<reqwest::Response> {
+type Sent = reqwest::Result<reqwest::Response>;
+
+async fn send(make: impl AsyncFn() -> Result<Request>) -> Result<reqwest::Response> {
+    retry(async || send_once(make().await?).await).await
+}
+
+/// Like `store::retrying`, with the same waits, for requests that OpenDAL does not send.
+async fn retry(send: impl AsyncFn() -> Result<Sent>) -> Result<reqwest::Response> {
+    let mut tries = 0;
+    loop {
+        let sent = send().await?;
+        let reason = match &sent {
+            // R2 answers 499 when a connection breaks.
+            Ok(response) => match response.status().as_u16() {
+                status @ (408 | 409 | 429 | 499 | 500 | 502..=504) => Some(status.to_string()),
+                _ => None,
+            },
+            Err(_) => Some("no answer".into()),
+        };
+        let Some(reason) = reason.filter(|_| tries < RETRIES) else {
+            return sent.context("request to the store failed");
+        };
+        let wait = Duration::from_secs(1 << tries);
+        note_retry(wait, &reason);
+        tokio::time::sleep(wait).await;
+        tries += 1;
+    }
+}
+
+async fn send_once(request: Request) -> Result<Sent> {
     let signer = RequestSigner::new("s3", &environment("AWS_REGION")?);
     let signer = Signer::<Credential>::new(reqsign_core::Context::new(), Current, signer);
     let (mut parts, body) = http::Request::try_from(request)?.into_parts();
     signer.sign(&mut parts, None).await?;
     let request = http::Request::from_parts(parts, body);
-    CLIENT
-        .execute(request.try_into()?)
-        .await
-        .context("request to the store failed")
+    Ok(CLIENT.execute(request.try_into()?).await)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_file_is_sent_again_as_a_whole() -> Result<()> {
+        let file = tempfile::NamedTempFile::new()?;
+        std::fs::write(file.path(), "content")?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let url = Url::parse(&format!("http://{}/file", listener.local_addr()?))?;
+        let server = std::thread::spawn(move || -> Result<()> {
+            for answer in ["", "499 Client Disconnect", "200 OK"] {
+                let (mut stream, _) = listener.accept()?;
+                stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\ncontent") {
+                    let mut byte = [0];
+                    stream.read_exact(&mut byte)?;
+                    request.push(byte[0]);
+                }
+                if !answer.is_empty() {
+                    let headers = "Content-Length: 0\r\nConnection: close";
+                    write!(stream, "HTTP/1.1 {answer}\r\n{headers}\r\n\r\n")?;
+                }
+            }
+            Ok(())
+        });
+        let response = retry(async || {
+            let body = tokio::fs::File::open(file.path()).await?;
+            let request = CLIENT.put(url.clone()).header("content-length", 7);
+            Ok(request.body(body).send().await)
+        })
+        .await?;
+        server.join().unwrap()?;
+        assert_eq!(response.status(), StatusCode::OK);
+        Ok(())
+    }
 }

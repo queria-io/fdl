@@ -3,7 +3,7 @@
 use crate::disk::{from_file_url, read_object, write_json};
 use crate::manifest::{DEFINITIONS, DEPENDS_ON, Part, SQL, UPSTREAMS, qualified};
 use crate::project::{Project, SOURCE, STATE_DIR};
-use crate::store::{Store, check_key, check_location, environment};
+use crate::store::{RETRIES, Store, check_key, check_location, environment, retrying};
 use crate::versions::Listed;
 use anyhow::{Context, Result, bail, ensure};
 use opendal::{ErrorKind, Operator, services::Http};
@@ -99,6 +99,7 @@ pub async fn find(url: &str, key: &str) -> Result<Option<Vec<u8>>> {
     }
     opendal::install_default();
     let site = Operator::new(Http::default().endpoint(url.trim_end_matches('/')))?;
+    let site = retrying(site, RETRIES);
     match site.read(key).await {
         Ok(data) => Ok(Some(data.to_vec())),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),

@@ -4,7 +4,7 @@ use crate::checksum;
 use crate::disk::{self, slashed};
 use crate::manifest::{StoredFile, manifest_name};
 use crate::project::{self, Project, STATE_DIR};
-use crate::store::Store;
+use crate::store::{RETRIES, Store};
 
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
@@ -56,6 +56,10 @@ impl Host {
 /// Read a host from `fdl:publish` in the source datapackage.json.
 /// Without a name, the only host or the one named `default` is used.
 pub async fn host(project: &Project, name: Option<&str>) -> Result<Host> {
+    host_with(project, name, RETRIES).await
+}
+
+pub async fn host_with(project: &Project, name: Option<&str>, retries: usize) -> Result<Host> {
     let source = project.source()?;
     let (name, config) = config(&source, name)?;
     if config.get("dir").is_some() {
@@ -68,7 +72,7 @@ pub async fn host(project: &Project, name: Option<&str>) -> Result<Host> {
     Ok(Host {
         name: name.to_string(),
         url: address(config)?,
-        store: Store::open(&project.root, store).await?,
+        store: Store::open_with(&project.root, store, retries).await?,
     })
 }
 
