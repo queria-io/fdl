@@ -47,12 +47,16 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+fn file_url(path: &Path) -> String {
+    url::Url::from_directory_path(path).unwrap().into()
+}
+
 fn publish_sample(root: &Path, site: &Path, csv_body: &str, msg: &str) -> (String, String) {
     let csv = root.join("sales.csv");
     fs::write(&csv, csv_body).unwrap();
     if !root.join("datapackage.json").exists() {
         fdl(root, &["init", "--name", "upstream_shop"]);
-        let url = format!("file://{}/", site.display());
+        let url = file_url(site);
         fdl(
             root,
             &["host", "add", site.to_str().unwrap(), "--url", &url],
@@ -82,7 +86,7 @@ fn dependencies_lockfile_update_env_run_and_commit() {
     let down = base.join("down");
     fs::create_dir_all(&down).unwrap();
     fdl(&down, &["init", "--name", "downstream"]);
-    let up_url = format!("file://{}/", up_site.display());
+    let up_url = file_url(&up_site);
     let added = fdl(
         &down,
         &["dep", "add", "places", &up_url, "--version", "^1.0.0"],
@@ -133,6 +137,7 @@ fn dependencies_lockfile_update_env_run_and_commit() {
         "{env_out}"
     );
 
+    #[cfg(not(windows))]
     let run_out = fdl(
         &down,
         &[
@@ -142,6 +147,11 @@ fn dependencies_lockfile_update_env_run_and_commit() {
             "-c",
             "printf '%s' \"$FDL_DEP_PLACES_VERSION\"",
         ],
+    );
+    #[cfg(windows)]
+    let run_out = fdl(
+        &down,
+        &["run", "--", "cmd", "/C", "echo %FDL_DEP_PLACES_VERSION%"],
     );
     assert_eq!(run_out, "1.0.1");
 
@@ -233,7 +243,7 @@ fn export_stdout_file_meta_only_bundle_and_from() {
     // Publish with real data and test `fdl export --from <URL>` and `-o FILE` and `fdl diff --from <URL>`.
     let site = base.join("site");
     fs::create_dir_all(&site).unwrap();
-    let site_url = format!("file://{}/", site.display());
+    let site_url = file_url(&site);
     fdl(
         &root,
         &["host", "add", site.to_str().unwrap(), "--url", &site_url],
@@ -465,7 +475,7 @@ fn safe_path_omitted_for_deletes_and_renamed_columns() {
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&site).unwrap();
     fdl(&root, &["init", "--name", "dl_safe"]);
-    let url = format!("file://{}/", site.display());
+    let url = file_url(&site);
     fdl(
         &root,
         &["host", "add", site.to_str().unwrap(), "--url", &url],
@@ -529,7 +539,7 @@ fn add_temporal_bounds_and_nested_json_columns() {
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&site).unwrap();
     fdl(&root, &["init", "--name", "temporal_demo"]);
-    let url = format!("file://{}/", site.display());
+    let url = file_url(&site);
     fdl(
         &root,
         &["host", "add", site.to_str().unwrap(), "--url", &url],
@@ -625,7 +635,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     // multilingual maps, `topics`, `primary_key`, `hidden`, `entities`, `relations`,
     // `licenses`, `sources`, `contributors`, unqualified table name, boolean bounds "0"/"1").
     fdl(&root, &["init", "--name", "legacy_shop"]);
-    let site_url = format!("file://{}/", site.display());
+    let site_url = file_url(&site);
     fdl(
         &root,
         &["host", "add", site.to_str().unwrap(), "--url", &site_url],
@@ -889,7 +899,7 @@ fn export_out_dir_validates_paths_hashes_missing_docs_nonempty_and_atomic() {
     fs::create_dir_all(&site).unwrap();
 
     let (c1, _) = publish_sample(&root, &site, "id\n1\n", "v1");
-    let site_url = format!("file://{}/", site.display());
+    let site_url = file_url(&site);
 
     // 1. Non-empty existing output directory must be refused without touching existing files.
     let existing = base.join("nonempty");
@@ -1045,7 +1055,7 @@ fn lockfile_validates_catalog_tampering_newlines_and_dataset_id_change() {
     let down = base.join("down");
     fs::create_dir_all(&down).unwrap();
     fdl(&down, &["init", "--name", "down"]);
-    let up_url = format!("file://{}/", up_site.display());
+    let up_url = file_url(&up_site);
     fdl(&down, &["dep", "add", "up", &up_url, "--version", "^1.0.0"]);
 
     let lock_path = down.join("fdl-lock.json");

@@ -49,10 +49,16 @@ fn slashed(path: &Path) -> String {
     }
 }
 
+/// A `file://` URL for an absolute directory path, valid on both Unix and Windows.
+fn file_url(path: &Path) -> String {
+    url::Url::from_directory_path(path).unwrap().into()
+}
+
 /// The files of a site under their URLs. The reader of `file://` URLs does not
 /// know the drives of Windows.
 async fn served(site: &Path) -> FileIO {
     let io = FileIO::new_with_memory();
+    let base = file_url(site);
     let mut folders = vec![site.to_owned()];
     while let Some(folder) = folders.pop() {
         for entry in fs::read_dir(folder).unwrap() {
@@ -62,7 +68,7 @@ async fn served(site: &Path) -> FileIO {
                 continue;
             }
             let key = path.strip_prefix(site).unwrap();
-            let url = format!("file://{}/{}", site.display(), slashed(key));
+            let url = format!("{base}{}", slashed(key));
             let bytes = fs::read(&path).unwrap().into();
             io.new_output(url).unwrap().write(bytes).await.unwrap();
         }
@@ -78,8 +84,8 @@ fn read(site: &Path, commit: &str, table: &str) -> (usize, String) {
         .unwrap();
     runtime.block_on(async {
         let location = format!(
-            "file://{}/catalog/{commit}/{table}/metadata/v1.metadata.json",
-            site.display()
+            "{}catalog/{commit}/{table}/metadata/v1.metadata.json",
+            file_url(site)
         );
         let ident = TableIdent::new(NamespaceIdent::new("main".into()), table.into());
         let table = StaticTable::from_metadata_file(&location, ident, served(site).await)
@@ -118,8 +124,7 @@ fn lifecycle() {
     let mut doc = read_json(&source);
     fs::create_dir_all(&site).unwrap();
     let site = site.canonicalize().unwrap();
-    doc["fdl:publish"] =
-        json!({"local": {"url": format!("file://{}/", site.display()), "store": site}});
+    doc["fdl:publish"] = json!({"local": {"url": file_url(&site), "store": site}});
     fs::write(&source, serde_json::to_string(&doc).unwrap()).unwrap();
 
     let first = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
@@ -1266,7 +1271,7 @@ fn nested_columns_become_iceberg_structs_maps_and_lists() {
     let site = site.canonicalize().unwrap();
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    doc["fdl:publish"]["h"]["url"] = json!(file_url(&site));
     fs::write(&source, doc.to_string()).unwrap();
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
@@ -1419,7 +1424,7 @@ fn versions_are_compared_and_restored() {
     let site = tmp.path().join("site");
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    doc["fdl:publish"]["h"]["url"] = json!(file_url(&site));
     fs::write(&source, doc.to_string()).unwrap();
     let csv = tmp.path().join("v.csv");
     let list = || read_json(&site.join("datapackage.json"))["resources"].clone();
@@ -1545,7 +1550,7 @@ fn data_and_descriptions_are_committed_apart() {
         fs::write(&source, doc.to_string()).unwrap();
     };
     set(&root, &|doc| {
-        doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+        doc["fdl:publish"]["h"]["url"] = json!(file_url(&site));
     });
     let refused = |root: &Path, args: &[&str]| {
         let out = run(root, args);
@@ -1716,8 +1721,7 @@ fn file_bounds_let_readers_skip_files() {
     let site = site.canonicalize().unwrap();
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:publish"] =
-        json!({"h": {"url": format!("file://{}/", site.display()), "store": site}});
+    doc["fdl:publish"] = json!({"h": {"url": file_url(&site), "store": site}});
     let table = &mut doc["resources"][0];
     let field = &table["schema"]["fields"][0];
     let id = field["fdl:id"].as_i64().unwrap();
@@ -1787,8 +1791,8 @@ fn file_bounds_let_readers_skip_files() {
         runtime.block_on(async {
             let table = StaticTable::from_metadata_file(
                 &format!(
-                    "file://{}/{}/v1.metadata.json",
-                    site.display(),
+                    "{}{}/v1.metadata.json",
+                    file_url(&site),
                     slashed(dir.strip_prefix(&site).unwrap())
                 ),
                 TableIdent::new(NamespaceIdent::new("main".into()), "t".into()),
@@ -2282,7 +2286,7 @@ fn a_catalog_that_was_not_kept_or_has_no_url_is_a_change() {
         fs::write(&source, doc.to_string()).unwrap();
     };
     let same = || assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
-    host(format!("file://{}/site/", tmp.path().display()));
+    host(file_url(&tmp.path().join("site")));
     let id = fdl(&root, &["commit"]).trim().to_owned();
     same();
     // As an earlier FDL committed it.
@@ -2316,7 +2320,7 @@ fn the_kept_ducklake_catalog_holds_nothing_that_is_gone() {
         let root = ducklake(tmp.path(), 0, &sql);
         let source = root.join("datapackage.json");
         let mut doc = read_json(&source);
-        doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/site/", tmp.path().display()));
+        doc["fdl:publish"]["h"]["url"] = json!(file_url(&tmp.path().join("site")));
         fs::write(&source, doc.to_string()).unwrap();
         let out = run(&root, &["commit"]);
         assert!(out.status.success(), "{out:?}");
@@ -2611,7 +2615,7 @@ fn legacy_withdrawn_and_commits_dir_manifests_stay_readable() {
     // A downstream `fdl lock` skips withdrawn entries and follows legacy `commits/<id>.json`.
     let down = tmp.path().join("down");
     fdl(&down, &["init", "--name", "down"]);
-    let from = format!("file://{}/", site.display());
+    let from = file_url(&site);
     fdl(&down, &["dep", "add", "up", &from, "--version", "^1.0.0"]);
     fdl(&down, &["lock"]);
     let lock = read_json(&down.join("fdl-lock.json"));
@@ -2631,7 +2635,7 @@ fn documents_are_distributed_and_versioned() {
     let site = tmp.path().join("site");
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    doc["fdl:publish"]["h"]["url"] = json!(file_url(&site));
     doc["image"] = json!("cover.png");
     fs::write(&source, doc.to_string()).unwrap();
     let write = |name: &str, text: &str| {
@@ -2746,7 +2750,7 @@ fn files_that_tables_name_are_distributed_with_the_data() {
     let site = tmp.path().join("site");
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
-    doc["fdl:publish"]["h"]["url"] = json!(format!("file://{}/", site.display()));
+    doc["fdl:publish"]["h"]["url"] = json!(file_url(&site));
     fs::write(&source, doc.to_string()).unwrap();
     let dir = root.join("data/assets");
     fs::create_dir_all(&dir).unwrap();
@@ -3262,7 +3266,7 @@ fn definitions_of_other_datasets_are_recorded() {
 
     fs::create_dir(tmp.path().join("down")).unwrap();
     let down = project(&tmp.path().join("down"));
-    let url = |name: &str| format!("file://{}/{name}/site/", tmp.path().display());
+    let url = |name: &str| file_url(&tmp.path().join(name).join("site"));
     let column = |entity: &str| {
         let text = format!("table: main.t\ncolumns:\n  - {{name: a, entity: {entity}}}\n");
         fs::write(down.join("t.fdl.yml"), text).unwrap();
@@ -3369,7 +3373,7 @@ fn versions_of_dependencies_are_recorded() {
     assert_eq!(version, "1.0.0");
     assert!(before.get("fdl:dependencies").is_none());
 
-    let url = format!("file://{}/up/site/", tmp.path().display());
+    let url = file_url(&tmp.path().join("up").join("site"));
     let source = json!({"database": "shop", "schema": "main", "identifier": "t"});
     let mut model = json!({"resource_type": "model", "name": "t", "schema": "main",
         "config": {"materialized": "table"}, "depends_on": {"nodes": ["source.up.t"]}});
@@ -4083,7 +4087,9 @@ fn publish_writes_no_html_page_and_export_outputs_manifest() {
 fn versions_are_listed_and_located() {
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
-    let from = format!("file://{}/site", tmp.path().display());
+    let from = file_url(&tmp.path().join("site"))
+        .trim_end_matches('/')
+        .to_owned();
     let refused = |args: &[&str]| {
         let out = run(&root, args);
         assert!(!out.status.success(), "fdl {args:?}");
