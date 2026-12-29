@@ -3085,6 +3085,109 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
     assert_eq!(asset(&back), true);
 }
 
+/// Serve the files under `root` to requests with the session token `token`. For
+/// others there is no such file.
+fn private_store(root: std::path::PathBuf, token: &'static str) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
+            let head: Vec<String> = lines
+                .map_while(Result::ok)
+                .take_while(|l| !l.is_empty())
+                .collect();
+            let Some(request) = head.first() else {
+                continue;
+            };
+            let mut request = request.split(' ');
+            let (method, path) = (request.next().unwrap(), request.next().unwrap());
+            let named = format!("x-amz-security-token: {token}");
+            let data = head.iter().any(|l| l.eq_ignore_ascii_case(&named));
+            let data = data.then(|| fs::read(root.join(path.trim_start_matches('/'))));
+            let (status, body) = match data {
+                Some(Ok(body)) => ("200 OK", body),
+                _ => ("404 Not Found", Vec::new()),
+            };
+            let length = body.len();
+            let head = format!(
+                "HTTP/1.1 {status}\r\nETag: \"1\"\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(head.as_bytes()).unwrap();
+            if method != "HEAD" {
+                stream.write_all(&body).unwrap();
+            }
+        }
+    });
+    format!("http://{address}")
+}
+
+#[test]
+fn private_definitions_are_read_with_the_credentials_of_the_store() {
+    let tmp = tempfile::tempdir().unwrap();
+    let edit = |root: &Path, key: &str, value: Value| {
+        let source = root.join("datapackage.json");
+        let mut doc = read_json(&source);
+        doc[key] = value;
+        fs::write(&source, doc.to_string()).unwrap();
+    };
+    let shop = tmp.path().join("shop");
+    fdl(&shop, &["init"]);
+    edit(&shop, "entities", json!([{"name": "acme.customer"}]));
+    let host = json!({"url": "https://example.com/", "store": "../served/datasets/shop"});
+    edit(&shop, "fdl:publish", json!({"h": host}));
+    for command in ["commit", "push", "publish"] {
+        fdl(&shop, &[command]);
+    }
+
+    let endpoint = private_store(tmp.path().join("served"), "ours");
+    let down = project(tmp.path());
+    let text = "table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n";
+    fs::write(down.join("t.fdl.yml"), text).unwrap();
+    let url = format!("{endpoint}/datasets/shop/");
+    edit(&down, "fdl:definitions", json!({"shop": url}));
+    let pin = |endpoint: &str, token: &str| {
+        Command::new(env!("CARGO_BIN_EXE_fdl"))
+            .env("AWS_ENDPOINT_URL", endpoint)
+            .env("AWS_REGION", "auto")
+            .env("AWS_ACCESS_KEY_ID", "key")
+            .env("AWS_SECRET_ACCESS_KEY", "secret")
+            .env("AWS_SESSION_TOKEN", token)
+            .env("NO_PROXY", "127.0.0.1")
+            .arg("-C")
+            .arg(&down)
+            .arg("pin")
+            .output()
+            .unwrap()
+    };
+    let refused = |out: Output| {
+        assert!(!out.status.success());
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(text.contains("definitions of shop"), "{text}");
+        assert!(text.contains("not found"), "{text}");
+    };
+    refused(pin(&endpoint, "theirs"));
+    refused(pin("https://example.com", "ours"));
+    let unknown = |dir: &Path| {
+        let out = run(dir, &["check"]);
+        String::from_utf8_lossy(&out.stderr).contains("unknown entity")
+    };
+    assert!(unknown(&down));
+    let out = pin(&endpoint, "ours");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(!unknown(&down));
+
+    // Queries would read the data of an upstream without the credentials.
+    edit(&down, "fdl:upstreams", json!({"shop": url}));
+    assert!(!pin(&endpoint, "ours").status.success());
+}
+
 #[test]
 fn definitions_of_other_datasets_are_recorded() {
     let tmp = tempfile::tempdir().unwrap();

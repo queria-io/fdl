@@ -526,6 +526,7 @@ The commit manifest records which version was used and for which names. The defi
 
 - A dataset can consist of definitions alone: with `entities` and a `README.md`, it needs no tables. An empty DuckLake catalog is still an error
 - `fdl:definitions` is separate from [`fdl:upstreams`](#build-on-other-datasets): `fdl pin` notes the versions of both, but prints catalogs only for the upstreams. If the data is built from the same dataset, name it in both
+- A dataset that cannot be read without credentials can give definitions too, if its URL is under `AWS_ENDPOINT_URL`: `fdl pin` then reads it as an S3 store, with the [credentials for pushing](#s3-compatible-storage). The manifest names that dataset and its identifiers, also when yours is public
 - A definition of the dataset itself comes first. If two of the datasets define a name that a column uses, `fdl check` reports an error, unless FDL knows the identifier
 - Former names count too, so a column keeps its definition when the other dataset renames the identifier
 - The definitions belong to the metadata: `--data-only` keeps those of the latest version and needs no `fdl pin`. `--meta-only` takes those of the last `fdl pin`, or without one, those of the latest version
