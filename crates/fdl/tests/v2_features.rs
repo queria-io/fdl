@@ -1375,6 +1375,18 @@ fn publish_commits_pushes_and_follows_all_four_selection_rules() {
     // 5. Rule 3 (`restore` -> `publish`): publishes restored 1.0.0 content (1 row), not 2-row source,
     // and warns on stderr that uncommitted changes are not included.
     let c_restore = fdl(&root, &["restore", "1.0.0", "-m", "Rollback to 1.0.0"]);
+    // `-m` publishes the source, which has no changes. The restored commit is not lost silently.
+    let out_source = run(&root, &["publish", "-m", "Rollback"], &[]);
+    assert!(out_source.status.success(), "{out_source:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out_source.stdout).trim(),
+        "nothing to publish"
+    );
+    let stderr_source = String::from_utf8_lossy(&out_source.stderr);
+    assert!(
+        stderr_source.contains(&format!("run `fdl publish {c_restore}`")),
+        "{stderr_source}"
+    );
     let out_restore = run(&root, &["publish"], &[]);
     assert!(
         out_restore.status.success(),

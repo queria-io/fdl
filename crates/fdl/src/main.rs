@@ -598,10 +598,17 @@ async fn run(cli: Cli) -> Result<i32> {
                 None
             };
             let has_commit_opts = !message.is_empty() || data_only || meta_only;
+            // Read before committing, so that a damaged list leaves no commit.
+            let listed = match releases::current(&host.store).await? {
+                Some(object) => versions::Listed::read(&versions::parse_list(&object.bytes)?)?,
+                None => Vec::new(),
+            };
+            let unpublished_head = project
+                .head()?
+                .filter(|head| !listed.iter().any(|v| v.commit == *head));
             let (id, created_now) = if let Some(id) = commit {
                 (id, false)
             } else if has_commit_opts {
-                let _ = releases::current(&host.store).await?;
                 let part = match (data_only, meta_only) {
                     (false, false) => None,
                     (true, _) => Some(manifest::Part::Data),
@@ -621,18 +628,17 @@ async fn run(cli: Cli) -> Result<i32> {
                 {
                     Some(id) => (id, true),
                     None => {
+                        // Such as a commit of `fdl restore`, which the source does not have.
+                        if let Some(head) = unpublished_head {
+                            eprintln!(
+                                "warning: commit {head} is not published: run `fdl publish {head}` to publish it"
+                            );
+                        }
                         println!("nothing to publish");
                         return Ok(0);
                     }
                 }
             } else {
-                let listed = match releases::current(&host.store).await? {
-                    Some(object) => versions::Listed::read(&versions::parse_list(&object.bytes)?)?,
-                    None => Vec::new(),
-                };
-                let unpublished_head = project
-                    .head()?
-                    .filter(|head| !listed.iter().any(|v| v.commit == *head));
                 if let Some(id) = unpublished_head {
                     if let Ok(changes) =
                         commit::uncommitted(&project, None, Some(&host), &add::file_info).await
