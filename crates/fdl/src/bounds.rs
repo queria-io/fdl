@@ -324,6 +324,7 @@ pub fn parquet_stats(path: &Path, fields: &[Value]) -> anyhow::Result<ParquetSta
         fdl_type: &'a str,
         logical: Option<LogicalType>,
         converted: ConvertedType,
+        scale: i32,
     }
 
     let mut leaves = Vec::new();
@@ -343,6 +344,7 @@ pub fn parquet_stats(path: &Path, fields: &[Value]) -> anyhow::Result<ParquetSta
             fdl_type,
             logical: ptype.get_basic_info().logical_type_ref().cloned(),
             converted: ptype.get_basic_info().converted_type(),
+            scale: col.type_scale(),
         });
     }
 
@@ -354,7 +356,12 @@ pub fn parquet_stats(path: &Path, fields: &[Value]) -> anyhow::Result<ParquetSta
         let mut total_nulls = 0u64;
         let mut nulls_complete = true;
         let mut acc: Option<StatAcc> = None;
-        let mut bounds_valid = true;
+        // Parquet has decimals without their point. Of another scale, they are other numbers.
+        let mut bounds_valid = decimal_type(leaf.fdl_type).is_none_or(|(_, scale)| {
+            (matches!(leaf.logical, Some(LogicalType::Decimal { .. }))
+                || leaf.converted == ConvertedType::DECIMAL)
+                && i64::from(leaf.scale) == i64::from(scale)
+        });
 
         for rg in meta.row_groups() {
             let chunk = rg.column(leaf.col_idx);
@@ -816,6 +823,37 @@ mod tests {
         ] {
             assert_eq!(normalize(kind, raw, false).as_deref(), expected, "{raw}");
         }
+    }
+
+    #[test]
+    fn decimals_of_another_scale_have_no_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.parquet");
+        duckdb::Connection::open_in_memory()
+            .unwrap()
+            .execute_batch(&format!(
+                "COPY (SELECT 1.5::DECIMAL(9, 2) AS a, 150::INTEGER AS b,
+                              -1.5::DECIMAL(38, 2) AS c)
+                 TO '{}' (FORMAT parquet)",
+                path.display()
+            ))
+            .unwrap();
+        let stats = |a: &str, b: &str| {
+            let field = |id, name, kind| json!({"fdl:id": id, "name": name, "fdl:type": kind});
+            let fields = [
+                field(1, "a", a),
+                field(2, "b", b),
+                field(3, "c", "decimal(38,2)"),
+            ];
+            let found = parquet_stats(&path, &fields).unwrap();
+            assert_eq!(found.lower, found.upper);
+            Value::Object(found.lower)
+        };
+        assert_eq!(
+            stats("decimal(9,2)", "int"),
+            json!({"1": "1.50", "2": "150", "3": "-1.50"})
+        );
+        assert_eq!(stats("decimal(9,3)", "decimal(9,2)"), json!({"3": "-1.50"}));
     }
 
     #[test]
