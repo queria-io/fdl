@@ -251,7 +251,9 @@ fdl table add companies.csv
 
 Only `name` is required. Start it with a name of your own, such as that of your organization. `register` is the table that lists the identifiers, and `label` is its column with the name of each. The register's column must have this `entity`. `pattern` is a regular expression that a whole value matches. FDL does not check the data against it.
 
-FDL already describes some identifiers, such as `jp.city`. For these, give only `name` and `register`.
+To use identifiers that another dataset defines, such as a shared list of municipality codes, [refer to its definitions](/guides/upstreams#entity-definitions-from-another-dataset). If your dataset has the table that lists such an identifier, give only its `name` and `register` here. The other dataset still describes it.
+
+`fdl check` lists the identifiers that neither your dataset nor a dataset under `fdl:definitions` defines. This does not stop a commit.
 
 ### Relations
 

@@ -6,6 +6,7 @@ use crate::project::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
 pub use documents::Document;
 use documents::Documents;
+pub use rules::describes;
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1280,9 +1281,10 @@ fn load_with(
     );
     let language = dataset["language"].as_str().unwrap_or("und").to_owned();
     rules::normalize("dataset", &mut dataset, &language);
-    let own: Vec<_> = array(&dataset["entities"])
+    // Whether each entity of the dataset has a description here.
+    let own: BTreeMap<_, _> = array(&dataset["entities"])
         .iter()
-        .filter_map(|e| e["name"].as_str())
+        .filter_map(|e| Some((e["name"].as_str()?, rules::describes(e))))
         .collect();
     let elsewhere = { source.as_object() }
         .map(|source| crate::upstream::defined(project, source, published))
@@ -1292,21 +1294,30 @@ fn load_with(
             None
         })
         .unwrap_or_default();
-    let mut defined = own.clone();
-    defined.extend(elsewhere.keys().map(String::as_str));
+    let mut unknown = BTreeMap::<String, usize>::new();
     let mut clashes = BTreeMap::new();
     for (kind, records) in [("schema", &mut schemas), ("table", &mut tables)] {
-        for (name, v) in records.iter_mut() {
+        for v in records.values_mut() {
             rules::normalize(kind, v, &language);
-            for note in rules::notes(v, &defined) {
-                eprintln!("info: {name}{note}");
-            }
-            for entity in rules::foreign(v, &own) {
-                if let Some(datasets) = elsewhere.get(entity).filter(|u| u.len() > 1) {
-                    clashes.insert(entity.to_owned(), datasets);
+            for (entity, columns) in rules::entities(v) {
+                match elsewhere.get(entity) {
+                    None if !own.contains_key(entity) => {
+                        *unknown.entry(entity.to_owned()).or_default() += columns;
+                    }
+                    Some(datasets) if datasets.len() > 1 && own.get(entity) != Some(&true) => {
+                        clashes.insert(entity.to_owned(), datasets);
+                    }
+                    _ => {}
                 }
             }
         }
+    }
+    // Entities need no definition, so this only helps to find a misspelling.
+    for (entity, columns) in unknown {
+        eprintln!(
+            "info: unknown entity {entity} ({columns} column{})",
+            if columns == 1 { "" } else { "s" }
+        );
     }
     for (entity, datasets) in clashes {
         report.errors.push(format!(

@@ -69,8 +69,6 @@ static SCHEMA: LazyLock<Validator> = LazyLock::new(|| compile(SCHEMA_SRC));
 static TABLE: LazyLock<Validator> = LazyLock::new(|| compile(TABLE_SRC));
 static LICENSES: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/licenses.json")).unwrap());
-static ENTITIES: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/entities.json")).unwrap());
 
 fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value
@@ -129,17 +127,6 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
                 ));
             }
         }
-        // Readers could not tell which of two descriptions holds.
-        if let Some(name) = entity["name"].as_str()
-            && ENTITIES.get(name).is_some()
-        {
-            let keys = entity.as_object().into_iter().flat_map(|e| e.keys());
-            for key in keys.filter(|k| !matches!(k.as_str(), "name" | "register")) {
-                errors.push(format!(
-                    "/entities/{i}/{key}: FDL describes {name}, so only its register can be given"
-                ));
-            }
-        }
         if let Some(pattern) = entity["pattern"].as_str()
             && regex::Regex::new(pattern).is_err()
         {
@@ -158,27 +145,24 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
     }
 }
 
-/// The identifiers that neither FDL nor the dataset, with its `defined` ones, describes.
-pub fn notes(value: &Value, defined: &[&str]) -> Vec<String> {
-    items(value, "columns")
-        .iter()
-        .enumerate()
-        .filter_map(|(i, col)| {
-            let name = col["entity"].as_str()?;
-            (ENTITIES.get(name).is_none() && !defined.contains(&name))
-                .then(|| format!("/columns/{i}/entity: unknown entity {name}"))
-        })
-        .collect()
-}
-
-/// The identifiers of columns that neither FDL nor the dataset, with its `own`
-/// ones, describes.
-pub fn foreign<'a>(value: &'a Value, own: &[&str]) -> Vec<&'a str> {
-    items(value, "columns")
+/// The identifiers of the columns, each with the number of columns that have it.
+pub fn entities(value: &Value) -> BTreeMap<&str, usize> {
+    let mut out = BTreeMap::new();
+    for name in items(value, "columns")
         .iter()
         .filter_map(|col| col["entity"].as_str())
-        .filter(|name| ENTITIES.get(name).is_none() && !own.contains(name))
-        .collect()
+    {
+        *out.entry(name).or_default() += 1;
+    }
+    out
+}
+
+/// Whether an entity says what the identifier is, rather than only which table lists it.
+pub fn describes(entity: &Value) -> bool {
+    entity["register"].is_null()
+        || entity
+            .as_object()
+            .is_some_and(|e| e.keys().any(|k| !matches!(k.as_str(), "name" | "register")))
 }
 
 fn present(value: &Value) -> bool {
@@ -448,11 +432,6 @@ mod tests {
                 ),
                 (
                     "entities",
-                    json!([{"name":"jp.city","register":{"table":"s.t","column":"id"}}]),
-                    json!([{"name":"jp.city","title":"City"}]),
-                ),
-                (
-                    "entities",
                     json!([{"name":"a","pattern":"[0-9]"}]),
                     json!([{"name":"a","pattern":"[0-9"}]),
                 ),
@@ -624,8 +603,6 @@ mod tests {
         validate("table", &record, &mut errors, &mut warnings);
         assert!(errors.is_empty());
         assert_eq!(warnings.len(), 1);
-        assert_eq!(notes(&record, &[]).len(), 1);
-        assert_eq!(notes(&record, &["custom"]).len(), 0);
         assert_eq!(
             check(
                 "dataset",
@@ -634,6 +611,16 @@ mod tests {
             .len(),
             3
         );
+    }
+
+    #[test]
+    fn a_register_alone_does_not_describe_an_entity() {
+        let register = json!({"table":"s.t","column":"id"});
+        assert!(describes(&json!({"name":"a"})));
+        assert!(describes(
+            &json!({"name":"a","title":"A","register":register})
+        ));
+        assert!(!describes(&json!({"name":"a","register":register})));
     }
 
     #[test]

@@ -724,13 +724,16 @@ pub fn write_definitions(manifest: &mut Object, definers: Vec<Object>) {
                 .and_then(text)
         })
         .collect();
-    // The definition of the dataset itself comes first.
+    // The definition of the dataset itself comes first. One with a register alone
+    // leaves the description to the other dataset.
     for entity in list(
         manifest
             .get(MANIFEST_ENTITIES)
             .or_else(|| manifest.get(ENTITIES_KEY)),
     ) {
-        used.remove(entity["name"].as_str().unwrap_or_default());
+        if crate::descriptions::describes(&entity) {
+            used.remove(entity["name"].as_str().unwrap_or_default());
+        }
     }
     let entries = definers.into_iter().filter_map(|mut definer| {
         let names: BTreeSet<_> = { names(&definer) }

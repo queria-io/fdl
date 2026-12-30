@@ -3329,7 +3329,7 @@ fn definitions_of_other_datasets_are_recorded() {
         });
     });
     let said = |args: &[&str]| String::from_utf8(run(&down, args).stderr).unwrap();
-    assert!(said(&["check"]).contains("unknown entity acme.customer"));
+    assert!(said(&["check"]).contains("info: unknown entity acme.customer (1 column)"));
     assert!(said(&["commit"]).contains("run `fdl lock`"));
     fdl(&down, &["lock"]);
     assert!(said(&["commit"]).contains("other and shop define the entity acme.customer"));
@@ -3377,6 +3377,17 @@ fn definitions_of_other_datasets_are_recorded() {
     set(&down, &|doc| doc["title"] = json!("Elsewhere"));
     let (_, kept) = release(&down, &["commit", "--meta-only"]);
     assert_eq!(kept["fdl:definitions"], meta["fdl:definitions"]);
+
+    // A register alone leaves the description to the other dataset.
+    set(
+        &down,
+        &|doc| {
+            doc["entities"] =
+                json!([{"name": "acme.customer", "register": {"table": "main.t", "column": "a"}}])
+        },
+    );
+    let (_, listed) = release(&down, &["commit", "--meta-only"]);
+    assert_eq!(listed["fdl:definitions"], meta["fdl:definitions"]);
 
     // An own definition comes first, and unused ones are not recorded.
     set(&down, &|doc| {
