@@ -47,7 +47,10 @@ pub fn normalize(kind: &str, raw: &str, upper: bool) -> Option<String> {
             parse_timestamp_micros(raw, upper).and_then(format_timestamp_micros)
         }
         "timestamptz" => parse_timestamptz_micros(raw, upper).and_then(format_timestamptz_micros),
-        _ => None,
+        _ => {
+            let (precision, scale) = decimal_type(kind)?;
+            parse_decimal(raw, precision, scale).map(|v| format_decimal(v, scale))
+        }
     }
 }
 
@@ -101,8 +104,45 @@ pub fn to_datum(kind: &PrimitiveType, text: &str, upper: bool) -> Option<Datum> 
             let micros = parse_timestamptz_micros(text, upper)?;
             Some(Datum::timestamptz_micros(micros))
         }
+        PrimitiveType::Decimal { precision, scale } => {
+            let v = parse_decimal(text, *precision, *scale)?;
+            Datum::try_from_bytes(&v.to_be_bytes(), kind.clone()).ok()
+        }
         _ => None,
     }
+}
+
+/// The precision and the scale of `decimal(p,s)`.
+fn decimal_type(kind: &str) -> Option<(u32, u32)> {
+    let (p, s) = kind
+        .strip_prefix("decimal(")?
+        .strip_suffix(')')?
+        .split_once(',')?;
+    Some((p.trim().parse().ok()?, s.trim().parse().ok()?))
+}
+
+/// The unscaled value of a decimal. `None` if the type does not hold it exactly.
+fn parse_decimal(raw: &str, precision: u32, scale: u32) -> Option<i128> {
+    let digits = raw.strip_prefix('-').unwrap_or(raw);
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let fraction = fraction.trim_end_matches('0');
+    let scale = usize::try_from(scale).ok()?;
+    let is_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    if !is_digits(whole) || !is_digits(fraction) || digits.is_empty() || fraction.len() > scale {
+        return None;
+    }
+    let v: i128 = format!("0{whole}{fraction:0<scale$}").parse().ok()?;
+    (v < 10i128.checked_pow(precision)?).then_some(if raw.starts_with('-') { -v } else { v })
+}
+
+/// All the digits of the scale are written: `-0.50` for `decimal(9,2)`.
+fn format_decimal(v: i128, scale: u32) -> String {
+    let scale = scale as usize;
+    let digits = format!("{:0>width$}", v.unsigned_abs(), width = scale + 1);
+    let (whole, fraction) = digits.split_at(digits.len() - scale);
+    let sign = if v < 0 { "-" } else { "" };
+    let point = if scale > 0 { "." } else { "" };
+    format!("{sign}{whole}{point}{fraction}")
 }
 
 fn format_f32(v: f32) -> String {
@@ -379,6 +419,8 @@ enum StatAcc {
     TimeMicros(i64, i64),
     TimestampMicros(i64, i64),
     TimestamptzMicros(i64, i64),
+    /// Unscaled values, and their scale.
+    Decimal(i128, i128, u32),
 }
 
 impl StatAcc {
@@ -401,6 +443,9 @@ impl StatAcc {
             }
             (Self::TimestamptzMicros(a, b), Self::TimestamptzMicros(c, d)) => {
                 Self::TimestamptzMicros(a.min(c), b.max(d))
+            }
+            (Self::Decimal(a, b, scale), Self::Decimal(c, d, _)) => {
+                Self::Decimal(a.min(c), b.max(d), scale)
             }
             (a, _) => a,
         }
@@ -430,6 +475,9 @@ impl StatAcc {
                 format_timestamptz_micros(lo)?,
                 format_timestamptz_micros(hi)?,
             )),
+            Self::Decimal(lo, hi, scale) => {
+                Some((format_decimal(lo, scale), format_decimal(hi, scale)))
+            }
         }
     }
 }
@@ -487,8 +535,31 @@ fn extract_stat(
             let (lo, hi) = to_micros_pair(lo, hi, time_unit(logical, converted)?)?;
             Some(StatAcc::TimestamptzMicros(lo, hi))
         }
-        _ => None,
+        _ => {
+            let (_, scale) = decimal_type(fdl_type)?;
+            if stats.is_min_max_deprecated() {
+                // Written before Parquet defined the order of these bytes.
+                return None;
+            }
+            let (lo, hi) = match stats {
+                Statistics::Int32(s) => ((*s.min_opt()?).into(), (*s.max_opt()?).into()),
+                Statistics::Int64(s) => ((*s.min_opt()?).into(), (*s.max_opt()?).into()),
+                Statistics::FixedLenByteArray(s) => {
+                    (signed(s.min_opt()?.data())?, signed(s.max_opt()?.data())?)
+                }
+                _ => return None,
+            };
+            Some(StatAcc::Decimal(lo, hi, scale))
+        }
     }
+}
+
+/// A big-endian two's complement number of up to 16 bytes.
+fn signed(bytes: &[u8]) -> Option<i128> {
+    let fill = if *bytes.first()? >= 0x80 { 0xff } else { 0 };
+    let mut out = [fill; 16];
+    out[16usize.checked_sub(bytes.len())?..].copy_from_slice(bytes);
+    Some(i128::from_be_bytes(out))
 }
 
 fn time_unit(logical: Option<&LogicalType>, converted: ConvertedType) -> Option<TimeUnit> {
@@ -708,6 +779,43 @@ mod tests {
         );
         assert_eq!(normalize("float", "NaN", false), None);
         assert_eq!(normalize("double", "inf", true), None);
+    }
+
+    #[test]
+    fn decimal_bounds_keep_every_digit() {
+        let bytes = |precision, scale, text: &str| {
+            let datum = to_datum(&PrimitiveType::Decimal { precision, scale }, text, false);
+            datum.map(|d| d.to_bytes().unwrap().to_vec())
+        };
+        // The unscaled value in the fewest big-endian bytes of two's complement.
+        assert_eq!(bytes(9, 2, "1.27"), Some(vec![0x7f]));
+        assert_eq!(bytes(9, 2, "1.28"), Some(vec![0, 0x80]));
+        assert_eq!(bytes(9, 2, "-1.28"), Some(vec![0x80]));
+        assert_eq!(bytes(9, 2, "-1.29"), Some(vec![0xff, 0x7f]));
+        assert_eq!(bytes(9, 2, "0.00"), Some(vec![0]));
+        let most = "9".repeat(28) + "." + &"9".repeat(10);
+        let unscaled = 10i128.pow(38) - 1;
+        assert_eq!(bytes(38, 10, &most), Some(unscaled.to_be_bytes().to_vec()));
+        let least = format!("-{most}");
+        assert_eq!(
+            bytes(38, 10, &least),
+            Some((-unscaled).to_be_bytes().to_vec())
+        );
+        for (kind, raw, expected) in [
+            ("decimal(9,2)", "-0.5", Some("-0.50")),
+            ("decimal(9,2)", "12", Some("12.00")),
+            ("decimal(9,2)", "1.2300", Some("1.23")),
+            ("decimal(3,0)", "999", Some("999")),
+            ("decimal(2,2)", ".25", Some("0.25")),
+            ("decimal(38,10)", least.as_str(), Some(least.as_str())),
+            // Not values of the type.
+            ("decimal(9,2)", "1.234", None),
+            ("decimal(3,0)", "1000", None),
+            ("decimal(9,2)", "1e3", None),
+            ("decimal(9,2)", "", None),
+        ] {
+            assert_eq!(normalize(kind, raw, false).as_deref(), expected, "{raw}");
+        }
     }
 
     #[test]

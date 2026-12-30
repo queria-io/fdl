@@ -231,7 +231,8 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         // floats with NaN or out-of-range values. Null counts are kept for top-level columns.
         let mut bounded: std::collections::HashMap<i64, &str> = rows
             .iter()
-            .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
+            .filter(|r| r.3.is_none())
+            .filter(|r| BOUNDED.contains(&r.2.as_str()) || r.2.starts_with("decimal("))
             .map(|r| (r.0, r.2.as_str()))
             .collect();
         let counted: std::collections::HashSet<i64> = rows
@@ -273,16 +274,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             if let Some(&col_type) = bounded.get(&column_id)
                 && no_nan
             {
-                if let Some(min) = min
-                    .as_deref()
-                    .and_then(|v| crate::bounds::normalize(col_type, v, false))
-                {
+                let bound = |raw: Option<String>, is_upper| {
+                    crate::bounds::normalize(col_type, raw.as_deref()?, is_upper)
+                };
+                // Both or neither: one is missing if the file has an infinity.
+                if let (Some(min), Some(max)) = (bound(min, false), bound(max, true)) {
                     lower.insert(key.clone(), json!(min));
-                }
-                if let Some(max) = max
-                    .as_deref()
-                    .and_then(|v| crate::bounds::normalize(col_type, v, true))
-                {
                     upper.insert(key.clone(), json!(max));
                 }
             }
@@ -352,7 +349,8 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
     Ok(())
 }
 
-/// DuckLake column types whose file statistics become normalized FDL/Iceberg bounds.
+/// DuckLake column types, besides decimals, whose file statistics become normalized
+/// FDL/Iceberg bounds.
 const BOUNDED: [&str; 19] = [
     "boolean",
     "int8",
