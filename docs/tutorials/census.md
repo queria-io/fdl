@@ -130,16 +130,14 @@ changes not committed:
   first commit: 2 tables
 ```
 
-Commit and publish:
+Publish:
 
 ```sh
-fdl commit -m "Census of 2020"
-fdl publish
+fdl publish -m "Census of 2020"
 ```
 
 ```
 first commit: 2 tables
-01a2b551-4afb-778f-8d4c-46e6aec6109b
 pushed 01a2b551-4afb-778f-8d4c-46e6aec6109b to http://localhost:8000/
 published 01a2b551-4afb-778f-8d4c-46e6aec6109b as 1.0.0
 ```
@@ -189,7 +187,7 @@ Exit DuckDB with `.quit`. Append the results of 2025. Here the command runs twic
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 fdl table add ../population.csv
-fdl commit -m "Add the census of 2025"
+fdl publish -m "Add the census of 2025"
 ```
 
 ```
@@ -206,8 +204,7 @@ The primary key caught it: each city has two rows for 2025. Nothing was committe
 ```sh
 head -n 7 ../population.csv > ../fixed.csv && mv ../fixed.csv ../population.csv
 fdl table add ../population.csv
-fdl commit -m "Add the census of 2025"
-fdl publish
+fdl publish -m "Add the census of 2025"
 ```
 
 ```
@@ -216,7 +213,6 @@ replaced table main.population
   year        integer
   population  integer
 patch  main.population: data changed, 3 to 6 rows
-01a2b551-5741-752f-9002-9f078ba070c4
 pushed 01a2b551-5741-752f-9002-9f078ba070c4 to http://localhost:8000/
 published 01a2b551-5741-752f-9002-9f078ba070c4 as 1.0.1
 ```
@@ -239,8 +235,7 @@ code,year,population,households
 
 ```sh
 fdl table add ../population.csv
-fdl commit -m "Add households"
-fdl publish
+fdl publish -m "Add households"
 ```
 
 ```
@@ -251,7 +246,6 @@ replaced table main.population
   households  integer
 minor  main.population.households: column added
 patch  main.population: data changed, still 6 rows
-01a2b551-5a5c-72e6-b692-301d54b0d858
 pushed 01a2b551-5a5c-72e6-b692-301d54b0d858 to http://localhost:8000/
 published 01a2b551-5a5c-72e6-b692-301d54b0d858 as 1.1.0
 ```
@@ -265,8 +259,7 @@ Suppose that the next file you get lacks a city, and that you publish it without
 ```sh
 grep -v '^47201' ../population.csv > ../bad.csv
 fdl table add ../bad.csv --name population
-fdl commit -m "Update"
-fdl publish
+fdl publish -m "Update"
 ```
 
 ```
@@ -276,7 +269,6 @@ replaced table main.population
   population  integer
   households  integer
 patch  main.population: data changed, 6 to 4 rows
-01a2b551-5df4-72ef-8d5e-61c30174908d
 pushed 01a2b551-5df4-72ef-8d5e-61c30174908d to http://localhost:8000/
 published 01a2b551-5df4-72ef-8d5e-61c30174908d as 1.1.1
 ```

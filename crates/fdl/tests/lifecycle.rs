@@ -572,7 +572,11 @@ fn the_version_list_is_made_again_from_the_records() {
     for number in ["1.0.2", "1.0.3"] {
         fs::remove_file(site.join(format!("releases/{number}.json"))).unwrap();
     }
-    fdl(&root, &["publish"]);
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    fdl(&root, &["publish", &head]);
     assert_eq!(names(), recorded);
 
     // Without the list, a number is not given twice. An expiry may have been
@@ -1536,7 +1540,8 @@ fn versions_are_compared_and_restored() {
     let id = data_only("1.0.0");
     assert_eq!(release(), "2.2.1");
     // Publishing it again repairs what an interrupted run left.
-    assert_eq!(release(), "2.2.1");
+    let again = fdl(&root, &["publish", &id]);
+    assert_eq!(again.trim().rsplit(' ').next().unwrap(), "2.2.1");
     let m = manifest(&id);
     assert_eq!(m["fdl:base"], json!(latest.trim()));
     assert_eq!(m["title"], json!("Values"));
@@ -2458,7 +2463,7 @@ fn deleted_rows_are_restored_without_local_files() {
     assert!(deletes["hash"].as_str().unwrap().starts_with("sha256:"));
     let path = site.join(deletes["path"].as_str().unwrap());
     fs::remove_file(&path).unwrap();
-    assert!(!run(&root, &["publish"]).status.success());
+    assert!(!run(&root, &["publish", &id]).status.success());
     fdl(&root, &["push"]);
     assert!(path.exists());
 
@@ -2742,7 +2747,11 @@ fn documents_are_distributed_and_versioned() {
     // The host has to hold them, and a push brings them back.
     let asset = site.join(resource(&first, "a.pdf")["path"].as_str().unwrap());
     fs::remove_file(&asset).unwrap();
-    assert!(!run(&root, &["publish"]).status.success());
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    assert!(!run(&root, &["publish", &head]).status.success());
     fdl(&root, &["push"]);
     assert!(asset.exists());
 
@@ -2858,7 +2867,11 @@ fn files_that_tables_name_are_distributed_with_the_data() {
     // The host has to hold them.
     let held = site.join(format!("assets/{b}"));
     fs::remove_file(&held).unwrap();
-    assert!(!run(&root, &["publish"]).status.success());
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    assert!(!run(&root, &["publish", &head]).status.success());
     fdl(&root, &["push"]);
     assert!(held.exists());
 

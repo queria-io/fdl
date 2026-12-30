@@ -73,26 +73,23 @@ added host default: files in site, read at http://localhost:8000/
 
 FDL は公開先を `datapackage.json` に書き、フォルダを `.gitignore` に足します。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
 
-## コミットして公開する
+## 公開する
 
-コミットには作者名が必要です。FDL は `FDL_AUTHOR_NAME`、次に Git の `user.name` を使います。ここでは例として Alice を指定します。
+公開には作者名が必要です。FDL は `FDL_AUTHOR_NAME`、次に Git の `user.name` を使います。ここでは例として Alice を指定します。
 
 ```sh
 export FDL_AUTHOR_NAME=Alice
-fdl commit -m "First sales"
-fdl publish
+fdl publish -m "First sales"
 ```
 
 ```
 warning: datapackage.json/licenses: the dataset has no license
 first commit: 1 table
-01a2ab74-24a2-7329-a29c-a9b8f54c74f8
 pushed 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 to http://localhost:8000/
 published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
-- `fdl commit` はテーブルを固定し、コミットの ID を出力します。ID は実行ごとに異なります
-- `fdl publish` は、コミットを `site` にコピーし、テーブルの Iceberg メタデータを書きます。続けて、コミットにバージョン `1.0.0` を付け、バージョンの一覧に追加します
+`fdl publish` はテーブルを変更できないコミットとして固定し、`site` にコピーして Iceberg v3 メタデータを書き、バージョン `1.0.0` を付けてバージョンの一覧に追加します。コミット ID は実行ごとに異なります。
 
 `site` には、読む人に必要なものがすべて入っています。
 
@@ -224,8 +221,7 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
 fdl table add ../sales.csv
-fdl commit -m "Add Ueno on December 2"
-fdl publish
+fdl publish -m "Add Ueno on December 2"
 ```
 
 ```
@@ -235,7 +231,6 @@ replaced table main.sales
   amount  integer
 warning: datapackage.json/licenses: the dataset has no license
 patch  main.sales: data changed, 3 to 4 rows
-01a2ab74-b478-7769-9ffd-311d87e296d5
 pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/
 published 01a2ab74-b478-7769-9ffd-311d87e296d5 as 1.1.1
 ```

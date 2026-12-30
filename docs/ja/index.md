@@ -21,9 +21,8 @@ https://data.example.org/shop/
 
 ## FDL がすること
 
-- `fdl commit` は、テーブル・列の統計境界・プロファイル・説明を、変更できないコミットとして固定します
-- `fdl push` は、コミットを公開先にコピーし、Apache Iceberg v3 メタデータと静的な REST エンドポイントを書きます
-- `fdl publish` は、公開先にまだ無いコミットを先に push し、コミットに `1.2.0` のような SemVer のバージョン番号を付けて最新のバージョンにします
+- `fdl publish` は、必要に応じてデータセットの変更をコミットし、ファイルを公開先へ push して Apache Iceberg v3 メタデータと静的な REST エンドポイントを書き、`1.2.0` のような SemVer のバージョン番号を付けて最新のバージョンにします
+- `fdl commit` と `fdl push` は、公開前に `fdl diff` で差分を確認したい場合や、データとメタデータを分けて公開したい場合に単独で使います
 - `fdl dep`・`fdl lock`・`fdl update`・`fdl env`・`fdl run` は、上流データセットへの依存関係を SemVer 範囲とロックファイル（`fdl-lock.json`）で管理します
 - `fdl export` は、正規化した Data Package 2.0 のメタデータを単体で出力します。データファイルがまだ無い状態でも `--meta-only` で出力できます
 

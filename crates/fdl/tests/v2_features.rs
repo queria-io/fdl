@@ -1271,3 +1271,214 @@ fn http_auth_blocks_same_host_redirect_leak_encoded_traversal_and_caches_process
         "encoded traversal reached the HTTP server: {log:?}"
     );
 }
+
+#[test]
+fn renamed_commands_exit_with_code_2_and_are_hidden_from_help() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+
+    let help = fdl(&base, &["--help"]);
+    for line in help.lines() {
+        let trimmed = line.trim_start();
+        for old in ["add ", "remove ", "preview ", "fetch "] {
+            assert!(
+                !trimmed.starts_with(old),
+                "old command {old:?} must not appear in --help:\n{help}"
+            );
+        }
+    }
+    assert!(help.contains("table") && help.contains("ducklake") && help.contains("check"));
+
+    for (args, expected) in [
+        (&["add"][..], "fdl table add"),
+        (&["add", "sales.csv", "--name", "foo"][..], "fdl table add"),
+        (&["remove", "sales"][..], "fdl table remove"),
+        (&["preview"][..], "fdl check"),
+        (&["fetch"][..], "fdl ducklake fetch"),
+        (&["fetch", "--pushed"][..], "fdl ducklake fetch"),
+    ] {
+        let out = run(&base, args, &[]);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "fdl {args:?} should exit with code 2, got {:?}",
+            out.status.code()
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(expected),
+            "fdl {args:?} stderr should mention {expected:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn publish_commits_pushes_and_follows_all_four_selection_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let root = base.join("shop");
+    let site = base.join("site");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+
+    // 1. Fresh dataset: `init` -> `table add` -> `publish -m` directly becomes 1.0.0.
+    fdl(&root, &["init", "--name", "shop"]);
+    let site_url = file_url(&site);
+    fdl(
+        &root,
+        &["host", "add", site.to_str().unwrap(), "--url", &site_url],
+    );
+    let csv = root.join("sales.csv");
+    fs::write(&csv, "id,amount\n1,100\n").unwrap();
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
+    let pub1 = fdl(&root, &["publish", "-m", "Initial release"]);
+    let c1 = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    assert!(
+        pub1.contains(&format!("pushed {c1} to {site_url}")),
+        "{pub1}"
+    );
+    assert!(pub1.contains(&format!("published {c1} as 1.0.0")), "{pub1}");
+
+    // 2. No changes: `publish` and `publish -m` print `nothing to publish` (exit 0) without a new version.
+    assert_eq!(fdl(&root, &["publish"]), "nothing to publish");
+    assert_eq!(
+        fdl(&root, &["publish", "-m", "No-op"]),
+        "nothing to publish"
+    );
+    assert_eq!(
+        read_json(&site.join("datapackage.json"))["resources"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // 3. Rule 4: updating data and running bare `publish` auto-commits, pushes, and publishes 1.0.1.
+    fs::write(&csv, "id,amount\n1,100\n2,200\n").unwrap();
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
+    let pub2 = fdl(&root, &["publish"]);
+    assert!(pub2.contains("as 1.0.1"), "{pub2}");
+
+    // 4. Rule 1: explicit COMMIT conflicts with -m / --data-only / --meta-only.
+    for bad in [
+        &["publish", &c1, "-m", "nope"][..],
+        &["publish", &c1, "--data-only"][..],
+        &["publish", &c1, "--meta-only"][..],
+    ] {
+        let out = run(&root, bad, &[]);
+        assert_eq!(out.status.code(), Some(2), "expected conflict for {bad:?}");
+    }
+
+    // 5. Rule 3 (`restore` -> `publish`): publishes restored 1.0.0 content (1 row), not 2-row source,
+    // and warns on stderr that uncommitted changes are not included.
+    let c_restore = fdl(&root, &["restore", "1.0.0", "-m", "Rollback to 1.0.0"]);
+    let out_restore = run(&root, &["publish"], &[]);
+    assert!(
+        out_restore.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_restore.stderr)
+    );
+    let stdout_restore = String::from_utf8_lossy(&out_restore.stdout);
+    let stderr_restore = String::from_utf8_lossy(&out_restore.stderr);
+    assert!(
+        stdout_restore.contains(&format!("published {c_restore} as 1.0.2")),
+        "{stdout_restore}"
+    );
+    assert!(
+        stderr_restore.contains("not included"),
+        "expected uncommitted changes warning: {stderr_restore}"
+    );
+    let m_restore = read_json(&site.join(format!("datapackage-{c_restore}.json")));
+    let sales_restore = m_restore["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "main.sales")
+        .unwrap();
+    assert_eq!(sales_restore["fdl:files"][0]["rows"], 1);
+
+    // 6. Rule 3 (`commit --meta-only` -> `publish`): change both data (3 rows) and metadata (title),
+    // commit only metadata, then `publish` publishes metadata without the 3-row data and warns on stderr.
+    fs::write(&csv, "id,amount\n1,100\n2,200\n3,300\n").unwrap();
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
+    let mut dp = read_json(&root.join("datapackage.json"));
+    dp["title"] = json!("Shop Updated");
+    fs::write(
+        root.join("datapackage.json"),
+        serde_json::to_vec_pretty(&dp).unwrap(),
+    )
+    .unwrap();
+    let c_meta = fdl(&root, &["commit", "--meta-only", "-m", "Update title"]);
+    let out_meta = run(&root, &["publish"], &[]);
+    assert!(
+        out_meta.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out_meta.stderr)
+    );
+    let stdout_meta = String::from_utf8_lossy(&out_meta.stdout);
+    let stderr_meta = String::from_utf8_lossy(&out_meta.stderr);
+    assert!(
+        stdout_meta.contains(&format!("published {c_meta} as 1.1.0")),
+        "{stdout_meta}"
+    );
+    assert!(
+        stderr_meta.contains("not included"),
+        "expected uncommitted data warning: {stderr_meta}"
+    );
+    let m_meta = read_json(&site.join(format!("datapackage-{c_meta}.json")));
+    assert_eq!(m_meta["title"], "Shop Updated");
+    let sales_meta = m_meta["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "main.sales")
+        .unwrap();
+    assert_eq!(sales_meta["fdl:files"][0]["rows"], 1);
+
+    // 7. Rule 2 (`publish --data-only`): now publish the 3-row data directly.
+    let pub_data = fdl(&root, &["publish", "--data-only", "-m", "Three rows"]);
+    assert!(pub_data.contains("as 1.1.1"), "{pub_data}");
+
+    // 8. Push failure after commit keeps the commit, includes its ID in the error,
+    // and a follow-up `fdl publish` finishes publishing the exact same commit ID.
+    let root2 = base.join("retry_shop");
+    let site2 = base.join("retry_site");
+    fs::create_dir_all(&root2).unwrap();
+    fs::create_dir_all(&site2).unwrap();
+    fdl(&root2, &["init", "--name", "retry_shop"]);
+    let site2_url = file_url(&site2);
+    fdl(
+        &root2,
+        &["host", "add", site2.to_str().unwrap(), "--url", &site2_url],
+    );
+    let csv2 = root2.join("sales.csv");
+    fs::write(&csv2, "id,amount\n1,10\n").unwrap();
+    fdl(&root2, &["table", "add", csv2.to_str().unwrap()]);
+    // Place a regular file at `site2/tables` so `commit` succeeds and `push` fails cross-platform.
+    fs::write(site2.join("tables"), "blocker").unwrap();
+    let failed = run(&root2, &["publish", "-m", "First try"], &[]);
+    assert!(!failed.status.success(), "push should fail while blocked");
+    let kept_id = fs::read_to_string(root2.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    let err_text = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        err_text.contains(&kept_id),
+        "error should name kept commit {kept_id}: {err_text}"
+    );
+    // Unblock and retry `fdl publish`: finishes publishing the exact same commit ID.
+    fs::remove_file(site2.join("tables")).unwrap();
+    let retried = fdl(&root2, &["publish"]);
+    assert!(
+        retried.contains(&format!("pushed {kept_id} to {site2_url}")),
+        "{retried}"
+    );
+    assert!(
+        retried.contains(&format!("published {kept_id} as 1.0.0")),
+        "{retried}"
+    );
+}

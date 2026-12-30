@@ -89,7 +89,6 @@ fdl check
 環境変数 `FDL_AUTHOR_NAME` か Git の `user.name` に、公開する作者名を設定してください。
 
 ```sh
-fdl commit
 fdl publish
 ```
 

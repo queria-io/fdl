@@ -89,7 +89,6 @@ Check that `main.sales` has the title `Sales` and two described columns. FDL imp
 Set `FDL_AUTHOR_NAME` to the author name you want readers to see, or set Git’s `user.name`.
 
 ```sh
-fdl commit
 fdl publish
 ```
 

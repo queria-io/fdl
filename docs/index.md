@@ -21,9 +21,8 @@ https://data.example.org/shop/
 
 ## What FDL does
 
-- `fdl commit` freezes the tables, column bounds, profiles, and descriptions into an immutable commit
-- `fdl push` copies the commit to a host and writes Apache Iceberg v3 metadata and static REST endpoints
-- `fdl publish` gives the commit a SemVer version number, such as `1.2.0`, and makes it the latest. It pushes the commit first if the host does not have it
+- `fdl publish` commits changes from the dataset directory (if needed), uploads the files, writes Apache Iceberg v3 metadata and static REST endpoints, gives the commit a SemVer version number such as `1.2.0`, and makes it the latest
+- `fdl commit` and `fdl push` let you freeze and upload a commit first when you want to inspect changes (`fdl diff`) before publishing or publish data and metadata separately
 - `fdl dep`, `fdl lock`, `fdl update`, `fdl env`, and `fdl run` manage upstream dataset dependencies with SemVer ranges and a lockfile (`fdl-lock.json`)
 - `fdl export` outputs normalized Data Package 2.0 metadata standalone, even before data files exist (`--meta-only`)
 

@@ -37,7 +37,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg v3 metadata and static REST catalog |
-| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a commit a SemVer version and make it the latest, pushing first if needed |
+| `fdl publish [--to HOST] [-m MESSAGE] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to a host, give the commit a SemVer version, and make it the latest |
 | `fdl serve [--to HOST]` | Serve the local folder of a host at its URL on this computer |
 | `fdl log [--to HOST \| --from URL]` | List the published versions, the newest first |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print where to read a version, or the SQL that reads it with DuckDB |
@@ -58,12 +58,11 @@ fdl init
 fdl table add ../sales.csv
 ```
 
-Add a host. Without an argument, FDL publishes to the folder `site` in the dataset directory. Then commit and publish:
+Add a host. Without an argument, FDL publishes to the folder `site` in the dataset directory. Then publish:
 
 ```sh
 fdl host add
-fdl commit -m "Update the tables"
-fdl publish
+fdl publish -m "Update the tables"
 fdl serve
 ```
 

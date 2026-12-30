@@ -168,11 +168,22 @@ enum Command {
         /// Commit ID. Defaults to the latest commit.
         commit: Option<String>,
     },
-    /// Give a commit a version and make it the latest. Pushes it first if needed.
+    /// Commit changes if needed, push, and publish a version.
     Publish {
         #[arg(long)]
         to: Option<String>,
+        /// Commit ID to publish. Cannot be combined with -m, --data-only, or --meta-only.
+        #[arg(conflicts_with_all = ["message", "data_only", "meta_only"])]
         commit: Option<String>,
+        /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
+        #[arg(short, long)]
+        message: Vec<String>,
+        /// Commit the data and keep the metadata of the latest version.
+        #[arg(long, conflicts_with = "meta_only")]
+        data_only: bool,
+        /// Commit the metadata and keep the data of the latest version.
+        #[arg(long)]
+        meta_only: bool,
         /// Publish as at least a minor version.
         #[arg(long, conflicts_with = "major")]
         minor: bool,
@@ -571,12 +582,14 @@ async fn run(cli: Cli) -> Result<i32> {
         Command::Publish {
             to,
             commit,
+            message,
+            data_only,
+            meta_only,
             minor,
             major,
         } => {
             let project = Project::open(&cli.dir)?;
             let host = host::host(&project, to.as_deref()).await?;
-            let id = resolve(&project, commit)?;
             let level = if major {
                 Some(diff::Level::Major)
             } else if minor {
@@ -584,12 +597,91 @@ async fn run(cli: Cli) -> Result<i32> {
             } else {
                 None
             };
-            if !host::is_pushed(&host, &id).await? {
-                push::push(&project, &host, &id).await?;
-                println!("pushed {id} to {}", host.url);
+            let has_commit_opts = !message.is_empty() || data_only || meta_only;
+            let (id, created_now) = if let Some(id) = commit {
+                (id, false)
+            } else if has_commit_opts {
+                let _ = releases::current(&host.store).await?;
+                let part = match (data_only, meta_only) {
+                    (false, false) => None,
+                    (true, _) => Some(manifest::Part::Data),
+                    (_, true) => Some(manifest::Part::Meta),
+                };
+                let latest = versions::latest(&host).await?;
+                let authorship = || authorship::read(&project, &message);
+                match commit::commit(
+                    &project,
+                    part,
+                    latest,
+                    Some(&host),
+                    &add::file_info,
+                    &authorship,
+                )
+                .await?
+                {
+                    Some(id) => (id, true),
+                    None => {
+                        println!("nothing to publish");
+                        return Ok(0);
+                    }
+                }
+            } else {
+                let listed = match releases::current(&host.store).await? {
+                    Some(object) => versions::Listed::read(&versions::parse_list(&object.bytes)?)?,
+                    None => Vec::new(),
+                };
+                let unpublished_head = project
+                    .head()?
+                    .filter(|head| !listed.iter().any(|v| v.commit == *head));
+                if let Some(id) = unpublished_head {
+                    if let Ok(changes) =
+                        commit::uncommitted(&project, None, Some(&host), &add::file_info).await
+                        && !changes.is_empty()
+                    {
+                        eprintln!(
+                            "warning: uncommitted changes in the source are not included in commit {id}"
+                        );
+                    }
+                    (id, false)
+                } else {
+                    let latest = versions::latest(&host).await?;
+                    let authorship = || authorship::read(&project, &message);
+                    match commit::commit(
+                        &project,
+                        None,
+                        latest,
+                        Some(&host),
+                        &add::file_info,
+                        &authorship,
+                    )
+                    .await?
+                    {
+                        Some(id) => (id, true),
+                        None => {
+                            println!("nothing to publish");
+                            return Ok(0);
+                        }
+                    }
+                }
+            };
+            let finish = async {
+                if !host::is_pushed(&host, &id).await? {
+                    push::push(&project, &host, &id).await?;
+                    println!("pushed {id} to {}", host.url);
+                }
+                let version = publish::publish(&project, &host, &id, level).await?;
+                println!("published {id} as {version}");
+                anyhow::Ok(())
+            };
+            if created_now {
+                finish.await.with_context(|| {
+                    format!(
+                        "commit {id} was kept locally; run `fdl publish` again to finish publishing"
+                    )
+                })?;
+            } else {
+                finish.await?;
             }
-            let version = publish::publish(&project, &host, &id, level).await?;
-            println!("published {id} as {version}");
         }
         Command::Serve { to } => {
             let project = Project::open(&cli.dir)?;
