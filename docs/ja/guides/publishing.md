@@ -368,7 +368,6 @@ CREATE TABLE lake.main.orders AS SELECT 1 AS id;
 ```
 
 ```sh
-fdl commit --to remote
 fdl publish --to remote
 ```
 
@@ -395,7 +394,5 @@ INSERT INTO lake.main.orders VALUES (2);
 DuckDB を終了し、更新を公開します。
 
 ```sh
-id=$(fdl commit --to remote)
-fdl push --to remote "$id"
-fdl publish --to remote "$id"
+fdl publish --to remote
 ```

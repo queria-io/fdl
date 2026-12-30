@@ -53,7 +53,8 @@ latest = [r for r in catalog["resources"] if "fdl:expired" not in r and "fdl:wit
 manifest = json.loads(urllib.request.urlopen(base + latest["path"]).read())
 
 sales = next(r for r in manifest["resources"] if r["name"] == "main.sales")
-urls = [base + p for p in sales["path"]]
+paths = [sales["path"]] if isinstance(sales["path"], str) else sales["path"]
+urls = [base + p for p in paths]
 df = pl.read_parquet(urls)
 print(df)
 ```
