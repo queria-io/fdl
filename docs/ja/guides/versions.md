@@ -85,7 +85,7 @@ fdl expire 1.0.0 --yes
 
 - `fdl expire` は、対象バージョンの Iceberg メタデータ、静的 REST エンドポイント、コミットの目録（`datapackage-<commit>.json`）、および残るバージョンや未公開の push 済みコミットから参照されなくなったデータファイル・プロファイル・アセット・DuckLake カタログを削除します。目録には列の最小値・最大値が含まれるため、目録ごと消すことでそれらの値も公開先から取り除けます
 - 残るバージョンや未公開の push 済みコミットが参照するファイルは残ります
-- 対象のバージョンは、`fdl:expired` に時刻を持って `datapackage.json` に残ります（`hash` と `fdl:catalog` は取り除かれます）。これにより、削除済みのバージョン番号は再利用されません。`fdl diff`・`fdl restore`・`fdl fetch`・`fdl url`・`fdl push`・`fdl publish` は期限切れのバージョンを読めないものとして扱います
+- 対象のバージョンは、`fdl:expired` に時刻を持って `datapackage.json` に残ります（`hash` と `fdl:catalog` は取り除かれます）。これにより、削除済みのバージョン番号は再利用されません。`fdl diff`・`fdl restore`・`fdl ducklake fetch`・`fdl url`・`fdl push`・`fdl publish` は期限切れのバージョンを読めないものとして扱います
 - ファイルを削除している間、`fdl push` と `fdl publish` は公開先への書き込みを拒否します。コマンドが途中で止まった場合は、動いていないことを確認してから `--resume --yes` を付けて実行します
 - FDL 0.x が書いたバージョン（`versions/`）もある公開先では、同じファイルを読んでいる可能性があるため実行を拒否します
 - 誤公開した機密データなどを削除した場合は、CDN のキャッシュを削除し、手元の `.fdl/` やほかのコピーも自分で削除してください

@@ -378,13 +378,13 @@ fdl publish --to remote
 
 A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit can keep a copy of the catalog on the host. The copy is as public as the data, including the SQL of views and macros.
 
-`fdl fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
+`fdl ducklake fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
 
 ```sh
-fdl fetch --to remote
+fdl ducklake fetch --to remote
 ```
 
-`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
+`fdl ducklake fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
 
 The data files stay on the host, and the build may write new ones straight there. DuckDB reads and writes those files with its own credentials. Set up the S3 secret again in DuckDB. Attach the fetched catalog with the URL of the host's data path and add a row.
 

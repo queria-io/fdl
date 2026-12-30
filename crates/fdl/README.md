@@ -35,7 +35,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl env` | Print `FDL_DEP_<NAME>`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_VERSION` from `fdl-lock.json` |
 | `fdl run -- COMMAND [ARGS...]` | Run a command with locked `FDL_DEP_<NAME>*` variables injected |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE]` | Freeze the dataset, or one part of it, into an immutable commit |
-| `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch the DuckLake catalog of a published version, or of the last pushed commit, to build on it |
 | `fdl push [--to HOST] [COMMIT]` | Copy a commit to a host and write its Iceberg v3 metadata and static REST catalog |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Give a commit a SemVer version and make it the latest, pushing first if needed |
 | `fdl serve [--to HOST]` | Serve the local folder of a host at its URL on this computer |
@@ -265,7 +265,7 @@ fdl export --from https://data.example.org/shop/ -o shop.json
 
 ## DuckLake catalogs, bounds, profiles, and geometry
 
-- Point `fdl:ducklake` at `metadata.db` and `tables/` to commit DuckLake tables directly (`DATA_INLINING_ROW_LIMIT 0`). Use `fdl fetch [--pushed]` to continue incremental builds.
+- Point `fdl:ducklake` at `metadata.db` and `tables/` to commit DuckLake tables directly (`DATA_INLINING_ROW_LIMIT 0`). Use `fdl ducklake fetch [--pushed]` to continue incremental builds.
 - `fdl commit` records canonical per-file `lower`/`upper` bounds (`boolean`, `int`/`long`, `float`/`double`, `string`, `date`, `time`, `timestamp`, `timestamptz` in 6-digit microsecond / UTC `Z` form) and top-level `nulls` for both DuckLake and `fdl table add` tables, and writes them to Iceberg v3 manifests.
 - Top-level geometry columns from `fdl table add` and DuckLake are published as Iceberg v3 geometry with their Parquet CRS (default `OGC:CRS84`).
 - Visible tables get a summary profile at `profiles/<sha256>.json` (`rows`, `columns`, `head`, and `geometry` sample).

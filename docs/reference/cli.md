@@ -36,7 +36,8 @@ Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or 
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Gives a commit a SemVer version number and makes it the latest. Pushes the commit first if the host does not have it |
 | `fdl serve [--to HOST]` | Serves the local folder of a host at its URL, which must be on this computer (such as `http://localhost:8000/`) |
-| `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
+| `fdl ducklake` | Groups the commands for DuckLake catalogs |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
 
 `commit --data-only` keeps the descriptions of the latest version. `commit --meta-only` keeps its data. Both `push` and `publish` use the last local commit if you omit the commit ID. Use `publish --minor` for at least a minor increase or `--major` for a major increase.
 

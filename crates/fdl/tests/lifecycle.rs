@@ -2057,7 +2057,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
         to
     };
     let first = checkout("first");
-    assert!(fdl(&first, &["fetch"]).contains("nothing is published"));
+    assert!(fdl(&first, &["ducklake", "fetch"]).contains("nothing is published"));
     assert!(!first.join("metadata.db").exists());
 
     let id = fdl(&root, &["commit"]).trim().to_owned();
@@ -2075,7 +2075,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     assert!(!holds(root.to_str().unwrap()));
 
     let next = checkout("next");
-    assert!(fdl(&next, &["fetch"]).contains("1.0.0"));
+    assert!(fdl(&next, &["ducklake", "fetch"]).contains("1.0.0"));
     // Readers use the URL of the host, and the build its own directory.
     let data_path = |file: &Path| -> String {
         let db = duckdb::Connection::open(file).unwrap();
@@ -2096,7 +2096,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
     assert_eq!(data_path(&next.join("metadata.db")), "tables/");
     // An existing catalog may hold work that is not published.
-    assert!(!run(&next, &["fetch"]).status.success());
+    assert!(!run(&next, &["ducklake", "fetch"]).status.success());
     let db = duckdb::Connection::open_in_memory().unwrap();
     db.execute_batch(&format!(
         "LOAD ducklake;
@@ -2192,19 +2192,19 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
 
     let none = checkout("none");
-    assert!(fdl(&none, &["fetch", "--pushed"]).contains("nothing is published"));
+    assert!(fdl(&none, &["ducklake", "fetch", "--pushed"]).contains("nothing is published"));
 
     // Nothing is published yet.
     let first = fdl(&root, &["commit"]).trim().to_owned();
     fdl(&root, &["push"]);
     let next = checkout("next");
-    assert!(fdl(&next, &["fetch", "--pushed"]).contains(&first));
+    assert!(fdl(&next, &["ducklake", "fetch", "--pushed"]).contains(&first));
     assert!(fdl(&next, &["commit"]).contains("nothing to commit"));
     assert!(fdl(&next, &["publish"]).contains(&format!("{first} as 1.0.0")));
 
     // A change of a source table alone is a commit too.
     let second = checkout("second");
-    assert!(fdl(&second, &["fetch", "--pushed"]).contains("1.0.0"));
+    assert!(fdl(&second, &["ducklake", "fetch", "--pushed"]).contains("1.0.0"));
     assert!(!second.join(".fdl/HEAD").exists());
     let table = |name: &str| format!("CREATE TABLE l.main.{name} AS SELECT 2 AS x");
     build(
@@ -2219,7 +2219,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     fdl(&second, &["push", &sources]);
 
     let third = checkout("third");
-    assert!(fdl(&third, &["fetch", "--pushed"]).contains(&saved));
+    assert!(fdl(&third, &["ducklake", "fetch", "--pushed"]).contains(&saved));
     build(&third, &table("c"));
     let done = save(&third);
     let result = manifest(&done);
@@ -2233,7 +2233,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
 
     // Once another build is published, it does not build on the latest version.
     let other = checkout("other");
-    assert!(fdl(&other, &["fetch"]).contains("1.0.0"));
+    assert!(fdl(&other, &["ducklake", "fetch"]).contains("1.0.0"));
     build(&other, &table("d"));
     let published = save(&other);
     fdl(&other, &["publish"]);
@@ -2241,7 +2241,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     let abandoned = save(&third);
     // The parent does not tell what it was built on.
     assert_eq!(manifest(&abandoned)["fdl:parent"], json!(published));
-    let out = run(&checkout("last"), &["fetch", "--pushed"]);
+    let out = run(&checkout("last"), &["ducklake", "fetch", "--pushed"]);
     let fetched = String::from_utf8(out.stdout).unwrap();
     assert!(fetched.contains("catalog of 1.1.0"), "{fetched}");
     assert!(String::from_utf8(out.stderr).unwrap().contains(&abandoned));
@@ -2263,7 +2263,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     fdl(&describe, &["push"]);
     fdl(&describe, &["publish"]);
     let going = checkout("going");
-    assert!(fdl(&going, &["fetch", "--pushed"]).contains(&saved));
+    assert!(fdl(&going, &["ducklake", "fetch", "--pushed"]).contains(&saved));
 
     // What `fdl restore` took back does not return, nor what was built on it.
     fdl(&other, &["publish", &saved]);
@@ -2272,7 +2272,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     let restored = fdl(&other, &["publish"]);
     let restored = restored.trim().rsplit(' ').next().unwrap().to_owned();
     let refused = |name: &str| {
-        let out = run(&checkout(name), &["fetch", "--pushed"]);
+        let out = run(&checkout(name), &["ducklake", "fetch", "--pushed"]);
         let fetched = String::from_utf8(out.stdout).unwrap();
         assert!(
             fetched.contains(&format!("catalog of {restored}")),
@@ -2976,7 +2976,7 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
     assert_eq!(listed(&release(&root, &["commit"])), sorted(&[&a, &b]));
 
     // Only the catalog and the new file are here.
-    fdl(&next, &["fetch"]);
+    fdl(&next, &["ducklake", "fetch"]);
     let db = duckdb::Connection::open_in_memory().unwrap();
     db.execute_batch(&format!(
         "LOAD ducklake;

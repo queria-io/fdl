@@ -36,7 +36,8 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | コミットに SemVer のバージョン番号を付け、最新のバージョンにします。公開先にまだ無いコミットは先に push します |
 | `fdl serve [--to HOST]` | 公開先のフォルダをその URL で配信します。URL は `http://localhost:8000/` のような、このコンピューターのものに限ります |
-| `fdl fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最新のバージョンを基に最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
+| `fdl ducklake` | DuckLake カタログを扱うコマンドをまとめています |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最新のバージョンを基に最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 
 `commit --data-only` は最新のバージョンの説明を引き継ぎ、`commit --meta-only` はデータを引き継ぎます。`push` と `publish` でコミット ID を省くと、手元の最後のコミットを使います。`publish --minor` は少なくともマイナーバージョンを、`--major` はメジャーバージョンを上げます。
 

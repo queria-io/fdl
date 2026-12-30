@@ -484,7 +484,7 @@ fn minio_push_publish_and_read() -> Result<()> {
     let next = root.join("next");
     fs::create_dir(&next)?;
     fs::copy(root.join("datapackage.json"), next.join("datapackage.json"))?;
-    let fetched = fdl_in(&next, &["fetch", "--pushed"])?;
+    let fetched = fdl_in(&next, &["ducklake", "fetch", "--pushed"])?;
     assert!(fetched.contains(head.trim()), "{fetched}");
 
     // The store keeps the checksum of the copy of the catalog.

@@ -71,7 +71,7 @@ fdl url --sql
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
 | `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Assign the next SemVer version and update `datapackage.json` |
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
-| `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |
 | `fdl dep add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |

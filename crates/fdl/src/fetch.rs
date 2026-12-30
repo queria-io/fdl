@@ -57,7 +57,7 @@ pub fn keep(project: &Project, host: Option<&Host>) -> Result<Option<Value>> {
     let reason = copy_latest(&from, &to, data).context("cannot copy the DuckLake catalog")?;
     if let Some(reason) = reason {
         eprintln!(
-            "warning: the DuckLake catalog is not kept, so `fdl fetch` cannot get it: {reason}"
+            "warning: the DuckLake catalog is not kept, so `fdl ducklake fetch` cannot get it: {reason}"
         );
         return Ok(None);
     }
@@ -400,7 +400,7 @@ async fn unpublished(
     }
 }
 
-/// `fdl fetch`: put the catalog of a version where `fdl:ducklake` names it.
+/// `fdl ducklake fetch`: put the catalog of a version where `fdl:ducklake` names it.
 /// Returns the version, or None if there is nothing to build on.
 pub async fn fetch(
     project: &Project,

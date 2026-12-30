@@ -15,7 +15,7 @@ Both layouts can live on the same host. Readers of `refs/heads/main` keep workin
 | A version is | `versions/<ID>/metadata.db`, a DuckLake catalog | `datapackage-<ID>.json` and Iceberg v3 metadata under `catalog/<ID>/` |
 | Readers query with | The DuckDB `ducklake` extension | Any Apache Iceberg reader. A copy of the DuckLake catalog is at `commits/<ID>.db` |
 | Versions are named by | ID, branch or tag | ID, or a number such as `1.2.0` |
-| You write to | A working metadata file made by `fdl clone` | A DuckLake catalog in the dataset directory, fetched with `fdl fetch` |
+| You write to | A working metadata file made by `fdl clone` | A DuckLake catalog in the dataset directory, fetched with `fdl ducklake fetch` |
 | Source of the dataset | None. The dataset is the host | A dataset directory with `datapackage.json`, kept in version control |
 
 FDL 2 has no branches, tags or merges.
@@ -84,11 +84,11 @@ towns/
 
 ## 5. Build the next version
 
-For each new build, use `fdl fetch` to start from the latest published catalog in place of `fdl clone`. Move the local copy aside. Choose an unused name for the backup. `fdl fetch` writes the latest published catalog to `metadata.db` and stops if that file already exists.
+For each new build, use `fdl ducklake fetch` to start from the latest published catalog in place of `fdl clone`. Move the local copy aside. Choose an unused name for the backup. `fdl ducklake fetch` writes the latest published catalog to `metadata.db` and stops if that file already exists.
 
 ```sh
 mv metadata.db ../towns-original.db
-fdl fetch
+fdl ducklake fetch
 ```
 
 ```

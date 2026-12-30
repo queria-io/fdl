@@ -150,16 +150,15 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
-    /// Fetch the DuckLake catalog of a version, to build on it.
+    /// Manage DuckLake catalogs for incremental builds.
+    Ducklake {
+        #[command(subcommand)]
+        action: DucklakeAction,
+    },
+    #[command(hide = true, disable_help_flag = true)]
     Fetch {
-        #[arg(long)]
-        to: Option<String>,
-        /// Take the last pushed commit if it builds on the latest version.
-        #[arg(long, conflicts_with = "version")]
-        pushed: bool,
-        /// Version number or commit ID.
-        #[arg(default_value = "latest")]
-        version: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
     },
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
@@ -271,6 +270,21 @@ enum TableAction {
     },
     /// Remove a table that `fdl table add` made. Published versions keep it.
     Remove { table: String },
+}
+
+#[derive(Subcommand)]
+enum DucklakeAction {
+    /// Fetch the DuckLake catalog of a version, to build on it.
+    Fetch {
+        #[arg(long)]
+        to: Option<String>,
+        /// Take the last pushed commit if it builds on the latest version.
+        #[arg(long, conflicts_with = "version")]
+        pushed: bool,
+        /// Version number or commit ID.
+        #[arg(default_value = "latest")]
+        version: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -527,17 +541,25 @@ async fn run(cli: Cli) -> Result<i32> {
                 None => println!("nothing to commit"),
             }
         }
-        Command::Fetch {
-            to,
-            pushed,
-            version,
-        } => {
+        Command::Ducklake { action } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref()).await?;
-            match fetch::fetch(&project, &host, &version, pushed).await? {
-                Some(version) => println!("fetched the DuckLake catalog of {version}"),
-                None => println!("nothing is published: build from an empty catalog"),
+            match action {
+                DucklakeAction::Fetch {
+                    to,
+                    pushed,
+                    version,
+                } => {
+                    let host = host::host(&project, to.as_deref()).await?;
+                    match fetch::fetch(&project, &host, &version, pushed).await? {
+                        Some(version) => println!("fetched the DuckLake catalog of {version}"),
+                        None => println!("nothing is published: build from an empty catalog"),
+                    }
+                }
             }
+        }
+        Command::Fetch { .. } => {
+            eprintln!("error: `fdl fetch` was moved to `fdl ducklake fetch`");
+            return Ok(2);
         }
         Command::Push { to, commit } => {
             let project = Project::open(&cli.dir)?;
