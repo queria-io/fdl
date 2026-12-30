@@ -18,8 +18,9 @@ Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or 
 | Command | What it does |
 | --- | --- |
 | `fdl init [--name NAME]` | Creates `datapackage.json`, `README.md`, and `.gitignore` in the current folder. The dataset name defaults to the folder name in lowercase |
-| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
-| `fdl remove TABLE` | Takes a table out of the next commit. Published versions keep it |
+| `fdl table` | Groups the commands for importing and removing tables |
+| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
+| `fdl table remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Validates identifiers, [descriptions](/reference/descriptions), and table references, then lists the documents, table titles, column counts, described columns, guides, and keys |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Outputs a normalized Data Package 2.0 manifest to stdout or `-o FILE`, or writes a host-identical `datapackage.json` + `assets/<sha256>` bundle to `--out-dir DIR`. With `--meta-only`, exports descriptions without local data files |

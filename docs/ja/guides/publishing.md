@@ -8,7 +8,7 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 | 手順 | コマンド | 変更するもの |
 | --- | --- | --- |
 | データセットを作る | `fdl init` | データセットのディレクトリ |
-| テーブルを追加するか作る | `fdl add`、または DuckLake でのビルド | データセットのディレクトリ |
+| テーブルを追加するか作る | `fdl table add`、または DuckLake でのビルド | データセットのディレクトリ |
 | 固定する | `fdl commit` | データセットのディレクトリの `.fdl/` |
 | 公開先にコピーする | `fdl push` | 公開先。最新のバージョンを読む人には、まだ変化がありません |
 | バージョンを付ける | `fdl publish` | 公開先のバージョンの一覧 |
@@ -31,10 +31,10 @@ fdl init --name shop
 
 ## テーブル
 
-`fdl add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。名前や型を指定せずに取り込めます。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
+`fdl table add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。名前や型を指定せずに取り込めます。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
 
 ```sh
-fdl add sales.csv --name main.sales --type store=string --type amount=number
+fdl table add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
 - `--name` には `TABLE` か `SCHEMA.TABLE` を渡します。たとえば `shop.sales` を指定すると、テーブルは `shop` スキーマに入ります。公開する前に決めてください。名前を変えると、読む人には別のテーブルになります
@@ -43,7 +43,7 @@ fdl add sales.csv --name main.sales --type store=string --type amount=number
 
 UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します。
 
-`fdl remove TABLE` は、テーブルを次のコミットから外します。Parquet ファイルは `tables/` に残り、公開済みのバージョンにもテーブルは残ります。
+`fdl table remove TABLE` は、テーブルを次のコミットから外します。Parquet ファイルは `tables/` に残り、公開済みのバージョンにもテーブルは残ります。
 
 スキーマとテーブルの名前は `[a-z_][a-z0-9_]*` に一致する必要があります。列は、大文字や日本語を含め、ソースの名前のままです。
 
@@ -235,7 +235,7 @@ C000002,South,C000001
 ```
 
 ```sh
-fdl add companies.csv
+fdl table add companies.csv
 ```
 
 列の `entity` は、値が何を識別するかを表す名前です。`entity` が同じ列は、別のデータセットの列とも結合できます。独自の識別子は `datapackage.json` で定義します。

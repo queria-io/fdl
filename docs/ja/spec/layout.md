@@ -84,13 +84,13 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 ### テーブルの resource
 
 - すべてのテーブルの resource は、`type: "table"`、`format: "parquet"`、`mediatype: "application/vnd.apache.parquet"`、`schema`、`fdl:files` を持ちます。
-- `name` は `fdl add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
+- `name` は `fdl table add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
 - `path`（相対 Parquet パスの配列）は、**標準の Data Package / Parquet リーダーが列名ベースで直接安全に読める場合だけ**出力します。
   1. 削除ファイルを持たないこと（`fdl:files` のどの項目にも `deletes` がないこと）。
   2. すべての Parquet ファイルの物理スキーマ（列名と型）が、テーブルの現在の論理スキーマと一致していること（書き換え前の列名変更・型変更・列削除後の同名再追加が残っていないこと）。
   両方を確認できないテーブルでは `path` を省略し、`fdl:files` または Iceberg 経由で読みます。
 - `fdl:files` の各項目は `path`・`bytes`・`rows` を持ち、利用可能な場合は `hash`・`lower`・`upper`・`nulls`・`deletes` も持ちます。
-  - `lower` と `upper` は、DuckLake テーブルと `fdl add` で取り込んだテーブルの両方について、ファイル単位の最小値・最大値を `fdl:id` キーの JSON 文字列として列型ごとに次の形式で記録します。
+  - `lower` と `upper` は、DuckLake テーブルと `fdl table add` で取り込んだテーブルの両方について、ファイル単位の最小値・最大値を `fdl:id` キーの JSON 文字列として列型ごとに次の形式で記録します。
 
     | 列の型 | 文字列の形式 | 例 |
     | --- | --- | --- |
@@ -165,7 +165,7 @@ FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Versi
 
 ## データファイル
 
-データファイルは不変で、バージョンの間で共有されます。`fdl add` で取り込んだテーブルは `tables/` の下に置きます。DuckLake データセットでは、`fdl:ducklake.path` に指定した相対プレフィックスの下に置きます。
+データファイルは不変で、バージョンの間で共有されます。`fdl table add` で取り込んだテーブルは `tables/` の下に置きます。DuckLake データセットでは、`fdl:ducklake.path` に指定した相対プレフィックスの下に置きます。
 
 ## 公開先に必要なこと
 

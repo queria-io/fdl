@@ -25,7 +25,7 @@ Start in an empty directory with [FDL installed](/getting-started#install).
 ```sh
 fdl init --name shop
 printf 'store,amount\nUeno,800\n' > sales.csv
-fdl add sales.csv
+fdl table add sales.csv
 ```
 
 The source `datapackage.json` now has these properties among others. Keep the permanent `id` that commits need and the `resources` that describe the data.

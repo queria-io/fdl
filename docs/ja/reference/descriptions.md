@@ -25,7 +25,7 @@ FDL は同梱の `/schemas/v2/` 配下の JSON Schema（Draft 2020-12）で、�
 ```sh
 fdl init --name shop
 printf 'store,amount\nUeno,800\n' > sales.csv
-fdl add sales.csv
+fdl table add sales.csv
 ```
 
 ソースの `datapackage.json` には次のプロパティが含まれます。コミットに必要な永続的な `id` と、データを記述する `resources` も残します。

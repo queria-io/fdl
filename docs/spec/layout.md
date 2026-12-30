@@ -84,13 +84,13 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` a
 ### Table resources
 
 - Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, `schema`, and `fdl:files`.
-- `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl add`.
+- `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl table add`.
 - `path` (an array of relative Parquet paths) is included **only when it is safe for a standard Data Package / Parquet reader to read the files directly by column name**:
   1. The table has no delete files (`deletes` is absent on every entry of `fdl:files`).
   2. Every Parquet file's physical schema (column names and types) matches the table's current logical schema (no unrewritten column renames, type changes, or drop-and-readd collisions).
   Tables that do not satisfy both conditions omit `path` and are read through `fdl:files` or Iceberg.
 - Each entry in `fdl:files` has `path`, `bytes`, `rows` and, when available, `hash`, `lower`, `upper`, `nulls`, and `deletes`.
-  - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl add`, normalized by column type:
+  - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl table add`, normalized by column type:
 
     | Column type | String format | Example |
     | --- | --- | --- |
@@ -165,7 +165,7 @@ FDL 2.0 writes **Apache Iceberg Format Version 3** for every table:
 
 ## Data files
 
-Data files are immutable and shared across versions. Tables imported with `fdl add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl:ducklake.path`.
+Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl:ducklake.path`.
 
 ## What the host must do
 

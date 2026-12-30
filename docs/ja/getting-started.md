@@ -47,7 +47,7 @@ created ./datapackage.json
 ## テーブルを追加する
 
 ```sh
-fdl add ../sales.csv
+fdl table add ../sales.csv
 ```
 
 ```
@@ -219,11 +219,11 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 
 ## データを更新する
 
-`sales.csv` に 1 行追加し、ファイルをもう一度取り込みます。`fdl add` はテーブルを置き換えます。
+`sales.csv` に 1 行追加し、ファイルをもう一度取り込みます。`fdl table add` はテーブルを置き換えます。
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl add ../sales.csv
+fdl table add ../sales.csv
 fdl commit -m "Add Ueno on December 2"
 fdl publish
 ```

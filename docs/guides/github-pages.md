@@ -31,7 +31,7 @@ git switch "$default_branch"
 
 ## Add the workflow
 
-Save this as `.github/workflows/publish.yml`, commit it to the default branch and push it. Run Publish manually from Actions for the first publication. To fetch a new file every day, add a download step before `fdl add`.
+Save this as `.github/workflows/publish.yml`, commit it to the default branch and push it. Run Publish manually from Actions for the first publication. To fetch a new file every day, add a download step before the import command in the workflow.
 
 ```yaml
 name: Publish
@@ -86,7 +86,7 @@ jobs:
         uses: actions/deploy-pages@v5
 ```
 
-If the columns of the file change, run `fdl add` in your own checkout too and commit `datapackage.json`. It holds the IDs of the columns.
+If the columns of the file change, run `fdl table add` in your own checkout too and commit `datapackage.json`. It holds the IDs of the columns.
 
 ## Read it
 

@@ -29,10 +29,10 @@ duckdb -c "
 COPY (SELECT 'POINT (1 2)'::GEOMETRY AS shape, '$hash' AS directions)
 TO 'entrances.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH');
 "
-fdl add entrances.parquet
+fdl table add entrances.parquet
 ```
 
-`fdl add` は `shape` の型を `any` と表示します。コミットの目録では `fdl:type` が `geometry` になります。FDL は `fdl add` や DuckLake から取り込んだ最上位のジオメトリ列を Iceberg v3 の geometry として公開します。座標参照系（CRS）は Parquet の `GEOMETRY` 注釈から読み取り、座標はそのまま使います。既定の CRS は `OGC:CRS84`（経度、緯度）です。同じ列にはすべてのファイルで同じ CRS を使います。
+`fdl table add` は `shape` の型を `any` と表示します。コミットの目録では `fdl:type` が `geometry` になります。FDL は `fdl table add` や DuckLake から取り込んだ最上位のジオメトリ列を Iceberg v3 の geometry として公開します。座標参照系（CRS）は Parquet の `GEOMETRY` 注釈から読み取り、座標はそのまま使います。既定の CRS は `OGC:CRS84`（経度、緯度）です。同じ列にはすべてのファイルで同じ CRS を使います。
 
 ## ファイルを参照する列を指定して公開する
 

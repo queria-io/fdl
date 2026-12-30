@@ -33,8 +33,8 @@ code,year,population
 export FDL_AUTHOR_NAME=Alice
 mkdir census && cd census
 fdl init
-fdl add ../cities.csv
-fdl add ../population.csv
+fdl table add ../cities.csv
+fdl table add ../population.csv
 ```
 
 ```
@@ -48,7 +48,7 @@ added table main.population
   population  integer
 ```
 
-`fdl add` は、自動で決めたことを表示します。テーブルの名前はファイルの名前から決まり、スキーマは `main` です。`code` は文字列になりました。数値にすると、`01100` の先頭の 0 が消えるためです。型が思ったものと違うときは、`--type year=string` のように型を渡して取り込み直します。
+`fdl table add` は、自動で決めたことを表示します。テーブルの名前はファイルの名前から決まり、スキーマは `main` です。`code` は文字列になりました。数値にすると、`01100` の先頭の 0 が消えるためです。型が思ったものと違うときは、`--type year=string` のように型を渡して取り込み直します。
 
 ## 3. データの意味を書く
 
@@ -188,7 +188,7 @@ ORDER BY code, year;
 ```sh
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
-fdl add ../population.csv
+fdl table add ../population.csv
 fdl commit -m "Add the census of 2025"
 ```
 
@@ -205,7 +205,7 @@ error: primary keys do not identify rows: correct the data or the declaration
 
 ```sh
 head -n 7 ../population.csv > ../fixed.csv && mv ../fixed.csv ../population.csv
-fdl add ../population.csv
+fdl table add ../population.csv
 fdl commit -m "Add the census of 2025"
 fdl publish
 ```
@@ -238,7 +238,7 @@ code,year,population,households
 ```
 
 ```sh
-fdl add ../population.csv
+fdl table add ../population.csv
 fdl commit -m "Add households"
 fdl publish
 ```
@@ -264,7 +264,7 @@ published 01a2b551-5a5c-72e6-b692-301d54b0d858 as 1.1.0
 
 ```sh
 grep -v '^47201' ../population.csv > ../bad.csv
-fdl add ../bad.csv --name population
+fdl table add ../bad.csv --name population
 fdl commit -m "Update"
 fdl publish
 ```
@@ -297,7 +297,7 @@ published 01a2b551-5e6d-74c7-8aaf-6a859373679c as 1.1.2
 `fdl restore` は手元のファイルを変えません。正しいファイルを取り込み直し、残っている変更が無いことを確かめます。
 
 ```sh
-fdl add ../population.csv
+fdl table add ../population.csv
 fdl status
 ```
 

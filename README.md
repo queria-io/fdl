@@ -42,7 +42,7 @@ Create a dataset, add a table, and publish to a local folder:
 ```sh
 mkdir shop && cd shop
 fdl init
-fdl add ../sales.csv
+fdl table add ../sales.csv
 fdl host add
 export FDL_AUTHOR_NAME=Alice
 fdl commit -m "First sales"
@@ -62,8 +62,8 @@ fdl url --sql
 | Command | What it does |
 | --- | --- |
 | `fdl init [--name NAME]` | Initialize `datapackage.json`, `README.md`, and `.gitignore` |
-| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
-| `fdl remove TABLE` | Remove a table from the next commit |
+| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
+| `fdl table remove TABLE` | Remove a table from the next commit |
 | `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
 | `fdl host add\|list` | Configure local folder or `s3://` publish hosts |

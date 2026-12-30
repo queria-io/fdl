@@ -341,7 +341,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         resource.insert("fdl:files".into(), Value::Array(files));
         resources.push(Value::Object(resource));
     }
-    // Tables added with `fdl add` stay next to the DuckLake tables.
+    // Tables added with `fdl table add` stay next to the DuckLake tables.
     for r in source {
         let name = r.get("name").and_then(Value::as_str).unwrap_or_default();
         if !resources.iter().any(|x| x["name"] == name) {

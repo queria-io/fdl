@@ -161,11 +161,11 @@ fn minio_push_publish_and_read() -> Result<()> {
         "COPY (SELECT md5(i::VARCHAR) AS sample FROM range(1200000) t(i)) TO '{}' (FORMAT PARQUET)",
         large.display().to_string().replace('\'', "''")
     ))?;
-    fdl(&["add", large.to_str().unwrap()])?;
+    fdl(&["table", "add", large.to_str().unwrap()])?;
     let csv = tmp.path().join("sales.csv");
     let push = |amount: u8| -> Result<String> {
         fs::write(&csv, format!("Code,金額\n1,{amount}\n"))?;
-        fdl(&["add", csv.to_str().unwrap()])?;
+        fdl(&["table", "add", csv.to_str().unwrap()])?;
         fdl(&["check"])?;
         let id = fdl(&["commit", "-m", "Update"])?;
         fdl(&["push"])?;
@@ -173,7 +173,7 @@ fn minio_push_publish_and_read() -> Result<()> {
     };
     // A dropped column leaves a gap in the column IDs.
     fs::write(&csv, "Code,dropped,金額\n1,2,3\n")?;
-    fdl(&["add", csv.to_str().unwrap()])?;
+    fdl(&["table", "add", csv.to_str().unwrap()])?;
     let first = push(10)?;
     fdl(&["push"])?;
     fdl(&["publish"])?;

@@ -20,8 +20,8 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | Command | Role |
 | --- | --- |
 | `fdl init [--name NAME]` | Create `datapackage.json`, `README.md`, and `.gitignore` |
-| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Import a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table (supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and extracts Parquet footer statistics) |
-| `fdl remove TABLE` | Take a table out of the next commit. Published versions keep it |
+| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Import a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table (supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and extracts Parquet footer statistics) |
+| `fdl table remove TABLE` | Take a table out of the next commit. Published versions keep it |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
 | `fdl host list` | List the hosts with their URLs and stores |
 | `fdl check` | Validate identifiers, descriptions, and table references, and show documents, titles, column counts, guides, and keys |
@@ -55,7 +55,7 @@ cargo build
 export PATH="$PWD/target/debug:$PATH"
 mkdir shop && cd shop
 fdl init
-fdl add ../sales.csv
+fdl table add ../sales.csv
 ```
 
 Add a host. Without an argument, FDL publishes to the folder `site` in the dataset directory. Then commit and publish:
@@ -185,7 +185,7 @@ jobs:
 - The branch keeps a single commit, since FDL has its own versions. Files deleted by `fdl expire` therefore leave the branch too. GitHub can still serve an old commit to those who know its ID: ask GitHub Support to remove data that must not stay public
 - [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) serves sites of up to 1 GB, with a soft limit of 100 GB of traffic a month, and Git on GitHub takes files of up to 100 MB. Delete old versions with `fdl expire`, or publish larger datasets to S3-compatible storage
 - Pages lets readers cache every file for 10 minutes, so a new version can take that long to appear
-- If the columns of the file change, run `fdl add` in your own checkout too and commit `datapackage.json`: it holds the IDs of the columns
+- If the columns of the file change, run `fdl table add` in your own checkout too and commit `datapackage.json`: it holds the IDs of the columns
 - Pages allows CORS and Range requests, which readers in a browser need
 
 ### Integrity and concurrent publishing
@@ -266,8 +266,8 @@ fdl export --from https://data.example.org/shop/ -o shop.json
 ## DuckLake catalogs, bounds, profiles, and geometry
 
 - Point `fdl:ducklake` at `metadata.db` and `tables/` to commit DuckLake tables directly (`DATA_INLINING_ROW_LIMIT 0`). Use `fdl fetch [--pushed]` to continue incremental builds.
-- `fdl commit` records canonical per-file `lower`/`upper` bounds (`boolean`, `int`/`long`, `float`/`double`, `string`, `date`, `time`, `timestamp`, `timestamptz` in 6-digit microsecond / UTC `Z` form) and top-level `nulls` for both DuckLake and `fdl add` tables, and writes them to Iceberg v3 manifests.
-- Top-level geometry columns from `fdl add` and DuckLake are published as Iceberg v3 geometry with their Parquet CRS (default `OGC:CRS84`).
+- `fdl commit` records canonical per-file `lower`/`upper` bounds (`boolean`, `int`/`long`, `float`/`double`, `string`, `date`, `time`, `timestamp`, `timestamptz` in 6-digit microsecond / UTC `Z` form) and top-level `nulls` for both DuckLake and `fdl table add` tables, and writes them to Iceberg v3 manifests.
+- Top-level geometry columns from `fdl table add` and DuckLake are published as Iceberg v3 geometry with their Parquet CRS (default `OGC:CRS84`).
 - Visible tables get a summary profile at `profiles/<sha256>.json` (`rows`, `columns`, `head`, and `geometry` sample).
 
 ## Run the MinIO integration test

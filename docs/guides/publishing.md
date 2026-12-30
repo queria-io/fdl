@@ -8,7 +8,7 @@ Publishing has five steps. Each one is a command, run in the dataset directory:
 | Step | Command | What it changes |
 | --- | --- | --- |
 | Make the dataset | `fdl init` | The dataset directory |
-| Add or build tables | `fdl add`, or a build with DuckLake | The dataset directory |
+| Add or build tables | `fdl table add`, or a build with DuckLake | The dataset directory |
 | Freeze | `fdl commit` | `.fdl/` in the dataset directory |
 | Copy to a host | `fdl push` | The host. Readers of the latest version see no change yet |
 | Give it a version | `fdl publish` | The version list on the host |
@@ -31,10 +31,10 @@ fdl init --name shop
 
 ## Tables
 
-`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
+`fdl table add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
 ```sh
-fdl add sales.csv --name main.sales --type store=string --type amount=number
+fdl table add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
 - `--name` takes `TABLE` or `SCHEMA.TABLE`. For example, `shop.sales` puts the table in the `shop` schema. Choose it before you publish: to readers, another name is another table
@@ -43,7 +43,7 @@ fdl add sales.csv --name main.sales --type store=string --type amount=number
 
 For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
 
-`fdl remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
+`fdl table remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Columns keep their source names, including uppercase and Japanese characters.
 
@@ -234,7 +234,7 @@ C000002,South,C000001
 ```
 
 ```sh
-fdl add companies.csv
+fdl table add companies.csv
 ```
 
 `entity` on a column names what its values identify. Columns with the same `entity` can be joined, in any dataset. Define an identifier of your own in `datapackage.json`:

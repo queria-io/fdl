@@ -30,7 +30,7 @@ fn project(tmp: &Path) -> std::path::PathBuf {
     let csv = tmp.join("sales.csv");
     fs::write(&csv, "id,amount\n1,10\n2,20\n").unwrap();
     fdl(&root, &["init"]);
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     root
 }
 

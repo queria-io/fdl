@@ -311,7 +311,7 @@ impl<'a> Source<'a> {
     /// What a query reads the table from.
     pub fn relation(&self, resource: &Value) -> Result<String> {
         let name = resource["name"].as_str().context("resource without name")?;
-        // Tables that `fdl add` imported are not in the catalog.
+        // Tables that `fdl table add` imported are not in the catalog.
         if self.ducklake
             && let Some((schema, table)) = name.split_once('.')
             && self.in_catalog(schema, table)?

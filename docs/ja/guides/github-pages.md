@@ -31,7 +31,7 @@ git switch "$default_branch"
 
 ## ワークフローを追加する
 
-次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、`fdl add` の前にダウンロードの手順を追加します。
+次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、ワークフロー内の取り込みコマンドの前にダウンロードの手順を追加します。
 
 ```yaml
 name: Publish
@@ -86,7 +86,7 @@ jobs:
         uses: actions/deploy-pages@v5
 ```
 
-ファイルの列が変わったときは、手元のチェックアウトでも `fdl add` を実行し、`datapackage.json` をコミットしてください。このファイルが列の ID を持ちます。
+ファイルの列が変わったときは、手元のチェックアウトでも `fdl table add` を実行し、`datapackage.json` をコミットしてください。このファイルが列の ID を持ちます。
 
 ## 読む
 

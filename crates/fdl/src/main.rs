@@ -59,21 +59,21 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Import a CSV, JSON or Parquet file as a table.
-    Add {
-        file: PathBuf,
-        /// Table name, as TABLE or SCHEMA.TABLE. Defaults to the file name, in the schema `main`.
-        #[arg(long)]
-        name: Option<String>,
-        /// Type of a column, such as code=string. Repeat for further columns. The others are found from the values.
-        #[arg(long = "type", value_name = "COLUMN=TYPE", value_parser = add::typed)]
-        types: Vec<add::Typed>,
-        /// Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.
-        #[arg(long)]
-        encoding: Option<String>,
+    /// Import or remove tables in the dataset.
+    Table {
+        #[command(subcommand)]
+        action: TableAction,
     },
-    /// Remove a table that `fdl add` made. Published versions keep it.
-    Remove { table: String },
+    #[command(hide = true, disable_help_flag = true)]
+    Add {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
+    #[command(hide = true, disable_help_flag = true)]
+    Remove {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
     /// Add a host to publish to, or list the hosts.
     Host {
         #[command(subcommand)]
@@ -255,6 +255,25 @@ enum Command {
 }
 
 #[derive(Subcommand)]
+enum TableAction {
+    /// Import a CSV, JSON or Parquet file as a table.
+    Add {
+        file: PathBuf,
+        /// Table name, as TABLE or SCHEMA.TABLE. Defaults to the file name, in the schema `main`.
+        #[arg(long)]
+        name: Option<String>,
+        /// Type of a column, such as code=string. Repeat for further columns. The others are found from the values.
+        #[arg(long = "type", value_name = "COLUMN=TYPE", value_parser = add::typed)]
+        types: Vec<add::Typed>,
+        /// Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.
+        #[arg(long)]
+        encoding: Option<String>,
+    },
+    /// Remove a table that `fdl table add` made. Published versions keep it.
+    Remove { table: String },
+}
+
+#[derive(Subcommand)]
 enum HostAction {
     /// Add a host.
     Add {
@@ -316,21 +335,33 @@ async fn run(cli: Cli) -> Result<i32> {
             project::init(&cli.dir, name.as_deref())?;
             println!("created {}", cli.dir.join(project::SOURCE).display());
         }
-        Command::Add {
-            file,
-            name,
-            types,
-            encoding,
-        } => {
+        Command::Table { action } => {
             let project = Project::open(&cli.dir)?;
-            let (name, encoding) = (name.as_deref(), encoding.as_deref());
-            for line in add::add(&project, &file, name, encoding, &types)? {
-                println!("{line}");
+            match action {
+                TableAction::Add {
+                    file,
+                    name,
+                    types,
+                    encoding,
+                } => {
+                    let (name, encoding) = (name.as_deref(), encoding.as_deref());
+                    for line in add::add(&project, &file, name, encoding, &types)? {
+                        println!("{line}");
+                    }
+                }
+                TableAction::Remove { table } => {
+                    let name = add::remove(&project, &table)?;
+                    println!("removed table {name}");
+                }
             }
         }
-        Command::Remove { table } => {
-            let name = add::remove(&Project::open(&cli.dir)?, &table)?;
-            println!("removed table {name}");
+        Command::Add { .. } => {
+            eprintln!("error: `fdl add` was moved to `fdl table add`");
+            return Ok(2);
+        }
+        Command::Remove { .. } => {
+            eprintln!("error: `fdl remove` was moved to `fdl table remove`");
+            return Ok(2);
         }
         Command::Host { action } => {
             let project = Project::open(&cli.dir)?;

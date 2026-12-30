@@ -47,7 +47,7 @@ created ./datapackage.json
 ## Add a table
 
 ```sh
-fdl add ../sales.csv
+fdl table add ../sales.csv
 ```
 
 ```
@@ -219,11 +219,11 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 
 ## Update the data
 
-Add a row to `sales.csv` and import the file again. `fdl add` replaces the table:
+Add a row to `sales.csv` and import the file again. `fdl table add` replaces the table:
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl add ../sales.csv
+fdl table add ../sales.csv
 fdl commit -m "Add Ueno on December 2"
 fdl publish
 ```

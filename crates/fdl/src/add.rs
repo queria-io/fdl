@@ -1,4 +1,4 @@
-//! `fdl add`: import a single file as a table with DuckDB.
+//! `fdl table add`: import a single file as a table with DuckDB.
 
 use crate::commit::FileInfo;
 use crate::disk;
@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::Path;
 
-/// Recursive schema representation for a column imported by `fdl add`.
+/// Recursive schema representation for a column imported by `fdl table add`.
 #[derive(Clone, Debug, PartialEq)]
 enum TypeNode {
     Primitive {
@@ -383,7 +383,7 @@ fn input_sql(db: &Connection, file: &Path, types: &[Typed], strings: &[String]) 
     Ok(read(&kept(&[known, codes].concat())))
 }
 
-/// `fdl remove`: take a table out of the source. Its files stay, since commits
+/// `fdl table remove`: take a table out of the source. Its files stay, since commits
 /// that are not pushed yet may need them.
 pub fn remove(project: &Project, table: &str) -> Result<String> {
     let name = qualified(table);
@@ -421,7 +421,7 @@ fn decode(file: &Path, label: &str) -> Result<tempfile::NamedTempFile> {
 }
 
 /// DuckDB appends the settings of its CSV reader and suggests options that
-/// `fdl add` does not have. Keep what is wrong.
+/// `fdl table add` does not have. Keep what is wrong.
 fn explain(error: anyhow::Error) -> anyhow::Error {
     let text = format!("{error:#}");
     if text.contains("not utf-8 encoded") {

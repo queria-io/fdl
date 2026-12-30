@@ -184,7 +184,7 @@ async fn draft(
     let checked = crate::descriptions::read(project, tables)?;
     if !checked.missing.is_empty() {
         bail!(
-            "{}\nimport the data with `fdl add`, or commit the descriptions alone with --meta-only",
+            "{}\nimport the data with `fdl table add`, or commit the descriptions alone with --meta-only",
             checked.missing.join("\n")
         );
     }

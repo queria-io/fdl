@@ -4,7 +4,7 @@
 //! - HTTP authentication (`FDL_TOKEN` scoping, `FDL_DEP_<NAME>_TOKEN`, `credentials.toml`, `credential_process`)
 //! - `fdl expire` deleting commit manifests and removing `hash`/`fdl:catalog`
 //! - `fdl diff --from <URL>`
-//! - Safe `resources[].path` emission, nested/JSON `fdl add`, and canonical temporal bounds
+//! - Safe `resources[].path` emission, nested/JSON `fdl table add`, and canonical temporal bounds
 
 use serde_json::{Value, json};
 use std::fs;
@@ -62,7 +62,7 @@ fn publish_sample(root: &Path, site: &Path, csv_body: &str, msg: &str) -> (Strin
             &["host", "add", site.to_str().unwrap(), "--url", &url],
         );
     }
-    fdl(root, &["add", csv.to_str().unwrap()]);
+    fdl(root, &["table", "add", csv.to_str().unwrap()]);
     let commit = fdl(root, &["commit", "-m", msg]);
     let pub_out = fdl(root, &["publish"]);
     let version = pub_out.split_whitespace().last().unwrap().to_owned();
@@ -158,7 +158,7 @@ fn dependencies_lockfile_update_env_run_and_commit() {
     // Commit embeds `fdl:dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
     let down_csv = down.join("summary.csv");
     fs::write(&down_csv, "k,v\na,1\n").unwrap();
-    fdl(&down, &["add", down_csv.to_str().unwrap()]);
+    fdl(&down, &["table", "add", down_csv.to_str().unwrap()]);
     let down_commit = fdl(&down, &["commit", "-m", "Build from places"]);
     let manifest = read_json(&down.join(format!(".fdl/commits/{down_commit}/datapackage.json")));
     let dep = &manifest["fdl:dependencies"][0];
@@ -250,12 +250,12 @@ fn export_stdout_file_meta_only_bundle_and_from() {
     );
     let csv = root.join("sales.csv");
     fs::write(&csv, "id,amount\n1,10\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     fdl(&root, &["commit", "-m", "v1"]);
     fdl(&root, &["publish"]);
 
     fs::write(&csv, "id,amount\n1,10\n2,20\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     fdl(&root, &["commit", "-m", "v2"]);
     fdl(&root, &["publish"]);
 
@@ -337,7 +337,7 @@ fn http_credentials_enforce_fdl_token_scoping_and_path_boundaries() {
     );
     let csv = root.join("sales.csv");
     fs::write(&csv, "id\n1\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     fdl(&root, &["commit", "-m", "v1"]);
     fdl(&root, &["publish"]);
 
@@ -572,7 +572,7 @@ fn add_temporal_bounds_and_nested_json_columns() {
     ))
     .unwrap();
 
-    fdl(&root, &["add", parquet.to_str().unwrap()]);
+    fdl(&root, &["table", "add", parquet.to_str().unwrap()]);
     let commit = fdl(&root, &["commit", "-m", "temporal and nested"]);
     fdl(&root, &["push"]);
 
@@ -642,7 +642,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     );
     let csv = root.join("sales.csv");
     fs::write(&csv, "id,flag,amount\n1,true,100\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let mut src = read_json(&root.join("datapackage.json"));
     let ds_id = src["id"].as_str().unwrap().to_owned();
     src["language"] = json!("en");
@@ -785,7 +785,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
 
     // 3. Adding 1 row publishes as PATCH `1.0.1` (NOT minor!).
     fs::write(&csv, "id,flag,amount\n1,true,100\n2,false,200\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let c2 = fdl(&root, &["commit", "--to", "default", "-m", "add row"]);
     assert_ne!(c2, "nothing to commit");
     let pub2 = fdl(&root, &["publish"]);
@@ -847,7 +847,7 @@ fn expire_refuses_to_delete_when_kept_manifest_is_missing() {
     let shared_csv = root.join("shared.csv");
     fs::write(&shared_csv, "k\na\n").unwrap();
     let (_c1, _) = publish_sample(&root, &site, "id\n1\n", "v1");
-    fdl(&root, &["add", shared_csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", shared_csv.to_str().unwrap()]);
     let c2 = fdl(&root, &["commit", "-m", "v2"]);
     fdl(&root, &["publish"]);
     let (c3, _) = publish_sample(&root, &site, "id\n1\n2\n", "v3");
@@ -1124,7 +1124,7 @@ fn http_auth_blocks_same_host_redirect_leak_encoded_traversal_and_caches_process
     );
     let csv = root.join("sales.csv");
     fs::write(&csv, "id\n1\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let c1 = fdl(&root, &["commit", "-m", "v1"]);
     fdl(&root, &["publish"]);
 

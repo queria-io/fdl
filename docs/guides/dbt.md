@@ -80,7 +80,7 @@ Add these properties to `datapackage.json`. Keep the fields that FDL wrote.
 
 ```sh
 dbt build --profiles-dir .
-fdl add sales.parquet
+fdl table add sales.parquet
 fdl check
 ```
 
@@ -93,7 +93,7 @@ fdl commit
 fdl publish
 ```
 
-Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl add`.
+Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl table add`.
 
 FDL records dependencies between published models in `fdl:dependsOn`. To include the compiled SQL, review `compiled_code` in the manifest first. It can contain paths and variable values. Set `"sql": true` inside `fdl:dbt` to publish it as `fdl:sql` with the next change to data or descriptions.
 
