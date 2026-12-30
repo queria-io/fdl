@@ -430,7 +430,7 @@ mod tests {
         json!({"title": {"en": "Shop"}, "fdl:commit": "1", "resources": [{
             "name": "a",
             "schema": {"fields": fields},
-            "fdl:files": [{"path": "tables/a/1.parquet", "rows": 5}],
+            "type": "table", "fdl:files": [{"path": "tables/a/1.parquet", "rows": 5}],
         }]})
     }
 

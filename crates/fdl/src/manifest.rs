@@ -150,6 +150,16 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
         obj.shift_remove("fdl:id");
     }
 
+    // Tables that do not say so are told by what only tables have.
+    let resources = obj.get_mut("resources").and_then(Value::as_array_mut);
+    for resource in resources.into_iter().flatten() {
+        if let Some(resource) = resource.as_object_mut()
+            && (resource.contains_key("fdl:files") || resource.contains_key("schema"))
+        {
+            resource.insert("type".into(), "table".into());
+        }
+    }
+
     // Determine default language and `languages` array matching `Checked::manifest()`.
     let explicit_lang = obj
         .shift_remove("language")
@@ -346,7 +356,6 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
             if let Some(name) = resource.get("name").and_then(Value::as_str).map(qualified) {
                 resource.insert("name".into(), Value::String(name));
             }
-            resource.insert("type".into(), Value::String("table".into()));
             resource.insert("format".into(), Value::String("parquet".into()));
             resource.insert(
                 "mediatype".into(),
@@ -623,10 +632,13 @@ pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>
     Ok(resources)
 }
 
-/// Documents and assets never carry `fdl:files` or `schema`.
-/// Tables always carry `schema` (and `fdl:files` in commits), and may also carry `path`.
+/// Every table has `type: "table"`. The other resources are documents and assets.
 pub fn is_document(resource: &Map<String, Value>) -> bool {
-    !resource.contains_key("fdl:files") && !resource.contains_key("schema")
+    resource.get("type").is_none_or(|kind| kind != "table")
+}
+
+pub fn is_table(resource: &Value) -> bool {
+    resource["type"] == "table"
 }
 
 pub fn is_asset(resource: &Map<String, Value>) -> bool {
@@ -704,7 +716,7 @@ impl DataFile {
 pub fn files(resource: &Map<String, Value>) -> Result<Vec<DataFile>> {
     let files = resource
         .get("fdl:files")
-        .context("resource has no fdl:files; was it committed?")?;
+        .with_context(|| format!("table {} has no fdl:files", resource["name"]))?;
     Vec::deserialize(files).context("invalid fdl:files")
 }
 
@@ -812,8 +824,9 @@ mod tests {
 
     #[test]
     fn distinguishes_tables_with_path_from_documents() {
-        let table_with_path = json!({
+        let mut table = json!({
             "name": "main.sales",
+            "type": "table",
             "path": ["tables/main/sales/a.parquet"],
             "schema": {"fields": []},
             "fdl:files": []
@@ -822,7 +835,13 @@ mod tests {
             "name": "README.md",
             "path": "assets/0000"
         });
-        assert!(!is_document(table_with_path.as_object().unwrap()));
         assert!(is_document(doc.as_object().unwrap()));
+        let table = table.as_object_mut().unwrap();
+        assert!(!is_document(table));
+        assert!(table_files(table).unwrap().is_empty());
+        // Such a table must not look like one with no data, whose files could be deleted.
+        table.remove("fdl:files");
+        assert!(!is_document(table));
+        assert!(table_files(table).is_err());
     }
 }

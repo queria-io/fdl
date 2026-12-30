@@ -118,7 +118,7 @@ Follow the entry's `path` (`datapackage-<commit>.json` on FDL 2.0 hosts) to read
 ```sql
 SELECT r.name, r.title
 FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.json'))
-WHERE r."fdl:files" IS NOT NULL;
+WHERE r.type = 'table';
 ```
 
 Or run `fdl export --from <url>` to retrieve the normalized Data Package 2.0 manifest directly.

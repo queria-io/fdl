@@ -83,12 +83,13 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` a
 
 ### Table resources
 
-- Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, `schema`, and `fdl:files`.
+- Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, and `schema`. A resource without `type: "table"` is not a table.
 - `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl table add`.
 - `path` (an array of relative Parquet paths) is included **only when it is safe for a standard Data Package / Parquet reader to read the files directly by column name**:
   1. The table has no delete files (`deletes` is absent on every entry of `fdl:files`).
   2. Every Parquet file's physical schema (column names and types) matches the table's current logical schema (no unrewritten column renames, type changes, or drop-and-readd collisions).
   Tables that do not satisfy both conditions omit `path` and are read through `fdl:files` or Iceberg.
+- `fdl commit` writes the data files of a table to `fdl:files`. The property is optional: read a table without it through Iceberg.
 - Each entry in `fdl:files` has `path`, `bytes`, `rows` and, when available, `hash`, `lower`, `upper`, `nulls`, and `deletes`.
   - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl table add`, normalized by column type:
 
@@ -119,7 +120,7 @@ Table constraints follow Table Schema 2.0 under `schema`:
 
 ### Document and asset resources
 
-A resource without `fdl:files` is a document or asset under `assets/<SHA-256>`:
+A resource without `type: "table"` is a document or asset under `assets/<SHA-256>`:
 
 ```json
 {

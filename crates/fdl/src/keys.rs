@@ -50,7 +50,7 @@ fn target<'a>(resources: &'a [Value], table: &'a Value, fk: &Value) -> Option<&'
     match fk["reference"].get("resource") {
         Some(name) => resources
             .iter()
-            .find(|r| r["name"] == *name && r.get("fdl:files").is_some()),
+            .find(|r| r["name"] == *name && crate::manifest::is_table(r)),
         None => Some(table),
     }
 }
@@ -125,7 +125,7 @@ pub async fn check(
     for kind in KINDS {
         for i in 0..resources.len() {
             let table = &resources[i];
-            if table.get("fdl:files").is_none() {
+            if !crate::manifest::is_table(table) {
                 continue;
             }
             let keys = match kind {
@@ -317,11 +317,11 @@ mod tests {
 
     fn pair() -> Vec<Value> {
         vec![
-            json!({"name":"child","fdl:files":[{"path":"child.parquet"}],"schema":{
+            json!({"name":"child","type": "table", "fdl:files":[{"path":"child.parquet"}],"schema":{
                 "fields":[{"name":"x"},{"name":"y"}],
                 "foreignKeys":[{"fields":["x","y"],"reference":{"resource":"parent","fields":["b","a"]}}]
             }}),
-            json!({"name":"parent","fdl:files":[{"path":"parent.parquet"}],"schema":{
+            json!({"name":"parent","type": "table", "fdl:files":[{"path":"parent.parquet"}],"schema":{
                 "fields":[{"name":"a"},{"name":"b"}],"uniqueKeys":[["a","b"]]
             }}),
         ]
@@ -431,14 +431,16 @@ mod tests {
                 "COPY (SELECT 1 AS id, 1 AS parent_id) TO {} (FORMAT PARQUET)",
                 sql_string(&path.to_string_lossy())
             ))?;
-            tables.push(json!({"name":name,"fdl:files":[{"path":file}],"schema":{
-                "primaryKey":["id"],
-                "fields":[{"name":"id"},{"name":"parent_id"}],
-                "foreignKeys":[
-                    {"fields":["parent_id"],"reference":{"fields":["id"]}},
-                    {"fields":["parent_id"],"reference":{"resource":other,"fields":["id"]}}
-                ]
-            }}));
+            tables.push(
+                json!({"name":name,"type": "table", "fdl:files":[{"path":file}],"schema":{
+                    "primaryKey":["id"],
+                    "fields":[{"name":"id"},{"name":"parent_id"}],
+                    "foreignKeys":[
+                        {"fields":["parent_id"],"reference":{"fields":["id"]}},
+                        {"fields":["parent_id"],"reference":{"resource":other,"fields":["id"]}}
+                    ]
+                }}),
+            );
         }
         check(&mut tables, None, &mut sources).await?;
         assert!(tables.iter().all(|r| r[UNCHECKED] == json!([])));

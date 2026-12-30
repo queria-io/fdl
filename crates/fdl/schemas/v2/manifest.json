@@ -270,8 +270,13 @@
       "items": {
         "type": "object",
         "if": {
+          "properties": {
+            "type": {
+              "const": "table"
+            }
+          },
           "required": [
-            "fdl:files"
+            "type"
           ]
         },
         "then": {
@@ -737,8 +742,7 @@
         "name",
         "type",
         "format",
-        "schema",
-        "fdl:files"
+        "schema"
       ],
       "additionalProperties": true,
       "properties": {

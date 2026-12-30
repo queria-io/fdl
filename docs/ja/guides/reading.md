@@ -118,7 +118,7 @@ SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metada
 ```sql
 SELECT r.name, r.title
 FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.json'))
-WHERE r."fdl:files" IS NOT NULL;
+WHERE r.type = 'table';
 ```
 
 正規化された Data Package 2.0 の目録は `fdl export --from <url>` でも取得できます。

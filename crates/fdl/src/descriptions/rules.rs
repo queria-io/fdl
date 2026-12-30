@@ -494,6 +494,11 @@ mod tests {
             "{:?}",
             check("manifest", &v)
         );
+        for (key, valid) in [("fdl:files", true), ("type", false)] {
+            let mut v = v.clone();
+            v["resources"][0].as_object_mut().unwrap().remove(key);
+            assert_eq!(check("manifest", &v).is_empty(), valid, "{key}");
+        }
         v["resources"][0]["fdl:files"][0]["rows"] = json!(-1);
         assert!(!check("manifest", &v).is_empty());
     }
