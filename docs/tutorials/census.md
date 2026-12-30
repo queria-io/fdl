@@ -100,13 +100,17 @@ If you write the title and descriptions in Japanese, add `"language": "ja"` besi
 See what readers will get:
 
 ```sh
-fdl preview
+fdl check
 ```
 
 ```
+document README.md
+document docs/cities.fdl.md
+document docs/population.fdl.md
 table	title	columns	described	guide
 main.cities	Cities	2	1	yes
 main.population	Population	3	3	yes
+descriptions checked
 ```
 
 ## 4. Publish the first version

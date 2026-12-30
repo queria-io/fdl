@@ -181,13 +181,16 @@ Each row represents the sales of one store on one day.
 ```
 
 ```sh
-fdl preview
+fdl check
 ```
 
 ```
 warning: datapackage.json/licenses: the dataset has no license
+document README.md
+document docs/sales.fdl.md
 table	title	columns	described	guide
 main.sales	Sales	3	1	yes
+descriptions checked
 ```
 
 Check what publishing would change before you publish. Save the commit ID in `id`. Both commands print the same changes. The output of `fdl diff` is shown below.

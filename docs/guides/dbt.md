@@ -82,7 +82,6 @@ Add these properties to `datapackage.json`. Keep the fields that FDL wrote.
 dbt build --profiles-dir .
 fdl add sales.parquet
 fdl check
-fdl preview
 ```
 
 Check that `main.sales` has the title `Sales` and two described columns. FDL imports descriptions from enabled `table`, `incremental` and `view` models. It matches the schema and alias in the manifest to the table name. Define each property in one place. Add `*.fdl.yml` to `.dbtignore` if you keep FDL descriptions under a dbt model path.
@@ -100,7 +99,7 @@ FDL records dependencies between published models in `fdl:dependsOn`. To include
 
 ## Inspect and import keys
 
-Run `fdl preview` after generating the manifest. Each `declared` line shows a unique or foreign key that will be committed. A `candidate` line gives the dbt node and a JSON declaration you can save in a separate `*.fdl.yml` file. A `skipped` line explains why FDL could not use a test or constraint.
+Run `fdl check` after generating the manifest. Each `declared` line shows a unique or foreign key that will be committed. A `candidate` line gives the dbt node and a JSON declaration you can save in a separate `*.fdl.yml` file. A `skipped` line explains why FDL could not use a test or constraint.
 
 A column test such as `unique` or `relationships` can suggest a declaration. FDL skips filtered tests, expressions and nonstandard failure conditions. A relationship test alone does not prove the target is unique. Tests never add declarations to the commit. The incremental setting `unique_key` does not declare a key either.
 

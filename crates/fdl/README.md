@@ -24,9 +24,8 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl remove TABLE` | Take a table out of the next commit. Published versions keep it |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | Add a place to publish the dataset to: a folder or `s3://` address |
 | `fdl host list` | List the hosts with their URLs and stores |
-| `fdl check` | Validate identifiers, descriptions, and table references |
+| `fdl check` | Validate identifiers, descriptions, and table references, and show documents, titles, column counts, guides, and keys |
 | `fdl status [--to HOST]` | Show what is not committed, pushed, or published yet |
-| `fdl preview` | Show titles, column counts, described columns, guides, and keys |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (or a `datapackage.json` + `assets/<sha256>` bundle) standalone |
 | `fdl dep add NAME URL [--version RANGE] [--definitions]` | Declare a SemVer dataset dependency (or `--definitions` entry) in `datapackage.json` and lock it in `fdl-lock.json` |
 | `fdl dep remove NAME [--definitions]` | Remove a dependency or definition from `datapackage.json` and `fdl-lock.json` |

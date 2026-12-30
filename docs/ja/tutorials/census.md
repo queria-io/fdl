@@ -100,13 +100,17 @@ Each row is the population of a city in a census.
 読む人に見える内容を確かめます。
 
 ```sh
-fdl preview
+fdl check
 ```
 
 ```
+document README.md
+document docs/cities.fdl.md
+document docs/population.fdl.md
 table	title	columns	described	guide
 main.cities	Cities	2	1	yes
 main.population	Population	3	3	yes
+descriptions checked
 ```
 
 ## 4. 最初のバージョンを公開する

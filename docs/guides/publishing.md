@@ -205,10 +205,9 @@ The Markdown body is the guide to the table. For a description without a guide, 
 
 ```sh
 fdl check
-fdl preview
 ```
 
-`fdl check` reports conflicting definitions, unknown tables and columns, and invalid values. Errors stop a commit. Warnings do not. `fdl preview` shows what readers will get. Neither command changes anything.
+`fdl check` reports conflicting definitions, unknown tables and columns, and invalid values, then lists the documents, tables, guides, and keys that readers will get. Errors stop a commit. Warnings do not. The command changes nothing.
 
 Tables without descriptions are listed by default. To leave them out of listings, add `"fdl:undescribed": "hidden"` to `datapackage.json`. Hidden tables can still be queried.
 

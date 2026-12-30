@@ -64,8 +64,7 @@ fdl url --sql
 | `fdl init [--name NAME]` | Initialize `datapackage.json`, `README.md`, and `.gitignore` |
 | `fdl add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
 | `fdl remove TABLE` | Remove a table from the next commit |
-| `fdl check` | Validate schemas, identifiers, descriptions, and documents |
-| `fdl preview` | Inspect resolved table titles, columns, guides, and keys |
+| `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
 | `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |

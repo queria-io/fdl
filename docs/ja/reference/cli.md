@@ -20,9 +20,8 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl init [--name NAME]` | 現在のフォルダに `datapackage.json`・`README.md`・`.gitignore` を作ります。データセット名を省くとフォルダ名を小文字にして使います |
 | `fdl add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | CSV・JSON・Parquet のファイルを修飾名 `<schema>.<table>` のテーブルとして取り込みます。入れ子の `STRUCT`/`LIST`/`MAP` や `JSON` 列にも対応し、列 ID と Parquet フッターの統計を記録します。UTF-8 でない文字のファイルは `--encoding shift_jis` のように指定します |
 | `fdl remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
-| `fdl check` | 識別子、[説明](/ja/reference/descriptions)、テーブルの参照を検証し、次のコミットが配る文書を一覧にします |
+| `fdl check` | 識別子、[説明](/ja/reference/descriptions)、テーブルの参照を検証し、配布する文書と、各テーブルの題名・列数・説明のある列数・ガイド・キーを一覧にします |
 | `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
-| `fdl preview` | 題名、列の数、説明のある列、ガイド、宣言したキーを表示します |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | 正規化した Data Package 2.0 の目録を標準出力または `-o FILE` に出力します。`--out-dir DIR` では公開先と同じ `datapackage.json` と `assets/<sha256>` の一式を書き出します。`--meta-only` を付けると、手元にデータファイルが無くても説明だけを出力できます |
 
 ## 公開する

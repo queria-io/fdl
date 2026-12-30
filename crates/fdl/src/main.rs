@@ -122,10 +122,13 @@ enum Command {
         /// Version number or commit ID (when using --from or --to).
         version: Option<String>,
     },
-    /// Check table and column descriptions without committing.
+    /// Validate descriptions and list documents, tables, guides, and keys without committing.
     Check,
-    /// List tables and their descriptions before committing.
-    Preview,
+    #[command(hide = true, disable_help_flag = true)]
+    Preview {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
     /// Show what is not committed, pushed or published yet.
     Status {
         /// Host name from "fdl:publish".
@@ -427,30 +430,30 @@ async fn run(cli: Cli) -> Result<i32> {
                 println!("{json}");
             }
         }
-        Command::Check | Command::Preview => {
+        Command::Preview { .. } => {
+            eprintln!("error: `fdl preview` was merged into `fdl check`");
+            return Ok(2);
+        }
+        Command::Check => {
             let project = Project::open(&cli.dir)?;
-            let checked =
-                descriptions::load(&project, None, matches!(cli.command, Command::Preview))?;
+            let checked = descriptions::load(&project, None, true)?;
             if !checked.missing.is_empty() {
                 eprintln!(
                     "warning: {} data files are not here, and `fdl commit` needs them",
                     checked.missing.len()
                 );
             }
-            if matches!(cli.command, Command::Preview) {
-                checked.preview();
-            } else {
-                for document in &checked.documents {
-                    let path = document.path.display();
-                    match &document.translation {
-                        Some((of, language)) => {
-                            println!("document {path} ({language} of {})", of.display())
-                        }
-                        None => println!("document {path}"),
+            for document in &checked.documents {
+                let path = document.path.display();
+                match &document.translation {
+                    Some((of, language)) => {
+                        println!("document {path} ({language} of {})", of.display())
                     }
+                    None => println!("document {path}"),
                 }
-                println!("descriptions checked");
             }
+            checked.preview();
+            println!("descriptions checked");
         }
         Command::Status { to } => {
             let project = Project::open(&cli.dir)?;

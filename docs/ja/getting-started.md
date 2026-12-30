@@ -181,13 +181,16 @@ Each row represents the sales of one store on one day.
 ```
 
 ```sh
-fdl preview
+fdl check
 ```
 
 ```
 warning: datapackage.json/licenses: the dataset has no license
+document README.md
+document docs/sales.fdl.md
 table	title	columns	described	guide
 main.sales	Sales	3	1	yes
+descriptions checked
 ```
 
 公開で何が変わるかを事前に確認します。コミット ID を `id` に保存します。どちらのコマンドも同じ変更を表示します。下の出力例は `fdl diff` のものです。
