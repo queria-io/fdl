@@ -560,8 +560,11 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - Without a version, the statement for a REST catalog follows the latest version. Lines for a folder name the files of one version, because a folder has no entry point for the latest one
 - Rejected: `--attach` as in v1. A folder is read with `iceberg_scan`, not with `ATTACH`
 
-### 69. `fdl:files` is optional (2026-12-31, changes #25 and #59)
+### 69. Tables are read through Iceberg, and `fdl:files` is optional (2026-12-31, changes #25 and #59)
 
+- The static Iceberg REST catalog is the one supported way to read tables. The commit manifest is for descriptions, versions and dependencies. Reading the Parquet files that a manifest lists is no longer a second way: each reader would have to handle deleted rows, renamed columns and types by itself
+- A table that is safe to read directly still has `path`, for Data Package tools
+- `fdl:files` is a record for the commands of `fdl`. Readers must not depend on it, and a later 2.x release may leave it out
 - A resource is a table if it has `type: "table"`. Whether it has `fdl:files` no longer decides that. Every manifest of 2.0 has `type` on its tables. `fdl` adds it when it reads an earlier manifest, where a table imported with `fdl add` may lack it
 - `fdl:files` is not required in a manifest. `fdl commit` still writes it, and `fdl diff`, `restore`, `push` and `expire` still read it. They fail if a table has none
 - Reason: the Iceberg metadata of the version lists the same files. Readers that already allow for a table without `fdl:files` make it possible to leave it out later without a new major version of the format

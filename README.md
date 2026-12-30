@@ -4,7 +4,7 @@
 
 Publish versioned datasets as static files — [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files.
 
-FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB, Data Package tools, or lightweight Parquet libraries in Python and JavaScript.
+FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB or a JavaScript library.
 
 ```
 <host>/

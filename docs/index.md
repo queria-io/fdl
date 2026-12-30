@@ -48,7 +48,7 @@ FDL publishes snapshots and does not process database transactions. When two pub
 - [Publish a dbt model](/guides/dbt) imports a model and its descriptions
 - [Publish on GitHub Pages](/guides/github-pages) updates a public dataset every day with GitHub Actions
 - [Versions](/guides/versions) covers version numbers, going back, and expiring versions
-- [Reading](/guides/reading) covers DuckDB, lightweight Parquet/Data Package readers, and authenticated hosts
+- [Reading](/guides/reading) covers DuckDB, JavaScript, Data Package tools, and authenticated hosts
 - [Dependencies](/guides/upstreams) manages upstream dataset versions with SemVer ranges and `fdl-lock.json`
 - [Moving from FDL 0.x](/guides/migrating-from-v1) publishes an existing dataset in the FDL 2.0 layout
 - [Specification](/spec/layout) defines the layout, metadata, dependencies, credentials, and conformance rules

@@ -1038,6 +1038,7 @@
           }
         },
         "fdl:files": {
+          "description": "A record that fdl keeps for its own commands. Read tables through the Iceberg REST catalog instead: a later 2.x release may leave this out.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/dataFile"

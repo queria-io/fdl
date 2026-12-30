@@ -60,7 +60,7 @@ A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` 
 A commit is described by one datapackage.json in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
-- `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
+- Readers get tables from the static Iceberg REST catalog, not from this file (#69). `fdl:files` is a record for the commands of `fdl`: the relative paths of the Parquet files with their sizes, row counts and SHA-256 hashes (#56). `schema` describes its columns
 - Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
 

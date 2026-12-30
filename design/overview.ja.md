@@ -60,7 +60,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで、`$schema` には FDL のプロファイルを書きます（決定5、25）。
 
 - 表ごとに resource を1つ立てる
-- `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
+- 読み手は、テーブルをこの目録ではなく、静的な Iceberg REST カタログから読む（決定69）。`fdl:files` は `fdl` のコマンドが使う記録で、Parquet の相対パス・サイズ・行数・SHA-256 を並べる（決定56）。`schema` に列を書く
 - 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
 - 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
 

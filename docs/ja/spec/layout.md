@@ -88,8 +88,8 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 - `path`（相対 Parquet パスの配列）は、**標準の Data Package / Parquet リーダーが列名ベースで直接安全に読める場合だけ**出力します。
   1. 削除ファイルを持たないこと（`fdl:files` のどの項目にも `deletes` がないこと）。
   2. すべての Parquet ファイルの物理スキーマ（列名と型）が、テーブルの現在の論理スキーマと一致していること（書き換え前の列名変更・型変更・列削除後の同名再追加が残っていないこと）。
-  両方を確認できないテーブルでは `path` を省略し、`fdl:files` または Iceberg 経由で読みます。
-- `fdl commit` は、テーブルのデータファイルを `fdl:files` に書きます。この項目は任意です。`fdl:files` が無いテーブルは Iceberg 経由で読みます。
+  両方を確認できないテーブルでは `path` を省略します。`path` は Data Package のツールのための項目です。テーブルを読む正式な経路は、[静的な Iceberg REST カタログ](#iceberg-メタデータと静的-rest-カタログ)です。
+- `fdl:files` は、`fdl` のコマンドが使うデータファイルの記録です。この項目は任意で、2.x の中で出力をやめることがあります。読み手はこの項目に頼らず、ファイル・列・削除した行・統計を Iceberg から取得してください。
 - `fdl:files` の各項目は `path`・`bytes`・`rows` を持ち、利用可能な場合は `hash`・`lower`・`upper`・`nulls`・`deletes` も持ちます。
   - `lower` と `upper` は、DuckLake テーブルと `fdl table add` で取り込んだテーブルの両方について、ファイル単位の最小値・最大値を `fdl:id` キーの JSON 文字列として列型ごとに次の形式で記録します。
 
@@ -155,6 +155,8 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 ## Iceberg メタデータと静的 REST カタログ
 
+テーブルを読む正式な経路は、静的な Iceberg REST カタログの 1 つです。コミット目録は、テーブルの説明・バージョン・依存を記録します。
+
 FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Version 3** を書き出します。
 
 - テーブルメタデータは `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に置きます。
@@ -170,7 +172,7 @@ FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Versi
 
 ## 公開先に必要なこと
 
-- **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（`hyparquet` や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
+- **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（Icebird や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
 - **認証（任意）**：非公開・エンタープライズ運用では、同じ静的ファイル配置の手前に認証プロキシやゲートウェイを置けます（[認証情報](/ja/spec/credentials)を参照してください）。
 - **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` はファイルの一覧を取得しませんが、Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl repair` と `fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
 

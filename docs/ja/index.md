@@ -48,7 +48,7 @@ FDL はスナップショットを公開します。データベースのトラ�
 - [dbt のモデルを公開する](/ja/guides/dbt)では、モデルとその説明を取り込みます
 - [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
 - [バージョン](/ja/guides/versions)は、バージョン番号、以前のバージョンへの戻し方、バージョンの削除を扱います
-- [読む](/ja/guides/reading)は、DuckDB、軽量な Parquet / Data Package リーダー、認証付き公開先での読み方を扱います
+- [読む](/ja/guides/reading)は、DuckDB、JavaScript、Data Package のツール、認証付き公開先での読み方を扱います
 - [依存関係](/ja/guides/upstreams)は、SemVer 範囲と `fdl-lock.json` による上流データセットの管理を扱います
 - [FDL 0.x からの移行](/ja/guides/migrating-from-v1)は、既存のデータセットを FDL 2.0 の配置で公開します
 - [仕様](/ja/spec/layout)は、ファイル配置、メタデータ、依存関係、認証情報、準拠条件を定義します
