@@ -11,14 +11,14 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 3. FDL をシンプルに保つ。データを作る処理、ブランチと merge、通知を持たない
 4. npm のようなパッケージのライフサイクルにする。commit・push・publish、semver の番号、使う側が固定・互換の範囲・最新から選べること。使う側は、使っているバージョンをロックファイルに残せる
 5. 静的ファイルを置ける場所ならどこからでも、誰でも配れるようにする。最初の利用者は Queria のデータセット
-6. 標準の変更に備える。読み手は `fdl:catalog` をたどるので、たとえば Iceberg v4 の相対パスに合わせて、目録とデータを変えずに Iceberg のメタデータだけを作り直せる
+6. FDL JS と他の Iceberg クライアントで同じ静的 REST カタログを使う。コミットを固定したカタログの URL があれば、Data Package の目録を取得せずに表を読める（決定41a）
 
 ## 採用する標準とツール
 
 | 採用するもの | 使い道 |
 | --- | --- |
 | Apache Iceberg v3（Puffin の削除ベクトルを含む） | 読み手が SQL を実行する表 |
-| Data Package 2.0 | commit の目録（`datapackage.json`） |
+| Data Package 2.0 | commit の目録（`datapackage-<ID>.json`） |
 | Data Package の Data Catalog（`profile: data-package-catalog`） | バージョン一覧とレジストリの一覧 |
 | Parquet | データファイル |
 | Semantic Versioning | バージョンの番号と範囲の指定 |
@@ -57,10 +57,10 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 ## commit の目録
 
-commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで、`$schema` には FDL のプロファイルを書きます（決定5、25）。
+commit の目録は、Data Package 2.0 の形をした `datapackage-<ID>.json` で、`$schema` には FDL のプロファイルを書きます（決定5、25）。
 
 - 表ごとに resource を1つ立てる
-- `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
+- `schema` に列を書く。CLI はファイルの情報を `fdl:files` に記録する（決定56）。FDL JS は読み取るファイルを Iceberg のマニフェストから取得する（決定41a）
 - 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
 - 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
 
@@ -72,19 +72,19 @@ commit の目録は、Data Package 2.0 の形をした datapackage.json 1つで�
 
 ```text
 datapackage.json                 バージョン一覧
-commits/<ID>.json                commit の目録（どの置き場所でも同じバイト列）
+datapackage-<ID>.json            commit の目録（どの置き場所でも同じバイト列）
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
-rest/v1/…, rest/<ID>/v1/…       静的な Iceberg REST Catalog（オブジェクトストレージだけ）
+rest/v1/…, rest/<ID>/v1/…       静的な Iceberg REST Catalog
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
 assets/…                         共有する文書と、表の列が指すファイル（1ファイルを1つの resource として載せる。決定59・64）
 ```
 
-目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`commits/<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
+目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧に各バージョンの Iceberg メタデータの場所（`fdl:catalog`）を書くので、新しい URL に移るときは、別の場所にメタデータを書いてからバージョン一覧を書き換えます。コピーしたフォルダを別の場所で配る場合も、FDL が URL を書き換えます（決定2、21）。
+Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` にメタデータのディレクトリを記録します。FDL JS は公開バージョンの `fdl:commit` を使って `rest/<ID>` に接続し、Icebird で Iceberg のマニフェストを読みます（決定41a）。
 
 ## バージョン
 

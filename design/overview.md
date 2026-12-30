@@ -11,14 +11,14 @@ FDL v2 is a CLI for distributing datasets from any place that serves static file
 3. Keep FDL simple: no data production, no branches or merge, no notifications
 4. Follow a packaging lifecycle like npm: commit, push and publish, semver versions, and users choosing a fixed version, a compatible range or the latest. Users can record the versions they use in a lock file
 5. Let anyone distribute from any place that serves static files, starting with Queria's datasets
-6. Stay ready for changes in the standards: readers follow `fdl:catalog`, so Iceberg metadata can be regenerated, for example for relative paths in Iceberg v4, without changing manifests or data
+6. Give FDL JS and other Iceberg clients the same static REST catalog. A fixed catalog URL is enough to read tables without the Data Package manifest (#41a)
 
 ## Standards and tools
 
 | Adopted | Used for |
 | --- | --- |
 | Apache Iceberg v3 (with Puffin deletion vectors) | Tables that readers query |
-| Data Package 2.0 | Commit manifests (`datapackage.json`) |
+| Data Package 2.0 | Commit manifests (`datapackage-<ID>.json`) |
 | Data Package data catalog (`profile: data-package-catalog`) | Version lists and registry listings |
 | Parquet | Data files |
 | Semantic Versioning | Version numbers and ranges |
@@ -57,10 +57,10 @@ A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` 
 
 ## Commit manifest
 
-A commit is described by one datapackage.json in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
+A commit is described by `datapackage-<ID>.json` in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
-- `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
+- `schema` describes the columns. The CLI records file details in `fdl:files` (#56). FDL JS gets the files for a scan from Iceberg manifests (#41a)
 - Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
 
@@ -72,19 +72,19 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 
 ```text
 datapackage.json                 version list
-commits/<ID>.json                commit manifest (the same bytes on every host)
+datapackage-<ID>.json            commit manifest (the same bytes on every host)
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
-rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog (object storage only)
+rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         shared documents and files that tables name, one resource per file (#59, #64)
 ```
 
-Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `commits/<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records where each version's Iceberg metadata is (`fdl:catalog`), so a host moves to a new URL by writing new metadata elsewhere and then rewriting the version list. When a copied folder is served from another place, FDL rewrites the URLs (#2, #21).
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the metadata directory in `fdl:catalog`. To read tables from a published version, FDL JS uses the entry's `fdl:commit` to connect to `rest/<ID>` and uses Icebird to read the Iceberg manifests (#41a).
 
 ## Versions
 

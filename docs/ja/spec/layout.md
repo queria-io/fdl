@@ -27,7 +27,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 ## バージョンの一覧
 
-公開先のルートにある `datapackage.json` は、[Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/)に従う [Data Package](https://datapackage.org/) です。読む人はここから読み始めます。
+公開先のルートにある `datapackage.json` は、[Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/)に従う [Data Package](https://datapackage.org/) です。バージョン番号や範囲からコミットを選ぶときに使います。
 
 ```json
 {
@@ -162,6 +162,18 @@ FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Versi
 - トップレベルのジオメトリ列は、Parquet フッターの CRS を保ったまま Iceberg v3 の `geometry` 型として公開します。
 - `fdl push` は読み取り専用の静的 Iceberg REST カタログの応答を `rest/<commit>/v1/`（コミット固定）と `rest/v1/<commit>/`（最新用）の両方に書きます。`fdl publish` は `rest/v1/config` の `overrides.prefix` を最新コミット ID に更新します。
 - ローカルのフォルダ（GitHub Pages に配備するフォルダを含む）では、`namespaces` をファイルとディレクトリの両方にできないため、一覧は各ディレクトリ内の `index.html`（例：`namespaces/index.html`）に書きます。HTTP サーバーはディレクトリへのリクエストに `index.html` を返す必要があります。
+
+### カタログからテーブルを読む
+
+Iceberg v3 に対応したクライアントは、カタログの URL とテーブル名で公開テーブルを読めます。たとえばコミットを固定して `main.sales` を読む場合、接続先は `<host>/rest/<commit>` です。この URL の下にある `v1/config` を読み、`v1/namespaces/main/tables/sales` からテーブルの情報を取得します。どちらのリクエストにも Data Package のファイルは不要です。
+
+FDL JS はすべてのテーブルをこのカタログから読みます。
+
+1. 公開済みのバージョン番号や範囲を指定した場合は、`datapackage.json` から有効なバージョンを選び、その `fdl:commit` をすべてのテーブルに使います。一覧の `fdl:catalog` は Iceberg メタデータのディレクトリを指します。REST の接続先は `<host>/rest/<commit>` です。
+2. テーブルの応答にあるスキーマと現在のスナップショットを使います。スナップショットのマニフェスト一覧と各マニフェストからデータと削除情報の場所を取得します。Iceberg のフィールド ID で列を照合し、削除ベクタを適用してから行を返します。
+3. Iceberg メタデータが欠けている場合や形式に対応していない場合はエラーを返します。resource の `path` や `fdl:files` を代わりに使ったり、別のコミットに切り替えたりしません。
+
+ライセンス、出典、説明など、パッケージの情報が必要なときはコミットの目録を取得します。テーブルの読み取りには、この目録のファイル一覧を使いません。
 
 ## データファイル
 

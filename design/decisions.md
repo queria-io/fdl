@@ -301,6 +301,12 @@ Readers name a dataset and a version. They never build paths such as `catalog/<I
 - Verified: DuckDB 2.0.1 and PyIceberg followed `overrides.prefix` from `config`; DuckDB 2.0.1 read all 423 tables of e_stat through a static catalog with row counts matching v1; on R2, catalogs of two versions returned each version's rows; DuckDB-Wasm 2.0.1 read through the catalog on R2 without changing its CORS rules
 - Rejected: a vendor-specific DuckDB file of views as the output of `fdl install`. It serves only DuckDB
 
+### 41a. How FDL JS reads published tables (2026-12-31, extends #41)
+
+FDL JS resolves a published version once, then reads all its tables through the static Iceberg REST catalog for that commit. A client with the fixed catalog URL can skip version resolution entirely. Icebird reads the Iceberg manifests. The Data Package manifest supplies package descriptions separately.
+
+Using Iceberg for file selection, field IDs and deletes keeps FDL JS and other Iceberg clients on the same snapshot. A catalog error must reach the caller. Reading `fdl:files` as a fallback would require a second implementation of table reads.
+
 ### 42. Layout revisions before release (2026-12-23, replaces the manifest location in #21, the history reads in #34 and the second REST tree and table UUID source in #41)
 
 ```text
