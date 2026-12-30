@@ -27,10 +27,31 @@ from . import declared as declaring
 from . import merge as merging
 from . import diff as diffs
 from .stores import S3Store, StoreError, open_store
+from .stores import _version as _version_of_fdl
 from .version import VersionError, is_id
 from .version import parse as parse_version
 
-app = typer.Typer(no_args_is_help=True, pretty_exceptions_short=True)
+app = typer.Typer(
+    no_args_is_help=True,
+    pretty_exceptions_short=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+
+
+def _print_version(asked: bool) -> None:
+    if asked:
+        typer.echo(f"fdl {_version_of_fdl()}")
+        raise typer.Exit()
+
+
+@app.callback()
+def options(
+    version: bool = typer.Option(
+        False, "--version", callback=_print_version, is_eager=True, help="Show the version of fdl and exit"
+    ),
+) -> None:
+    """Versions of a DuckLake catalog on object storage, kept the way Git keeps commits."""
+
 
 Remote = typer.Argument(help="The dataset: s3://bucket/prefix/, https://host/path/ or a folder")
 Working = typer.Argument(help="The working metadata (.sqlite)")
@@ -83,6 +104,7 @@ ERRORS = (
     StoreError,
     declaring.DeclarationError,
     objects.ObjectError,
+    catalog.CatalogError,
 )
 
 
@@ -468,7 +490,7 @@ def revert(
     except repo.NothingToCommit:
         typer.echo(f"Nothing to revert: {base.id} already holds what {target.id} (version {target.seq}) held")
         return
-    except (*ERRORS, catalog.CatalogError) as exc:
+    except ERRORS as exc:
         raise _fail(exc) from exc
     typer.echo(f"Committed {version.id} (version {version.seq}), holding what version {target.seq} held. Push it with:")
     typer.echo(f"  fdl push {working}")
@@ -523,7 +545,7 @@ def merge(
         for conflict in exc.conflicts:
             typer.echo(f"  conflict  {conflict}", err=True)
         raise typer.Exit(1) from exc
-    except (*ERRORS, catalog.CatalogError) as exc:
+    except ERRORS as exc:
         raise _fail(exc) from exc
     for key in plan.taken:
         typer.echo(f"  from theirs  {'.'.join(key)}")
@@ -607,7 +629,7 @@ def _drop_uploaded(store, working: Path, local: Path, version) -> None:
     """
     try:
         repo.clone(store, working, local_data=local, version=version)
-    except (*ERRORS, catalog.CatalogError, OSError) as exc:
+    except (*ERRORS, OSError) as exc:
         typer.echo(f"warning: kept the local data files ({exc})", err=True)
         return
     shutil.rmtree(local, ignore_errors=True)
@@ -668,7 +690,7 @@ def _change_declarations(working: Path, change) -> None:
         problems = [p for p in declaring.check(after, found) if p not in old]
         if problems:
             raise declaring.DeclarationError(problems)
-    except (*ERRORS, catalog.CatalogError) as exc:
+    except ERRORS as exc:
         raise _fail(exc) from exc
     _write_state(working, {**state, "declared": after.to_json()})
 
@@ -686,7 +708,7 @@ def _objects(working: Path, state: dict):
     try:
         reading, setup = _reading(store, state)
         return declaring.found_in(working, data_path=reading, setup=setup)
-    except (*ERRORS, catalog.CatalogError) as exc:
+    except ERRORS as exc:
         raise _fail(exc) from exc
 
 
@@ -817,6 +839,8 @@ def log(remote: str = Remote, ref: str = typer.Option(layout.HEAD)) -> None:
     """Versions from the one a ref holds back to the first."""
     store = _store(remote)
     try:
+        if repo.head(store, ref) is None:
+            typer.echo(str(repo.unborn(store, ref)), err=True)
         for version in repo.log(store, ref):
             mark = " (expired)" if repo.is_expired(store, version.id) else ""
             typer.echo(f"{version.seq:>4}  {version.id}  {version.created_at}  {version.author['name']}{mark}")
@@ -856,7 +880,7 @@ def _version(store, target: str):
         return repo.read_version(store, target)
     found = repo.head(store, target)
     if found is None:
-        raise repo.RepoError(f"{target} holds no version yet")
+        raise repo.unborn(store, target)
     return found
 
 
@@ -970,7 +994,7 @@ def status(
         result["declarations"] = declaring.changed(committed, now, named)
         result["dependencies"] = declaring.dependencies_changed(committed, now)
         data_path = _written(state) or repo.data_url(store)
-    except (*ERRORS, catalog.CatalogError, OSError) as exc:
+    except (*ERRORS, OSError) as exc:
         raise _fail(exc) from exc
     if as_json:
         where = {"remote": state["remote"], "ref": state["ref"], "base": state["base"], "data_path": data_path}
@@ -996,7 +1020,10 @@ def branch(
     store = _store(remote)
     try:
         if name is None:
-            for branch_name, version_id in repo.branches(store).items():
+            found = repo.branches(store)
+            if not found:
+                repo.read_config(store)
+            for branch_name, version_id in found.items():
                 typer.echo(f"{branch_name}  {version_id}")
             return
         if delete:
@@ -1005,7 +1032,7 @@ def branch(
             return
         version_id = target if is_id(target) else refs.resolve(store, target)[1]
         if version_id is None:
-            raise repo.RepoError(f"{target} holds no version yet")
+            raise repo.unborn(store, target)
         repo.branch(store, name, version_id)
     except ERRORS as exc:
         raise _fail(exc) from exc
@@ -1023,7 +1050,10 @@ def tag(
     store = _store(remote)
     try:
         if name is None:
-            for tag_name, version_id in repo.tags(store).items():
+            found = repo.tags(store)
+            if not found:
+                repo.read_config(store)
+            for tag_name, version_id in found.items():
                 typer.echo(f"{tag_name}  {version_id}")
             return
         if delete:
@@ -1032,7 +1062,7 @@ def tag(
             return
         version_id = target if is_id(target) else refs.resolve(store, target)[1]
         if version_id is None:
-            raise repo.RepoError(f"{target} holds no version yet")
+            raise repo.unborn(store, target)
         repo.tag(store, name, version_id)
     except ERRORS as exc:
         raise _fail(exc) from exc
@@ -1055,7 +1085,7 @@ def profile(
     try:
         version = repo.readable(store, ref)
         put, unread = repo.add_profiles(store, version, setup=_read_setup(store))
-    except (*ERRORS, catalog.CatalogError) as exc:
+    except ERRORS as exc:
         raise _fail(exc) from exc
     for relative in put:
         typer.echo(f"put {relative}")
@@ -1187,7 +1217,7 @@ def gc(
             typer.echo(f"{len(plan.deleted)} file(s) would be deleted. Run again with --yes to delete them.")
             return
         deleted = repo.collect(store, plan=plan, setup=_read_setup(store))
-    except (*ERRORS, catalog.CatalogError) as exc:
+    except ERRORS as exc:
         raise _fail(exc) from exc
     typer.echo(f"Deleted {len(deleted)} file(s).")
 
