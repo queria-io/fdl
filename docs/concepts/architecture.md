@@ -32,7 +32,7 @@ FDL builds on existing open specifications rather than inventing a proprietary b
   └──────────────┬──────────────────────────────────────────┬───────────────┘
                  │ Iceberg REST / iceberg_scan              │ HTTP GET + Range
                  ▼                                          ▼
-     DuckDB / Spark / Iceberg readers       Python (Polars, PyArrow, Frictionless)
+     DuckDB (Iceberg REST)                  Python (Polars, PyArrow, Frictionless)
                                             JavaScript / Browser (hyparquet)
 ```
 
@@ -42,7 +42,7 @@ Because `datapackage-<commit>.json` sits at the host root alongside `tables/` an
 
 Different readers have different constraints. FDL supports two read paths over the same published files:
 
-1. **Iceberg readers (DuckDB, Spark, PyIceberg)** attach to `<url>/rest` (latest) or `<url>/rest/<commit>` (pinned). They get full SQL pushdown, schema evolution by field ID, position deletes, and Iceberg v3 geometry columns.
+1. **DuckDB (Iceberg REST)** attaches to `<url>/rest` (latest) or `<url>/rest/<commit>` (pinned). It gets full SQL pushdown, schema evolution by field ID, position deletes, and Iceberg v3 geometry columns.
 2. **Lightweight readers without DuckDB (Polars, PyArrow, Frictionless, browsers, Cloudflare Workers)** fetch `datapackage.json`, follow the active entry's `path` to `datapackage-<commit>.json`, prune files with `fdl:files[].lower` and `upper` bounds, and stream only the needed Parquet row groups via HTTP Range requests.
 
 Tables with delete files or renamed columns omit the top-level Data Package `path` field so naive Parquet readers never return deleted rows or mismatched column names; those tables are read through Iceberg metadata. See [Reading](/guides/reading) for working examples in DuckDB, Python, and JavaScript.
@@ -69,4 +69,4 @@ Dataset documentation, column descriptions, licenses, entities, relations, and m
 FDL focuses on **publishing, versioning, and describing analytical datasets** served as static files.
 
 - **Well suited for**: Open data, reference tables, statistics, scheduled ETL outputs, derived datasets with upstream dependencies, and internal analytical tables shared across teams behind an HTTP auth proxy.
-- **Not designed for**: High-frequency OLTP transactions, concurrent multi-writer database mutations, or sub-millisecond point lookups. When you need static point-lookup, full-text, or spatial indexes alongside analytical tables, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/queria-io/static-db-builder).
+- **Not designed for**: High-frequency OLTP transactions, concurrent multi-writer database mutations, or sub-millisecond point lookups. When you need static point-lookup, full-text, or spatial indexes alongside analytical tables, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).

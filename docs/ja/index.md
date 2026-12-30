@@ -10,10 +10,10 @@ FDL は、バージョン付きの分析用データセットを静的ファイ�
 ## FDL の特徴
 
 - **サーバーレスな Static Database**: 公開したバージョンは不変の静的ファイル（Parquet・Apache Iceberg v3・静的 REST エンドポイント・Data Package 2.0）で構成されます。読み手は HTTP の `GET` リクエストと `Range` リクエストでデータへアクセスでき、CDN キャッシュも長期間維持できます。
-- **DuckDB があってもなくても読める**: DuckDB や Spark から Iceberg REST カタログとして接続できるほか、DuckDB を使わない環境では `datapackage-<commit>.json` から Parquet ファイルと統計境界を読み、Polars・PyArrow・Frictionless・ブラウザや Cloudflare Workers 上の `hyparquet` で必要な行グループだけを取得できます。
+- **DuckDB があってもなくても読める**: DuckDB から Iceberg REST カタログとして接続できるほか、DuckDB を使わない環境では `datapackage-<commit>.json` から Parquet ファイルと統計境界を読み、Polars・PyArrow・Frictionless・ブラウザや Cloudflare Workers 上の `hyparquet` で必要な行グループだけを取得できます。
 - **データのパッケージ管理ワークフロー**: `fdl publish` がスキーマとデータの差分を判定し、SemVer 番号（`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`）を自動で付けます。下流のデータセットは `datapackage.json` に上流データセットの SemVer 範囲を宣言し、`fdl-lock.json` に正確なコミットと SHA-256 ハッシュを固定して再現可能なビルドを行えます。
 - **自己記述のメタデータカタログ**: テーブルと列の説明、多言語翻訳、ライセンス、識別子（`entities`）、リレーション、メトリクス、Markdown ガイドをビルドコードと同じリポジトリで管理できます。`fdl check` で検証し、`fdl export` で標準の Data Package 2.0 JSON として単体出力できます。
-- **公開配信と非公開配信の両対応**: オープンデータの公開配信に加えて、Cloudflare Access・OAuth 2.0 / OIDC・API キーなどの認証プロキシ前段に配置すれば非公開データセットもそのまま運用できます。認証情報は目録やロックファイルに一切書き込みません。
+- **公開配信と非公開配信の両対応**: オープンデータの公開配信に加えて、Cloudflare Access・OAuth 2.0 / OIDC・API キーなどの認証プロキシを通して配信すれば非公開データセットもそのまま運用できます。認証情報は目録やロックファイルに一切書き込みません。
 
 ## 公開先のファイル構成
 
@@ -63,7 +63,6 @@ FDL は複数クライアントからの同時トランザクション更新は�
 
 ### コンセプト
 - [Static Database の設計](/ja/concepts/architecture) — Iceberg v3・Data Package 2.0・Parquet・SemVer ロックファイルの組み合わせ方
-- [他ツールとの比較](/ja/concepts/comparison) — Git LFS・DVC・LakeFS・Hugging Face Datasets・DuckLake・マネージド Iceberg カタログとの使い分け
 
 ### まず試す
 - [はじめての公開](/ja/getting-started) — 空のフォルダから CSV ファイルを公開し、DuckDB で読み取る

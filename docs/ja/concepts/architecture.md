@@ -32,7 +32,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
   └──────────────┬──────────────────────────────────────────┬───────────────┘
                  │ Iceberg REST / iceberg_scan              │ HTTP GET + Range
                  ▼                                          ▼
-     DuckDB / Spark / Iceberg リーダー       Python（Polars / PyArrow / Frictionless）
+     DuckDB（Iceberg REST）                  Python（Polars / PyArrow / Frictionless）
                                             JavaScript / ブラウザ（hyparquet）
 ```
 
@@ -42,7 +42,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
 
 利用環境によって使えるライブラリは異なります。FDL は同じ公開ファイルに対して 2 つの読み取り経路を用意しています。
 
-1. **Iceberg リーダー（DuckDB・Spark・PyIceberg など）**: `<url>/rest`（最新）または `<url>/rest/<commit>`（固定バージョン）へ接続します。SQL による絞り込み、フィールド ID に基づくスキーマ変更の追跡、削除ファイルの適用、Iceberg v3 ジオメトリ列の読み取りに対応します。
+1. **DuckDB（Iceberg REST）**: `<url>/rest`（最新）または `<url>/rest/<commit>`（固定バージョン）へ接続します。SQL による絞り込み、フィールド ID に基づくスキーマ変更の追跡、削除ファイルの適用、Iceberg v3 ジオメトリ列の読み取りに対応します。
 2. **DuckDB を使わない軽量リーダー（Polars・PyArrow・Frictionless・ブラウザ・Cloudflare Workers）**: `datapackage.json` を取得し、有効なバージョンの `path` から `datapackage-<commit>.json` を開きます。`fdl:files[].lower` と `upper` の統計境界で対象外のファイルを除外し、必要な Parquet の行グループだけを HTTP Range リクエストで取得します。
 
 削除ファイルを持つテーブルや列名を変更した履歴が残るテーブルでは、トップレベルの Data Package `path` を省略します。これにより、削除ファイルやフィールド ID を解釈しない単純な Parquet リーダーが誤った行や列を返す事態を防ぎます。具体的な読み取りコードは[読む](/ja/guides/reading)を参照してください。
@@ -69,4 +69,4 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
 FDL は、**静的ファイルとして配信する分析用データセットの公開・バージョン管理・メタデータ記述**に特化しています。
 
 - **向いている用途**: バージョン付きオープンデータ、統計・マスタデータ、定期実行 ETL の成果物、他のデータセットに依存して生成する派生データセット、認証プロキシ越しに社内で共有する分析テーブル。
-- **対象外の用途**: 高頻度の OLTP トランザクション、複数クライアントからの同時更新、ミリ秒未満のキー検索。静的ホスティング上でキー検索・全文検索・空間検索用の専用インデックスが必要な場合は、[static-db-builder](https://github.com/queria-io/static-db-builder) のような静的インデックス生成ツールと組み合わせて使います。
+- **対象外の用途**: 高頻度の OLTP トランザクション、複数クライアントからの同時更新、ミリ秒未満のキー検索。静的ホスティング上でキー検索・全文検索・空間検索用の専用インデックスが必要な場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックス生成ツールと組み合わせて使います。

@@ -54,7 +54,7 @@ And writes `fdl-lock.json` pinning the exact version, commit ID, manifest path, 
 
 Commit `fdl-lock.json` to Git alongside `datapackage.json` so every CI run and collaborator builds against the exact same upstream snapshot.
 
-Dependency names must match `[a-z][a-z0-9_-]*` and cannot end with `_version`, `_manifest`, or `_token` (reserved for environment variable suffixes).
+Dependency names must match `[a-z_][a-z0-9_]*` and cannot end with `_version`, `_manifest`, or `_token` (reserved for environment variable suffixes).
 
 ## Run a build with locked inputs
 

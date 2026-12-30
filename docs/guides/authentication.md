@@ -61,7 +61,7 @@ You can override the credentials file path with `FDL_CREDENTIALS_FILE`.
 Avoid committing `credentials.toml` or writing tokens into `datapackage.json` or `fdl-lock.json`. Use environment variables injected from CI secrets:
 
 - **`FDL_TOKEN`**: Sent **only** to the host given to `--from <URL>` (for `fdl log`, `fdl url`, `fdl diff`, `fdl export`). It is never forwarded to upstream dependencies.
-- **`FDL_DEP_<NAME>_TOKEN`**: Sent only to the named dependency or definition `<name>` declared in `datapackage.json` (`-` becomes `_`, uppercased). For example, a dependency named `sales-raw` uses `FDL_DEP_SALES_RAW_TOKEN`.
+- **`FDL_DEP_<NAME>_TOKEN`**: Sent only to the named dependency or definition `<name>` declared in `datapackage.json` (uppercased). Dependency names must match `[a-z_][a-z0-9_]*`, so a dependency named `sales_raw` uses `FDL_DEP_SALES_RAW_TOKEN`.
 
 ### Example: GitHub Actions verifying and building from a private dependency
 
@@ -71,6 +71,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Install fdl
+        run: |
+          gh release download cli-v2.0.0-rc.1 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          sha256sum --ignore-missing -c SHA256SUMS
+          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Verify locked upstream dataset and run build
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
@@ -100,14 +107,16 @@ Run `fdl url --sql --from <url>` against an authenticated host:
 FDL_TOKEN="$MY_TOKEN" fdl url --sql --from https://data.acme.internal/shop/
 ```
 
-FDL never prints raw secrets to stdout. Instead, it outputs a DuckDB template with a placeholder:
+FDL never prints raw secrets to stdout. Instead, it outputs a DuckDB `TYPE http` secret template scoped to the host URL with a placeholder so authentication applies to both the Iceberg REST catalog and the underlying metadata and Parquet files:
 
 ```sql
-CREATE SECRET fdl_auth (TYPE iceberg, TOKEN '<FDL_TOKEN>', ENDPOINT 'https://data.acme.internal/shop/rest/01a2ab74-…');
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'https://data.acme.internal/shop/rest/01a2ab74-…', SECRET fdl_auth, ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+CREATE SECRET fdl_auth (TYPE http, BEARER_TOKEN '<FDL_TOKEN>', SCOPE 'https://data.acme.internal/shop/');
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'https://data.acme.internal/shop/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
-Replace `<FDL_TOKEN>` in your DuckDB session (or read it from an environment variable inside your script) to query the private Iceberg tables.
+For hosts authenticated with custom HTTP headers in `credentials.toml`, DuckDB uses `EXTRA_HTTP_HEADERS MAP {'X-API-Key': '<X-API-Key>'}` in place of `BEARER_TOKEN`.
+
+Replace `<FDL_TOKEN>` (or the custom header placeholders) in your DuckDB session to query the private Iceberg tables.
 
 ## Built-in safety rules
 
@@ -116,5 +125,5 @@ FDL enforces the following guardrails automatically for every HTTP credential so
 - **HTTPS only**: Credentials are never sent over plain `http://`, except to `localhost`, `127.0.0.1`, and `[::1]` for local testing.
 - **Path-boundary matching**: An entry for `https://data.example.org/a` never matches `https://data.example.org/ab`.
 - **No cross-origin redirect forwarding**: Tokens and custom headers are stripped if a server redirects to a different scheme, host, or port.
-- **Strict file permissions**: On Unix, FDL refuses or warns if `credentials.toml` is readable by group or others.
+- **Strict file permissions**: On Unix, FDL refuses to read `credentials.toml` if it is readable by group or others.
 - **No secret leakage in stdout**: `fdl env` and `fdl url --sql` never print raw credentials from `credentials.toml`.

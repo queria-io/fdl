@@ -73,13 +73,13 @@ FDL では、データセットの説明やテーブル定義をリポジトリ�
 
 ### ライセンス
 
-FDL は、よく使われるオープンデータ・ソフトウェアのライセンス 29 件（`CC-BY-4.0`、`CC0-1.0`、`MIT`、`Apache-2.0`、`ODbL-1.0`、`JP-PDL-1.0`、`CC-BY-2.1-JP` など）の定義を内蔵しています。内蔵定義にある識別子を文字列で書くと、利用条件（`commercial_use`、`share_alike`、`attribution_required`）と公式 URL が自動で補完されます。
+FDL は、よく使われるオープンデータ・ソフトウェアのライセンス 29 件（`CC-BY-4.0`、`CC0-1.0`、`Apache-2.0`、`ODbL-1.0`、`JP-PDL-1.0`、`CC-BY-2.1-JP` など）の定義を内蔵しています。内蔵定義にある識別子を文字列で書くと、利用条件（`commercial_use`、`share_alike`、`attribution_required`）と公式 URL が自動で補完されます。
 
 ```json
 { "licenses": ["CC-BY-4.0"] }
 ```
 
-独自の利用規約を使う場合や、内蔵定義に無いライセンスの利用条件を明示したい場合は、オブジェクトで書きます。
+`MIT` のように内蔵 29 件の一覧に無い識別子を文字列で書くと、出力は `{"name": "MIT"}` のみになり、URL と利用条件は補われません。独自の利用規約や一覧に無いライセンスで URL や利用条件を示したい場合は、オブジェクトで書きます。
 
 ```json
 {
@@ -148,6 +148,21 @@ relations:
 各行は、1 つの店舗における 1 か月分の確定済み取引を集計した値です。
 
 キャンセル済みの注文は集計前に除外しています。
+```
+
+上の `foreign_keys` が参照する `main.stores(store_id)` には、一致する `primary_key`（または `unique_keys`）が必要です。`docs/stores.fdl.yml` として次のように定義します。
+
+```yaml
+$schema: https://fdl.queria.io/schemas/v2/table.json
+table: main.stores
+title: 店舗
+primary_key: [store_id]
+columns:
+  - name: store_id
+    title: 店舗 ID
+    entity: example.store
+  - name: name
+    title: 店舗名
 ```
 
 ### カタログ UI と検索のための列属性

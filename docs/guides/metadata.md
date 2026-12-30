@@ -73,13 +73,13 @@ Values in `contributors[].roles` follow ISO 19115-1 (`CI_RoleCode`), such as `pu
 
 ### Licenses
 
-FDL ships a built-in registry of 29 common open data and software licenses (including `CC-BY-4.0`, `CC0-1.0`, `MIT`, `Apache-2.0`, `ODbL-1.0`, `JP-PDL-1.0`, and `CC-BY-2.1-JP`) for which rights metadata (`commercial_use`, `share_alike`, `attribution_required`) and canonical URLs are populated automatically when written as a string:
+FDL ships a built-in registry of 29 common open data and software licenses (including `CC-BY-4.0`, `CC0-1.0`, `Apache-2.0`, `ODbL-1.0`, `JP-PDL-1.0`, and `CC-BY-2.1-JP`) for which rights metadata (`commercial_use`, `share_alike`, `attribution_required`) and canonical URLs are populated automatically when written as a string:
 
 ```json
 { "licenses": ["CC-BY-4.0"] }
 ```
 
-For custom terms or any license not in the built-in registry whose usage terms you want to state explicitly, write an object:
+Licenses that are not in the built-in 29-entry list (such as `MIT`) emit only `{"name": "MIT"}` without URL or usage terms when written as a string. For custom terms or any license not in the built-in list whose URL and usage terms you want to state, write an object:
 
 ```json
 {
@@ -148,6 +148,21 @@ relations:
 Each row aggregates completed transactions for one store in one calendar month.
 
 Cancelled orders are excluded before aggregation.
+```
+
+Because `foreign_keys` above references `main.stores(store_id)`, describe `main.stores` with a matching `primary_key` (or `unique_keys`) in `docs/stores.fdl.yml`:
+
+```yaml
+$schema: https://fdl.queria.io/schemas/v2/table.json
+table: main.stores
+title: Stores
+primary_key: [store_id]
+columns:
+  - name: store_id
+    title: Store ID
+    entity: example.store
+  - name: name
+    title: Store name
 ```
 
 ### Column roles for catalog UIs and search

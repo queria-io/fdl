@@ -10,7 +10,7 @@ FDL publishes versioned analytical datasets as static files on any HTTP host: an
 ## Why FDL
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Apache Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests, and CDNs cache versioned files indefinitely.
-- **Works with or without DuckDB**: Attach via Iceberg REST in DuckDB or Spark, or skip DuckDB and read Parquet row groups directly from `datapackage-<commit>.json` using Polars, PyArrow, Frictionless, or `hyparquet` in a browser or Cloudflare Worker.
+- **Works with or without DuckDB**: Attach via Iceberg REST in DuckDB, or skip DuckDB and read Parquet row groups directly from `datapackage-<commit>.json` using Polars, PyArrow, Frictionless, or `hyparquet` in a browser or Cloudflare Worker.
 - **Package manager workflow for data**: `fdl publish` diffs schema and data changes to bump SemVer versions automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Downstream datasets declare upstream dependencies with SemVer ranges in `datapackage.json` and pin exact commits and SHA-256 hashes in `fdl-lock.json`.
 - **Self-describing metadata catalog**: Author table and column descriptions, multilingual translations, licenses, entities, relations, metrics, and Markdown guides next to your build code. Validate with `fdl check` and export normalized Data Package 2.0 JSON standalone with `fdl export`.
 - **Public or private hosts**: Serve open data publicly or put private datasets behind any HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) without writing credentials into manifests or lockfiles.
@@ -63,7 +63,6 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 
 ### Concepts
 - [Static Database architecture](/concepts/architecture) — how Iceberg v3, Data Package 2.0, Parquet, and SemVer lockfiles fit together
-- [Comparison with other tools](/concepts/comparison) — how FDL compares with Git LFS, DVC, LakeFS, Hugging Face Datasets, DuckLake, and managed Iceberg catalogs
 
 ### Hands-on
 - [Getting started](/getting-started) — publish a CSV from an empty folder and query it in DuckDB

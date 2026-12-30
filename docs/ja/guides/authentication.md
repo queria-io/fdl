@@ -1,6 +1,6 @@
 ---
 title: プライベート公開と認証
-description: 認証プロキシの前段に置いた非公開 FDL データセットを、CLI・CI パイプライン・DuckDB から安全に読み取る手順を説明します。
+description: 認証プロキシを通して配信する非公開 FDL データセットを、CLI・CI パイプライン・DuckDB から安全に読み取る手順を説明します。
 ---
 
 FDL は、公開データセットでも非公開データセットでも同じ静的ファイルレイアウトを使います。アクセスを制限したい場合は、オブジェクトストレージのバケットを非公開のままにし、前段に認証プロキシやゲートウェイを置いて HTTP ヘッダーまたは Bearer トークンで読み手を認証します。
@@ -61,7 +61,7 @@ credential_process = ["acme-auth", "print-token", "--audience", "fdl"]
 `credentials.toml` を Git にコミットしたり、トークンを `datapackage.json` や `fdl-lock.json` に書いたりしてはいけません。CI のシークレットから環境変数として渡します。
 
 - **`FDL_TOKEN`**: `--from <URL>` で指定したホスト（`fdl log`・`fdl url`・`fdl diff`・`fdl export`）にだけ送信されます。依存先のホストへは送信されません。
-- **`FDL_DEP_<NAME>_TOKEN`**: `datapackage.json` で宣言した特定の依存関係または定義 `<name>`（大文字に変換し、`-` を `_` に置換）にだけ送信されます。たとえば `sales-raw` という名前の依存関係には `FDL_DEP_SALES_RAW_TOKEN` を設定します。
+- **`FDL_DEP_<NAME>_TOKEN`**: `datapackage.json` で宣言した特定の依存関係または定義 `<name>`（大文字）にだけ送信されます。依存名は `[a-z_][a-z0-9_]*` に一致する必要があり、`sales_raw` という名前の依存関係には `FDL_DEP_SALES_RAW_TOKEN` を設定します。
 
 ### GitHub Actions で非公開の依存データセットを検証・ビルドする例
 
@@ -71,6 +71,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Install fdl
+        run: |
+          gh release download cli-v2.0.0-rc.1 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          sha256sum --ignore-missing -c SHA256SUMS
+          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: 依存データセットのロックを検証してビルドする
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
@@ -100,14 +107,16 @@ jobs:
 FDL_TOKEN="$MY_TOKEN" fdl url --sql --from https://data.acme.internal/shop/
 ```
 
-FDL はトークンの生の値を標準出力へ出さず、プレースホルダ付きの DuckDB SQL テンプレートを出力します。
+FDL はトークンの生の値を標準出力へ出さず、カタログだけでなくメタデータや Parquet ファイルの取得にも認証が付くように、対象ホストの URL を `SCOPE` にした DuckDB の `TYPE http` シークレットテンプレートを出力します。
 
 ```sql
-CREATE SECRET fdl_auth (TYPE iceberg, TOKEN '<FDL_TOKEN>', ENDPOINT 'https://data.acme.internal/shop/rest/01a2ab74-…');
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'https://data.acme.internal/shop/rest/01a2ab74-…', SECRET fdl_auth, ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+CREATE SECRET fdl_auth (TYPE http, BEARER_TOKEN '<FDL_TOKEN>', SCOPE 'https://data.acme.internal/shop/');
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'https://data.acme.internal/shop/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 ```
 
-DuckDB セッション内で `<FDL_TOKEN>` を実際のトークンに置き換えて実行すると、非公開の Iceberg テーブルへ問い合わせできます。
+独自ヘッダーで認証するホストでは、`BEARER_TOKEN` の代わりに `EXTRA_HTTP_HEADERS MAP {'X-API-Key': '<X-API-Key>'}` が出力されます。
+
+DuckDB セッション内で `<FDL_TOKEN>`（または独自ヘッダーのプレースホルダー）を実際の値に置き換えて実行すると、非公開の Iceberg テーブルへ問い合わせできます。
 
 ## 組み込みの安全ルール
 
@@ -116,5 +125,5 @@ FDL はすべての HTTP 認証経路で次のルールを強制します（厳�
 - **HTTPS 必須**: ローカル開発用の `localhost`・`127.0.0.1`・`[::1]` を除き、平文の `http://` には認証情報を送信しません。
 - **パス境界の一致**: `https://data.example.org/a` の設定は `https://data.example.org/ab` には適用しません。
 - **別オリジンへのリダイレクトで送信しない**: リダイレクト先のスキーム・ホスト・ポートが異なる場合、トークンとカスタムヘッダーを外します。
-- **ファイル権限の確認**: Unix 環境で `credentials.toml` がグループや他ユーザーから読める状態になっていた場合、読み込みを拒否または警告します。
+- **ファイル権限の確認**: Unix 環境で `credentials.toml` がグループや他ユーザーから読める状態になっていた場合、読み込みを拒否します。
 - **標準出力への秘密情報漏洩を防止**: `fdl env` と `fdl url --sql` は、`credentials.toml` 内の秘密情報を標準出力へ出力しません。

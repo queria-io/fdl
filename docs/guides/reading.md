@@ -81,7 +81,7 @@ console.log(rows);
 
 For tables that have delete files (`fdl:files[].deletes`) or renamed columns (`resources[].path` omitted), read through Apache Iceberg (`catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`) so position deletes and field-ID resolution are applied.
 
-FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/queria-io/static-db-builder).
+FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
 ## Read from authenticated hosts
 

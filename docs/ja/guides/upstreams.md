@@ -54,7 +54,7 @@ fdl dep add shop http://localhost:8000/ --version "^1.0.0"
 
 CI でもチームメンバーの手元でも同じ上流スナップショットからビルドできるよう、`fdl-lock.json` は `datapackage.json` と一緒に Git で管理します。
 
-依存名は `[a-z][a-z0-9_-]*` に一致する必要があり、環境変数の衝突を防ぐため `_version`・`_manifest`・`_token` で終わる名前は使えません。
+依存名は `[a-z_][a-z0-9_]*` に一致する必要があり、環境変数の衝突を防ぐため `_version`・`_manifest`・`_token` で終わる名前は使えません。
 
 ## ロックした入力でビルドを実行する
 
