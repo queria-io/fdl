@@ -84,7 +84,7 @@ fdl url --sql
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
 | `fdl repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |
 
-On S3-compatible storage, `fdl push` and `fdl publish` require read, write, and list permissions on the dataset prefix (to verify `datapackage.json` against `releases/` before writing); `fdl expire` also requires delete permission.
+On S3-compatible storage, `fdl push` and `fdl publish` require read and write permissions on the dataset prefix (and list permission on Amazon S3, which answers 403 instead of 404 for a missing file without it); `fdl repair` also requires list permission, and `fdl expire` list and delete permission.
 
 ## Earlier releases
 

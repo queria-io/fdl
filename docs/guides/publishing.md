@@ -108,7 +108,7 @@ credential_process = /path/to/print-credentials
 
 The command prints JSON with `Version` (`1`), `AccessKeyId`, `SecretAccessKey`, `SessionToken` and `Expiration`, as for the AWS CLI.
 
-The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported. `fdl push` and `fdl publish` require read, write, and list permissions on the dataset prefix (including listing `releases/` to verify the version list); `fdl expire` also requires delete permission.
+The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported. `fdl push` and `fdl publish` require read and write permissions on the dataset prefix. Amazon S3 also needs list permission, since it answers 403 instead of 404 for a missing file without it. `fdl repair` requires list permission, and `fdl expire` list and delete permission.
 
 ## Publish
 

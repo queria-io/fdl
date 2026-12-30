@@ -495,9 +495,24 @@ fn the_version_list_is_made_again_from_the_records() {
         fdl(&root, &["commit", "-m", value]);
         fdl(&root, &["push"]);
     };
-    for value in ["one", "two", "three", "four"] {
+    for value in ["one", "two", "three"] {
         commit(value);
         fdl(&root, &["publish"]);
+    }
+    // Those who only publish may not be allowed to list files.
+    #[cfg(unix)]
+    let allow = |mode| {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(site.join("releases"), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    #[cfg(unix)]
+    allow(0o300);
+    commit("four");
+    fdl(&root, &["publish"]);
+    #[cfg(unix)]
+    {
+        assert!(!run(&root, &["repair"]).status.success());
+        allow(0o700);
     }
     let list = || read_json(&path);
     let id = list()["resources"][0]["fdl:commit"]
@@ -548,6 +563,13 @@ fn the_version_list_is_made_again_from_the_records() {
     assert!(repair().contains("4 versions"));
     fdl(&root, &["expire", "1.0.1", "--yes", "--resume"]);
     assert_eq!(list(), whole);
+
+    // The same if only the newest version is lost: its number would be given again.
+    let mut damaged = whole.clone();
+    damaged["resources"].as_array_mut().unwrap().pop();
+    fs::write(&path, damaged.to_string()).unwrap();
+    refused(&["push"]);
+    refused(&["publish"]);
 
     // The same if only the mark is lost.
     let mut damaged = whole.clone();
@@ -2080,6 +2102,10 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     assert!(!holds(root.to_str().unwrap()));
 
     let next = checkout("next");
+    // A description from before 2.0.0 names the ID `fdl:id`.
+    let mut source = read_json(&next.join("datapackage.json"));
+    source["fdl:id"] = source.as_object_mut().unwrap().remove("id").unwrap();
+    fs::write(next.join("datapackage.json"), source.to_string()).unwrap();
     assert!(fdl(&next, &["ducklake", "fetch"]).contains("1.0.0"));
     // Readers use the URL of the host, and the build its own directory.
     let data_path = |file: &Path| -> String {

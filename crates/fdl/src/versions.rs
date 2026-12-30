@@ -211,6 +211,16 @@ pub fn check_expired(versions: &[Listed], commit: Option<&Value>) -> Result<()> 
 
 pub const FIRST: Version = Version::new(1, 0, 0);
 
+/// The numbers that the next version can get.
+pub fn next(versions: &[Listed]) -> Vec<Version> {
+    match versions.iter().map(|v| &v.number).max() {
+        Some(highest) => [Level::Patch, Level::Minor, Level::Major]
+            .map(|level| bump(highest, level))
+            .into(),
+        None => vec![FIRST],
+    }
+}
+
 pub fn bump(v: &Version, level: Level) -> Version {
     match level {
         Level::Major => Version::new(v.major + 1, 0, 0),
@@ -223,6 +233,19 @@ pub fn bump(v: &Version, level: Level) -> Version {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_next_version_goes_on_from_the_highest_number() -> Result<()> {
+        let entry = |number: &str| json!({"fdl:version": number, "fdl:commit": number, "path": "p", "hash": "h"});
+        let list = json!({"resources": [entry("1.9.3"), entry("1.10.1"), entry("1.2.0")]});
+        let numbers = next(&Listed::read(&list)?);
+        assert_eq!(
+            numbers.iter().map(Version::to_string).collect::<Vec<_>>(),
+            ["1.10.2", "1.11.0", "2.0.0"]
+        );
+        assert_eq!(next(&[]), [FIRST]);
+        Ok(())
+    }
 
     #[test]
     fn versions_are_found_by_number_and_commit() -> Result<()> {
