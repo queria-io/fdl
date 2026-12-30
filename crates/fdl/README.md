@@ -102,7 +102,7 @@ fdl publish --to remote
 `fdl publish` pushes the commit first if the host does not have it. `fdl push` copies a commit without giving it a version. Both commands accept a commit ID after the host selection.
 
 **Required store permissions**:
-- `fdl push` and `fdl publish` require **read, write, and list** access on the dataset prefix (including listing `releases/` to verify the version list against durable release records before writing).
+- `fdl push` and `fdl publish` require **read and write** access on the dataset prefix. They do not list files, but Amazon S3 answers 403 instead of 404 for a missing file without list access.
 - `fdl repair` requires read, write, and list access.
 - `fdl expire` requires read, write, list, and delete access.
 
@@ -203,7 +203,7 @@ Every publication is recorded in `releases/<version>.json`, and every expiration
 fdl repair
 ```
 
-`fdl push`, `fdl publish`, and `fdl expire` verify `datapackage.json` against `releases/` (via a single listing of `releases/`) before writing so no version number is ever reused and no file of a lost version is deleted.
+`fdl push`, `fdl publish`, and `fdl expire` verify `datapackage.json` against `releases/` before writing (only `fdl expire` lists files for it) so no version number is ever reused and no file of a lost version is deleted.
 
 ### Retiring versions (`fdl expire`)
 

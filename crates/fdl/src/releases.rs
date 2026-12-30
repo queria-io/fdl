@@ -9,7 +9,7 @@ use crate::manifest::{CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id};
 use crate::project::SOURCE;
 use crate::store::{Object, Store};
 use crate::versions::{
-    Listed, parse_list, read_list, retry_conflicts, stored_manifest, write_list,
+    Listed, next, parse_list, read_list, retry_conflicts, stored_manifest, write_list,
 };
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
@@ -63,23 +63,36 @@ fn key(number: &Version, mark: Option<&str>) -> String {
     format!("{DIR}{number}{}.json", suffix.map_or("", |(_, s)| s))
 }
 
-/// Read the current version list and verify against `releases/` via a single
-/// listing instead of per-version lookups.
+/// The version list, unless it lost its newest versions or what happened to
+/// one. A number that comes next has a record then, or a listed one a mark.
+/// Unlike the check above, this does not list files, which those who only
+/// publish may not be allowed to.
 pub async fn current(store: &Store) -> Result<Option<Object>> {
     retry_conflicts(|| async move {
-        let recorded = Recorded::read(store).await?;
         let current = store.read(SOURCE).await?;
         let versions = match &current {
             Some(list) => Listed::read(&parse_list(&list.bytes)?)?,
             None => Vec::new(),
         };
-        if let Err(err) = recorded.check(&versions) {
-            // Another run may have updated the list concurrently.
+        let kept = { versions.iter() }.filter(|v| v.withdrawn.is_none() && v.expired.is_none());
+        let marks = kept.flat_map(|v| MARKS.map(|(mark, _)| (v.number.clone(), Some(mark))));
+        let lost = next(&versions).into_iter().map(|number| (number, None));
+        let mut found = futures::stream::iter(lost.chain(marks))
+            .map(async |(number, mark)| {
+                let record = store.read(&key(&number, mark)).await?;
+                anyhow::Ok(record.map(|_| number))
+            })
+            .buffered(16);
+        while let Some(number) = found.try_next().await? {
+            let Some(number) = number else { continue };
+            // Another run may have changed the list in the meantime.
             let bytes = |list: &Option<Object>| list.as_ref().map(|list| list.bytes.clone());
             if bytes(&store.read(SOURCE).await?) != bytes(&current) {
                 return Ok(None);
             }
-            return Err(err);
+            bail!(
+                "the version list lost what `releases/` records about version {number}: run `fdl repair` first"
+            );
         }
         Ok(Some(current))
     })
@@ -87,6 +100,7 @@ pub async fn current(store: &Store) -> Result<Option<Object>> {
 }
 
 /// Record the newest versions of the list, back to one that has a record.
+/// Does not list files either.
 pub async fn append(host: &Host) -> Result<()> {
     let store = &host.store;
     let (_, list) = read_list(host).await?;

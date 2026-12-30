@@ -171,7 +171,7 @@ FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Versi
 
 - **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（`hyparquet` や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
 - **認証（任意）**：非公開・エンタープライズ運用では、同じ静的ファイル配置の手前に認証プロキシやゲートウェイを置けます（[認証情報](/ja/spec/credentials)を参照してください）。
-- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl publish`・`fdl push`（Amazon S3 での 404/403 判別を含む）・`fdl repair`・`fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
+- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` はファイルの一覧を取得しませんが、Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl repair` と `fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
 
 ## 前方互換性
 

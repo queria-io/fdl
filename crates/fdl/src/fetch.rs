@@ -441,7 +441,9 @@ pub async fn fetch(
             (version.number.to_string(), manifest)
         }
     };
-    if dataset_id(&manifest) != dataset_id(&source) {
+    // The source may still have the name of the property from before 2.0.0.
+    let id = source.get("id").or_else(|| source.get("fdl:id"));
+    if dataset_id(&manifest) != id.and_then(Value::as_str) {
         bail!("{name} has another dataset id");
     }
     let entry =
