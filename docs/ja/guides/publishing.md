@@ -256,6 +256,31 @@ fdl table add companies.csv
 
 自分のデータセットにも `fdl:definitions` のデータセットにも定義が無い識別子は、`fdl check` が一覧で表示します。定義が無くてもコミットできます。
 
+### 列の役割
+
+`role` は、列の値が何かを表します。役割は 1 列に 1 つです。自由記述や URL のように、どれにも当てはまらない列には書きません。
+
+| `role` | 値 | 一緒に書く項目 |
+| --- | --- | --- |
+| `entity` | 識別子、またはその名前 | `entity`（必須）。値が名前なら `form: name` |
+| `time` | 年、日付、時刻 | `granularity`。`year`・`month`・`day` など |
+| `category` | 業種など、限られた種類の値 | |
+| `measure` | 数量 | `unit` と `aggregate`。`aggregate` は `sum`・`average`・`min`・`max` のどれかで、行をまとめられない値は `none` |
+
+```yaml
+table: main.sales
+columns:
+  - { name: city_code, role: entity, entity: example.city }
+  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: year, role: time, granularity: year }
+  - { name: industry, role: category }
+  - { name: sales, role: measure, unit: JPY, aggregate: sum }
+```
+
+`entity: example.city` のように、上の項目から役割が決まる場合は `role` を省略できます。1 つの列に別々の役割の項目があると、`fdl check` がエラーにします。`form: name` の列の値は識別子ではないので、結合には使わないでください。
+
+`unit` は `{ en: people, ja: 人 }` のように、言語ごとに書けます。比率など、複数の列を使う計算は `metrics` に書きます。
+
 ### 列どうしの関係
 
 `relations` は、同じテーブルにある、`entity` を持つ 2 つの列の関係を表します。

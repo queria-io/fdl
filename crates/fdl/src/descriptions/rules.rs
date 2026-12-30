@@ -145,6 +145,51 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
     }
 }
 
+/// Give each column one `role`, from the properties that only one role has.
+pub fn roles(table: &mut Value) -> Vec<String> {
+    let mut errors = vec![];
+    let columns = table.get_mut("columns").and_then(Value::as_array_mut);
+    for (i, column) in columns.into_iter().flatten().enumerate() {
+        let Some(column) = column.as_object_mut() else {
+            continue;
+        };
+        let dimension = column.shift_remove("dimension");
+        let given = column.get("role").and_then(Value::as_str);
+        let mut implied: Vec<_> = [
+            ("entity", "entity"),
+            ("form", "entity"),
+            ("granularity", "time"),
+            ("unit", "measure"),
+            ("aggregate", "measure"),
+        ]
+        .into_iter()
+        .filter(|(key, _)| column.contains_key(*key))
+        .collect();
+        match dimension.as_ref().and_then(Value::as_str) {
+            Some("time") => implied.push(("dimension", "time")),
+            // Both used to be given for an identifier with few values.
+            Some("categorical") if !column.contains_key("entity") => {
+                implied.push(("dimension", "category"));
+            }
+            _ => {}
+        }
+        let Some(role) = given.or(implied.first().map(|(_, role)| *role)) else {
+            continue;
+        };
+        for (key, other) in implied.iter().filter(|(_, other)| *other != role) {
+            errors.push(format!(
+                "/columns/{i}/{key}: for the role {other}, but the role of the column is {role}"
+            ));
+        }
+        if role == "entity" && !column.contains_key("entity") {
+            errors.push(format!("/columns/{i}/entity: required for the role entity"));
+        }
+        let role = json!(role);
+        column.insert("role".into(), role);
+    }
+    errors
+}
+
 /// The identifiers of the columns, each with the number of columns that have it.
 pub fn entities(value: &Value) -> BTreeMap<&str, usize> {
     let mut out = BTreeMap::new();
@@ -179,7 +224,7 @@ fn normalize_fields(value: &mut Value, language: &str) {
     {
         record.insert("keywords".into(), topics);
     }
-    for key in ["title", "description", "keywords", "synonyms"] {
+    for key in ["title", "description", "keywords", "synonyms", "unit"] {
         if let Some(field) = record.get_mut(key) {
             if let Some(map) = field.as_object_mut() {
                 map.retain(|_, v| present(v));
@@ -514,6 +559,16 @@ mod tests {
                 ),
                 (
                     "columns",
+                    json!([{"name":"a","role":"measure","unit":{"en":"people"},"aggregate":"none"}]),
+                    json!([{"name":"a","role":"metric"}]),
+                ),
+                (
+                    "columns",
+                    json!([{"name":"a","role":"entity","entity":"jp.city","form":"name"}]),
+                    json!([{"name":"a","role":"entity","entity":"jp.city","form":"code"}]),
+                ),
+                (
+                    "columns",
                     json!([{"name":"date","granularity":"year"}]),
                     json!([{"name":"date","granularity":"annual"}]),
                 ),
@@ -611,6 +666,67 @@ mod tests {
             .len(),
             3
         );
+    }
+
+    #[test]
+    fn columns_have_one_role() {
+        let role = |column: Value| {
+            let mut table = json!({"columns":[column]});
+            let errors = roles(&mut table);
+            assert!(table["columns"][0].get("dimension").is_none());
+            (table["columns"][0]["role"].clone(), errors)
+        };
+        for (column, expected) in [
+            (json!({"name":"a"}), Value::Null),
+            (json!({"name":"a","entity":"x"}), json!("entity")),
+            (
+                json!({"name":"a","dimension":"categorical"}),
+                json!("category"),
+            ),
+            (
+                json!({"name":"a","dimension":"time","granularity":"year"}),
+                json!("time"),
+            ),
+            (json!({"name":"a","unit":"JPY"}), json!("measure")),
+            (json!({"name":"a","role":"category"}), json!("category")),
+            (
+                json!({"name":"a","role":"time","dimension":"time"}),
+                json!("time"),
+            ),
+            (
+                json!({"name":"a","entity":"x","dimension":"categorical"}),
+                json!("entity"),
+            ),
+        ] {
+            assert_eq!(role(column), (expected, vec![]));
+        }
+        for (column, at) in [
+            (
+                json!({"name":"a","role":"category","entity":"x"}),
+                "/columns/0/entity:",
+            ),
+            (
+                json!({"name":"a","role":"measure","dimension":"categorical"}),
+                "/columns/0/dimension:",
+            ),
+            (
+                json!({"name":"a","role":"category","granularity":"year"}),
+                "/columns/0/granularity:",
+            ),
+            (
+                json!({"name":"a","entity":"x","aggregate":"sum"}),
+                "/columns/0/aggregate:",
+            ),
+            (
+                json!({"name":"a","entity":"x","dimension":"time"}),
+                "/columns/0/dimension:",
+            ),
+            (json!({"name":"a","role":"entity"}), "/columns/0/entity:"),
+        ] {
+            let errors = role(column).1;
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with(at), "{errors:?}");
+        }
     }
 
     #[test]

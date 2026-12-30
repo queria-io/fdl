@@ -112,16 +112,18 @@ pub fn with_descriptions(
     }
     let mut manifest = new.clone();
     crate::upstream::copy(Some(&old), &mut manifest);
-    // A register that the restored data lacks lists nothing.
-    for entity in manifest
-        .get_mut(ENTITIES)
-        .and_then(Value::as_array_mut)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_object_mut)
-    {
+    // A register that the restored data lacks lists nothing, and an entity with
+    // nothing else goes with it.
+    let entities = manifest.get_mut(ENTITIES).and_then(Value::as_array_mut);
+    let mut empty = Vec::new();
+    let entities = entities.unwrap_or(&mut empty);
+    entities.retain_mut(|entity| {
+        let described = crate::descriptions::describes(entity);
+        let Some(entity) = entity.as_object_mut() else {
+            return true;
+        };
         let Some(register) = entity.get_mut("register").and_then(Value::as_object_mut) else {
-            continue;
+            return true;
         };
         let table = resources
             .iter()
@@ -132,9 +134,15 @@ pub fn with_descriptions(
         };
         if !has(register.get("column")) {
             entity.shift_remove("register");
-        } else if !has(register.get("label")) {
+            return described;
+        }
+        if !has(register.get("label")) {
             register.shift_remove("label");
         }
+        true
+    });
+    if entities.is_empty() {
+        manifest.shift_remove(ENTITIES);
     }
     let list = |m: &Map<String, Value>| {
         let schemas = m.get(SCHEMAS).and_then(Value::as_array);
@@ -644,19 +652,21 @@ mod tests {
             assert_eq!(restored, package(columns, None, expected));
         }
         // A register needs its table and its column, and loses a label that is gone.
+        // The entity stays if it says more than its register.
         let register = json!({"table": "main.t", "column": "x", "label": "y"});
         let mut latest = package(&["x", "y"], None, json!({}));
         latest.insert(
             ENTITIES.into(),
-            json!([{"name": "e", "register": register}]),
+            json!([{"name": "e", "register": register}, {"name": "f", "title": "F", "register": register}]),
         );
         for (columns, expected) in [
             (&["x", "y"][..], latest[ENTITIES].clone()),
             (
                 &["x"],
-                json!([{"name": "e", "register": {"table": "main.t", "column": "x"}}]),
+                json!([{"name": "e", "register": {"table": "main.t", "column": "x"}},
+                    {"name": "f", "title": "F", "register": {"table": "main.t", "column": "x"}}]),
             ),
-            (&["y"], json!([{"name": "e"}])),
+            (&["y"], json!([{"name": "f", "title": "F"}])),
         ] {
             let restored = with_descriptions(package(columns, None, json!({})), &latest).unwrap();
             assert_eq!(restored[ENTITIES], expected);

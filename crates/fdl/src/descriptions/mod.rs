@@ -144,7 +144,7 @@ impl Checked {
         let mut all_tags = BTreeSet::new();
         let mut has_und = false;
         let mut scan_obj = |v: &Value| {
-            for key in ["title", "description", "keywords", "synonyms"] {
+            for key in ["title", "description", "keywords", "synonyms", "unit"] {
                 if let Some(map) = v.get(key).and_then(Value::as_object) {
                     for lang in map.keys() {
                         if lang == "und" {
@@ -324,6 +324,7 @@ fn split_multilingual(obj: &mut Object, default_lang: &str, keywords_key: &str) 
         ("description", "description", "description"),
         ("keywords", keywords_key, "keywords"),
         ("synonyms", "fdl:synonyms", "synonyms"),
+        ("unit", "fdl:unit", "unit"),
     ] {
         let Some(value) = obj.shift_remove(src) else {
             continue;
@@ -355,7 +356,9 @@ fn split_multilingual(obj: &mut Object, default_lang: &str, keywords_key: &str) 
 fn normalize_field_object(f: &mut Object, default_lang: &str) {
     split_multilingual(f, default_lang, crate::manifest::KEYWORDS);
     rename_key(f, "entity", crate::manifest::ENTITY);
-    rename_key(f, "dimension", "fdl:dimension");
+    rename_key(f, "role", crate::manifest::ROLE);
+    rename_key(f, "form", "fdl:form");
+    rename_key(f, "aggregate", "fdl:aggregate");
     rename_key(f, "granularity", "fdl:granularity");
     rename_key(f, "asset", crate::manifest::ASSET_FIELD);
     rename_key(f, "annotations", "fdl:annotations");
@@ -1072,12 +1075,14 @@ impl Sources {
                 }
             }
             if let Some(column) = fields.iter().find(|f| f["name"] == register["column"])
-                && !array(&self.tables[name]["columns"])
-                    .iter()
-                    .any(|c| c["name"] == column["name"] && c["entity"] == entity["name"])
+                && !array(&self.tables[name]["columns"]).iter().any(|c| {
+                    c["name"] == column["name"]
+                        && c["entity"] == entity["name"]
+                        && c["form"].is_null()
+                })
             {
                 self.report.errors.push(format!(
-                    "{at}/column: column {name}.{} does not have the entity {}",
+                    "{at}/column: column {name}.{} does not have the identifiers of {}",
                     column["name"].as_str().unwrap_or_default(),
                     entity["name"].as_str().unwrap_or_default()
                 ));
@@ -1297,8 +1302,12 @@ fn load_with(
     let mut unknown = BTreeMap::<String, usize>::new();
     let mut clashes = BTreeMap::new();
     for (kind, records) in [("schema", &mut schemas), ("table", &mut tables)] {
-        for v in records.values_mut() {
+        for (name, v) in records.iter_mut() {
             rules::normalize(kind, v, &language);
+            let errors = rules::roles(v);
+            report
+                .errors
+                .extend(errors.into_iter().map(|e| format!("{name}{e}")));
             for (entity, columns) in rules::entities(v) {
                 match elsewhere.get(entity) {
                     None if !own.contains_key(entity) => {
@@ -1659,7 +1668,7 @@ mod tests {
             ),
             (
                 json!({"table":"main.t","column":"file"}),
-                "/column: column main.t.file does not have the entity a.item",
+                "/column: column main.t.file does not have the identifiers of a.item",
             ),
         ] {
             write(register);

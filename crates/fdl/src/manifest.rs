@@ -58,7 +58,8 @@ pub const TRANSLATIONS: &str = "fdl:translations";
 /// On a schema, table or column, keywords in the default language.
 pub const KEYWORDS: &str = "fdl:keywords";
 
-/// `guide` or `image`, and `asset` for a file that a table names.
+/// On a column, `entity`, `time`, `category` or `measure`. On a document, `guide` or
+/// `image`, and `asset` for a file that a table names.
 pub const ROLE: &str = "fdl:role";
 /// The schemas and tables that a document is about, and "" for the dataset.
 pub const ABOUT: &str = "fdl:about";
@@ -434,6 +435,15 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
                         split_multilingual_legacy(f, &default_lang, KEYWORDS);
                         rename_key(f, "entity", ENTITY);
                         rename_key(f, "dimension", "fdl:dimension");
+                        let dimension = f.shift_remove("fdl:dimension");
+                        let role = match dimension.as_ref().and_then(Value::as_str) {
+                            _ if f.contains_key(ENTITY) => Some("entity"),
+                            Some("categorical") => Some("category"),
+                            other => other,
+                        };
+                        if let Some(role) = role {
+                            f.entry(ROLE).or_insert_with(|| role.into());
+                        }
                         rename_key(f, "granularity", "fdl:granularity");
                         rename_key(f, "asset", ASSET_FIELD);
                         rename_key(f, "annotations", "fdl:annotations");

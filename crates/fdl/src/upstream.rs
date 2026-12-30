@@ -238,7 +238,8 @@ async fn resolve_one(
     if is_definition {
         let entities = manifest.get(MANIFEST_ENTITIES).and_then(Value::as_array);
         let mut names = BTreeSet::new();
-        for entity in entities.into_iter().flatten() {
+        let entities = entities.into_iter().flatten();
+        for entity in entities.filter(|e| crate::descriptions::describes(e)) {
             if let Some(n) = entity["name"].as_str() {
                 names.insert(n.to_owned());
             }
