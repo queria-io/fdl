@@ -7,14 +7,14 @@ FDL validates source descriptions, published manifests, version lists, and lockf
 
 | Document | Schema URL | File | Required property |
 | --- | --- | --- | --- |
-| [Dataset](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | Source `datapackage.json` | `name` |
-| [Schema](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/schema.json) | `https://fdl.queria.io/schemas/v2/schema.json` | `*.fdl.yml` or front matter of `*.fdl.md` | `schema` |
-| [Table](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/table.json) | `https://fdl.queria.io/schemas/v2/table.json` | `*.fdl.yml` or front matter of `*.fdl.md` | `table` (`<schema>.<table>`) |
-| [Commit manifest](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/manifest.json) | `https://fdl.queria.io/schemas/v2/manifest.json` | Published `datapackage-<commit>.json` | `name`, `resources` |
-| [Version list](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/catalog.json) | `https://fdl.queria.io/schemas/v2/catalog.json` | Published `datapackage.json` | `profile`, `resources` |
-| [Lockfile](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/lock.json) | `https://fdl.queria.io/schemas/v2/lock.json` | `fdl-lock.json` | `lockfileVersion` |
+| [Dataset](https://fdl.queria.io/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | Source `datapackage.json` | `name` |
+| [Schema](https://fdl.queria.io/schemas/v2/schema.json) | `https://fdl.queria.io/schemas/v2/schema.json` | `*.fdl.yml` or front matter of `*.fdl.md` | `schema` |
+| [Table](https://fdl.queria.io/schemas/v2/table.json) | `https://fdl.queria.io/schemas/v2/table.json` | `*.fdl.yml` or front matter of `*.fdl.md` | `table` (`<schema>.<table>`) |
+| [Commit manifest](https://fdl.queria.io/schemas/v2/manifest.json) | `https://fdl.queria.io/schemas/v2/manifest.json` | Published `datapackage-<commit>.json` | `name`, `resources` |
+| [Version list](https://fdl.queria.io/schemas/v2/catalog.json) | `https://fdl.queria.io/schemas/v2/catalog.json` | Published `datapackage.json` | `profile`, `resources` |
+| [Lockfile](https://fdl.queria.io/schemas/v2/lock.json) | `https://fdl.queria.io/schemas/v2/lock.json` | `fdl-lock.json` | `lockfileVersion` |
 
-The optional `$schema` property identifies the definition for editors. FDL checks files against the bundled schemas locally even when you omit `$schema`. See [Metadata and export](/spec/metadata) for how source properties normalize into Data Package 2.0 on commit and export.
+The optional `$schema` property identifies the definition for editors. FDL checks files against the bundled schemas locally even when you omit `$schema`. See [Metadata and catalog authoring](/guides/metadata) for a full walkthrough and [Metadata and export](/spec/metadata) for how source properties normalize into Data Package 2.0 on commit and export.
 
 In source files, use `id` (UUID) for the permanent dataset identifier and `keywords` for tags. Earlier source aliases (`fdl:id` and `topics`) are also accepted during transition, but specifying both the new and old name in the same object is an error.
 

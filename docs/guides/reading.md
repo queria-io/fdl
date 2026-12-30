@@ -85,7 +85,7 @@ FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3
 
 ## Read from authenticated hosts
 
-For private hosts requiring HTTP Bearer tokens or custom headers (see [Credentials](/spec/credentials)):
+For private hosts requiring HTTP Bearer tokens or custom headers (see [Private hosts and authentication](/guides/authentication) and [Credentials](/spec/credentials)):
 
 - Pass `FDL_TOKEN=<token>` with `--from <url>` on `fdl log`, `fdl url`, `fdl diff`, and `fdl export`
 - Or store host-scoped credentials in `~/.config/fdl/credentials.toml` (permissions `0600`)

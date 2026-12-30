@@ -76,7 +76,7 @@ Use `fdl run -- <command>` to inject those variables directly into your build sc
 fdl run -- sh -c '
   duckdb -c "
     INSTALL iceberg; LOAD iceberg;
-    ATTACH '\''x'\'' AS shop (TYPE iceberg, URI '\''$FDL_DEP_SHOP'\'',
+    ATTACH '\''x'\'' AS shop (TYPE iceberg, ENDPOINT '\''$FDL_DEP_SHOP'\'',
       AUTHORIZATION_TYPE '\''none'\'', ACCESS_DELEGATION_MODE '\''none'\'', DEFAULT_SCHEMA '\''main'\'');
     COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
           GROUP BY store ORDER BY store) TO '\''totals.csv'\'' (HEADER);
@@ -121,7 +121,7 @@ This writes to `fdl:definitions` in `datapackage.json` and `definitions` in `fdl
 
 ## Authenticated dependencies
 
-Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Credentials](/spec/credentials):
+Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Private hosts and authentication](/guides/authentication) and [Credentials](/spec/credentials):
 
 - Set `FDL_DEP_<NAME>_TOKEN` (for example `FDL_DEP_SHOP_TOKEN`) in CI or shell environments. `FDL_TOKEN` is only sent to `--from` hosts and is never forwarded to dependencies
 - Or configure URL-scoped tokens, custom headers, or `credential_process` in `~/.config/fdl/credentials.toml` (permissions `0600`)

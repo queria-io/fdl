@@ -76,7 +76,7 @@ FDL_DEP_SHOP_VERSION=1.1.1
 fdl run -- sh -c '
   duckdb -c "
     INSTALL iceberg; LOAD iceberg;
-    ATTACH '\''x'\'' AS shop (TYPE iceberg, URI '\''$FDL_DEP_SHOP'\'',
+    ATTACH '\''x'\'' AS shop (TYPE iceberg, ENDPOINT '\''$FDL_DEP_SHOP'\'',
       AUTHORIZATION_TYPE '\''none'\'', ACCESS_DELEGATION_MODE '\''none'\'', DEFAULT_SCHEMA '\''main'\'');
     COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
           GROUP BY store ORDER BY store) TO '\''totals.csv'\'' (HEADER);
@@ -121,7 +121,7 @@ fdl dep add entities https://data.example.org/entities/ --version "^1.0.0" --def
 
 ## 認証が必要な依存先
 
-非公開の上流公開先には、依存ごとの環境変数または `~/.config/fdl/credentials.toml` で認証情報を渡します（[認証情報の仕様](/ja/spec/credentials)）。
+非公開の上流公開先には、依存ごとの環境変数または `~/.config/fdl/credentials.toml` で認証情報を渡します（[プライベート公開と認証](/ja/guides/authentication)・[認証情報の仕様](/ja/spec/credentials)）。
 
 - CI やシェルでは `FDL_DEP_<NAME>_TOKEN`（例: `FDL_DEP_SHOP_TOKEN`）を設定します。`FDL_TOKEN` は `--from` で指定した公開先だけに送られ、依存先には転送されません
 - または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に、URL 単位の `token`・カスタム `headers`・`credential_process` を設定します
