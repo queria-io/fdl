@@ -43,7 +43,7 @@ python-semantic-release がコミットメッセージからバージョンを�
 
 ## Releases
 
-Releases are handled by python-semantic-release via GitHub Actions: the Release workflow runs on every push to main and releases when there is a `feat:` or `fix:`. A breaking change is released as soon as it is merged, so merge it only when its readers are ready. Do not manually edit the version in pyproject.toml or modify CHANGELOG.md.
+FDL 2.0 Rust CLI releases are handled by `.github/workflows/cli-release.yml`: update `version` in `crates/fdl/Cargo.toml`, merge the change, and push the tag `cli-v<version>`. Versions containing `-` (such as `2.0.0-rc.1`) are published as GitHub pre-releases; stable versions (such as `2.0.0`) are published as regular releases. `.github/workflows/release.yml` is the legacy Python v1 (0.x) release workflow and runs only on manual `workflow_dispatch`.
 
 ## DuckLake gotchas
 

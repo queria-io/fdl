@@ -77,9 +77,15 @@ jobs:
           merge-multiple: true
       - run: mv wheels/*.whl .
       - run: sha256sum fdl-*.tar.gz *.whl | tee SHA256SUMS
-      - run: >-
-          gh release create "$GITHUB_REF_NAME" fdl-*.tar.gz *.whl SHA256SUMS
-          --verify-tag --prerelease --title "FDL ${GITHUB_REF_NAME#cli-v}" --notes ""
+      - name: Create GitHub release
+        run: |
+          version="${GITHUB_REF_NAME#cli-v}"
+          args=()
+          if [[ "$version" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" fdl-*.tar.gz *.whl SHA256SUMS \
+            --verify-tag "${args[@]}" --title "FDL $version" --notes ""
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
