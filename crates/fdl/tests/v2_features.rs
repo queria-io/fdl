@@ -661,7 +661,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     .unwrap();
     fs::write(
         root.join("sales.fdl.yml"),
-        "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\ncolumns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n  - name: flag\n    dimension: categorical\n",
+        "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\ncolumns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n  - name: flag\n    dimension: categorical\n  - name: amount\n    granularity: year\n",
     )
     .unwrap();
 
@@ -727,7 +727,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
                     "fields": [
                         {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "entity": "acme.sale", "description": {"en": "Sale ID"}},
                         {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "dimension": "categorical"},
-                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long"}
+                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "granularity": "year"}
                     ]
                 },
                 "fdl:files": [legacy_file]
