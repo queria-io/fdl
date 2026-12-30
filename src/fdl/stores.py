@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Sequence
 from urllib.parse import quote, urlencode, urlparse
@@ -160,6 +161,30 @@ class LocalStore:
         return found
 
 
+@contextmanager
+def _said_plainly(what: str) -> Iterator[None]:
+    """Raise what boto3 raises as a `StoreError`, with the HTTP status when S3 answered."""
+    from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
+
+    try:
+        yield
+    except ClientError as exc:
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        raise StoreError(f"{what}: {exc}", status=status) from exc
+    except NoCredentialsError as exc:
+        raise StoreError(
+            "no credentials for S3: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or AWS_PROFILE"
+        ) from exc
+    except BotoCoreError as exc:
+        raise StoreError(f"{what}: {exc}") from exc
+
+
+def _without_expect(params: dict, **_) -> None:
+    """Send the body at once instead of asking first (``Expect: 100-continue``),
+    which not every proxy answers."""
+    params["headers"].pop("Expect", None)
+
+
 class S3Store:
     """A dataset under ``s3://<bucket>/<prefix>``.
 
@@ -177,7 +202,13 @@ class S3Store:
             except ImportError as exc:
                 raise StoreError("S3 needs boto3: pip install 'fdl-cli[s3]'") from exc
 
-            client = boto3.client("s3")
+            from botocore.config import Config
+
+            # A plain PUT, with its length and no trailing checksum: a proxy in
+            # front of the bucket may never answer the chunked form boto3 sends.
+            with _said_plainly("S3"):
+                client = boto3.client("s3", config=Config(request_checksum_calculation="when_required"))
+            client.meta.events.register_last("before-call.s3", _without_expect)
         self.client = client
         self.bucket = bucket
         self.prefix = prefix.strip("/") + "/" if prefix.strip("/") else ""
@@ -187,13 +218,8 @@ class S3Store:
         return f"s3://{self.bucket}/{self.prefix}"
 
     def _call(self, method: str, key: str, **kwargs):
-        from botocore.exceptions import ClientError
-
-        try:
+        with _said_plainly(f"{method} {key}"):
             return getattr(self.client, method)(Bucket=self.bucket, **kwargs)
-        except ClientError as exc:
-            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
-            raise StoreError(f"{method} {key}: {exc}", status=status) from exc
 
     def put(
         self,
@@ -235,18 +261,23 @@ class S3Store:
     def list(self, prefix: str = "") -> list[str]:
         return [*self.placed(prefix)]
 
+    #: How many `delete_object` requests run at once.
+    DELETES_AT_ONCE = 16
+
     def delete(self, keys: Sequence[str]) -> None:
-        for key in keys:
-            self._call("delete_object", key, Key=self.prefix + key)
+        with ThreadPoolExecutor(self.DELETES_AT_ONCE) as pool:
+            for _ in pool.map(lambda key: self._call("delete_object", key, Key=self.prefix + key), keys):
+                pass
 
     def placed(self, prefix: str = "") -> dict[str, dt.datetime]:
         found: dict[str, dt.datetime] = {}
         pages = self.client.get_paginator("list_objects_v2").paginate(
             Bucket=self.bucket, Prefix=self.prefix + prefix
         )
-        for page in pages:
-            for item in page.get("Contents", []):
-                found[item["Key"][len(self.prefix) :]] = item["LastModified"]
+        with _said_plainly(f"list_objects_v2 {prefix}".rstrip()):
+            for page in pages:
+                for item in page.get("Contents", []):
+                    found[item["Key"][len(self.prefix) :]] = item["LastModified"]
         return found
 
 

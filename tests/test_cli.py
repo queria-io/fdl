@@ -760,3 +760,41 @@ def test_a_clone_refuses_a_head_that_names_a_tag(tmp_path: Path) -> None:
 
     result = runner.invoke(app, ["clone", str(remote), str(tmp_path / "second.sqlite")])
     assert result.exit_code != 0 and "not a branch" in result.output
+
+
+def failed(*args: str) -> str:
+    result = runner.invoke(app, [str(a) for a in args])
+    assert result.exit_code == 1, result.output
+    return result.output
+
+
+def test_version_and_short_help() -> None:
+    assert run("--version").startswith("fdl ")
+    assert "clone" in run("-h")
+    assert "Versions from the one" in run("log", "-h")
+
+
+@pytest.mark.parametrize("command", ["log", "url", "show", "branch", "tag", "clone"])
+def test_a_place_without_a_dataset(tmp_path: Path, command: str) -> None:
+    (tmp_path / "empty").mkdir()
+    assert "not an FDL dataset (no fdl.json)" in failed(command, tmp_path / "empty")
+
+
+@pytest.mark.parametrize("command", ["log", "clone"])
+def test_a_dataset_of_fdl_2_is_named_as_one(tmp_path: Path, command: str) -> None:
+    (tmp_path / "datapackage.json").write_text("{}")
+    assert "FDL 2" in failed(command, tmp_path)
+
+
+def test_log_before_the_first_version(tmp_path: Path) -> None:
+    run("init", tmp_path / "lake")
+    assert "HEAD holds no version yet" in run("log", tmp_path / "lake")
+
+
+def test_clone_without_the_ducklake_extension_says_so(tmp_path: Path, monkeypatch) -> None:
+    def refused(*_, **__):
+        raise catalog.CatalogError("could not create lake.sqlite: Failed to download extension")
+
+    monkeypatch.setattr(catalog, "create", refused)
+    run("init", tmp_path / "lake")
+    assert failed("clone", tmp_path / "lake", tmp_path / "w.sqlite").startswith("error: could not create")

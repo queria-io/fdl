@@ -188,3 +188,31 @@ def test_withdrawal_deletes_the_assets_only_the_withdrawn_versions_reach(tmp_pat
     assert store.head(readme) is not None
     mark = json.loads(store.get(layout.version_expired(leaked.id)))
     assert mark["deleted"]["assets"] == [rows["leak.pdf"]]
+
+
+def test_a_withdrawal_stopped_after_the_data_files_can_be_run_again(tmp_path: Path, dataset) -> None:
+    store, working = dataset
+    folder = tmp_path / "files"
+    folder.mkdir()
+    (folder / "leak.pdf").write_bytes(b"%PDF-leak")
+    (tmp_path / "files.csv").write_text(run("assets", folder))
+    write(
+        working,
+        store,
+        f"CREATE TABLE lake.main.reports AS SELECT path, sha256 FROM read_csv('{tmp_path / 'files.csv'}', all_varchar = true)",
+    )
+    declare_assets(working, "reports", "sha256")
+    commit(working, "-m", "leak", "--author", "t", "--assets", folder)
+    leaked = repo.head(store, "refs/heads/main")
+    write(working, store, "DELETE FROM lake.main.reports")
+    commit(working, "-m", "clean", "--author", "t")
+
+    # Stopped before any version was marked: the metadata still names data files that are gone.
+    first = repo.plan_withdrawal(store, [leaked.id])
+    store.delete(first.deleted)
+    again = repo.withdraw(store, [leaked.id])
+
+    assert {key for key in first.deleted if key.startswith(layout.DATA_DIR)} <= set(again.deleted)
+    assert repo.is_expired(store, leaked.id)
+    assert store.head(layout.version_metadata(leaked)) is None
+    assert not repo.is_expired(store, repo.head(store, "refs/heads/main").id)

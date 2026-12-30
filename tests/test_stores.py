@@ -39,6 +39,17 @@ def test_missing_and_listing(s3: S3Store) -> None:
     assert s3.list("x/") == ["x/2"]
 
 
+def test_many_objects_are_deleted_and_a_failure_is_raised(s3: S3Store) -> None:
+    keys = [f"x/{n}" for n in range(40)]
+    for key in keys:
+        s3.put(key, b"")
+    s3.delete([*keys, "x/already-gone"])
+    assert s3.list("x/") == []
+    s3.bucket = "nowhere"
+    with pytest.raises(StoreError):
+        s3.delete(["x/1"])
+
+
 def test_a_dataset_on_s3(s3: S3Store) -> None:
     repo.init(s3)
     assert refs.resolve(s3) == ("refs/heads/main", None)
@@ -106,3 +117,36 @@ def test_no_config_means_no_token(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("FDL_CONFIG", str(tmp_path / "missing.toml"))
     monkeypatch.delenv("FDL_TOKEN", raising=False)
     assert HttpStore("https://data.example.org/towns/").token is None
+
+
+def test_s3_puts_a_body_of_known_length_at_once(monkeypatch) -> None:
+    from botocore.awsrequest import AWSResponse
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "key")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+    monkeypatch.setenv("AWS_REGION", "auto")
+    monkeypatch.setenv("AWS_ENDPOINT_URL", "https://storage.example.org")
+    store = S3Store("lake")
+    sent = []
+
+    def answer(request, **_):
+        sent.append(request)
+        return AWSResponse(request.url, 200, {"ETag": '"etag"'}, None)
+
+    monkeypatch.setattr(AWSResponse, "content", b"")
+    store.client.meta.events.register("before-send.s3.PutObject", answer)
+    store.put("expired.json", b"x" * 100_000, if_none_match="*")
+    headers = {name.lower(): value for name, value in sent[0].headers.items()}
+    assert headers["content-length"] == "100000"
+    assert not {"expect", "transfer-encoding", "content-encoding", "x-amz-trailer"} & headers.keys()
+
+
+def test_s3_without_credentials_says_what_to_set() -> None:
+    from botocore.exceptions import NoCredentialsError
+
+    class Client:
+        def get_object(self, **_):
+            raise NoCredentialsError()
+
+    with pytest.raises(StoreError, match="AWS_ACCESS_KEY_ID"):
+        S3Store("lake", client=Client()).get("HEAD")
