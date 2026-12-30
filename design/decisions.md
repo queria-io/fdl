@@ -560,6 +560,12 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - Without a version, the statement for a REST catalog follows the latest version. Lines for a folder name the files of one version, because a folder has no entry point for the latest one
 - Rejected: `--attach` as in v1. A folder is read with `iceberg_scan`, not with `ATTACH`
 
+### 70. No bounds for geometry, `uuid` and `binary` columns yet (2026-12-31)
+
+- `fdl` writes no `lower` and `upper` for geometry columns. With them, `iceberg_scan` of DuckDB 1.5.5 and 1.5.6 returns no rows for `g = ST_Point(100, 30)` where one matches. DuckDB 2.0.1 returns the row, and the bounds let it skip files for conditions such as `ST_Intersects`. [geometry_bounds.py](geometry_bounds.py) shows the difference with a table of one point
+- Start when FDL no longer supports readers with DuckDB 1.5, including DuckDB-Wasm. Run the script with the versions supported then, and compare conditions on several files with a full read
+- `uuid` and `binary` columns have none either. DuckDB and Icebird do not skip files by the bounds of a `uuid`. DuckDB does for `binary`: add them when a dataset needs it
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
