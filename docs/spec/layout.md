@@ -5,6 +5,8 @@ description: The files that FDL 2.0 writes to a host, their Data Package 2.0 and
 
 A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root for FDL 2.0.
 
+Use DuckLake to create and update data. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push`, and publishes a version with `fdl publish`. FDL JS is read-only. It cannot insert, update or delete rows, change schemas, create commits or publish versions.
+
 | Path | Contents |
 | --- | --- |
 | `datapackage.json` | The version list (Data Package Catalog) |

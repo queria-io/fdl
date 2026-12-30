@@ -303,6 +303,8 @@ Readers name a dataset and a version. They never build paths such as `catalog/<I
 
 ### 41a. How FDL JS reads published tables (2026-12-31, extends #41)
 
+Use DuckLake to create and update data. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push`, and publishes a version with `fdl publish`. FDL JS is read-only. It cannot insert, update or delete rows, change schemas, create commits or publish versions.
+
 FDL JS resolves a published version once, then reads all its tables through the static Iceberg REST catalog for that commit. A client with the fixed catalog URL can skip version resolution entirely. Icebird reads the Iceberg manifests. The Data Package manifest supplies package descriptions separately.
 
 Using Iceberg for file selection, field IDs and deletes keeps FDL JS and other Iceberg clients on the same snapshot. A catalog error must reach the caller. Reading `fdl:files` as a fallback would require a second implementation of table reads.

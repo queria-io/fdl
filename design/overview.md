@@ -4,6 +4,8 @@
 
 FDL v2 is a CLI for distributing datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
+Use DuckLake to create and update data. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push`, and publishes a version with `fdl publish`. FDL JS is read-only. It cannot insert, update or delete rows, change schemas, create commits or publish versions.
+
 ## Goals
 
 1. Distribute datasets as Apache Iceberg tables so that the many tools that read Iceberg can read them
@@ -60,7 +62,7 @@ A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` 
 A commit is described by `datapackage-<ID>.json` in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
-- `schema` describes the columns. The CLI records file details in `fdl:files` (#56). FDL JS gets the files for a scan from Iceberg manifests (#41a)
+- `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
 - Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
 

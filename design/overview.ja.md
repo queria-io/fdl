@@ -4,6 +4,8 @@
 
 FDL v2 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
+データの作成・更新は DuckLake で行います。FDL CLI は表と説明をまとめ、`fdl commit` で版の内容を固定し、`fdl push` で転送し、`fdl publish` でバージョンを公開します。FDL JS は読み取り専用です。行の追加・変更・削除、スキーマの変更、コミットの作成、公開は行いません。
+
 ## 目的と目標
 
 1. データセットを Apache Iceberg の表として配り、Iceberg を読める多くのツールから読めるようにする
@@ -60,7 +62,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 commit の目録は、Data Package 2.0 の形をした `datapackage-<ID>.json` で、`$schema` には FDL のプロファイルを書きます（決定5、25）。
 
 - 表ごとに resource を1つ立てる
-- `schema` に列を書く。CLI はファイルの情報を `fdl:files` に記録する（決定56）。FDL JS は読み取るファイルを Iceberg のマニフェストから取得する（決定41a）
+- `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
 - 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
 - 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
 

@@ -5,6 +5,8 @@ description: FDL 2.0 が公開先に書くファイル、Data Package 2.0 と Ic
 
 公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL 2.0 で公開先のルート以下に置くファイルを定義します。
 
+データの作成・更新は DuckLake で行います。FDL CLI は表と説明をまとめ、`fdl commit` で版の内容を固定し、`fdl push` で転送し、`fdl publish` でバージョンを公開します。FDL JS は読み取り専用です。行の追加・変更・削除、スキーマの変更、コミットの作成、公開は行いません。
+
 | パス | 内容 |
 | --- | --- |
 | `datapackage.json` | バージョンの一覧（Data Package Catalog） |
