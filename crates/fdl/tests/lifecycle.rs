@@ -2570,6 +2570,16 @@ fn wide_decimals_have_the_bounds_of_their_own_column() {
     let file = &table["fdl:files"][0];
     assert_eq!(file["lower"], json!({"1": "0.00", "2": "-9.00"}));
     assert_eq!(file["upper"], json!({"1": "9.00", "2": "0.00"}));
+
+    // Another file at the same path says nothing about the one of the catalog.
+    let path = root.join(file["path"].as_str().unwrap());
+    fs::write(&path, [&fs::read(&path).unwrap()[..], b"\n"].concat()).unwrap();
+    let source = root.join("datapackage.json");
+    let mut doc = read_json(&source);
+    doc["title"] = json!("Changed");
+    fs::write(&source, doc.to_string()).unwrap();
+    let file = commit()["fdl:files"][0].clone();
+    assert!(file.get("lower").is_none() && file.get("upper").is_none());
 }
 
 #[test]

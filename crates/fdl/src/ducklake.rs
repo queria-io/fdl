@@ -253,7 +253,8 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
                 wide.insert(column);
             }
         }
-        // The files themselves have the right ones. A file that is not here gets none.
+        // The files themselves have the right ones. A file that is not here,
+        // or is another one than the catalog says, gets none.
         let wide: Vec<Value> = fields
             .iter()
             .filter(|f| f["fdl:id"].as_i64().is_some_and(|id| wide.contains(&id)))
@@ -324,7 +325,11 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let mut found = statistics.remove(&file_id).unwrap_or_default();
             let file = root.join(&path);
             if !wide.is_empty()
+                && file
+                    .metadata()
+                    .is_ok_and(|m| i64::try_from(m.len()) == Ok(bytes))
                 && let Ok(stats) = crate::bounds::ducklake_stats(&file, &wide)
+                && i64::try_from(stats.rows) == Ok(rows)
             {
                 found[0].extend(stats.lower);
                 found[1].extend(stats.upper);
