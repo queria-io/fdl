@@ -214,7 +214,7 @@ fdl expire 1.2.0 1.2.1 --yes
 
 ### Read with DuckDB or lightweight Data Package / Parquet readers
 
-`fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` prints a `CREATE SECRET` template with a `<FDL_TOKEN>` placeholder rather than exposing raw secrets on stdout.
+`fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` also prints a `CREATE SECRET` statement for the whole host, with a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) rather than exposing raw secrets on stdout.
 
 Readers without DuckDB can fetch `<url>/datapackage.json`, follow an active entry's `path` (`datapackage-<commit>.json`), and read `resources[].path` (present whenever a table has no delete files and every Parquet file matches `schema.fields`) or `resources[].fdl:files` directly with Parquet libraries such as Polars, PyArrow, Frictionless, or `hyparquet`.
 

@@ -419,7 +419,7 @@ fn http_credentials_enforce_fdl_token_scoping_and_path_boundaries() {
         &[("FDL_CREDENTIALS_FILE", creds.to_str().unwrap())],
     );
     assert!(!sql.contains("secret-a"), "raw token leaked in SQL: {sql}");
-    assert!(sql.contains("TOKEN '<FDL_TOKEN>'"), "{sql}");
+    assert!(sql.contains("BEARER_TOKEN '<FDL_TOKEN>'"), "{sql}");
 
     // 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl dep add`), whereas `FDL_DEP_PRIV_TOKEN` IS sent!
     let consumer = base.join("consumer");

@@ -13,7 +13,7 @@ Credentials must **never** appear in `datapackage.json`, `datapackage-<commit>.j
 
 FDL 2.0 supports standard HTTP request authentication when reading remote datasets (`fdl lock`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`):
 
-1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE iceberg` secrets) and OAuth 2.0 / OIDC access tokens.
+1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE http` secrets) and OAuth 2.0 / OIDC access tokens.
 2. **Custom HTTP headers** — sends arbitrary headers such as `CF-Access-Client-Id` / `CF-Access-Client-Secret` or `X-API-Key`.
 3. **External credential command (`credential_process`)** — invokes a local command that prints a short-lived token to stdout, enabling integration with enterprise SSO CLIs without storing static tokens on disk.
 

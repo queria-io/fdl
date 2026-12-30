@@ -117,6 +117,14 @@ impl fmt::Debug for ResolvedAuth {
     }
 }
 
+/// How requests to a host authenticate, without the secret values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AuthKind {
+    Bearer,
+    /// The names of the headers to send.
+    Headers(Vec<String>),
+}
+
 /// Reject percent-encoded traversal (`%2e`, `%2f`, `%5c`), queries, fragments,
 /// or control characters in a host-relative key.
 pub fn check_url_key(key: &str) -> Result<()> {
@@ -160,33 +168,26 @@ pub async fn fetch(root_url: &str, key: &str, scope: Scope<'_>) -> Result<Option
     get_with_auth(&url, &auth, allowed_prefix.as_ref()).await
 }
 
-/// Whether credentials are configured for `root_url` under `scope` (without executing
-/// `credential_process` or returning raw secrets).
-pub fn has_credentials(root_url: &str, scope: Scope<'_>) -> bool {
-    let Ok(url) = Url::parse(root_url) else {
-        return false;
-    };
+/// How `root_url` authenticates under `scope`, if credentials are configured for it
+/// (without executing `credential_process` or returning raw secrets).
+pub fn auth_kind(root_url: &str, scope: Scope<'_>) -> Option<AuthKind> {
+    let url = Url::parse(root_url).ok()?;
     if !is_transport_safe(&url) {
-        return false;
+        return None;
     }
-    match scope {
-        Scope::Dependency(name) => {
-            let var = format!("FDL_DEP_{}_TOKEN", name.to_uppercase());
-            if non_empty_env(&var).is_some() {
-                return true;
-            }
-        }
-        Scope::FromHost => {
-            if non_empty_env("FDL_TOKEN").is_some() {
-                return true;
-            }
-        }
+    let env_token = match scope {
+        Scope::Dependency(name) => non_empty_env(&format!("FDL_DEP_{}_TOKEN", name.to_uppercase())),
+        Scope::FromHost => non_empty_env("FDL_TOKEN"),
+    };
+    if env_token.is_some() {
+        return Some(AuthKind::Bearer);
     }
-    load_credentials_file()
-        .ok()
-        .flatten()
-        .and_then(|entries| match_entry(&url, &entries).cloned())
-        .is_some()
+    let entries = load_credentials_file().ok().flatten()?;
+    let entry = match_entry(&url, &entries)?;
+    if entry.token.is_none() && !entry.headers.is_empty() {
+        return Some(AuthKind::Headers(entry.headers.keys().cloned().collect()));
+    }
+    (entry.token.is_some() || entry.credential_process.is_some()).then_some(AuthKind::Bearer)
 }
 
 /// Resolve credentials and the exact URL prefix within which those credentials
