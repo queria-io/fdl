@@ -240,12 +240,25 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             .filter(|r| r.3.is_none() && !NESTED.contains(&r.2.as_str()))
             .map(|r| r.0)
             .collect();
+        let mut wide = std::collections::HashSet::new();
         let mut misjudged = db.prepare(&format!(
             "SELECT DISTINCT column_id FROM ({MISJUDGED}) WHERE table_id = ?"
         ))?;
         for column in misjudged.query_map([table_id], |r| r.get(0))? {
-            bounded.remove(&column?);
+            let column = column?;
+            if bounded
+                .remove(&column)
+                .is_some_and(|kind| kind.starts_with("decimal("))
+            {
+                wide.insert(column);
+            }
         }
+        // The files themselves have the right ones. A file that is not here gets none.
+        let wide: Vec<Value> = fields
+            .iter()
+            .filter(|f| f["fdl:id"].as_i64().is_some_and(|id| wide.contains(&id)))
+            .cloned()
+            .collect();
         let mut stats = db.prepare(
             "SELECT s.data_file_id, s.column_id, s.min_value, s.max_value,
                     s.contains_nan IS NOT TRUE,
@@ -308,11 +321,17 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let (file_id, path, relative, rows, bytes) = row?;
             let path = host_path(path, relative)?;
             let mut entry = json!({ "path": path, "bytes": bytes, "rows": rows });
-            if let Some(found) = statistics.remove(&file_id) {
-                for (key, values) in ["lower", "upper", "nulls"].into_iter().zip(found) {
-                    if !values.is_empty() {
-                        entry[key] = Value::Object(values);
-                    }
+            let mut found = statistics.remove(&file_id).unwrap_or_default();
+            let file = root.join(&path);
+            if !wide.is_empty()
+                && let Ok(stats) = crate::bounds::ducklake_stats(&file, &wide)
+            {
+                found[0].extend(stats.lower);
+                found[1].extend(stats.upper);
+            }
+            for (key, values) in ["lower", "upper", "nulls"].into_iter().zip(found) {
+                if !values.is_empty() {
+                    entry[key] = Value::Object(values);
                 }
             }
             if let Some(d) = delete_files.remove(&file_id) {
@@ -377,6 +396,7 @@ const BOUNDED: [&str; 19] = [
 /// readers skip files that hold what they look for: those that ever were decimals
 /// of more than 18 digits. DuckDB 1.5.0 to 1.5.4 wrote wrong ones, nothing in the
 /// catalog tells which version wrote a file, and they stay when the type changes.
+/// The statistics in the Parquet files are right.
 pub const MISJUDGED: &str = r"SELECT table_id, column_id FROM m.ducklake_column
      WHERE TRY_CAST(regexp_extract(column_type, '^decimal\((\d+),', 1) AS INTEGER) > 18";
 

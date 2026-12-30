@@ -300,6 +300,16 @@ pub struct ParquetStats {
 
 /// Read row count and per-column `lower`, `upper`, and `nulls` from a Parquet file footer.
 pub fn parquet_stats(path: &Path, fields: &[Value]) -> anyhow::Result<ParquetStats> {
+    read_stats(path, fields, false)
+}
+
+/// The same for a file of `DuckLake`. Its columns may have been renamed since, so only
+/// their field IDs tell which ones they are.
+pub fn ducklake_stats(path: &Path, fields: &[Value]) -> anyhow::Result<ParquetStats> {
+    read_stats(path, fields, true)
+}
+
+fn read_stats(path: &Path, fields: &[Value], by_id: bool) -> anyhow::Result<ParquetStats> {
     let file = File::open(path)?;
     let reader = SerializedFileReader::new(file)?;
     let meta = reader.metadata();
@@ -333,11 +343,18 @@ pub fn parquet_stats(path: &Path, fields: &[Value]) -> anyhow::Result<ParquetSta
         if path_parts.len() != 1 {
             continue;
         }
-        let col_name = path_parts[0].as_str();
-        let Some(&(id, fdl_type)) = field_by_name.get(col_name) else {
+        let ptype = col.self_type();
+        let info = ptype.get_basic_info();
+        let found = if by_id {
+            field_by_name
+                .values()
+                .find(|(id, _)| info.has_id() && i64::from(info.id()) == *id)
+        } else {
+            field_by_name.get(path_parts[0].as_str())
+        };
+        let Some(&(id, fdl_type)) = found else {
             continue;
         };
-        let ptype = col.self_type();
         leaves.push(LeafInfo {
             col_idx,
             id_key: id.to_string(),

@@ -1995,7 +1995,7 @@ fn decimals_and_infinities_have_the_same_bounds_in_the_manifest_and_iceberg() {
             let read = |side: &str| file[side].get(id.to_string()).and_then(Value::as_str);
             let found = (read("lower"), read("upper"));
             let in_iceberg = (data.lower_bounds().get(&id), data.upper_bounds().get(&id));
-            if name == "wide" && imported {
+            if name == "wide" {
                 assert_eq!(found.0, Some(format!("-{wide}").as_str()));
                 let bytes = in_iceberg.0.unwrap().to_bytes().unwrap();
                 let value: i128 = format!("-{wide}").parse().unwrap();
@@ -2534,8 +2534,9 @@ fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
     assert_eq!(found(attached), [1, 1, 1, 1]);
     let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
     let file = &resource(&manifest, "main.a")["fdl:files"][0];
-    assert_eq!(file["lower"], json!({"1": "0.00"}));
-    assert_eq!(file["upper"], json!({"1": "9.00"}));
+    // The wide one comes from the Parquet file.
+    assert_eq!(file["lower"], json!({"1": "0.00", "2": "0.00"}));
+    assert_eq!(file["upper"], json!({"1": "9.00", "2": "9.00"}));
     let db = duckdb::Connection::open(root.join(copy)).unwrap();
     let kept: String = db
         .query_row(
@@ -2546,6 +2547,29 @@ fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
         )
         .unwrap();
     assert_eq!(kept, "decimal(18,2):9.00");
+}
+
+#[test]
+fn wide_decimals_have_the_bounds_of_their_own_column() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.a AS SELECT range::DECIMAL(38, 2) AS x,
+                   (-range)::DECIMAL(38, 2) AS y FROM range(10);
+               ALTER TABLE l.main.a RENAME x TO z;
+               ALTER TABLE l.main.a RENAME y TO x;
+               ALTER TABLE l.main.a RENAME z TO y";
+    let root = ducklake(tmp.path(), 0, sql);
+    let commit = || {
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+        resource(&manifest, "main.a").clone()
+    };
+    let table = commit();
+    let names = table["schema"]["fields"].as_array().unwrap();
+    let names = names.iter().map(|f| f["name"].as_str().unwrap());
+    assert_eq!(names.collect::<Vec<_>>(), ["y", "x"]);
+    let file = &table["fdl:files"][0];
+    assert_eq!(file["lower"], json!({"1": "0.00", "2": "-9.00"}));
+    assert_eq!(file["upper"], json!({"1": "9.00", "2": "0.00"}));
 }
 
 #[test]
