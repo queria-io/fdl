@@ -8,8 +8,10 @@ Run commands in the directory with the source `datapackage.json`. To run a comma
 | Command | What it does |
 | --- | --- |
 | `fdl help [COMMAND]` | Shows help for FDL or a command |
+| `fdl table help [COMMAND]` | Shows help for table commands |
 | `fdl host help [COMMAND]` | Shows help for host commands |
 | `fdl dep help [COMMAND]` | Shows help for dependency commands |
+| `fdl ducklake help [COMMAND]` | Shows help for DuckLake commands |
 
 Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
@@ -66,7 +68,7 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced assets, and commit manifests of retired versions |
 | `fdl repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records |
 
-For `fetch`, `url`, `export`, and `restore`, use a version number or commit ID; the first three default to `latest`. Each side of `diff` also accepts `latest`. Repeat `-m` on `commit` or `restore` for separate paragraphs.
+For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or commit ID; the first three default to `latest`. Each side of `diff` also accepts `latest`. Repeat `-m` on `commit`, `publish`, or `restore` for separate paragraphs.
 
 Use version numbers for `expire`. `fdl expire` prints what it would delete until you add `--yes`. Add `--resume` to finish an interrupted deletion. Deletion cannot be undone.
 

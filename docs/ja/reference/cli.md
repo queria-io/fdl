@@ -8,8 +8,10 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | コマンド | すること |
 | --- | --- |
 | `fdl help [COMMAND]` | FDL または指定したコマンドの使い方を表示します |
+| `fdl table help [COMMAND]` | テーブルを操作するコマンドの使い方を表示します |
 | `fdl host help [COMMAND]` | 公開先を操作するコマンドの使い方を表示します |
 | `fdl dep help [COMMAND]` | 依存関係を操作するコマンドの使い方を表示します |
+| `fdl ducklake help [COMMAND]` | DuckLake カタログを操作するコマンドの使い方を表示します |
 
 `--to HOST` で `fdl:publish` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
@@ -66,7 +68,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | 期限切れにするバージョンのデータ、Iceberg メタデータ、プロファイル、参照されなくなったアセット、コミット目録を削除します |
 | `fdl repair [--to HOST]` | 失われたか壊れたバージョンの一覧（`datapackage.json`）を `releases/` の記録から作り直します |
 
-`fetch`・`url`・`export`・`restore` にはバージョン番号かコミット ID を指定します。最初の 3 つでは省くと `latest` になります。`diff` の比較元と比較先にも `latest` を指定できます。`commit` と `restore` では `-m` を繰り返すと段落を分けられます。
+`ducklake fetch`・`url`・`export`・`restore` にはバージョン番号かコミット ID を指定します。最初の 3 つでは省くと `latest` になります。`diff` の比較元と比較先にも `latest` を指定できます。`commit`・`publish`・`restore` では `-m` を繰り返すと段落を分けられます。
 
 `expire` にはバージョン番号を指定します。`--yes` を付けるまでは削除対象を表示するだけです。中断した削除を完了するには `--resume` を付けます。削除は元に戻せません。
 

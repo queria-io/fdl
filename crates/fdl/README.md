@@ -162,12 +162,8 @@ jobs:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
           # Get the data here, for example with curl.
-          fdl add sales.csv
-          id=$(fdl commit --to pages)
-          if [ "$id" != "nothing to commit" ]; then
-            fdl push "$id"
-            fdl publish "$id"
-          fi
+          fdl table add sales.csv
+          fdl publish --to pages
       - name: Save the published files
         working-directory: site
         run: |

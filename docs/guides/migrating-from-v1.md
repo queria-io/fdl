@@ -120,7 +120,7 @@ published 01a2ab75-7a68-75ac-997b-b50437d7fd3f as 1.0.1
 
 ## Descriptions and declarations
 
-Declarations made with `fdl table`, such as primary keys, are not read from the old versions. Write them in a description file in the dataset directory:
+Declarations made with FDL 0.x's `fdl table`, such as primary keys, are not read from the old versions. Write them in a description file in the dataset directory:
 
 ```yaml
 # docs/towns.fdl.yml
