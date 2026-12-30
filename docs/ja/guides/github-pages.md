@@ -56,7 +56,7 @@ jobs:
         with: { path: site, ref: site }
       - name: Install fdl
         run: |
-          gh release download cli-v2.0.0-alpha.9 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          gh release download cli-v2.0.0-rc.1 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
           sha256sum --ignore-missing -c SHA256SUMS
           sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
         env:
