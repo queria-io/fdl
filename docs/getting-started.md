@@ -47,7 +47,7 @@ created ./datapackage.json
 ## Add a table
 
 ```sh
-fdl add ../sales.csv
+fdl table add ../sales.csv
 ```
 
 ```
@@ -73,26 +73,23 @@ added host default: files in site, read at http://localhost:8000/
 
 FDL writes the host to `datapackage.json` and adds the folder to `.gitignore`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
 
-## Commit and publish
+## Publish
 
-A commit needs an author. FDL reads `FDL_AUTHOR_NAME` first, then Git’s `user.name`. Use Alice for this example.
+Publishing needs an author. FDL reads `FDL_AUTHOR_NAME` first, then Git’s `user.name`. Use Alice for this example.
 
 ```sh
 export FDL_AUTHOR_NAME=Alice
-fdl commit -m "First sales"
-fdl publish
+fdl publish -m "First sales"
 ```
 
 ```
 warning: datapackage.json/licenses: the dataset has no license
 first commit: 1 table
-01a2ab74-24a2-7329-a29c-a9b8f54c74f8
 pushed 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 to http://localhost:8000/
 published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
 ```
 
-- `fdl commit` freezes the table and prints the ID of the commit. Yours differs
-- `fdl publish` copies the commit to `site`, writes the Iceberg metadata of the table, and gives the commit the version `1.0.0` and adds it to the version list
+`fdl publish` freezes the table into an immutable commit, copies it to `site`, writes the Iceberg v3 metadata of the table, gives the commit the version `1.0.0`, and adds it to the version list. Your commit ID differs.
 
 `site` now holds everything a reader needs:
 
@@ -181,13 +178,16 @@ Each row represents the sales of one store on one day.
 ```
 
 ```sh
-fdl preview
+fdl check
 ```
 
 ```
 warning: datapackage.json/licenses: the dataset has no license
+document README.md
+document docs/sales.fdl.md
 table	title	columns	described	guide
 main.sales	Sales	3	1	yes
+descriptions checked
 ```
 
 Check what publishing would change before you publish. Save the commit ID in `id`. Both commands print the same changes. The output of `fdl diff` is shown below.
@@ -216,13 +216,12 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 
 ## Update the data
 
-Add a row to `sales.csv` and import the file again. `fdl add` replaces the table:
+Add a row to `sales.csv` and import the file again. `fdl table add` replaces the table:
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl add ../sales.csv
-fdl commit -m "Add Ueno on December 2"
-fdl publish
+fdl table add ../sales.csv
+fdl publish -m "Add Ueno on December 2"
 ```
 
 ```
@@ -232,7 +231,6 @@ replaced table main.sales
   amount  integer
 warning: datapackage.json/licenses: the dataset has no license
 patch  main.sales: data changed, 3 to 4 rows
-01a2ab74-b478-7769-9ffd-311d87e296d5
 pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/
 published 01a2ab74-b478-7769-9ffd-311d87e296d5 as 1.1.1
 ```

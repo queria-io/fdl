@@ -25,7 +25,7 @@ Start in an empty directory with [FDL installed](/getting-started#install).
 ```sh
 fdl init --name shop
 printf 'store,amount\nUeno,800\n' > sales.csv
-fdl add sales.csv
+fdl table add sales.csv
 ```
 
 The source `datapackage.json` now has these properties among others. Keep the permanent `id` that commits need and the `resources` that describe the data.
@@ -60,7 +60,6 @@ columns:
 
 ```sh
 fdl check
-fdl preview
 ```
 
-`fdl check` checks property names and types, then matches descriptions to schemas, tables, and columns. If a property is unknown, check the file and property path in the error. If a column is unknown, compare its name with the fields in `datapackage.json`. In the preview, `main.sales` has two columns and one described column.
+`fdl check` checks property names and types, then matches descriptions to schemas, tables, and columns and prints the resolved table summary. If a property is unknown, check the file and property path in the error. If a column is unknown, compare its name with the fields in `datapackage.json`. In the output, `main.sales` has two columns and one described column.

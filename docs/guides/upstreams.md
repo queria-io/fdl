@@ -83,7 +83,7 @@ fdl run -- sh -c '
   "
 '
 cat totals.csv
-fdl add totals.csv
+fdl table add totals.csv
 fdl commit -m "Build totals from shop 1.1.1"
 ```
 

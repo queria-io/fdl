@@ -30,7 +30,7 @@ fn project(tmp: &Path) -> std::path::PathBuf {
     let csv = tmp.join("sales.csv");
     fs::write(&csv, "id,amount\n1,10\n2,20\n").unwrap();
     fdl(&root, &["init"]);
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     root
 }
 
@@ -90,11 +90,22 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
         "---\ntable: main.sales\ntitle: Sales\ncolumns:\n  - name: amount\n    title: Price\n---\n# Reading the totals\n",
     )?;
 
-    fdl(&root, &["check"]);
-    let preview = fdl(&root, &["preview"]);
+    let checked = fdl(&root, &["check"]);
     assert!(
-        preview.contains("sales") && preview.contains("Sales"),
-        "{preview}"
+        checked
+            .replace('\\', "/")
+            .contains("document docs/guide.fdl.md")
+            && checked.contains("sales")
+            && checked.contains("Sales")
+            && checked.contains("descriptions checked"),
+        "{checked}"
+    );
+    let old_preview = run(&root, &["preview"]);
+    assert_eq!(old_preview.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&old_preview.stderr).contains("fdl check"),
+        "{}",
+        String::from_utf8_lossy(&old_preview.stderr)
     );
     assert!(!root.join(".fdl").exists());
 
@@ -213,7 +224,7 @@ fn errors_from_multiple_files_prevent_commit() {
 }
 
 #[test]
-fn dbt_keys_from_preview_to_commit() -> anyhow::Result<()> {
+fn dbt_keys_from_check_to_commit() -> anyhow::Result<()> {
     let tmp = tempfile::tempdir()?;
     let root = project(tmp.path());
     let source = root.join("datapackage.json");
@@ -240,12 +251,12 @@ fn dbt_keys_from_preview_to_commit() -> anyhow::Result<()> {
     }});
     fs::write(root.join("manifest.json"), serde_json::to_vec(&manifest)?)?;
     fs::write(&source, serde_json::to_vec(&doc)?)?;
-    let before = fdl(&root, &["preview"]);
+    let before = fdl(&root, &["check"]);
     assert_eq!(before.matches("candidate\t").count(), 3, "{before}");
     assert!(!before.contains("declared\t"));
     doc["fdl:dbt"]["import_constraints"] = json!(true);
     fs::write(&source, serde_json::to_vec(&doc)?)?;
-    let after = fdl(&root, &["preview"]);
+    let after = fdl(&root, &["check"]);
     assert_eq!(after.matches("candidate\t").count(), 1, "{after}");
     assert_eq!(after.matches("declared\t").count(), 2, "{after}");
     let id = fdl(&root, &["commit", "-m", "Keys"]);

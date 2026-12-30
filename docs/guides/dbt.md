@@ -80,9 +80,8 @@ Add these properties to `datapackage.json`. Keep the fields that FDL wrote.
 
 ```sh
 dbt build --profiles-dir .
-fdl add sales.parquet
+fdl table add sales.parquet
 fdl check
-fdl preview
 ```
 
 Check that `main.sales` has the title `Sales` and two described columns. FDL imports descriptions from enabled `table`, `incremental` and `view` models. It matches the schema and alias in the manifest to the table name. Define each property in one place. Add `*.fdl.yml` to `.dbtignore` if you keep FDL descriptions under a dbt model path.
@@ -90,17 +89,16 @@ Check that `main.sales` has the title `Sales` and two described columns. FDL imp
 Set `FDL_AUTHOR_NAME` to the author name you want readers to see, or set Git’s `user.name`.
 
 ```sh
-fdl commit
 fdl publish
 ```
 
-Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl add`.
+Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl table add`.
 
 FDL records dependencies between published models in `fdl:dependsOn`. To include the compiled SQL, review `compiled_code` in the manifest first. It can contain paths and variable values. Set `"sql": true` inside `fdl:dbt` to publish it as `fdl:sql` with the next change to data or descriptions.
 
 ## Inspect and import keys
 
-Run `fdl preview` after generating the manifest. Each `declared` line shows a unique or foreign key that will be committed. A `candidate` line gives the dbt node and a JSON declaration you can save in a separate `*.fdl.yml` file. A `skipped` line explains why FDL could not use a test or constraint.
+Run `fdl check` after generating the manifest. Each `declared` line shows a unique or foreign key that will be committed. A `candidate` line gives the dbt node and a JSON declaration you can save in a separate `*.fdl.yml` file. A `skipped` line explains why FDL could not use a test or constraint.
 
 A column test such as `unique` or `relationships` can suggest a declaration. FDL skips filtered tests, expressions and nonstandard failure conditions. A relationship test alone does not prove the target is unique. Tests never add declarations to the commit. The incremental setting `unique_key` does not declare a key either.
 

@@ -80,9 +80,8 @@ models:
 
 ```sh
 dbt build --profiles-dir .
-fdl add sales.parquet
+fdl table add sales.parquet
 fdl check
-fdl preview
 ```
 
 `main.sales` の題名が `Sales` で、説明のある列が 2 つあることを確認します。FDL は有効な `table`、`incremental`、`view` モデルの説明を取り込みます。マニフェストのスキーマとエイリアスをテーブル名と照合します。各項目は 1 か所だけに書いてください。dbt のモデルのパスの下に FDL の説明を置く場合は、`.dbtignore` に `*.fdl.yml` を追加します。
@@ -90,17 +89,16 @@ fdl preview
 環境変数 `FDL_AUTHOR_NAME` か Git の `user.name` に、公開する作者名を設定してください。
 
 ```sh
-fdl commit
 fdl publish
 ```
 
-変更するたびにビルド、取り込み、検査を繰り返します。[DuckLake のテーブル](/ja/guides/publishing#ducklake-カタログの続きをビルドする)を作るプロジェクトでは `fdl:ducklake` を設定し、`fdl add` を省きます。
+変更するたびにビルド、取り込み、検査を繰り返します。[DuckLake のテーブル](/ja/guides/publishing#ducklake-カタログの続きをビルドする)を作るプロジェクトでは `fdl:ducklake` を設定し、`fdl table add` を省きます。
 
 FDL は公開したモデルどうしの依存関係を `fdl:dependsOn` に記録します。コンパイルした SQL を含める場合は、先にマニフェストの `compiled_code` を確認します。パスや変数の値が入ることがあります。`fdl:dbt` の中に `"sql": true` を設定すると、次にデータや説明を変えたときに `fdl:sql` として公開します。
 
 ## キーを確認して取り込む
 
-マニフェストを作ってから `fdl preview` を実行します。`declared` はコミットする一意キーと外部キーです。`candidate` は dbt のノード名と宣言の候補です。JSON の部分を独立した `*.fdl.yml` ファイルに保存できます。`skipped` にはテストや制約を採用できなかった理由が出ます。
+マニフェストを作ってから `fdl check` を実行します。`declared` はコミットする一意キーと外部キーです。`candidate` は dbt のノード名と宣言の候補です。JSON の部分を独立した `*.fdl.yml` ファイルに保存できます。`skipped` にはテストや制約を採用できなかった理由が出ます。
 
 列に指定した `unique` と `relationships` のテストから候補を探します。条件付きのテスト、式、標準と異なる失敗条件は除きます。`relationships` だけでは参照先が一意かどうか分かりません。テストから宣言を自動で追加することはありません。増分更新の設定 `unique_key` もキーの宣言には使いません。
 

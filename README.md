@@ -42,11 +42,10 @@ Create a dataset, add a table, and publish to a local folder:
 ```sh
 mkdir shop && cd shop
 fdl init
-fdl add ../sales.csv
+fdl table add ../sales.csv
 fdl host add
 export FDL_AUTHOR_NAME=Alice
-fdl commit -m "First sales"
-fdl publish
+fdl publish -m "First sales"
 ```
 
 Serve the folder locally and query it with DuckDB:
@@ -62,17 +61,16 @@ fdl url --sql
 | Command | What it does |
 | --- | --- |
 | `fdl init [--name NAME]` | Initialize `datapackage.json`, `README.md`, and `.gitignore` |
-| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
-| `fdl remove TABLE` | Remove a table from the next commit |
-| `fdl check` | Validate schemas, identifiers, descriptions, and documents |
-| `fdl preview` | Inspect resolved table titles, columns, guides, and keys |
+| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
+| `fdl table remove TABLE` | Remove a table from the next commit |
+| `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
 | `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
-| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Assign the next SemVer version and update `datapackage.json` |
+| `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
-| `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |
 | `fdl dep add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |

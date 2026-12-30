@@ -1,4 +1,4 @@
-//! Collect and validate the same inputs for check, preview and commit.
+//! Collect and validate the same inputs for check and commit.
 
 use crate::disk::slashed;
 use crate::manifest::{SCHEMAS, qualified};

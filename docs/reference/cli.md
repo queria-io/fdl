@@ -18,11 +18,11 @@ Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or 
 | Command | What it does |
 | --- | --- |
 | `fdl init [--name NAME]` | Creates `datapackage.json`, `README.md`, and `.gitignore` in the current folder. The dataset name defaults to the folder name in lowercase |
-| `fdl add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
-| `fdl remove TABLE` | Takes a table out of the next commit. Published versions keep it |
-| `fdl check` | Validates identifiers, [descriptions](/reference/descriptions), and table references, and lists the documents that the next commit would distribute |
+| `fdl table` | Groups the commands for importing and removing tables |
+| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
+| `fdl table remove TABLE` | Takes a table out of the next commit. Published versions keep it |
+| `fdl check` | Validates identifiers, [descriptions](/reference/descriptions), and table references, then lists the documents, table titles, column counts, described columns, guides, and keys |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
-| `fdl preview` | Shows titles, column counts, described columns, guides, and declared keys |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Outputs a normalized Data Package 2.0 manifest to stdout or `-o FILE`, or writes a host-identical `datapackage.json` + `assets/<sha256>` bundle to `--out-dir DIR`. With `--meta-only`, exports descriptions without local data files |
 
 ## Publish
@@ -32,13 +32,14 @@ Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or 
 | `fdl host` | Groups the commands for adding and listing hosts |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | Adds a place to publish the dataset to. `STORE` is the folder or `s3://` address where FDL writes files (default `site`). `URL` is where readers get them (default `http://localhost:8000/` for a folder). `NAME` is for `--to` when there are several hosts |
 | `fdl host list` | Lists the hosts with their URLs and stores |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID. Changes since the previous commit go to stderr |
+| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |
-| `fdl publish [--to HOST] [--minor \| --major] [COMMIT]` | Gives a commit a SemVer version number and makes it the latest. Pushes the commit first if the host does not have it |
 | `fdl serve [--to HOST]` | Serves the local folder of a host at its URL, which must be on this computer (such as `http://localhost:8000/`) |
-| `fdl fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
+| `fdl ducklake` | Groups the commands for DuckLake catalogs |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
 
-`commit --data-only` keeps the descriptions of the latest version. `commit --meta-only` keeps its data. Both `push` and `publish` use the last local commit if you omit the commit ID. Use `publish --minor` for at least a minor increase or `--major` for a major increase.
+When you run `fdl publish` with `-m`, `--data-only`, or `--meta-only`, it commits from the source (continuing from the host's latest version), pushes, and publishes. Without those flags or a `COMMIT` ID, `fdl publish` publishes an unpublished local `HEAD` commit if one exists (warning on stderr if the source has uncommitted changes), and otherwise commits from the source and publishes. `COMMIT` cannot be combined with `-m`, `--data-only`, or `--meta-only`. `--data-only` keeps the descriptions of the latest version; `--meta-only` keeps its data. Use `publish --minor` for at least a minor increase or `--major` for a major increase.
 
 ## Dependencies
 

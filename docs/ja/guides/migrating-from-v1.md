@@ -15,7 +15,7 @@ FDL 0.x（Python CLI）は、DuckLake のメタデータファイルのバージ
 | バージョンの実体 | DuckLake カタログ `versions/<ID>/metadata.db` | `datapackage-<ID>.json` と、`catalog/<ID>/` の下の Iceberg v3 メタデータ |
 | 問い合わせる方法 | DuckDB の `ducklake` 拡張 | Apache Iceberg のリーダー。DuckLake カタログのコピーが `commits/<ID>.db` にあります |
 | バージョンの呼び方 | ID、ブランチ、タグ | ID、または `1.2.0` のような番号 |
-| 書き込む先 | `fdl clone` で作った作業用のメタデータファイル | データセットのディレクトリの DuckLake カタログ。`fdl fetch` で取得します |
+| 書き込む先 | `fdl clone` で作った作業用のメタデータファイル | データセットのディレクトリの DuckLake カタログ。`fdl ducklake fetch` で取得します |
 | データセットのソース | 無し。公開先がデータセットそのものです | `datapackage.json` を持つデータセットのディレクトリ。バージョン管理に入れます |
 
 FDL 2 には、ブランチ、タグ、マージがありません。
@@ -84,11 +84,11 @@ towns/
 
 ## 5. 次のバージョンをビルドする
 
-これ以降のビルドは、`fdl clone` の代わりに `fdl fetch` で取得した最新の公開済みカタログから始めます。手元のコピーを未使用のファイル名で別の場所に移します。`fdl fetch` は最新の公開済みカタログを `metadata.db` に書き込みます。同名のファイルがあると停止します。
+これ以降のビルドは、`fdl clone` の代わりに `fdl ducklake fetch` で取得した最新の公開済みカタログから始めます。手元のコピーを未使用のファイル名で別の場所に移します。`fdl ducklake fetch` は最新の公開済みカタログを `metadata.db` に書き込みます。同名のファイルがあると停止します。
 
 ```sh
 mv metadata.db ../towns-original.db
-fdl fetch
+fdl ducklake fetch
 ```
 
 ```

@@ -59,21 +59,21 @@ enum Command {
         #[arg(long)]
         name: Option<String>,
     },
-    /// Import a CSV, JSON or Parquet file as a table.
-    Add {
-        file: PathBuf,
-        /// Table name, as TABLE or SCHEMA.TABLE. Defaults to the file name, in the schema `main`.
-        #[arg(long)]
-        name: Option<String>,
-        /// Type of a column, such as code=string. Repeat for further columns. The others are found from the values.
-        #[arg(long = "type", value_name = "COLUMN=TYPE", value_parser = add::typed)]
-        types: Vec<add::Typed>,
-        /// Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.
-        #[arg(long)]
-        encoding: Option<String>,
+    /// Import or remove tables in the dataset.
+    Table {
+        #[command(subcommand)]
+        action: TableAction,
     },
-    /// Remove a table that `fdl add` made. Published versions keep it.
-    Remove { table: String },
+    #[command(hide = true, disable_help_flag = true)]
+    Add {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
+    #[command(hide = true, disable_help_flag = true)]
+    Remove {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
     /// Add a host to publish to, or list the hosts.
     Host {
         #[command(subcommand)]
@@ -122,10 +122,13 @@ enum Command {
         /// Version number or commit ID (when using --from or --to).
         version: Option<String>,
     },
-    /// Check table and column descriptions without committing.
+    /// Validate descriptions and list documents, tables, guides, and keys without committing.
     Check,
-    /// List tables and their descriptions before committing.
-    Preview,
+    #[command(hide = true, disable_help_flag = true)]
+    Preview {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
     /// Show what is not committed, pushed or published yet.
     Status {
         /// Host name from "fdl:publish".
@@ -147,16 +150,15 @@ enum Command {
         #[arg(long)]
         to: Option<String>,
     },
-    /// Fetch the DuckLake catalog of a version, to build on it.
+    /// Manage DuckLake catalogs for incremental builds.
+    Ducklake {
+        #[command(subcommand)]
+        action: DucklakeAction,
+    },
+    #[command(hide = true, disable_help_flag = true)]
     Fetch {
-        #[arg(long)]
-        to: Option<String>,
-        /// Take the last pushed commit if it builds on the latest version.
-        #[arg(long, conflicts_with = "version")]
-        pushed: bool,
-        /// Version number or commit ID.
-        #[arg(default_value = "latest")]
-        version: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
     },
     /// Upload a commit to a host and write its Iceberg metadata.
     Push {
@@ -166,11 +168,22 @@ enum Command {
         /// Commit ID. Defaults to the latest commit.
         commit: Option<String>,
     },
-    /// Give a commit a version and make it the latest. Pushes it first if needed.
+    /// Commit changes if needed, push, and publish a version.
     Publish {
         #[arg(long)]
         to: Option<String>,
+        /// Commit ID to publish. Cannot be combined with -m, --data-only, or --meta-only.
+        #[arg(conflicts_with_all = ["message", "data_only", "meta_only"])]
         commit: Option<String>,
+        /// Why the dataset changed, if there is something to say. Repeat for further paragraphs.
+        #[arg(short, long)]
+        message: Vec<String>,
+        /// Commit the data and keep the metadata of the latest version.
+        #[arg(long, conflicts_with = "meta_only")]
+        data_only: bool,
+        /// Commit the metadata and keep the data of the latest version.
+        #[arg(long)]
+        meta_only: bool,
         /// Publish as at least a minor version.
         #[arg(long, conflicts_with = "major")]
         minor: bool,
@@ -252,6 +265,40 @@ enum Command {
 }
 
 #[derive(Subcommand)]
+enum TableAction {
+    /// Import a CSV, JSON or Parquet file as a table.
+    Add {
+        file: PathBuf,
+        /// Table name, as TABLE or SCHEMA.TABLE. Defaults to the file name, in the schema `main`.
+        #[arg(long)]
+        name: Option<String>,
+        /// Type of a column, such as code=string. Repeat for further columns. The others are found from the values.
+        #[arg(long = "type", value_name = "COLUMN=TYPE", value_parser = add::typed)]
+        types: Vec<add::Typed>,
+        /// Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.
+        #[arg(long)]
+        encoding: Option<String>,
+    },
+    /// Remove a table that `fdl table add` made. Published versions keep it.
+    Remove { table: String },
+}
+
+#[derive(Subcommand)]
+enum DucklakeAction {
+    /// Fetch the DuckLake catalog of a version, to build on it.
+    Fetch {
+        #[arg(long)]
+        to: Option<String>,
+        /// Take the last pushed commit if it builds on the latest version.
+        #[arg(long, conflicts_with = "version")]
+        pushed: bool,
+        /// Version number or commit ID.
+        #[arg(default_value = "latest")]
+        version: String,
+    },
+}
+
+#[derive(Subcommand)]
 enum HostAction {
     /// Add a host.
     Add {
@@ -313,21 +360,33 @@ async fn run(cli: Cli) -> Result<i32> {
             project::init(&cli.dir, name.as_deref())?;
             println!("created {}", cli.dir.join(project::SOURCE).display());
         }
-        Command::Add {
-            file,
-            name,
-            types,
-            encoding,
-        } => {
+        Command::Table { action } => {
             let project = Project::open(&cli.dir)?;
-            let (name, encoding) = (name.as_deref(), encoding.as_deref());
-            for line in add::add(&project, &file, name, encoding, &types)? {
-                println!("{line}");
+            match action {
+                TableAction::Add {
+                    file,
+                    name,
+                    types,
+                    encoding,
+                } => {
+                    let (name, encoding) = (name.as_deref(), encoding.as_deref());
+                    for line in add::add(&project, &file, name, encoding, &types)? {
+                        println!("{line}");
+                    }
+                }
+                TableAction::Remove { table } => {
+                    let name = add::remove(&project, &table)?;
+                    println!("removed table {name}");
+                }
             }
         }
-        Command::Remove { table } => {
-            let name = add::remove(&Project::open(&cli.dir)?, &table)?;
-            println!("removed table {name}");
+        Command::Add { .. } => {
+            eprintln!("error: `fdl add` was moved to `fdl table add`");
+            return Ok(2);
+        }
+        Command::Remove { .. } => {
+            eprintln!("error: `fdl remove` was moved to `fdl table remove`");
+            return Ok(2);
         }
         Command::Host { action } => {
             let project = Project::open(&cli.dir)?;
@@ -427,30 +486,30 @@ async fn run(cli: Cli) -> Result<i32> {
                 println!("{json}");
             }
         }
-        Command::Check | Command::Preview => {
+        Command::Preview { .. } => {
+            eprintln!("error: `fdl preview` was merged into `fdl check`");
+            return Ok(2);
+        }
+        Command::Check => {
             let project = Project::open(&cli.dir)?;
-            let checked =
-                descriptions::load(&project, None, matches!(cli.command, Command::Preview))?;
+            let checked = descriptions::load(&project, None, true)?;
             if !checked.missing.is_empty() {
                 eprintln!(
                     "warning: {} data files are not here, and `fdl commit` needs them",
                     checked.missing.len()
                 );
             }
-            if matches!(cli.command, Command::Preview) {
-                checked.preview();
-            } else {
-                for document in &checked.documents {
-                    let path = document.path.display();
-                    match &document.translation {
-                        Some((of, language)) => {
-                            println!("document {path} ({language} of {})", of.display())
-                        }
-                        None => println!("document {path}"),
+            for document in &checked.documents {
+                let path = document.path.display();
+                match &document.translation {
+                    Some((of, language)) => {
+                        println!("document {path} ({language} of {})", of.display())
                     }
+                    None => println!("document {path}"),
                 }
-                println!("descriptions checked");
             }
+            checked.preview();
+            println!("descriptions checked");
         }
         Command::Status { to } => {
             let project = Project::open(&cli.dir)?;
@@ -493,17 +552,25 @@ async fn run(cli: Cli) -> Result<i32> {
                 None => println!("nothing to commit"),
             }
         }
-        Command::Fetch {
-            to,
-            pushed,
-            version,
-        } => {
+        Command::Ducklake { action } => {
             let project = Project::open(&cli.dir)?;
-            let host = host::host(&project, to.as_deref()).await?;
-            match fetch::fetch(&project, &host, &version, pushed).await? {
-                Some(version) => println!("fetched the DuckLake catalog of {version}"),
-                None => println!("nothing is published: build from an empty catalog"),
+            match action {
+                DucklakeAction::Fetch {
+                    to,
+                    pushed,
+                    version,
+                } => {
+                    let host = host::host(&project, to.as_deref()).await?;
+                    match fetch::fetch(&project, &host, &version, pushed).await? {
+                        Some(version) => println!("fetched the DuckLake catalog of {version}"),
+                        None => println!("nothing is published: build from an empty catalog"),
+                    }
+                }
             }
+        }
+        Command::Fetch { .. } => {
+            eprintln!("error: `fdl fetch` was moved to `fdl ducklake fetch`");
+            return Ok(2);
         }
         Command::Push { to, commit } => {
             let project = Project::open(&cli.dir)?;
@@ -515,12 +582,14 @@ async fn run(cli: Cli) -> Result<i32> {
         Command::Publish {
             to,
             commit,
+            message,
+            data_only,
+            meta_only,
             minor,
             major,
         } => {
             let project = Project::open(&cli.dir)?;
             let host = host::host(&project, to.as_deref()).await?;
-            let id = resolve(&project, commit)?;
             let level = if major {
                 Some(diff::Level::Major)
             } else if minor {
@@ -528,12 +597,97 @@ async fn run(cli: Cli) -> Result<i32> {
             } else {
                 None
             };
-            if !host::is_pushed(&host, &id).await? {
-                push::push(&project, &host, &id).await?;
-                println!("pushed {id} to {}", host.url);
+            let has_commit_opts = !message.is_empty() || data_only || meta_only;
+            // Read before committing, so that a damaged list leaves no commit.
+            let listed = match releases::current(&host.store).await? {
+                Some(object) => versions::Listed::read(&versions::parse_list(&object.bytes)?)?,
+                None => Vec::new(),
+            };
+            let unpublished_head = project
+                .head()?
+                .filter(|head| !listed.iter().any(|v| v.commit == *head));
+            let (id, created_now) = if let Some(id) = commit {
+                (id, false)
+            } else if has_commit_opts {
+                let part = match (data_only, meta_only) {
+                    (false, false) => None,
+                    (true, _) => Some(manifest::Part::Data),
+                    (_, true) => Some(manifest::Part::Meta),
+                };
+                let latest = versions::latest(&host).await?;
+                let authorship = || authorship::read(&project, &message);
+                match commit::commit(
+                    &project,
+                    part,
+                    latest,
+                    Some(&host),
+                    &add::file_info,
+                    &authorship,
+                )
+                .await?
+                {
+                    Some(id) => (id, true),
+                    None => {
+                        // Such as a commit of `fdl restore`, which the source does not have.
+                        if let Some(head) = unpublished_head {
+                            eprintln!(
+                                "warning: commit {head} is not published: run `fdl publish {head}` to publish it"
+                            );
+                        }
+                        println!("nothing to publish");
+                        return Ok(0);
+                    }
+                }
+            } else {
+                if let Some(id) = unpublished_head {
+                    if let Ok(changes) =
+                        commit::uncommitted(&project, None, Some(&host), &add::file_info).await
+                        && !changes.is_empty()
+                    {
+                        eprintln!(
+                            "warning: uncommitted changes in the source are not included in commit {id}"
+                        );
+                    }
+                    (id, false)
+                } else {
+                    let latest = versions::latest(&host).await?;
+                    let authorship = || authorship::read(&project, &message);
+                    match commit::commit(
+                        &project,
+                        None,
+                        latest,
+                        Some(&host),
+                        &add::file_info,
+                        &authorship,
+                    )
+                    .await?
+                    {
+                        Some(id) => (id, true),
+                        None => {
+                            println!("nothing to publish");
+                            return Ok(0);
+                        }
+                    }
+                }
+            };
+            let finish = async {
+                if !host::is_pushed(&host, &id).await? {
+                    push::push(&project, &host, &id).await?;
+                    println!("pushed {id} to {}", host.url);
+                }
+                let version = publish::publish(&project, &host, &id, level).await?;
+                println!("published {id} as {version}");
+                anyhow::Ok(())
+            };
+            if created_now {
+                finish.await.with_context(|| {
+                    format!(
+                        "commit {id} was kept locally; run `fdl publish` again to finish publishing"
+                    )
+                })?;
+            } else {
+                finish.await?;
             }
-            let version = publish::publish(&project, &host, &id, level).await?;
-            println!("published {id} as {version}");
         }
         Command::Serve { to } => {
             let project = Project::open(&cli.dir)?;

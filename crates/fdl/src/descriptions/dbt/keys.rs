@@ -1,5 +1,5 @@
 //! Only explicit declarations enter the manifest. Test-derived keys and
-//! constraints with import disabled are suggestions for preview only.
+//! constraints with import disabled are suggestions shown by `fdl check`.
 use super::super::{array, constraints::signature};
 use super::{enabled_model, name};
 use crate::manifest::qualified;

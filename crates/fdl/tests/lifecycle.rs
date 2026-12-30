@@ -119,7 +119,7 @@ fn lifecycle() {
     fs::write(&csv, "id,store,amount\n1,a,1.5\n2,b,2.5\n3,a,3.5\n").unwrap();
 
     fdl(&root, &["init"]);
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
     fs::create_dir_all(&site).unwrap();
@@ -176,7 +176,7 @@ fn lifecycle() {
 
     // A new column is a minor version; the old commit stays readable.
     fs::write(&csv, "id,store,amount,staff\n1,a,1.5,x\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let second = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
     let manifest = read_json(
         &root
@@ -260,7 +260,7 @@ fn project(tmp: &Path) -> std::path::PathBuf {
     let csv = tmp.join("t.csv");
     fs::write(&csv, "a\n1\n").unwrap();
     fdl(&root, &["init"]);
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
     doc["fdl:publish"] = json!({"h": {"url": "https://example.com/ds/", "store": "../site"}});
@@ -274,7 +274,7 @@ fn push_preserves_source_column_names_in_qualified_local_metadata() {
     let root = project(tmp.path());
     let csv = tmp.path().join("t.csv");
     fs::write(&csv, "Code,金額\n1,20\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     fdl(&root, &["check"]);
     let id = fdl(&root, &["commit", "-m", "Update"]);
     fdl(&root, &["push"]);
@@ -323,31 +323,39 @@ fn hosts_and_tables_are_edited_with_commands() {
     let csv = tmp.path().join("t.csv");
     fs::write(&csv, b"\x94\xd4\x8d\x86,\x96\xbc\n1,a\n").unwrap();
     let csv = csv.to_str().unwrap();
-    let said = err(&["add", csv]);
+    let said = err(&["table", "add", csv]);
     assert!(
         said.contains("--encoding") && said.lines().count() == 1,
         "{said}"
     );
-    assert!(err(&["add", csv, "--encoding", "nope"]).contains("nope"));
-    fdl(&root, &["add", csv, "--encoding", "shift_jis"]);
+    assert!(err(&["table", "add", csv, "--encoding", "nope"]).contains("nope"));
+    fdl(&root, &["table", "add", csv, "--encoding", "shift_jis"]);
     let doc = read_json(&root.join("datapackage.json"));
     assert_eq!(doc["resources"][0]["schema"]["fields"][0]["name"], "番号");
     let empty = tmp.path().join("e.csv");
     fs::write(&empty, "").unwrap();
-    assert!(err(&["add", empty.to_str().unwrap()]).contains("is empty"));
+    assert!(err(&["table", "add", empty.to_str().unwrap()]).contains("is empty"));
 
     let out = run(&root, &["commit"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("first commit: 1 table"));
     fdl(
         &root,
-        &["add", csv, "--encoding", "shift_jis", "--name", "u"],
+        &[
+            "table",
+            "add",
+            csv,
+            "--encoding",
+            "shift_jis",
+            "--name",
+            "u",
+        ],
     );
     let out = run(&root, &["commit"]);
     assert!(String::from_utf8_lossy(&out.stderr).contains("minor  main.u: table added"));
     // The commit ID is alone on stdout.
     assert_eq!(out.stdout.len(), 37);
-    fdl(&root, &["remove", "u"]);
-    assert!(err(&["remove", "u"]).contains("no table u"));
+    fdl(&root, &["table", "remove", "u"]);
+    assert!(err(&["table", "remove", "u"]).contains("no table u"));
 
     // Git has no data files, and descriptions can be checked without them.
     fs::remove_dir_all(root.join("tables")).unwrap();
@@ -365,7 +373,10 @@ fn dropped_column_ids_are_not_reused() {
     fdl(&root, &["init"]);
     for header in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,2\n"] {
         fs::write(&csv, header).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap(), "--name", "t"]);
+        fdl(
+            &root,
+            &["table", "add", csv.to_str().unwrap(), "--name", "t"],
+        );
     }
     let doc = read_json(&root.join("datapackage.json"));
     let ids: Vec<_> = doc["resources"][0]["schema"]["fields"]
@@ -480,7 +491,7 @@ fn the_version_list_is_made_again_from_the_records() {
     let csv = tmp.path().join("daily.csv");
     let commit = |value: &str| {
         fs::write(&csv, format!("day\n{value}\n")).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
         fdl(&root, &["commit", "-m", value]);
         fdl(&root, &["push"]);
     };
@@ -561,7 +572,11 @@ fn the_version_list_is_made_again_from_the_records() {
     for number in ["1.0.2", "1.0.3"] {
         fs::remove_file(site.join(format!("releases/{number}.json"))).unwrap();
     }
-    fdl(&root, &["publish"]);
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    fdl(&root, &["publish", &head]);
     assert_eq!(names(), recorded);
 
     // Without the list, a number is not given twice. An expiry may have been
@@ -725,7 +740,7 @@ fn geometry_preserves_field_ids_and_manifest_schema() {
         file.display()
     ))
     .unwrap();
-    fdl(&root, &["add", file.to_str().unwrap()]);
+    fdl(&root, &["table", "add", file.to_str().unwrap()]);
     // Model the file references supplied by DuckLake, including a row deletion.
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
@@ -953,7 +968,7 @@ fn commits_record_author_message_and_source_commit() {
 
     let csv = tmp.path().join("more.csv");
     fs::write(&csv, "a\n1\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let out = command(None, None, &["commit"]);
     assert!(out.status.success(), "{out:?}");
     let m = manifest(String::from_utf8(out.stdout).unwrap().trim());
@@ -1011,7 +1026,7 @@ fn profiles_summarize_tables_and_are_shared_between_commits() {
             file.display()
         ))
         .unwrap();
-        fdl(&root, &["add", file.to_str().unwrap()]);
+        fdl(&root, &["table", "add", file.to_str().unwrap()]);
     };
     import(
         "SELECT i::INTEGER AS i, CASE i WHEN 0 THEN 'nan'::DOUBLE WHEN 1 THEN NULL ELSE i END AS f,
@@ -1194,7 +1209,7 @@ fn profiles_keep_every_digit_and_an_unreadable_table_is_committed_without_one() 
         file.display()
     ))
     .unwrap();
-    fdl(&root, &["add", file.to_str().unwrap()]);
+    fdl(&root, &["table", "add", file.to_str().unwrap()]);
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
     let m = read_json(&site.join(format!("datapackage-{id}.json")));
@@ -1375,7 +1390,7 @@ fn readers_find_the_columns_after_a_dropped_one() {
     let csv = tmp.path().join("d.csv");
     for text in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,77\n"] {
         fs::write(&csv, text).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     }
     let id = fdl(&root, &["commit", "-m", "Update"]).trim().to_owned();
     fdl(&root, &["push"]);
@@ -1441,7 +1456,7 @@ fn versions_are_compared_and_restored() {
     };
     let add = |content: &str| {
         fs::write(&csv, content).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
         fdl(&root, &["commit"]).trim().to_owned()
     };
     let describe = |title: &str, column: &str| {
@@ -1525,7 +1540,8 @@ fn versions_are_compared_and_restored() {
     let id = data_only("1.0.0");
     assert_eq!(release(), "2.2.1");
     // Publishing it again repairs what an interrupted run left.
-    assert_eq!(release(), "2.2.1");
+    let again = fdl(&root, &["publish", &id]);
+    assert_eq!(again.trim().rsplit(' ').next().unwrap(), "2.2.1");
     let m = manifest(&id);
     assert_eq!(m["fdl:base"], json!(latest.trim()));
     assert_eq!(m["title"], json!("Values"));
@@ -1560,7 +1576,7 @@ fn data_and_descriptions_are_committed_apart() {
     let add = |name: &str, content: &str| {
         let csv = tmp.path().join(name);
         fs::write(&csv, content).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     };
     let release = |root: &Path, args: &[&str]| {
         let id = fdl(root, args).trim().to_owned();
@@ -2046,7 +2062,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
         to
     };
     let first = checkout("first");
-    assert!(fdl(&first, &["fetch"]).contains("nothing is published"));
+    assert!(fdl(&first, &["ducklake", "fetch"]).contains("nothing is published"));
     assert!(!first.join("metadata.db").exists());
 
     let id = fdl(&root, &["commit"]).trim().to_owned();
@@ -2064,7 +2080,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     assert!(!holds(root.to_str().unwrap()));
 
     let next = checkout("next");
-    assert!(fdl(&next, &["fetch"]).contains("1.0.0"));
+    assert!(fdl(&next, &["ducklake", "fetch"]).contains("1.0.0"));
     // Readers use the URL of the host, and the build its own directory.
     let data_path = |file: &Path| -> String {
         let db = duckdb::Connection::open(file).unwrap();
@@ -2085,7 +2101,7 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     assert_eq!(entry["dataPath"], "https://example.com/ds/tables/");
     assert_eq!(data_path(&next.join("metadata.db")), "tables/");
     // An existing catalog may hold work that is not published.
-    assert!(!run(&next, &["fetch"]).status.success());
+    assert!(!run(&next, &["ducklake", "fetch"]).status.success());
     let db = duckdb::Connection::open_in_memory().unwrap();
     db.execute_batch(&format!(
         "LOAD ducklake;
@@ -2181,19 +2197,19 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
 
     let none = checkout("none");
-    assert!(fdl(&none, &["fetch", "--pushed"]).contains("nothing is published"));
+    assert!(fdl(&none, &["ducklake", "fetch", "--pushed"]).contains("nothing is published"));
 
     // Nothing is published yet.
     let first = fdl(&root, &["commit"]).trim().to_owned();
     fdl(&root, &["push"]);
     let next = checkout("next");
-    assert!(fdl(&next, &["fetch", "--pushed"]).contains(&first));
+    assert!(fdl(&next, &["ducklake", "fetch", "--pushed"]).contains(&first));
     assert!(fdl(&next, &["commit"]).contains("nothing to commit"));
     assert!(fdl(&next, &["publish"]).contains(&format!("{first} as 1.0.0")));
 
     // A change of a source table alone is a commit too.
     let second = checkout("second");
-    assert!(fdl(&second, &["fetch", "--pushed"]).contains("1.0.0"));
+    assert!(fdl(&second, &["ducklake", "fetch", "--pushed"]).contains("1.0.0"));
     assert!(!second.join(".fdl/HEAD").exists());
     let table = |name: &str| format!("CREATE TABLE l.main.{name} AS SELECT 2 AS x");
     build(
@@ -2208,7 +2224,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     fdl(&second, &["push", &sources]);
 
     let third = checkout("third");
-    assert!(fdl(&third, &["fetch", "--pushed"]).contains(&saved));
+    assert!(fdl(&third, &["ducklake", "fetch", "--pushed"]).contains(&saved));
     build(&third, &table("c"));
     let done = save(&third);
     let result = manifest(&done);
@@ -2222,7 +2238,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
 
     // Once another build is published, it does not build on the latest version.
     let other = checkout("other");
-    assert!(fdl(&other, &["fetch"]).contains("1.0.0"));
+    assert!(fdl(&other, &["ducklake", "fetch"]).contains("1.0.0"));
     build(&other, &table("d"));
     let published = save(&other);
     fdl(&other, &["publish"]);
@@ -2230,7 +2246,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     let abandoned = save(&third);
     // The parent does not tell what it was built on.
     assert_eq!(manifest(&abandoned)["fdl:parent"], json!(published));
-    let out = run(&checkout("last"), &["fetch", "--pushed"]);
+    let out = run(&checkout("last"), &["ducklake", "fetch", "--pushed"]);
     let fetched = String::from_utf8(out.stdout).unwrap();
     assert!(fetched.contains("catalog of 1.1.0"), "{fetched}");
     assert!(String::from_utf8(out.stderr).unwrap().contains(&abandoned));
@@ -2252,7 +2268,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     fdl(&describe, &["push"]);
     fdl(&describe, &["publish"]);
     let going = checkout("going");
-    assert!(fdl(&going, &["fetch", "--pushed"]).contains(&saved));
+    assert!(fdl(&going, &["ducklake", "fetch", "--pushed"]).contains(&saved));
 
     // What `fdl restore` took back does not return, nor what was built on it.
     fdl(&other, &["publish", &saved]);
@@ -2261,7 +2277,7 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     let restored = fdl(&other, &["publish"]);
     let restored = restored.trim().rsplit(' ').next().unwrap().to_owned();
     let refused = |name: &str| {
-        let out = run(&checkout(name), &["fetch", "--pushed"]);
+        let out = run(&checkout(name), &["ducklake", "fetch", "--pushed"]);
         let fetched = String::from_utf8(out.stdout).unwrap();
         assert!(
             fetched.contains(&format!("catalog of {restored}")),
@@ -2447,7 +2463,7 @@ fn deleted_rows_are_restored_without_local_files() {
     assert!(deletes["hash"].as_str().unwrap().starts_with("sha256:"));
     let path = site.join(deletes["path"].as_str().unwrap());
     fs::remove_file(&path).unwrap();
-    assert!(!run(&root, &["publish"]).status.success());
+    assert!(!run(&root, &["publish", &id]).status.success());
     fdl(&root, &["push"]);
     assert!(path.exists());
 
@@ -2478,7 +2494,7 @@ fn an_expired_version_loses_its_data_and_manifest() {
     let csv = tmp.path().join("daily.csv");
     let release = |value: &str| -> String {
         fs::write(&csv, format!("day\n{value}\n")).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
         let id = fdl(&root, &["commit", "-m", value]).trim().to_owned();
         fdl(&root, &["push"]);
         fdl(&root, &["publish"]);
@@ -2560,7 +2576,7 @@ fn legacy_withdrawn_and_commits_dir_manifests_stay_readable() {
     let csv = tmp.path().join("people.csv");
     let release = |value: &str| -> String {
         fs::write(&csv, format!("name\n{value}\n")).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
         let id = fdl(&root, &["commit", "-m", value]).trim().to_owned();
         fdl(&root, &["push"]);
         fdl(&root, &["publish"]);
@@ -2717,7 +2733,7 @@ fn documents_are_distributed_and_versioned() {
     write("README.md", "Draft\n");
     let csv = tmp.path().join("more.csv");
     fs::write(&csv, "a\n1\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let (_, third) = release(&["commit", "--data-only"]);
     assert_eq!(text(&third, "README.md"), "New\n");
     // The data of an earlier version keeps them too, and a full restore does not.
@@ -2731,7 +2747,11 @@ fn documents_are_distributed_and_versioned() {
     // The host has to hold them, and a push brings them back.
     let asset = site.join(resource(&first, "a.pdf")["path"].as_str().unwrap());
     fs::remove_file(&asset).unwrap();
-    assert!(!run(&root, &["publish"]).status.success());
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    assert!(!run(&root, &["publish", &head]).status.success());
     fdl(&root, &["push"]);
     assert!(asset.exists());
 
@@ -2763,7 +2783,7 @@ fn files_that_tables_name_are_distributed_with_the_data() {
     let table = |hashes: &[&str]| {
         let rows: Vec<_> = hashes.iter().map(|hash| format!("1,{hash}\n")).collect();
         fs::write(&csv, format!("id,sha256\n{}2,\n", rows.concat())).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     };
     let release = |args: &[&str]| {
         let id = fdl(&root, args).trim().to_owned();
@@ -2847,7 +2867,11 @@ fn files_that_tables_name_are_distributed_with_the_data() {
     // The host has to hold them.
     let held = site.join(format!("assets/{b}"));
     fs::remove_file(&held).unwrap();
-    assert!(!run(&root, &["publish"]).status.success());
+    let head = fs::read_to_string(root.join(".fdl/HEAD"))
+        .unwrap()
+        .trim()
+        .to_owned();
+    assert!(!run(&root, &["publish", &head]).status.success());
     fdl(&root, &["push"]);
     assert!(held.exists());
 
@@ -2965,7 +2989,7 @@ fn a_build_on_the_published_version_adds_files_to_its_rows() {
     assert_eq!(listed(&release(&root, &["commit"])), sorted(&[&a, &b]));
 
     // Only the catalog and the new file are here.
-    fdl(&next, &["fetch"]);
+    fdl(&next, &["ducklake", "fetch"]);
     let db = duckdb::Connection::open_in_memory().unwrap();
     db.execute_batch(&format!(
         "LOAD ducklake;
@@ -3305,7 +3329,7 @@ fn definitions_of_other_datasets_are_recorded() {
     assert_eq!(fdl(&down, &["commit"]).trim(), "nothing to commit");
     let csv = tmp.path().join("down/t.csv");
     fs::write(&csv, "a\n1\n2\n").unwrap();
-    fdl(&down, &["add", csv.to_str().unwrap()]);
+    fdl(&down, &["table", "add", csv.to_str().unwrap()]);
     let saved_lock = fs::read(down.join("fdl-lock.json")).unwrap();
     fs::remove_file(down.join("fdl-lock.json")).unwrap();
     let (version, data) = release(&down, &["commit", "--data-only"]);
@@ -3362,7 +3386,7 @@ fn versions_of_dependencies_are_recorded() {
     let add = |root: &Path, name: &str, content: &str| {
         let csv = tmp.path().join(name);
         fs::write(&csv, content).unwrap();
-        fdl(root, &["add", csv.to_str().unwrap()]);
+        fdl(root, &["table", "add", csv.to_str().unwrap()]);
     };
     let [up, down] = ["up", "down"].map(|name| {
         fs::create_dir(tmp.path().join(name)).unwrap();
@@ -3516,7 +3540,7 @@ fn credentials_come_from_the_aws_configuration() {
     fdl(&root, &store);
     let csv = tmp.path().join("t.csv");
     fs::write(&csv, "a\n1\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     fdl(&root, &["commit"]);
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}", server.local_addr().unwrap());
@@ -3592,7 +3616,7 @@ fn status_shows_what_is_left_to_do() {
     fdl(&root, &["init"]);
     let csv = tmp.path().join("t.csv");
     fs::write(&csv, "a\n1\n").unwrap();
-    let add = ["add", csv.to_str().unwrap()];
+    let add = ["table", "add", csv.to_str().unwrap()];
     fdl(&root, &add);
     let said = status();
     assert!(said.starts_with("no commit here yet\nno host"), "{said}");
@@ -3645,14 +3669,20 @@ fn add_takes_or_finds_the_name_and_the_types() {
     let write = |rows: &str| fs::write(&csv, format!("code,amount\n{rows}")).unwrap();
     write("01100,1\n13101,2\n");
     let found = "table main.my_sales\n  code    string\n  amount  integer\n";
-    assert_eq!(fdl(&root, &["add", file]), format!("added {found}"));
+    assert_eq!(
+        fdl(&root, &["table", "add", file]),
+        format!("added {found}")
+    );
     // No code starts with 0 here, and the column is still text.
     write("13101,2\n");
-    assert_eq!(fdl(&root, &["add", file]), format!("replaced {found}"));
+    assert_eq!(
+        fdl(&root, &["table", "add", file]),
+        format!("replaced {found}")
+    );
 
     write("01100,1\n");
     let types = ["--type", "amount=decimal(10,2)", "--type", "code=integer"];
-    let args = [&["add", file, "--name", "shop.sales"][..], &types].concat();
+    let args = [&["table", "add", file, "--name", "shop.sales"][..], &types].concat();
     let said = fdl(&root, &args);
     assert_eq!(
         said,
@@ -3662,11 +3692,17 @@ fn add_takes_or_finds_the_name_and_the_types() {
     fs::write(&json, r#"[{"code": 1}]"#).unwrap();
     let said = fdl(
         &root,
-        &["add", json.to_str().unwrap(), "--type", "code=string"],
+        &[
+            "table",
+            "add",
+            json.to_str().unwrap(),
+            "--type",
+            "code=string",
+        ],
     );
     assert!(said.ends_with("  code  string\n"), "{said}");
     let refused = |args: &[&str], why: &str| {
-        let out = run(&root, &[&["add", file], args].concat());
+        let out = run(&root, &[&["table", "add", file], args].concat());
         let said = String::from_utf8(out.stderr).unwrap();
         assert!(!out.status.success() && said.contains(why), "{said}");
     };
@@ -3703,7 +3739,7 @@ fn imported_tables_with_a_schema_stand_beside_a_ducklake_catalog() {
     let name = ["--name", "shop.added"];
     fdl(
         &root,
-        &[&["add", csv.to_str().unwrap()][..], &name].concat(),
+        &[&["table", "add", csv.to_str().unwrap()][..], &name].concat(),
     );
     let id = fdl(&root, &["commit"]);
     let commit = root.join(".fdl/commits").join(id.trim());
@@ -3724,7 +3760,10 @@ fn serve_answers_at_the_url_of_the_host() {
     fs::write(tmp.path().join("t.csv"), "a\n1\n").unwrap();
     fs::write(tmp.path().join("secret"), "x").unwrap();
     fdl(&root, &["init"]);
-    fdl(&root, &["add", tmp.path().join("t.csv").to_str().unwrap()]);
+    fdl(
+        &root,
+        &["table", "add", tmp.path().join("t.csv").to_str().unwrap()],
+    );
     let url = format!("http://{address}/shop/");
     fdl(&root, &["host", "add", "../site", "--url", &url]);
     fdl(
@@ -3880,7 +3919,7 @@ fn primary_keys_have_to_identify_rows() {
     let csv = tmp.path().join("p.csv");
     let add = |rows: &str| {
         fs::write(&csv, format!("City,year,n\n{rows}")).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     };
     let refused = || {
         let out = run(&root, &["commit"]);
@@ -4038,7 +4077,7 @@ fn importing_the_same_rows_again_is_nothing_to_commit() {
     let root = project(tmp.path());
     let csv = tmp.path().join("t.csv");
     fs::write(&csv, "a\n1\n").unwrap();
-    let add = ["add", csv.to_str().unwrap()];
+    let add = ["table", "add", csv.to_str().unwrap()];
     fdl(&root, &add);
     fdl(&root, &["commit"]);
     fdl(&root, &["push"]);
@@ -4062,7 +4101,7 @@ fn publish_writes_no_html_page_and_export_outputs_manifest() {
     let page = tmp.path().join("site/index.html");
     let csv = tmp.path().join("t.csv");
     fs::write(&csv, "a\nfirst\n").unwrap();
-    fdl(&root, &["add", csv.to_str().unwrap()]);
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     fs::write(root.join("README.md"), "# Ds\n\nAbout **this**.\n").unwrap();
     fdl(&root, &["commit"]);
     fdl(&root, &["push"]);
@@ -4102,7 +4141,7 @@ fn versions_are_listed_and_located() {
     let release = |rows: &str, message: &[&str]| -> String {
         let csv = tmp.path().join("t.csv");
         fs::write(&csv, rows).unwrap();
-        fdl(&root, &["add", csv.to_str().unwrap()]);
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
         let id = fdl(&root, &[&["commit"], message].concat());
         fdl(&root, &["push"]);
         fdl(&root, &["publish"]);

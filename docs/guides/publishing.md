@@ -3,17 +3,17 @@ title: Publishing
 description: Each step from fdl init to fdl publish, hosts on S3-compatible storage, and descriptions of tables and columns.
 ---
 
-Publishing has five steps. Each one is a command, run in the dataset directory:
+Publishing takes three steps in the dataset directory:
 
 | Step | Command | What it changes |
 | --- | --- | --- |
 | Make the dataset | `fdl init` | The dataset directory |
-| Add or build tables | `fdl add`, or a build with DuckLake | The dataset directory |
-| Freeze | `fdl commit` | `.fdl/` in the dataset directory |
-| Copy to a host | `fdl push` | The host. Readers of the latest version see no change yet |
-| Give it a version | `fdl publish` | The version list on the host |
+| Add or build tables | `fdl table add`, or a build with DuckLake | The dataset directory |
+| Publish a version | `fdl publish -m "..."` | Freezes a commit in `.fdl/`, uploads to the host, and updates the version list |
 
-[Getting started](/getting-started) runs all five on a local folder.
+When you want to inspect changes before publishing, or publish data and metadata separately, run `fdl commit` and `fdl push` on their own before `fdl publish`.
+
+[Getting started](/getting-started) walks through these commands on a local folder.
 
 ## The dataset directory
 
@@ -31,10 +31,10 @@ fdl init --name shop
 
 ## Tables
 
-`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
+`fdl table add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
 ```sh
-fdl add sales.csv --name main.sales --type store=string --type amount=number
+fdl table add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
 - `--name` takes `TABLE` or `SCHEMA.TABLE`. For example, `shop.sales` puts the table in the `shop` schema. Choose it before you publish: to readers, another name is another table
@@ -43,7 +43,7 @@ fdl add sales.csv --name main.sales --type store=string --type amount=number
 
 For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
 
-`fdl remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
+`fdl table remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Columns keep their source names, including uppercase and Japanese characters.
 
@@ -110,37 +110,26 @@ The command prints JSON with `Version` (`1`), `AccessKeyId`, `SecretAccessKey`, 
 
 The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported. `fdl push` and `fdl publish` require read, write, and list permissions on the dataset prefix (including listing `releases/` to verify the version list); `fdl expire` also requires delete permission.
 
-## Commit
+## Publish
 
 Set `FDL_AUTHOR_NAME` to the author name you want readers to see, or set Git’s `user.name`.
 
 ```sh
-fdl commit -m "Add the December sales"
+fdl publish --to local -m "Add the December sales"
 ```
 
-`fdl commit` freezes the tables and descriptions and prints the commit ID. The message is optional. Repeat `-m` to add paragraphs. When the tables and descriptions equal the previous commit's, FDL prints `nothing to commit`.
+`fdl publish` commits changes from the source (continuing from the host's latest version), uploads the data, Iceberg v3 metadata, and commit manifest, assigns the next SemVer version, and updates `datapackage.json`. When nothing changed since the latest version, it prints `nothing to publish` and exits with code 0.
 
-A commit records its time, author and message. The author's name is `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email`. Set `FDL_AUTHOR_EMAIL` to include an address.
+The message is optional; repeat `-m` to add paragraphs. The author's name comes from `FDL_AUTHOR_NAME`, or else Git's `user.name`. Commit manifests are public, so FDL never copies Git's `user.email` (set `FDL_AUTHOR_EMAIL` to include an address).
 
-The commit also does these checks:
+While creating the commit, FDL also checks:
 
 - It records the SHA-256 of every data file, so that anyone can tell whether a file is what the author published
 - It checks declared primary keys against the data, and stops if a key repeats or has an empty column
-- It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row. The commit is still made: look at the warnings before you publish
+- It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row
 - It computes a [profile](/guides/reading#profiles) for each visible table with the row count, column statistics and up to 10 sample rows
 
-## Push and publish
-
-```sh
-fdl push --to local
-fdl publish --to local
-```
-
-`fdl push` writes the data first, then the Iceberg metadata, and the commit manifest last. Files that are already on the host are not sent again. A pushed commit has a URL of its own but no version number, and readers of the latest version do not see it. `fdl publish` pushes a commit that the host does not have, so run `fdl push` on its own when you want to look at the commit before it gets a version.
-
-`fdl publish` checks that the host has every file of the commit at its recorded size, then adds the commit to the version list. If something is missing, nothing is published, and pushing the commit again brings it back. Publishing a commit that is already in the list returns its existing version.
-
-Both commands accept a commit ID. Without one, they take the last commit of the dataset directory.
+If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Running `fdl publish` again finishes pushing and publishing that same commit.
 
 Two publishers at once do not overwrite each other. On S3-compatible storage, the version list is replaced only if it has not changed since it was read. A local store is locked with `.fdl-publish.lock` at its root. If a process was interrupted, confirm that no publisher is running before you remove a stale lock.
 
@@ -150,13 +139,21 @@ To publish the same commit to the S3 host as well, run:
 fdl publish --to remote
 ```
 
-### Commit from a fresh checkout
+## Review before publishing (`commit` and `push`)
 
-`fdl commit` follows the last commit made in the dataset directory, which it finds in `.fdl/`. A checkout made for a scheduled job has none. Name the host there, so that the commit follows its latest version:
+When you want to inspect the diff or check warnings before readers see a new version, or publish data and metadata separately, run `fdl commit` and `fdl push` on their own:
 
 ```sh
-fdl commit --to local
+id=$(fdl commit --to local -m "Add the December sales")
+fdl diff --to local latest "$id"
+fdl push --to local "$id"
+fdl publish --to local "$id"
 ```
+
+- `fdl commit` freezes the tables and descriptions and prints the commit ID (or `nothing to commit` when unchanged). Pass `--to HOST` in a fresh checkout without `.fdl/` so the commit continues from that host's latest version
+- `fdl push` uploads the data, Iceberg v3 metadata, and commit manifest without assigning a version number, so readers of the latest version do not see it yet
+- Running `fdl publish` without `-m`, `--data-only`, `--meta-only`, or a `COMMIT` ID publishes an unpublished local `HEAD` commit (such as one from `fdl commit` or `fdl restore`) and warns on stderr if the source has uncommitted changes
+- You can pass `--data-only` or `--meta-only` directly to either `fdl publish` or `fdl commit` to publish data and descriptions separately
 
 ### Commit only the data or only the descriptions
 
@@ -205,10 +202,9 @@ The Markdown body is the guide to the table. For a description without a guide, 
 
 ```sh
 fdl check
-fdl preview
 ```
 
-`fdl check` reports conflicting definitions, unknown tables and columns, and invalid values. Errors stop a commit. Warnings do not. `fdl preview` shows what readers will get. Neither command changes anything.
+`fdl check` reports conflicting definitions, unknown tables and columns, and invalid values, then lists the documents, tables, guides, and keys that readers will get. Errors stop a commit. Warnings do not. The command changes nothing.
 
 Tables without descriptions are listed by default. To leave them out of listings, add `"fdl:undescribed": "hidden"` to `datapackage.json`. Hidden tables can still be queried.
 
@@ -235,7 +231,7 @@ C000002,South,C000001
 ```
 
 ```sh
-fdl add companies.csv
+fdl table add companies.csv
 ```
 
 `entity` on a column names what its values identify. Columns with the same `entity` can be joined, in any dataset. Define an identifier of your own in `datapackage.json`:
@@ -379,13 +375,13 @@ fdl publish --to remote
 
 A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit can keep a copy of the catalog on the host. The copy is as public as the data, including the SQL of views and macros.
 
-`fdl fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
+`fdl ducklake fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
 
 ```sh
-fdl fetch --to remote
+fdl ducklake fetch --to remote
 ```
 
-`fdl fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
+`fdl ducklake fetch` takes the latest version unless you name another. It never overwrites a catalog. If nothing is published yet, it says so and succeeds.
 
 The data files stay on the host, and the build may write new ones straight there. DuckDB reads and writes those files with its own credentials. Set up the S3 secret again in DuckDB. Attach the fetched catalog with the URL of the host's data path and add a row.
 

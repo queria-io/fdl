@@ -25,7 +25,7 @@ FDL は同梱の `/schemas/v2/` 配下の JSON Schema（Draft 2020-12）で、�
 ```sh
 fdl init --name shop
 printf 'store,amount\nUeno,800\n' > sales.csv
-fdl add sales.csv
+fdl table add sales.csv
 ```
 
 ソースの `datapackage.json` には次のプロパティが含まれます。コミットに必要な永続的な `id` と、データを記述する `resources` も残します。
@@ -60,7 +60,6 @@ columns:
 
 ```sh
 fdl check
-fdl preview
 ```
 
-`fdl check` はプロパティの名前と型を検証し、説明をスキーマ、テーブル、列と照合します。未知のプロパティがある場合は、エラーに示されたファイルとプロパティのパスを確認します。未知の列がある場合は、列名を `datapackage.json` のフィールド名と照合します。プレビューでは `main.sales` の列は 2 つ、説明がある列は 1 つです。
+`fdl check` はプロパティの名前と型を検証し、説明をスキーマ、テーブル、列と照合したうえでテーブルの概要を表示します。未知のプロパティがある場合は、エラーに示されたファイルとプロパティのパスを確認します。未知の列がある場合は、列名を `datapackage.json` のフィールド名と照合します。出力では `main.sales` の列は 2 つ、説明がある列は 1 つです。
