@@ -4,8 +4,6 @@
 
 FDL v2 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
-データの作成・更新は DuckLake で行います。FDL CLI は表と説明をまとめ、`fdl commit` で版の内容を固定し、`fdl push` で転送し、`fdl publish` でバージョンを公開します。FDL JS は読み取り専用です。行の追加・変更・削除、スキーマの変更、コミットの作成、公開は行いません。
-
 ## 目的と目標
 
 1. データセットを Apache Iceberg の表として配り、Iceberg を読める多くのツールから読めるようにする
@@ -13,7 +11,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 3. FDL をシンプルに保つ。データを作る処理、ブランチと merge、通知を持たない
 4. npm のようなパッケージのライフサイクルにする。commit・push・publish、semver の番号、使う側が固定・互換の範囲・最新から選べること。使う側は、使っているバージョンをロックファイルに残せる
 5. 静的ファイルを置ける場所ならどこからでも、誰でも配れるようにする。最初の利用者は Queria のデータセット
-6. FDL JS と他の Iceberg クライアントで同じ静的 REST カタログを使う。コミットを固定したカタログの URL があれば、Data Package の目録を取得せずに表を読める（決定41a）
+6. 読み手はコミットを固定した静的 Iceberg REST カタログの URL があれば、Data Package の目録を取得せずに表を読める（決定69、71）
 
 ## 採用する標準とツール
 
@@ -36,7 +34,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
-1. 更新: データを `fdl add` か外部の道具（dbt と DuckLake など）で作ります。FDL はデータを作る処理を持ちません（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
+1. 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込みます（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
 2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、主キーをデータと照合し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18、63）
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
@@ -86,7 +84,7 @@ assets/…                         共有する文書と、表の列が指すフ
 
 目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` にメタデータのディレクトリを記録します。FDL JS は公開バージョンの `fdl:commit` を使って `rest/<ID>` に接続し、Icebird で Iceberg のマニフェストを読みます（決定41a）。
+Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` にメタデータのディレクトリを記録します。読み手は選んだ版の `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
 
 ## バージョン
 
@@ -126,7 +124,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | コマンド | 役割 |
 | --- | --- |
 | `fdl init` | datapackage.json、README.md、.gitignore を作る |
-| `fdl add` | 単一のファイルを表として取り込む |
+| `fdl table add` | 単一のファイルを表として取り込む |
 | `fdl check` | commit せずに説明を読んで検査する |
 | `fdl preview` | commit 前の表と説明を表示する |
 | `fdl pin` | ビルドの前に、上流のデータセットの最新のバージョンを調べる |

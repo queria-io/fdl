@@ -5,7 +5,7 @@ description: FDL 2.0 が公開先に書くファイル、Data Package 2.0 と Ic
 
 公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL 2.0 で公開先のルート以下に置くファイルを定義します。
 
-データの作成・更新は DuckLake で行います。FDL CLI は表と説明をまとめ、`fdl commit` で版の内容を固定し、`fdl push` で転送し、`fdl publish` でバージョンを公開します。FDL JS は読み取り専用です。行の追加・変更・削除、スキーマの変更、コミットの作成、公開は行いません。
+配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` で版を公開します。読み手は公開された版を変更できません。
 
 | パス | 内容 |
 | --- | --- |
@@ -169,7 +169,7 @@ FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Versi
 
 Iceberg v3 に対応したクライアントは、カタログの URL とテーブル名で公開テーブルを読めます。たとえばコミットを固定して `main.sales` を読む場合、接続先は `<host>/rest/<commit>` です。この URL の下にある `v1/config` を読み、`v1/namespaces/main/tables/sales` からテーブルの情報を取得します。どちらのリクエストにも Data Package のファイルは不要です。
 
-FDL JS はすべてのテーブルをこのカタログから読みます。
+読み手は次の手順でコミットを固定します。
 
 1. 公開済みのバージョン番号や範囲を指定した場合は、`datapackage.json` から有効なバージョンを選び、その `fdl:commit` をすべてのテーブルに使います。一覧の `fdl:catalog` は Iceberg メタデータのディレクトリを指します。REST の接続先は `<host>/rest/<commit>` です。
 2. テーブルの応答にあるスキーマと現在のスナップショットを使います。スナップショットのマニフェスト一覧と各マニフェストからデータと削除情報の場所を取得します。Iceberg のフィールド ID で列を照合し、削除ベクタを適用してから行を返します。

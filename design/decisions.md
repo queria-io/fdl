@@ -301,14 +301,6 @@ Readers name a dataset and a version. They never build paths such as `catalog/<I
 - Verified: DuckDB 2.0.1 and PyIceberg followed `overrides.prefix` from `config`; DuckDB 2.0.1 read all 423 tables of e_stat through a static catalog with row counts matching v1; on R2, catalogs of two versions returned each version's rows; DuckDB-Wasm 2.0.1 read through the catalog on R2 without changing its CORS rules
 - Rejected: a vendor-specific DuckDB file of views as the output of `fdl install`. It serves only DuckDB
 
-### 41a. How FDL JS reads published tables (2026-12-31, extends #41)
-
-Use DuckLake to create and update data. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push`, and publishes a version with `fdl publish`. FDL JS is read-only. It cannot insert, update or delete rows, change schemas, create commits or publish versions.
-
-FDL JS resolves a published version once, then reads all its tables through the static Iceberg REST catalog for that commit. A client with the fixed catalog URL can skip version resolution entirely. Icebird reads the Iceberg manifests. The Data Package manifest supplies package descriptions separately.
-
-Using Iceberg for file selection, field IDs and deletes keeps FDL JS and other Iceberg clients on the same snapshot. A catalog error must reach the caller. Reading `fdl:files` as a fallback would require a second implementation of table reads.
-
 ### 42. Layout revisions before release (2026-12-23, replaces the manifest location in #21, the history reads in #34 and the second REST tree and table UUID source in #41)
 
 ```text
@@ -567,6 +559,13 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - Both also take the URL of a dataset (`--from`), since most people who read a dataset have no dataset directory
 - Without a version, the statement for a REST catalog follows the latest version. Lines for a folder name the files of one version, because a folder has no entry point for the latest one
 - Rejected: `--attach` as in v1. A folder is read with `iceberg_scan`, not with `ATTACH`
+
+### 71. Readers pin a commit (2026-12-31, partially replaces #21 and #41)
+
+- Decision #69 defines the table read path. This decision specifies how readers choose the endpoint
+- This replaces the instruction in #21 to follow `fdl:catalog`. That field identifies the Iceberg metadata directory. Resolve a version number or range once to a live entry. Use its `fdl:commit` to connect to `<host>/rest/<commit>` for every table. Readers with that URL can skip the version list
+- This replaces the exception in #41 that required readers to locate tables themselves on folder hosts. A static HTTP server serves each directory's `index.html` for listing requests. Report catalog errors without switching commits
+- Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI freezes, uploads and publishes the package
 
 ## Open questions
 

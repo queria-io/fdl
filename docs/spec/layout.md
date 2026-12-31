@@ -5,7 +5,7 @@ description: The files that FDL 2.0 writes to a host, their Data Package 2.0 and
 
 A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root for FDL 2.0.
 
-Use DuckLake to create and update data. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push`, and publishes a version with `fdl publish`. FDL JS is read-only. It cannot insert, update or delete rows, change schemas, create commits or publish versions.
+Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
 
 | Path | Contents |
 | --- | --- |
@@ -169,7 +169,7 @@ FDL 2.0 writes **Apache Iceberg Format Version 3** for every table:
 
 An Iceberg v3 client can read a published table given the catalog URL and the table name. For example, to read `main.sales` at a fixed commit, connect to `<host>/rest/<commit>`. The client reads `v1/config` and loads `v1/namespaces/main/tables/sales` under that URL. Neither request requires a Data Package file.
 
-FDL JS uses this same catalog for all table reads.
+Readers pin the commit as follows.
 
 1. For a published version number or range, select a live entry in `datapackage.json` and use its `fdl:commit` for every table in the read. The entry's `fdl:catalog` points to the Iceberg metadata directory. The REST endpoint is `<host>/rest/<commit>`.
 2. Use the schema and current snapshot in the table response. Follow the snapshot's manifest list and manifests to locate data and deletes. Match columns by Iceberg field ID and apply deletion vectors before returning rows.

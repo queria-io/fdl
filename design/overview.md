@@ -4,8 +4,6 @@
 
 FDL v2 is a CLI for distributing datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
-Use DuckLake to create and update data. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push`, and publishes a version with `fdl publish`. FDL JS is read-only. It cannot insert, update or delete rows, change schemas, create commits or publish versions.
-
 ## Goals
 
 1. Distribute datasets as Apache Iceberg tables so that the many tools that read Iceberg can read them
@@ -13,7 +11,7 @@ Use DuckLake to create and update data. The FDL CLI packages tables and descript
 3. Keep FDL simple: no data production, no branches or merge, no notifications
 4. Follow a packaging lifecycle like npm: commit, push and publish, semver versions, and users choosing a fixed version, a compatible range or the latest. Users can record the versions they use in a lock file
 5. Let anyone distribute from any place that serves static files, starting with Queria's datasets
-6. Give FDL JS and other Iceberg clients the same static REST catalog. A fixed catalog URL is enough to read tables without the Data Package manifest (#41a)
+6. Give readers a pinned static Iceberg REST catalog URL so they can read tables without fetching the Data Package manifest (#69, #71)
 
 ## Standards and tools
 
@@ -36,7 +34,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
-1. Update: data is produced with `fdl add` or an external tool such as dbt with DuckLake. FDL does not produce data (#3). Large data can be written to the host directly (#16)
+1. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add` (#3). Large files may be written directly to the host (#16)
 2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, checks the primary keys against the data, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18, #63)
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
@@ -86,7 +84,7 @@ assets/…                         shared documents and files that tables name, 
 
 Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the metadata directory in `fdl:catalog`. To read tables from a published version, FDL JS uses the entry's `fdl:commit` to connect to `rest/<ID>` and uses Icebird to read the Iceberg manifests (#41a).
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the metadata directory in `fdl:catalog`. Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
 
 ## Versions
 
@@ -126,7 +124,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl add` | Import a single file as a table |
+| `fdl table add` | Import a single file as a table |
 | `fdl check` | Read and check descriptions without committing |
 | `fdl preview` | Show tables and descriptions before committing |
 | `fdl pin` | Look up the latest versions of upstream datasets before a build |
