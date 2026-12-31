@@ -604,6 +604,8 @@ Push materializes Iceberg metadata with host-specific URIs.
 
 ### 74. Resolve table files through Iceberg throughout the lifecycle (2026-12-31, revises #23, #25, #59, #69 and #73)
 
+`fdl repackage` records the latest version with a legacy descriptor as a new local commit. This lets publishers migrate unchanged datasets while keeping the original manifest and files. The commit records its source in `fdl:base` so publication fails if the latest version changes.
+
 Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
 
 ### 75. Recover S3 writer locks

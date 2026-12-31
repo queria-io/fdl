@@ -64,10 +64,15 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | `fdl log [--to HOST \| --from URL]` | Lists the published versions, newest first |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Prints where to read a version, or the DuckDB `ATTACH` SQL |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Shows what changed between two versions or commits |
+| `fdl repackage --to HOST (-m REASON \| --message REASON)...` | Creates a local commit in the current format using the latest published data and descriptions |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | Commits the content of an earlier version again. With `--data-only`, keeps the latest descriptions |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced assets, and commit manifests of retired versions |
 | `fdl repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records |
 | `fdl unlock [--to HOST] [--stopped-owner UUID]` | Inspects an S3 writer lock. Supply the UUID of a confirmed stopped writer to release an unchanged lock |
+
+`fdl repackage --to HOST -m "Update descriptor"` reads the latest published version and creates a local commit that excludes working changes. The dataset ID must match the host. If the manifest is already at `datapackage-<ID>.json` with `$schema` set to `https://fdl.queria.io/schemas/v2/manifest.json`, the command prints `nothing to repackage` even if the tables still include `fdl:files`.
+
+If the command prints a new commit ID, check it with `fdl diff --to HOST latest ID`. To write to the host, run `fdl push --to HOST ID` and `fdl publish --to HOST ID` separately. If another version is published in the meantime, create the commit again from the new latest version.
 
 For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or commit ID; the first three default to `latest`. Each side of `diff` also accepts `latest`. Repeat `-m` on `commit`, `publish`, or `restore` for separate paragraphs.
 
