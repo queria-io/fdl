@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "blume dev",
-    "sync-schemas": "node -e \"import('node:fs').then(fs => { fs.mkdirSync('dist/schemas/v2', { recursive: true }); for (const f of fs.readdirSync('crates/fdl/schemas/v2')) if (f.endsWith('.json')) fs.copyFileSync('crates/fdl/schemas/v2/' + f, 'dist/schemas/v2/' + f); })\"",
+    "sync-schemas": "node -e \"import('node:fs').then(fs => { fs.mkdirSync('dist/schemas/v2', { recursive: true }); for (const f of fs.readdirSync('src/fdl/schemas/v2')) if (f.endsWith('.json')) fs.copyFileSync('src/fdl/schemas/v2/' + f, 'dist/schemas/v2/' + f); })\"",
     "build": "blume build && npm run sync-schemas",
     "check": "blume build --strict && npm run sync-schemas && blume validate --strict"
   },

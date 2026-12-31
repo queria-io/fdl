@@ -7,17 +7,9 @@ Start with [the package design](design/package-core.md) ([日本語](design/pack
 ## Development
 
 ```bash
-cargo run --locked -p fdl -- --help
-cargo fmt --all -- --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
-```
-
-The root Python project contains the legacy CLI. To test it separately, run
-
-```bash
 uv sync
-uv run pytest
+uv run fdl --help
+uv run pytest -n auto
 ```
 
 Docs (Blume, served at https://fdl.queria.io):
@@ -34,7 +26,7 @@ English is the source; `docs/ja/` mirrors every page in Japanese. Change both in
 
 ## Code style
 
-- Python 3.10+ — `X | Y` unions are fine; nothing newer (no `typing.Self`, `except*`, `datetime.UTC`)
+- Python 3.11+
 - Write all code comments and docstrings in English
 - Commit messages in English
 
@@ -42,7 +34,7 @@ English is the source; `docs/ja/` mirrors every page in Japanese. Change both in
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Review the public API stability policy in [decision #76](design/decisions.md) before releasing 1.0.0.
 
-Update `crates/fdl/Cargo.toml` and `Cargo.lock` together. After review and approval, a `cli-v<version>` tag starts the Rust CLI build, GitHub release and PyPI publication. Merging to `main` can deploy the documentation. The legacy Python release workflow is manual and is not used for Rust releases.
+Update `version` in `pyproject.toml` and run `uv lock`. After review and approval, a `cli-v<version>` tag builds the wheel, creates the GitHub release and publishes to PyPI. Merging to `main` can deploy the documentation.
 
 ## DuckLake gotchas
 

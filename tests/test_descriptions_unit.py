@@ -214,7 +214,7 @@ def test_rules_manifest_tables_pr239_reject_path_and_fdl_files() -> None:
         del missing["resources"][0][key]
         assert _check_rules("manifest", missing) != [], key
 
-    # Per PR #239, table resources must NOT carry `path` or `fdl:files`.
+    # Table resources must NOT carry `path` or `fdl:files`.
     with_path = copy.deepcopy(manifest)
     with_path["resources"][0]["path"] = ["tables/main/t/1.parquet"]
     assert _check_rules("manifest", with_path) != []

@@ -1,4 +1,4 @@
-"""Port of crates/fdl/tests/v2_schemas.rs (all 7 tests), verified against PR #239 schemas."""
+"""The published JSON Schemas accept what the command writes and reject what it refuses."""
 
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
     valid_manifest = sample_manifest()
     assert manifest.is_valid(valid_manifest), list(manifest.iter_errors(valid_manifest))
 
-    # PR #239: table resources forbid `path`.
+    # Table resources forbid `path`.
     manifest_with_table_path = copy.deepcopy(valid_manifest)
     manifest_with_table_path["resources"][0]["path"] = ["tables/main.sales/a.parquet"]
     assert not manifest.is_valid(manifest_with_table_path)

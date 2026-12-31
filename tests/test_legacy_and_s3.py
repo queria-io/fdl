@@ -18,7 +18,7 @@ from fdl.errors import FdlError
 from fdl.uuidv7 import now_v7
 
 FDL_BIN = str(Path(sys.executable).with_name("fdl"))
-FIXTURES = Path(__file__).resolve().parent.parent / "crates" / "fdl" / "tests" / "fixtures" / "legacy"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "legacy"
 
 
 def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:

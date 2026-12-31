@@ -1,8 +1,4 @@
-"""Comprehensive integration tests ported from crates/fdl/tests/lifecycle.rs (65 tests)
-and crates/fdl/tests/legacy.rs (7 tests).
-
-Adapted for PR #239 where new publications omit `fdl:files` and table `path`.
-"""
+"""The whole life of a dataset through the command: import, commit, publish, read, restore, expire."""
 
 from __future__ import annotations
 
@@ -33,7 +29,7 @@ from fdl.uuidv7 import now_v7
 
 FDL_BIN = str(Path(sys.executable).with_name("fdl"))
 REPO_ROOT = Path(__file__).resolve().parent.parent
-LEGACY_FIXTURES = REPO_ROOT / "crates" / "fdl" / "tests" / "fixtures" / "legacy"
+LEGACY_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "legacy"
 V2_MANIFEST_SCHEMA = REPO_ROOT / "src" / "fdl" / "schemas" / "v2" / "manifest.json"
 
 
@@ -346,7 +342,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     metadata = site / "catalog" / first / "main.sales" / "metadata" / "v1.metadata.json"
     pushed = read_json(site / f"datapackage-{first}.json")
     assert (site / first_key(site, first, "main.sales")).is_file()
-    # PR #239: new publications omit fdl:files and table path
+    # New publications omit fdl:files and table path
     assert "path" not in resource(pushed, "main.sales")
     assert "fdl:files" not in resource(pushed, "main.sales")
     before = metadata.read_bytes()

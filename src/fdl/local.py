@@ -352,7 +352,7 @@ def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
 
 
 def distribution(project: Project, commit_id: str, existing: bytes | None = None) -> bytes:
-    """Return the serialized manifest bytes to distribute for a local commit (PR #239)."""
+    """Return the serialized manifest bytes to distribute for a local commit."""
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
     data = (commit_dir / SOURCE).read_bytes()

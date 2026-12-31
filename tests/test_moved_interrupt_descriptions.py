@@ -1,4 +1,4 @@
-"""Port of crates/fdl/tests/moved.rs (2 tests), interrupt.rs (1 test), and descriptions.rs (3 tests)."""
+"""Moved folders, interrupted writers and description files."""
 
 from __future__ import annotations
 
@@ -381,7 +381,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     sales = next(r for r in resources if r["name"] == "main.sales")
     assert sales["title"] == "Sales"
     assert sales["description"] == "One row per sale"
-    # PR #239: table resource omits `path` and `fdl:files`.
+    # Table resource omits `path` and `fdl:files`.
     assert "path" not in sales
     assert "fdl:files" not in sales
     assert sales["schema"]["primaryKey"] == ["id"]

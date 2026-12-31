@@ -1,4 +1,4 @@
-"""End-to-end CLI tests covering lifecycle, PR #239 (no fdl:files/path), offline diff, restore, expire, repair, and moved commands."""
+"""End-to-end CLI tests covering lifecycle, catalog-only manifests, offline diff, restore, expire, repair, and moved commands."""
 
 from __future__ import annotations
 
@@ -64,7 +64,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     chk = run_fdl(work, "check")
     assert "descriptions checked" in chk.stdout
 
-    # Commit 1 (PR #239: no fdl:files, no path on table)
+    # Commit 1 (no fdl:files, no path on table)
     c1 = run_fdl(work, "commit", "-m", "initial").stdout.strip()
     local_dp1 = json.loads((work / ".fdl" / "commits" / c1 / "datapackage.json").read_text())
     tbl1 = next(r for r in local_dp1["resources"] if r.get("type") == "table")
@@ -77,7 +77,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     run_fdl(work, "table", "add", str(csv1))
     c2 = run_fdl(work, "commit", "-m", "add note column").stdout.strip()
 
-    # Offline diff between two unpushed local commits (PR #239)
+    # Offline diff between two unpushed local commits
     diff_out = run_fdl(work, "diff", c1, c2).stdout
     assert "minor  main.sales.note: column added" in diff_out
     assert "patch  main.sales: data changed, 2 to 3 rows" in diff_out
@@ -87,7 +87,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     pub1 = run_fdl(work, "publish", c1).stdout
     assert "published" in pub1 and "1.0.0" in pub1
 
-    # Published manifest must also omit fdl:files and path (PR #239)
+    # Published manifest must also omit fdl:files and path
     pub_dp1 = json.loads((site / f"datapackage-{c1}.json").read_text())
     pub_tbl1 = next(r for r in pub_dp1["resources"] if r.get("type") == "table")
     assert "fdl:files" not in pub_tbl1

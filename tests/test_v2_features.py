@@ -1,4 +1,4 @@
-"""Port of crates/fdl/tests/v2_features.rs (all 15 tests), adapted for PR #239 (no fdl:files or table path)."""
+"""Dependencies, lock files, credentials and exports."""
 
 from __future__ import annotations
 
@@ -434,8 +434,7 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
 
 
 def test_table_resources_omit_direct_paths_and_fdl_files(tmp_path: Path) -> None:
-    """PR #239 adaptation of direct_paths_require_compatible_files:
-    all table resources (clean, deleted, renamed) omit `path` and `fdl:files` both locally and published.
+    """All table resources (clean, deleted, renamed) omit `path` and `fdl:files` both locally and published.
     """
     base = tmp_path.resolve()
     root = base / "dl"
@@ -480,8 +479,8 @@ def test_table_resources_omit_direct_paths_and_fdl_files(tmp_path: Path) -> None
     }
     assert set(pub_tables) == {"main.clean", "main.deleted", "main.renamed"}
     for name, tbl in pub_tables.items():
-        assert "path" not in tbl, f"{name} must omit path (PR #239)"
-        assert "fdl:files" not in tbl, f"{name} must omit fdl:files (PR #239)"
+        assert "path" not in tbl, f"{name} must omit path"
+        assert "fdl:files" not in tbl, f"{name} must omit fdl:files"
         assert (
             site / "catalog" / commit / name / "metadata" / "v1.metadata.json"
         ).is_file()
@@ -1158,7 +1157,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     ), f"expected uncommitted changes warning: {out_restore.stderr}"
     m_restore = read_json(site / f"datapackage-{c_restore}.json")
     sales_res = next(r for r in m_restore["resources"] if r["name"] == "main.sales")
-    # PR #239: table resource omits fdl:files and path.
+    # Table resource omits fdl:files and path.
     assert "fdl:files" not in sales_res
     assert "path" not in sales_res
     entries = read_avro_entries(

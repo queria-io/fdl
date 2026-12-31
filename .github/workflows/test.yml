@@ -2,10 +2,6 @@ name: Test
 
 on:
   pull_request:
-    # The Rust CLI and the site have checks of their own.
-    paths-ignore:
-      - "crates/**"
-      - "docs/**"
   push:
     branches: [main]
 
@@ -19,18 +15,25 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         # The oldest Python the package supports, and the newest.
         python: ["3.11", "3.13"]
+        os: [ubuntu-latest]
+        include:
+          - os: windows-latest
+            python: "3.13"
+          - os: macos-latest
+            python: "3.13"
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - run: uv sync --python ${{ matrix.python }}
+      - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run --no-sync python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg; INSTALL spatial')"
-      - run: uv run --no-sync pytest -q
+      - run: uv run --no-sync pytest -q -n auto
 
   docs:
     runs-on: ubuntu-latest

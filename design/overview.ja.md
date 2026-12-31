@@ -29,7 +29,7 @@ CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がな�
 | SHA-256（`sha256:` を前に付ける） | ファイルと目録の `hash` |
 | UUIDv7 | commit ID |
 | HTTP の GET、Range、ETag | 置き場所からの読み取りと更新の検出 |
-| Rust、iceberg クレート、DuckDB 2.x | 実装（決定22） |
+| Python 3.11 以降、DuckDB 2.x | 実装（決定77） |
 | DuckDB と Icebird | 検証に使う読み手 |
 
 採らないもの: DCAT 3 と CKAN との互換、ResourceSync、配布形式としての DuckLake（入力と、次のビルドのための写しに使う。決定18、57）、サーバーで動かす Iceberg REST Catalog（応答を静的なファイルとして置く）。
