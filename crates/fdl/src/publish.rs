@@ -1,12 +1,12 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::diff::{Change, Level, compare, level};
-use crate::disk;
+
 use crate::host::Host;
 use crate::manifest::{
     self, BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id, manifest_name,
 };
-use crate::project::{Project, SOURCE};
+use crate::project::Project;
 use crate::push::missing;
 use crate::releases::{self, sync_latest};
 use crate::versions::{FIRST, Listed, bump, parse_list, retry_conflicts, version_list, write_list};
@@ -32,7 +32,7 @@ pub async fn publish(
             host.name
         )
     })?;
-    let hash = disk::sha256_file(&project.commit_dir(id).join(SOURCE))?;
+    let hash = hex::encode(Sha256::digest(crate::local::distribution(project, id)?));
     if hash != hex::encode(Sha256::digest(&remote.bytes)) {
         bail!(
             "commit {id} on host {} differs from the local commit (SHA-256 mismatch)",

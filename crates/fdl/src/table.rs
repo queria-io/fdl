@@ -49,18 +49,28 @@ pub async fn write_table(
     language: &str,
     table: &str,
     table_uuid: uuid::Uuid,
+    local_commit: Option<&crate::local::Target<'_>>,
 ) -> Result<Value> {
     check_key(table)?;
     // Iceberg's filesystem writer stages one table at a time. Only public
     // URLs enter the manifests, regardless of the destination backend.
     let staging = tempfile::tempdir()?;
     let local = |rel: &str| slashed(&staging.path().join(rel));
-    let public = |rel: &str| format!("{}{table}/{rel}", host.url);
+    let location = format!("{}{table}", host.url);
+    let public = |rel: &str| format!("{location}/{rel}");
+    let input = |key: &str| match local_commit {
+        Some(target) => target.input(key),
+        None => &host.store,
+    };
+    let data_url = |key: &str| match local_commit {
+        Some(target) => target.data_url(key),
+        None => Ok(format!("{}{key}", host.url)),
+    };
     fs::create_dir_all(local("metadata"))?;
 
     let schema = schema(resource, language)?;
     let data_files = files(resource)?;
-    let geometry = crate::geometry::Geometry::resolve(&schema, resource, &host.store, &data_files)
+    let geometry = crate::geometry::Geometry::resolve(&schema, resource, input, &data_files)
         .await
         .with_context(|| format!("resolving geometry for {table}"))?;
     let spec = PartitionSpec::unpartition_spec();
@@ -92,7 +102,7 @@ pub async fn write_table(
             .collect();
         total_bytes += bytes;
         let data = DataFileBuilder::default()
-            .file_path(format!("{}{path}", host.url))
+            .file_path(data_url(path)?)
             .file_format(DataFileFormat::Parquet)
             .content(DataContentType::Data)
             .record_count(rows)
@@ -136,7 +146,7 @@ pub async fn write_table(
         let mut vectors = Vec::new();
         for (data_path, delete) in &deletes {
             let (path, rows) = (&delete.file.path, delete.row_count()?);
-            let object = host.store.read(path).await?;
+            let object = input(path).read(path).await?;
             let object = object.with_context(|| format!("missing {path}"))?;
             let file = staging.path().join("positions.parquet");
             fs::write(&file, object.bytes)?;
@@ -149,7 +159,7 @@ pub async fn write_table(
             }
             let data = deletion_vector(&positions)?;
             let length = data.len() as u64;
-            let referenced = format!("{}{data_path}", host.url);
+            let referenced = data_url(data_path)?;
             writer
                 .add(
                     Blob::builder()
@@ -240,7 +250,13 @@ pub async fn write_table(
             additional_properties: summary,
         })
         .build();
-    let last_id = schema.highest_field_id();
+    let last_id = resource
+        .get("fdl:lastColumnId")
+        .and_then(Value::as_i64)
+        .map(i32::try_from)
+        .transpose()?
+        .unwrap_or_default()
+        .max(schema.highest_field_id());
     let metadata = TableMetadataBuilder::new(
         schema,
         spec,
@@ -259,6 +275,9 @@ pub async fn write_table(
     .metadata;
     let mut document = serde_json::to_value(&metadata)?;
     geometry.apply(&mut document, last_id);
+    if local_commit.is_some() {
+        crate::local::annotate(&mut document, resource, &data_files)?;
+    }
     // Dependencies first. Concurrent pushes of this commit may have already
     // installed a complete object. Never overwrite it beneath a reader.
     for rel in &METADATA[..4] {
@@ -367,7 +386,7 @@ fn text(described: &Value, language: &str) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
-fn schema(resource: &Map<String, Value>, language: &str) -> Result<Schema> {
+pub(crate) fn schema(resource: &Map<String, Value>, language: &str) -> Result<Schema> {
     let fields = resource
         .get("schema")
         .and_then(|s| s.get("fields"))

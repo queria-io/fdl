@@ -486,11 +486,11 @@ async fn adopt(project: &Project, host: &Host, id: &str) -> Result<()> {
             None => host.store.read(&legacy_manifest_name(id)).await?,
         };
         let object = object.with_context(|| format!("missing commit {id}"))?;
-        fs::create_dir_all(&dir)?;
-        fs::write(dir.join(SOURCE), &object.bytes)?;
+        let manifest = crate::manifest::parse_manifest(&object.bytes)?;
+        crate::local::freeze(project, id, manifest, Some(host)).await?;
     }
     if project.head()?.is_none_or(|head| head.as_str() < id) {
-        fs::write(project.root.join(STATE_DIR).join("HEAD"), format!("{id}\n"))?;
+        crate::local::advance(project, id)?;
     }
     Ok(())
 }

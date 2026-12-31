@@ -77,10 +77,10 @@ fn crs_name(crs: Option<&str>) -> Result<String> {
 pub struct Geometry(Value);
 
 impl Geometry {
-    pub async fn resolve(
+    pub async fn resolve<'a>(
         schema: &iceberg::spec::Schema,
         resource: &Map<String, Value>,
-        store: &Store,
+        store: impl Fn(&str) -> &'a Store,
         files: &[DataFile],
     ) -> Result<Self> {
         let mut ids = Vec::new();
@@ -95,7 +95,7 @@ impl Geometry {
         let mut types = BTreeMap::new();
         for file in files.iter().filter(|_| !ids.is_empty()) {
             let key = file.file.path.as_str();
-            let bytes = footer(store, key, file.file.bytes()?)
+            let bytes = footer(store(key), key, file.file.bytes()?)
                 .await
                 .with_context(|| format!("reading footer of {key}"))?;
             let schema = ParquetMetaDataReader::decode_schema(&bytes)?;
@@ -163,24 +163,28 @@ impl Geometry {
     // sync marker, compressed blocks and all file entries intact.
     pub fn patch_manifest(&self, path: &str, length: &mut i64) -> Result<()> {
         let data = fs::read(path)?;
-        let mut rest = data
-            .strip_prefix(b"Obj\x01")
-            .context("invalid Avro manifest")?;
-        let map = Schema::parse_str(r#"{"type":"map","values":"bytes"}"#)?;
-        let Avro::Map(mut header) = from_avro_datum(&map, &mut rest, None)? else {
-            bail!("invalid Avro header")
-        };
-        let Some(Avro::Bytes(bytes)) = header.get_mut("schema") else {
-            bail!("missing Iceberg schema in manifest")
-        };
-        *bytes = serde_json::to_vec(&self.0)?;
-        let mut output = b"Obj\x01".to_vec();
-        output.extend(to_avro_datum(&map, Avro::Map(header))?);
-        output.extend_from_slice(rest);
+        let output = replace_schema(&data, &self.0)?;
         *length = i64::try_from(output.len())?;
         fs::write(path, output)?;
         Ok(())
     }
+}
+pub(crate) fn replace_schema(data: &[u8], schema: &Value) -> Result<Vec<u8>> {
+    let mut rest = data
+        .strip_prefix(b"Obj\x01")
+        .context("invalid Avro manifest")?;
+    let map = Schema::parse_str(r#"{"type":"map","values":"bytes"}"#)?;
+    let Avro::Map(mut header) = from_avro_datum(&map, &mut rest, None)? else {
+        bail!("invalid Avro header")
+    };
+    let Some(Avro::Bytes(bytes)) = header.get_mut("schema") else {
+        bail!("missing Iceberg schema in manifest")
+    };
+    *bytes = serde_json::to_vec(schema)?;
+    let mut output = b"Obj\x01".to_vec();
+    output.extend(to_avro_datum(&map, Avro::Map(header))?);
+    output.extend_from_slice(rest);
+    Ok(output)
 }
 
 #[cfg(test)]

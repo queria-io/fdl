@@ -49,5 +49,5 @@ pub async fn restore(
     }
     // UUIDv7 sorts by time. The new commit must come after both.
     let parent = project.head()?.max(Some(latest.commit.clone()));
-    commit::record(project, manifest, parent, authorship)
+    commit::record(project, manifest, parent, authorship, Some(host)).await
 }

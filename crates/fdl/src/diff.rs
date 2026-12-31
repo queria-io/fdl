@@ -120,6 +120,19 @@ pub(crate) fn normalize_keys(schema: &mut Map<String, Value>) {
 }
 
 pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<Vec<Change>> {
+    compare_with(before, after, &|_, table| Data::read(table), &|_, table| {
+        Data::read(table)
+    })
+}
+
+type Lookup<'a> = dyn Fn(&str, &Map<String, Value>) -> Result<Data> + 'a;
+
+pub(crate) fn compare_with(
+    before: &Map<String, Value>,
+    after: &Map<String, Value>,
+    old_data: &Lookup<'_>,
+    new_data: &Lookup<'_>,
+) -> Result<Vec<Change>> {
     let mut changes = Changes::default();
     let skip: Vec<_> = CIRCUMSTANCES
         .into_iter()
@@ -205,8 +218,8 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
         if a.get(DEPENDS_ON) != b.get(DEPENDS_ON) {
             changes.add(Level::Minor, name, "tables it is built from changed");
         }
-        let (a, b) = (Data::read(a)?, Data::read(b)?);
-        if a.paths != b.paths {
+        let (a, b) = (old_data(name, a)?, new_data(name, b)?);
+        if a.paths != b.paths || a.rows != b.rows {
             let rows = if a.rows == b.rows {
                 format!("data changed, still {} rows", b.rows)
             } else {
@@ -217,7 +230,7 @@ pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Resul
     }
     for (name, b) in &new {
         if find(&old, name).is_none() {
-            let rows = Data::read(b)?.rows;
+            let rows = new_data(name, b)?.rows;
             changes.add(Level::Minor, name, format!("table added, {rows} rows"));
         }
     }
@@ -392,9 +405,10 @@ fn values(resource: &Map<String, Value>) -> Result<BTreeMap<String, bool>> {
     Ok(out)
 }
 
-struct Data {
-    paths: BTreeSet<String>,
-    rows: u64,
+#[derive(Clone, Default)]
+pub(crate) struct Data {
+    pub paths: BTreeSet<String>,
+    pub rows: u64,
 }
 
 impl Data {

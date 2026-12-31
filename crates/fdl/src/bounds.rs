@@ -145,6 +145,65 @@ fn format_decimal(v: i128, scale: u32) -> String {
     format!("{sign}{whole}{point}{fraction}")
 }
 
+/// Preserve Iceberg field IDs and exact values when preparing the upload.
+/// Hash maps have no stable order, but repeated uploads must produce identical bytes.
+pub fn restore_metrics(file: &iceberg::spec::DataFile, obj: &mut Map<String, Value>) {
+    fn insert(obj: &mut Map<String, Value>, key: &str, values: impl Iterator<Item = (i32, Value)>) {
+        let mut values: Vec<_> = values.collect();
+        if !values.is_empty() {
+            values.sort_unstable_by_key(|(id, _)| *id);
+            let map = values
+                .into_iter()
+                .map(|(id, v)| (id.to_string(), v))
+                .collect();
+            obj.insert(key.into(), Value::Object(map));
+        }
+    }
+
+    for (key, bounds) in [
+        ("lower", file.lower_bounds()),
+        ("upper", file.upper_bounds()),
+    ] {
+        insert(
+            obj,
+            key,
+            bounds
+                .iter()
+                .filter_map(|(&id, datum)| Some((id, Value::String(bound_text(datum)?)))),
+        );
+    }
+    insert(
+        obj,
+        "nulls",
+        file.null_value_counts()
+            .iter()
+            .map(|(&id, &n)| (id, n.into())),
+    );
+}
+
+fn bound_text(datum: &Datum) -> Option<String> {
+    use iceberg::spec::{PrimitiveLiteral as L, PrimitiveType as T};
+    match (datum.data_type(), datum.literal()) {
+        (T::Boolean, L::Boolean(v)) => Some(v.to_string()),
+        (T::Int, L::Int(v)) => Some(v.to_string()),
+        (T::Long, L::Long(v)) => Some(v.to_string()),
+        (T::Float, L::Float(v)) if v.is_finite() => Some(format_f32(v.0)),
+        (T::Double, L::Double(v)) if v.is_finite() => Some(format_f64(v.0)),
+        (T::String, L::String(v)) => Some(v.clone()),
+        (T::Date, L::Int(days)) => {
+            let d = EPOCH_DATE.checked_add_signed(chrono::TimeDelta::days(i64::from(*days)))?;
+            valid_year(d.year()).then(|| format_date(d))
+        }
+        (T::Time, L::Long(us)) if (0..86_400_000_000).contains(us) => Some(format_time_micros(*us)),
+        (T::Timestamp, L::Long(us)) => format_timestamp_micros(*us),
+        (T::Timestamptz, L::Long(us)) => format_timestamptz_micros(*us),
+        (T::Decimal { scale, .. }, L::Int128(n)) if *scale <= 38 => {
+            Some(format_decimal(*n, *scale))
+        }
+        _ => None,
+    }
+}
+
 fn format_f32(v: f32) -> String {
     if v == 0.0 {
         "0.0".into()
@@ -767,6 +826,57 @@ fn parquet_type_matches(pfield: &ParquetType, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restores_metrics_by_field_id_without_rounding_or_inventing_values() {
+        use iceberg::spec::{DataContentType, DataFileBuilder, DataFileFormat};
+
+        let file = DataFileBuilder::default()
+            .file_path("file:///data.parquet".to_owned())
+            .file_format(DataFileFormat::Parquet)
+            .content(DataContentType::Data)
+            .record_count(12)
+            .file_size_in_bytes(4096)
+            .partition_spec_id(0)
+            .lower_bounds(HashMap::from([
+                (11, Datum::timestamptz_micros(-1)),
+                (9, Datum::long(i64::MIN)),
+                (4, Datum::double(-0.0)),
+                (5, Datum::string("a\"b")),
+                (
+                    7,
+                    Datum::decimal_from_str("-0.00000000000000000001").unwrap(),
+                ),
+            ]))
+            .upper_bounds(HashMap::from([
+                (2, Datum::date_from_ymd(1969, 12, 31).unwrap()),
+                (6, Datum::time_micros(1).unwrap()),
+                (10, Datum::timestamp_micros(1)),
+                (9, Datum::long(i64::MAX)),
+            ]))
+            .null_value_counts(HashMap::from([(9, 0), (6, 12)]))
+            .build()
+            .unwrap();
+        let mut obj = Map::new();
+        restore_metrics(&file, &mut obj);
+        assert_eq!(
+            obj["lower"],
+            json!({
+                "4": "0.0", "5": "a\"b", "7": "-0.00000000000000000001",
+                "9": "-9223372036854775808", "11": "1969-12-31T23:59:59.999999Z",
+            })
+        );
+        assert_eq!(
+            obj["upper"],
+            json!({
+                "2": "1969-12-31", "6": "00:00:00.000001",
+                "9": "9223372036854775807", "10": "1970-01-01T00:00:00.000001",
+            })
+        );
+        assert_eq!(obj["nulls"], json!({"6": 12, "9": 0}));
+        assert_eq!(bound_text(&Datum::float(f32::NAN)), None);
+        assert_eq!(bound_text(&Datum::double(f64::INFINITY)), None);
+    }
 
     #[test]
     fn normalizes_temporal_and_scalar_bounds() {

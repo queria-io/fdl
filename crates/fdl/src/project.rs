@@ -1,7 +1,7 @@
 //! The dataset directory: the source datapackage.json and FDL's own files.
 
 use crate::disk::{read_object, write_json};
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -52,9 +52,7 @@ impl Project {
     }
 
     pub fn commit_manifest(&self, id: &str) -> Result<Map<String, Value>> {
-        let bytes = fs::read(self.commit_dir(id).join(SOURCE))
-            .with_context(|| format!("commit {id} not found"))?;
-        crate::manifest::parse_manifest(&bytes).with_context(|| format!("invalid commit {id}"))
+        crate::local::projected(self, id)
     }
 }
 

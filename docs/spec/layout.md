@@ -194,3 +194,9 @@ Data files are immutable and shared across versions. Tables imported with `fdl t
 ## Forward compatibility
 
 Published descriptors (`datapackage.json`, `datapackage-<commit>.json`, `fdl-lock.json`) allow unknown properties (`additionalProperties: true`). Readers must ignore properties they do not recognize. This guarantees that future 2.x additions — such as Iceberg partition specs or archiving old version entries out of `datapackage.json` — remain non-breaking for FDL 2.0 readers.
+
+## Local commits before push
+
+The CLI freezes each table in `.fdl/commits/<commit>/catalog/<schema>.<table>/metadata/v1.metadata.json` with its Iceberg v3 manifest list, manifests and any deletion vectors. Paths point to the final local location. The local descriptor omits table paths and `fdl:files`. The existing distribution format is projected at push time. The local catalog is not uploaded.
+
+With two local commit IDs, `fdl diff <old> <new>` works without a host. It uses the frozen snapshots, including deletion positions, without reading Parquet or the working dataset. Missing or inconsistent metadata is an error. Explicit host selectors and published version numbers use the distribution path.

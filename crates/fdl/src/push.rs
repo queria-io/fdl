@@ -11,13 +11,12 @@ use futures::{StreamExt, TryStreamExt};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::fs;
+
 use std::path::PathBuf;
 
 pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     let sequence = manifest::commit_ms(id).context("invalid commit ID")?;
-    let bytes = fs::read(project.commit_dir(id).join(SOURCE))
-        .with_context(|| format!("commit {id} not found"))?;
+    let bytes = crate::local::distribution(project, id)?;
     let target = manifest_name(id);
     let verify = |remote: &[u8]| -> Result<()> {
         if Sha256::digest(remote) != Sha256::digest(&bytes) {
@@ -108,7 +107,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
         let metadata = if absent(&host.store, keys).await?.is_empty() {
             verify_table(host, &table, uuid, sequence).await?
         } else {
-            write_table(host, sequence, resource, language, &table, uuid).await?
+            write_table(host, sequence, resource, language, &table, uuid, None).await?
         };
         let location = format!("{}{table}/metadata/v1.metadata.json", host.url);
         anyhow::Ok((qualified, location, metadata))

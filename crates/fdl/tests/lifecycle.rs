@@ -35,6 +35,16 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+fn local_data(root: &Path, commit: &str, table: &str) -> iceberg::spec::Manifest {
+    let dir = root.join(".fdl/commits").join(commit);
+    let package = read_json(&dir.join("datapackage.json"));
+    let description = resource(&package, table);
+    assert!(description.get("fdl:files").is_none());
+    assert!(description.get("path").is_none());
+    let data = dir.join("catalog").join(table).join("metadata/data.avro");
+    iceberg::spec::Manifest::parse_avro(&fs::read(data).unwrap()).unwrap()
+}
+
 fn rows(site: &Path, commit: &str, table: &str) -> usize {
     read(site, commit, table).0
 }
@@ -832,7 +842,7 @@ fn a_geometry_table_without_rows_is_pushed() {
 }
 
 #[test]
-fn a_geometry_column_that_no_file_has_blocks_push() {
+fn a_geometry_column_that_no_file_has_blocks_commit() {
     let tmp = tempfile::tempdir().unwrap();
     let root = ducklake(
         tmp.path(),
@@ -840,15 +850,15 @@ fn a_geometry_column_that_no_file_has_blocks_push() {
         "CREATE TABLE l.g (id INTEGER); INSERT INTO l.g VALUES (1);
          ALTER TABLE l.g ADD COLUMN shape GEOMETRY",
     );
-    fdl(&root, &["commit", "-m", "Update"]);
-    let push = run(&root, &["push"]);
-    let error = String::from_utf8_lossy(&push.stderr).into_owned();
-    assert!(!push.status.success());
+    let commit = run(&root, &["commit", "-m", "Update"]);
+    let error = String::from_utf8_lossy(&commit.stderr);
+    assert!(!commit.status.success());
     assert!(error.contains("cannot determine CRS"), "{error}");
+    assert!(!root.join(".fdl/HEAD").exists());
 }
 
 #[test]
-fn conflicting_geometry_files_block_push() {
+fn conflicting_geometry_files_block_commit() {
     use parquet::basic::{LogicalType, Type as Physical};
     use parquet::file::writer::SerializedFileWriter;
     use parquet::schema::types::Type;
@@ -885,18 +895,14 @@ fn conflicting_geometry_files_block_push() {
         .unwrap();
     }
     fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
-    let id = fdl(&root, &["commit", "-m", "Update"]);
-    let out = run(&root, &["push"]);
+    let out = run(&root, &["commit", "-m", "Update"]);
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(
         !out.status.success() && error.contains("conflicting CRS"),
         "{error}"
     );
-    assert!(
-        !tmp.path()
-            .join(format!("site/datapackage-{}.json", id.trim()))
-            .exists()
-    );
+    assert!(!root.join(".fdl/HEAD").exists());
+    assert!(!tmp.path().join("site/datapackage.json").exists());
 }
 
 #[test]
@@ -1887,6 +1893,7 @@ fn file_bounds_let_readers_skip_files() {
 
 #[test]
 fn ducklake_commit_keeps_only_safe_bounds() {
+    use iceberg::spec::Datum;
     let tmp = tempfile::tempdir().unwrap();
     let root = project(tmp.path());
     let db = duckdb::Connection::open_in_memory().unwrap();
@@ -1911,41 +1918,38 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     doc["fdl:ducklake"] = json!({"catalog": "metadata.db", "path": "tables/"});
     fs::write(&source, doc.to_string()).unwrap();
     let commit = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
-    let manifest = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
-    let table = manifest["resources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "main.x")
-        .unwrap();
-    let ids: std::collections::HashMap<_, _> = table["schema"]["fields"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| (f["name"].as_str().unwrap(), f["fdl:id"].to_string()))
-        .collect();
-    let bound = |file: &Value, side: &str, column: &str| file[side].get(&ids[column]).cloned();
-    let files = table["fdl:files"].as_array().unwrap();
-    assert_eq!(files.len(), 2);
-    let (first, second) = (&files[0], &files[1]);
+    let manifest = local_data(&root, &commit, "main.x");
+    let schema = manifest.metadata().schema();
+    let id = |column: &str| schema.field_by_name(column).unwrap().id;
+    let entries = manifest.entries();
+    assert_eq!(entries.len(), 2);
+    let (first, second) = (entries[0].data_file(), entries[1].data_file());
     // The integer column was widened: both files are read as BIGINT.
-    assert_eq!(bound(first, "lower", "i"), Some(json!("1")));
-    assert_eq!(bound(second, "upper", "i"), Some(json!("3000000000")));
+    assert_eq!(first.lower_bounds().get(&id("i")), Some(&Datum::long(1)));
+    assert_eq!(
+        second.upper_bounds().get(&id("i")),
+        Some(&Datum::long(3_000_000_000_i64))
+    );
     // A float column with NaN in the file gets no bound.
-    assert_eq!(bound(first, "lower", "f"), None);
-    assert_eq!(bound(first, "upper", "f"), None);
-    assert_eq!(bound(second, "lower", "f"), Some(json!("-1.5")));
-    assert_eq!(bound(first, "upper", "s"), Some(json!("é")));
-    assert_eq!(bound(first, "lower", "b"), Some(json!("true")));
-    let nulls = |file: &Value, column: &str| file["nulls"].get(&ids[column]).cloned();
-    assert_eq!(nulls(first, "b"), Some(json!(1)));
-    assert_eq!(nulls(second, "b"), Some(json!(0)));
+    assert!(!first.lower_bounds().contains_key(&id("f")));
+    assert!(!first.upper_bounds().contains_key(&id("f")));
+    assert_eq!(
+        second.lower_bounds().get(&id("f")),
+        Some(&Datum::float(-1.5_f32))
+    );
+    assert_eq!(
+        first.upper_bounds().get(&id("s")),
+        Some(&Datum::string("é"))
+    );
+    assert_eq!(first.lower_bounds().get(&id("b")), Some(&Datum::bool(true)));
+    assert_eq!(first.null_value_counts().get(&id("b")), Some(&1));
+    assert_eq!(second.null_value_counts().get(&id("b")), Some(&0));
     // A float with NaN still has an exact null count; a list column has none.
-    assert_eq!(nulls(first, "f"), Some(json!(0)));
-    assert_eq!(nulls(first, "n"), None);
+    assert_eq!(first.null_value_counts().get(&id("f")), Some(&0));
+    assert!(!first.null_value_counts().contains_key(&id("n")));
     for column in ["j", "n"] {
-        assert_eq!(bound(first, "lower", column), None, "{column}");
-        assert_eq!(bound(second, "upper", column), None, "{column}");
+        assert!(!first.lower_bounds().contains_key(&id(column)), "{column}");
+        assert!(!second.upper_bounds().contains_key(&id(column)), "{column}");
     }
 }
 
@@ -2072,12 +2076,24 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
         let out = run(&root, &[&["commit"], more].concat());
         assert!(out.status.success(), "{out:?}");
         let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
-        let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+        let data = local_data(&root, &id, "main.a");
+        assert_eq!(data.entries().len(), 1);
+        let uri = data.entries()[0].file_path();
+        let path = uri
+            .strip_prefix(&file_url(&root.canonicalize().unwrap()))
+            .or_else(|| uri.strip_prefix(&file_url(&root)))
+            .unwrap()
+            .to_owned();
+        let key = format!(
+            "fdl.sha256.{}",
+            hex::encode(sha2::Sha256::digest(path.as_bytes()))
+        );
+        let metadata = read_json(&root.join(format!(
+            ".fdl/commits/{id}/catalog/main.a/metadata/v1.metadata.json"
+        )));
+        let hash = metadata["properties"].get(&key).cloned();
         let warned = String::from_utf8_lossy(&out.stderr).contains("committed without a hash");
-        (
-            resource(&manifest, "main.a")["fdl:files"][0].clone(),
-            warned,
-        )
+        (path, hash, warned)
     };
     let describe = |title: &str| {
         let source = root.join("datapackage.json");
@@ -2085,11 +2101,11 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
         doc["title"] = json!(title);
         fs::write(&source, doc.to_string()).unwrap();
     };
-    let (file, warned) = commit(&[]);
-    let path = file["path"].as_str().unwrap();
+    let (path, recorded, warned) = commit(&[]);
+    let path = path.as_str();
     let bytes = fs::read(root.join(path)).unwrap();
     let hash = format!("sha256:{}", hex::encode(sha2::Sha256::digest(&bytes)));
-    assert_eq!(file["hash"], json!(hash));
+    assert_eq!(recorded, Some(json!(hash)));
     assert!(!warned);
     fdl(&root, &["push"]);
     fdl(&root, &["publish"]);
@@ -2097,7 +2113,7 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     // The data is only on the host from here on.
     fs::remove_file(root.join(path)).unwrap();
     describe("A");
-    assert_eq!(commit(&[]).0["hash"], json!(hash));
+    assert_eq!(commit(&[]).1, Some(json!(hash)));
     // The published version vouches for the content, so only the size is checked.
     let mut other = bytes.clone();
     other[0] ^= 1;
@@ -2110,8 +2126,8 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
 
     fs::remove_dir_all(root.join(".fdl/commits")).unwrap();
     fs::remove_file(root.join(".fdl/HEAD")).unwrap();
-    let (file, warned) = commit(&[]);
-    assert!(file.get("hash").is_none() && warned);
+    let (_, recorded, warned) = commit(&[]);
+    assert!(recorded.is_none() && warned);
 
     // Before the first publication there is no version that knows the hash.
     fs::remove_file(site.join("datapackage.json")).unwrap();
@@ -2121,8 +2137,8 @@ fn ducklake_files_keep_the_hash_of_the_previous_commit() {
     fs::write(site.join(path), &bytes[1..]).unwrap();
     assert!(!run(&root, &["commit", "--to", "h"]).status.success());
     fs::write(site.join(path), &bytes).unwrap();
-    let (file, warned) = commit(&["--to", "h"]);
-    assert_eq!(file["hash"], json!(hash));
+    let (_, recorded, warned) = commit(&["--to", "h"]);
+    assert_eq!(recorded, Some(json!(hash)));
     assert!(!warned);
     // The commit has just read the file, so push checks only the size.
     let read = root.join(".fdl/read.json");
@@ -2532,11 +2548,18 @@ fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
     let attached = "attached.db";
     fs::copy(root.join(&copy), root.join(attached)).unwrap();
     assert_eq!(found(attached), [1, 1, 1, 1]);
-    let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
-    let file = &resource(&manifest, "main.a")["fdl:files"][0];
-    // The wide one comes from the Parquet file.
-    assert_eq!(file["lower"], json!({"1": "0.00", "2": "0.00"}));
-    assert_eq!(file["upper"], json!({"1": "9.00", "2": "9.00"}));
+    let manifest = local_data(&root, &id, "main.a");
+    let file = manifest.entries()[0].data_file();
+    for column in [1, 2] {
+        assert_eq!(
+            file.lower_bounds()[&column].literal(),
+            &iceberg::spec::PrimitiveLiteral::Int128(0)
+        );
+        assert_eq!(
+            file.upper_bounds()[&column].literal(),
+            &iceberg::spec::PrimitiveLiteral::Int128(900)
+        );
+    }
     let db = duckdb::Connection::open(root.join(copy)).unwrap();
     let kept: String = db
         .query_row(
@@ -2561,22 +2584,32 @@ fn wide_decimals_have_the_bounds_of_their_own_column() {
     let commit = || {
         let id = fdl(&root, &["commit"]).trim().to_owned();
         let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
-        resource(&manifest, "main.a").clone()
+        (
+            resource(&manifest, "main.a").clone(),
+            local_data(&root, &id, "main.a"),
+        )
     };
-    let table = commit();
+    let (table, data) = commit();
     let names = table["schema"]["fields"].as_array().unwrap();
     let names = names.iter().map(|f| f["name"].as_str().unwrap());
     assert_eq!(names.collect::<Vec<_>>(), ["y", "x"]);
-    let file = &table["fdl:files"][0];
-    assert_eq!(file["lower"], json!({"1": "0.00", "2": "-9.00"}));
-    assert_eq!(file["upper"], json!({"1": "9.00", "2": "0.00"}));
+    let file = data.entries()[0].data_file();
+    use iceberg::spec::PrimitiveLiteral::Int128;
+    assert_eq!(file.lower_bounds()[&1].literal(), &Int128(0));
+    assert_eq!(file.lower_bounds()[&2].literal(), &Int128(-900));
+    assert_eq!(file.upper_bounds()[&1].literal(), &Int128(900));
+    assert_eq!(file.upper_bounds()[&2].literal(), &Int128(0));
 
     // Another file at the same path says nothing about the one of the catalog.
-    let path = root.join(file["path"].as_str().unwrap());
+    let path = url::Url::parse(file.file_path())
+        .unwrap()
+        .to_file_path()
+        .unwrap();
     fs::write(&path, [&fs::read(&path).unwrap()[..], b"\n"].concat()).unwrap();
     fs::remove_dir_all(root.join(".fdl")).unwrap();
-    let file = commit()["fdl:files"][0].clone();
-    assert!(file.get("lower").is_none() && file.get("upper").is_none());
+    let (_, data) = commit();
+    let file = data.entries()[0].data_file();
+    assert!(file.lower_bounds().is_empty() && file.upper_bounds().is_empty());
 }
 
 #[test]
@@ -2590,31 +2623,30 @@ fn wide_decimals_keep_bounds_and_key_checks_without_the_file() {
         fs::write(root.join("a.fdl.yml"), text).unwrap();
         let id = fdl(&root, &["commit"]).trim().to_owned();
         let path = root.join(format!(".fdl/commits/{id}/datapackage.json"));
-        (resource(&read_json(&path), "main.a").clone(), path)
+        (
+            resource(&read_json(&path), "main.a").clone(),
+            local_data(&root, &id, "main.a"),
+        )
     };
-    let (first, _) = commit("One");
-    let file = first["fdl:files"][0].clone();
-    assert_eq!(file["lower"], json!({"1": "0", "2": "0.00"}));
-    assert_eq!(file["upper"], json!({"1": "9", "2": "9.00"}));
+    let (first, data) = commit("One");
+    let file = data.entries()[0].data_file();
+    use iceberg::spec::PrimitiveLiteral::{Int128, Long};
+    assert_eq!(file.lower_bounds()[&1].literal(), &Long(0));
+    assert_eq!(file.upper_bounds()[&1].literal(), &Long(9));
+    assert_eq!(file.lower_bounds()[&2].literal(), &Int128(0));
+    assert_eq!(file.upper_bounds()[&2].literal(), &Int128(900));
     assert!(first.get("fdl:unchecked").is_none());
 
-    fs::remove_file(root.join(file["path"].as_str().unwrap())).unwrap();
-    let (second, path) = commit("Two");
-    assert_eq!(second["fdl:files"], first["fdl:files"]);
+    fs::remove_file(
+        url::Url::parse(file.file_path())
+            .unwrap()
+            .to_file_path()
+            .unwrap(),
+    )
+    .unwrap();
+    let (second, next) = commit("Two");
+    assert_eq!(next.entries()[0].data_file(), file);
     assert!(second.get("fdl:unchecked").is_none());
-
-    // An earlier FDL left the bounds out. The files are the same, and so are the keys.
-    let mut doc = read_json(&path);
-    let resources = doc["resources"].as_array_mut().unwrap();
-    for file in resources.iter_mut().filter_map(|r| r.get_mut("fdl:files")) {
-        let file = file[0].as_object_mut().unwrap();
-        file.remove("lower");
-        file.remove("upper");
-    }
-    fs::write(&path, doc.to_string()).unwrap();
-    let (third, _) = commit("Three");
-    assert_eq!(third["fdl:files"][0]["lower"], json!({"1": "0"}));
-    assert!(third.get("fdl:unchecked").is_none());
 }
 
 #[test]

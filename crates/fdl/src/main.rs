@@ -17,6 +17,7 @@ mod geometry;
 mod host;
 mod http_auth;
 mod keys;
+mod local;
 mod manifest;
 mod parts;
 mod profile;
@@ -725,8 +726,15 @@ async fn run(cli: Cli) -> Result<i32> {
                 dataset.diff(&before, &after).await?
             } else {
                 let project = Project::open(&cli.dir)?;
-                let host = host::host(&project, to.as_deref()).await?;
-                publish::diff(&project, &host, &before, &after).await?
+                if to.is_none()
+                    && local::present(&project, &before)?
+                    && local::present(&project, &after)?
+                {
+                    local::diff(&project, &before, &after)?
+                } else {
+                    let host = host::host(&project, to.as_deref()).await?;
+                    publish::diff(&project, &host, &before, &after).await?
+                }
             };
             if changes.is_empty() {
                 println!("no difference");

@@ -1,17 +1,17 @@
 //! `fdl commit`: freeze the source into an immutable manifest.
 
-use crate::disk::{sha256_file, write_json};
+use crate::disk::sha256_file;
 use crate::host::Host;
 use crate::manifest::{
     BASE, CIRCUMSTANCES, DATA_PATH, DEFINITIONS, DEPENDENCIES, KEPT, MANIFEST_SCHEMA, Part,
     Published, commit_ms, dataset_id, hashes, is_document, now_rfc3339, paths,
 };
-use crate::project::{Project, SOURCE, STATE_DIR};
+use crate::project::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::fs;
+
 use std::path::Path;
 
 // Separate CLI invocations have no shared UUID generator. Advance the logical
@@ -165,7 +165,9 @@ pub async fn commit(
     for line in draft.changes()? {
         eprintln!("{line}");
     }
-    record(project, draft.manifest, draft.parent, authorship).map(Some)
+    record(project, draft.manifest, draft.parent, authorship, host)
+        .await
+        .map(Some)
 }
 
 async fn draft(
@@ -514,11 +516,12 @@ fn known(earlier: &[&Map<String, Value>]) -> Option<Map<String, Value>> {
 }
 
 /// Write a commit with the content of `manifest` and make it the latest one.
-pub fn record(
+pub async fn record(
     project: &Project,
     mut manifest: Map<String, Value>,
     parent: Option<String>,
     authorship: Authorship,
+    host: Option<&Host>,
 ) -> Result<String> {
     if let Some(parent) = &parent {
         manifest.insert("fdl:parent".into(), json!(parent));
@@ -537,13 +540,8 @@ pub fn record(
     let id = next_commit(parent.as_deref(), uuid::Uuid::now_v7())?;
     manifest.insert("fdl:commit".into(), json!(id));
     manifest.insert("created".into(), json!(now_rfc3339()));
-    let dir = project.commit_dir(&id);
-    fs::create_dir_all(&dir)?;
-    crate::fetch::settle(project, &mut manifest, &id)?;
-    let manifest = Value::Object(manifest);
-    crate::descriptions::check_manifest(&manifest)?;
-    write_json(&dir.join(SOURCE), &manifest)?;
-    fs::write(project.root.join(STATE_DIR).join("HEAD"), format!("{id}\n"))?;
+    crate::local::freeze(project, &id, manifest, host).await?;
+    crate::local::advance(project, &id)?;
     Ok(id)
 }
 
