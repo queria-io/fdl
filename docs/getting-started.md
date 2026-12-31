@@ -7,16 +7,16 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 ## Install
 
-Install FDL 0.51 with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later), macOS or Windows:
+Install FDL with [uv](https://docs.astral.sh/uv/) on Linux, macOS or Windows. uv also gets Python 3.11 or later when the machine has none:
 
 ```sh
-uv tool install 'fdl-cli==0.51.0'
+uv tool install 'fdl-cli==0.52.0'
 fdl --version
 ```
 
-Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
+Without uv, use `pipx install 'fdl-cli==0.52.0'`. Keep FDL in an environment of its own, so that its dependencies do not change those of your project.
 
-The Rust CLI replaces the Python CLI. Pin `fdl-cli==0.50.2` for existing Python workflows. Installing with unrestricted prereleases can select an older preview numbered `2.0.0rc1`. The CLI version is independent of the `schemas/v2/` URLs in dataset metadata.
+Pin `fdl-cli==0.50.2` if you use the commands of FDL 0.50.x. Installing with unrestricted prereleases can select an older preview numbered `2.0.0rc1`. The CLI version is independent of the `schemas/v2/` URLs in dataset metadata.
 
 This page also uses [DuckDB CLI](https://duckdb.org/) 1.5 or later to read the result.
 

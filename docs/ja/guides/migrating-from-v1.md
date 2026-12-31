@@ -1,15 +1,15 @@
 ---
 title: FDL 0.50.x からの移行
-description: Python CLI で書いたデータセットを、同じ公開先と同じデータファイルのまま、FDL 0.51 の配置で公開します。
+description: FDL 0.50.x で書いたデータセットを、同じ公開先と同じデータファイルのまま、現在の配置で公開します。
 ---
 
-FDL 0.50.2 までの Python 版は、DuckLake のメタデータファイルのバージョンを `versions/` の下に置き、現在のバージョンを `refs/heads/main` に書きます。FDL 0.51 は、Iceberg メタデータとバージョンの一覧を公開します。このページでは、既存のデータセットを新しい配置で公開します。データファイルは今の場所のまま使い、コピーしません。
+FDL 0.50.2 までは、DuckLake のメタデータファイルのバージョンを `versions/` の下に置き、現在のバージョンを `refs/heads/main` に書きます。FDL は、Iceberg メタデータとバージョンの一覧を公開します。このページでは、既存のデータセットを新しい配置で公開します。データファイルは今の場所のまま使い、コピーしません。
 
-2 つの配置は、同じ公開先に置けます。`refs/heads/main` を読む人は引き続き読めます。ただし、Python CLI でも書き続けない限り、新しいバージョンは届きません。
+2 つの配置は、同じ公開先に置けます。`refs/heads/main` を読む人は引き続き読めます。ただし、FDL 0.50.2 でも書き続けない限り、新しいバージョンは届きません。
 
 ## 変わること
 
-| | FDL 0.50.x | FDL 0.51 |
+| | FDL 0.50.x | FDL 0.51 以降 |
 | --- | --- | --- |
 | 読む人が最初に読むもの | `refs/heads/main` | バージョンの一覧 `datapackage.json` |
 | バージョンの実体 | DuckLake カタログ `versions/<ID>/metadata.db` | `datapackage-<ID>.json` と、`catalog/<ID>/` の下の Iceberg v3 メタデータ |
@@ -18,7 +18,7 @@ FDL 0.50.2 までの Python 版は、DuckLake のメタデータファイルの�
 | 書き込む先 | `fdl clone` で作った作業用のメタデータファイル | データセットのディレクトリの DuckLake カタログ。`fdl ducklake fetch` で取得します |
 | データセットのソース | 無し。公開先がデータセットそのものです | `datapackage.json` を持つデータセットのディレクトリ。バージョン管理に入れます |
 
-FDL 0.51 には、ブランチ、タグ、マージがありません。
+FDL 0.51 以降 には、ブランチ、タグ、マージがありません。
 
 ## 1. データセットのディレクトリを作る
 
@@ -77,8 +77,8 @@ published 01a2ab75-30bd-7242-bcaa-7d560bef1618 as 1.0.0
 ```
 towns/
   fdl.json  HEAD  refs/  refs.json  versions/          FDL 0.50.x
-  datapackage.json  datapackage-<ID>.json  releases/   FDL 0.51
-  commits/  catalog/  assets/  profiles/  rest/        FDL 0.51
+  datapackage.json  datapackage-<ID>.json  releases/   FDL 0.51 以降
+  commits/  catalog/  assets/  profiles/  rest/        FDL 0.51 以降
   tables/main/towns/ducklake-….parquet                 両方が読みます
 ```
 
@@ -135,6 +135,6 @@ primary_key: [code]
 ## 両方の配置が公開先にある間
 
 - `fdl expire` は、その公開先での実行を拒否します。`versions/` の下のバージョンが、同じデータファイルを読んでいる可能性があるためです
-- FDL 0.51 で書いたバージョンは、`refs/heads/main` を動かしません。以前の配置を読む人に最新のデータを届けるには、Python CLI でも公開してください
+- FDL 0.51 以降で書いたバージョンは、`refs/heads/main` を動かしません。以前の配置を読む人に最新のデータを届けるには、FDL 0.50.2 でも公開してください
 
 公開したコピーの読み方は、[DuckLake カタログを ATTACH する](/ja/guides/reading#ducklake-カタログを-attach-する)を参照してください。

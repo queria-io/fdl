@@ -1,6 +1,20 @@
 # CHANGELOG
 
 
+## cli-v0.52.0 (2027-01-01)
+
+The command is a Python package again. It needs Python 3.11 or later and runs on Linux, macOS and Windows from one wheel. The commands and the published files stay compatible with 0.51.0.
+
+- `fdl commit`, `fdl push` and `fdl publish` rebuild a missing local catalog from the published commit.
+- A URL with `.` or `..` segments is refused as a dependency and never receives a credential.
+- Finish a push with the version that started it.
+
+
+## cli-v0.51.0 (2026-12-31)
+
+The first stable release that publishes Iceberg metadata. See [Moving from FDL 0.50.x](https://fdl.queria.io/guides/migrating-from-v1).
+
+
 ## v0.50.2 (2026-12-27)
 
 ### Bug Fixes
