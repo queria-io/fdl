@@ -261,7 +261,7 @@ fdl export --from https://data.example.org/shop/ -o shop.json
 ## DuckLake catalogs, bounds, profiles, and geometry
 
 - Point `fdl:ducklake` at `metadata.db` and `tables/` to commit DuckLake tables directly (`DATA_INLINING_ROW_LIMIT 0`). Use `fdl ducklake fetch [--pushed]` to continue incremental builds.
-- `fdl commit` records canonical per-file `lower`/`upper` bounds (`boolean`, `int`/`long`, `float`/`double`, `string`, `date`, `time`, `timestamp`, `timestamptz` in 6-digit microsecond / UTC `Z` form) and top-level `nulls` for both DuckLake and `fdl table add` tables, and writes them to Iceberg v3 manifests.
+- `fdl commit` records canonical per-file `lower`/`upper` bounds (`boolean`, `int`/`long`, `float`/`double`, `decimal`, `string`, `date`, `time`, `timestamp`, `timestamptz` in 6-digit microsecond / UTC `Z` form) and top-level `nulls` for both DuckLake and `fdl table add` tables, and writes them to Iceberg v3 manifests.
 - Top-level geometry columns from `fdl table add` and DuckLake are published as Iceberg v3 geometry with their Parquet CRS (default `OGC:CRS84`).
 - Visible tables get a summary profile at `profiles/<sha256>.json` (`rows`, `columns`, `head`, and `geometry` sample).
 

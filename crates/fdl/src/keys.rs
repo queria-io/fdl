@@ -80,6 +80,20 @@ fn definitions(table: &Value, kind: &str) -> Map<String, Value> {
     schema
 }
 
+/// Bounds and null counts follow from the files. Which ones are written depends on FDL
+/// and on where the files are.
+fn same_files(a: &Value, b: &Value) -> bool {
+    let (Some(a), Some(b)) = (a.as_array(), b.as_array()) else {
+        return a == b;
+    };
+    let same = |(a, b): (&Value, &Value)| {
+        ["path", "bytes", "rows", "hash", "deletes"]
+            .iter()
+            .all(|key| a.get(key) == b.get(key))
+    };
+    a.len() == b.len() && a.iter().zip(b).all(same)
+}
+
 /// Look in one commit only. A foreign key relies on the previous check of
 /// both tables together, including the referenced key's uniqueness.
 pub(crate) fn reusable(resources: &[Value], previous: &[Value], table: &Value, kind: &str) -> bool {
@@ -94,7 +108,7 @@ pub(crate) fn reusable(resources: &[Value], previous: &[Value], table: &Value, k
                         kinds.is_empty() || kinds.iter().any(|k| k == UNIQUE || k == FOREIGN)
                     }))
                     && !unchecked(p, key)
-                    && p["fdl:files"] == current["fdl:files"]
+                    && same_files(&p["fdl:files"], &current["fdl:files"])
                     && data(p) == data(current)
                     && (kind == UNIQUE
                         || crate::manifest::primary_key(p) == crate::manifest::primary_key(current))

@@ -589,7 +589,7 @@ FDL は公開したバージョンを自動では消しません。npm と同じ
 
 - `fdl` は、ジオメトリの列に `lower` と `upper` を書かない。書くと、DuckDB 1.5.5 と 1.5.6 の `iceberg_scan` で、`g = ST_Point(100, 30)` に一致する 1 行が返らない。DuckDB 2.0.1 は正しく返し、`ST_Intersects` などの条件で不要なファイルを読み飛ばす。[geometry_bounds.py](geometry_bounds.py) は、点が 1 つのテーブルでこの違いを再現する
 - 始める条件は、DuckDB-Wasm を含む DuckDB 1.5 の読み手への対応を終えること。そのときに対応するバージョンでスクリプトを動かし、複数のファイルでも全件を読んだ結果と比べる
-- `uuid` と `binary` の列にも書かない。DuckDB と Icebird は、`uuid` の最小値と最大値でファイルを読み飛ばさない。`binary` は DuckDB が読み飛ばすため、必要なデータセットが出たら書く
+- `uuid` と `binary` の列にも書かない。`uuid` の最小値と最大値でファイルを読み飛ばすのは Icebird で、DuckDB は読み飛ばさない。`binary` は DuckDB が読み飛ばす。必要なデータセットが出たら書く
 
 ## 未決事項
 
