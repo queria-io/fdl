@@ -1,1309 +1,756 @@
-"""The ``fdl`` command: the operations in `fdl.repo`, on a terminal.
-
-A working metadata file is a DuckLake metadata file in SQLite that you write to with any
-DuckDB client. Beside it sits the folder ``<working>.fdl/``, as ``.git/`` sits
-in a Git working tree: ``state.json`` remembers the dataset it came from and
-the version it was cloned at, so a commit knows what it builds on; ``data/``
-holds the new data files until they are pushed, for a dataset DuckDB cannot
-write to; and a commit waits in ``pending/`` until it is pushed.
-"""
+"""Command-line interface for FDL CLI."""
 
 from __future__ import annotations
 
-import dataclasses
-import datetime as dt
-import json
-import os
-import re
-import shutil
-import tempfile
+import argparse
 from pathlib import Path
-from urllib.parse import urlparse
+import sys
+from typing import Any
+import uuid
 
-import typer
-
-from . import catalog, config, layout, objects, profiles, refs, repo
-from . import declared as declaring
-from . import merge as merging
-from . import diff as diffs
-from .stores import S3Store, StoreError, open_store
-from .stores import _version as _version_of_fdl
-from .version import VersionError, is_id
-from .version import parse as parse_version
-
-app = typer.Typer(
-    no_args_is_help=True,
-    pretty_exceptions_short=True,
-    context_settings={"help_option_names": ["-h", "--help"]},
+from fdl import (
+    __version__,
+    authorship as authorship_mod,
+    commit as commit_mod,
+    diff as diff_mod,
+    expire as expire_mod,
+    fetch as fetch_mod,
+    host as host_mod,
+    local,
+    manifest,
+    project as project_mod,
+    publish as publish_mod,
+    push as push_mod,
+    restore as restore_mod,
+    status as status_mod,
 )
+from fdl.errors import FdlError
+from fdl.project import SOURCE, Project
+from fdl.semver import Version
+from fdl.uuidv7 import parse_uuid
 
+_MOVED_COMMANDS: dict[str, str] = {
+    "add": "error: `fdl add` was moved to `fdl table add`",
+    "remove": "error: `fdl remove` was moved to `fdl table remove`",
+    "preview": "error: `fdl preview` was merged into `fdl check`",
+    "fetch": "error: `fdl fetch` was moved to `fdl ducklake fetch`",
+}
 
-def _print_version(asked: bool) -> None:
-    if asked:
-        typer.echo(f"fdl {_version_of_fdl()}")
-        raise typer.Exit()
-
-
-@app.callback()
-def options(
-    version: bool = typer.Option(
-        False, "--version", callback=_print_version, is_eager=True, help="Show the version of fdl and exit"
-    ),
-) -> None:
-    """Versions of a DuckLake catalog on object storage, kept the way Git keeps commits."""
-
-
-Remote = typer.Argument(help="The dataset: s3://bucket/prefix/, https://host/path/ or a folder")
-Working = typer.Argument(help="The working metadata (.sqlite)")
-
-
-#: What `fdl clone` names the folder it keeps beside the working metadata after.
-FOLDER_SUFFIX = ".fdl"
-
-
-def _folder(working: Path) -> Path:
-    """The folder fdl keeps beside the working metadata."""
-    return working.with_name(working.name + FOLDER_SUFFIX)
-
-
-def _state_path(working: Path) -> Path:
-    return _folder(working) / "state.json"
-
-
-def _read_state(working: Path) -> dict:
-    path = _state_path(working)
-    if not path.is_file():
-        if working.with_name(working.name + ".fdl.json").is_file():
-            # An earlier fdl kept the state in <working>.fdl.json, a commit not pushed yet
-            # in <working>.pending/ and new data files in <working>.data/.
-            raise typer.BadParameter(
-                f"{working} was cloned by an earlier fdl, which kept its state in {working.name}.fdl.json: "
-                f"push it with that fdl, or clone again"
-            )
-        raise typer.BadParameter(f"{working} was not made by `fdl clone`")
-    return json.loads(path.read_text())
-
-
-def _write_state(working: Path, state: dict) -> None:
-    path = _state_path(working)
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(json.dumps(state, indent=2) + "\n")
-
-
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(f"error: {exc}", err=True)
-    return typer.Exit(1)
-
-
-ERRORS = (
-    config.ConfigError,
-    repo.RepoError,
-    refs.RefError,
-    layout.LayoutError,
-    VersionError,
-    StoreError,
-    declaring.DeclarationError,
-    objects.ObjectError,
-    catalog.CatalogError,
-)
-
-
-def _store(remote: str):
-    """The store at ``remote``, or a clean error for one it refuses (plain http, say)."""
-    try:
-        return open_store(remote)
-    except StoreError as exc:
-        raise _fail(exc) from exc
-
-
-@app.command()
-def init(
-    remote: str = Remote,
-) -> None:
-    """Start a dataset (fdl.json and HEAD). Harmless on one that exists."""
-    try:
-        config = repo.init(_store(remote))
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"fdl {config.fdl} dataset, data in {layout.DATA_DIR}")
-
-
-def _default_working(remote: str) -> Path:
-    """Where `fdl clone` puts the working metadata when not told: <name>.sqlite, as git names the folder."""
-    if "://" in remote:
-        name = remote.rstrip("/").rsplit("/", 1)[-1]
-    else:
-        # A folder given as `.` or `..` is named by where it is.
-        name = Path(remote).resolve().name
-    return Path(f"{name or 'lake'}.sqlite")
-
-
-@app.command()
-def clone(
-    remote: str = Remote,
-    working: Path | None = typer.Argument(
-        None, help="The working metadata (.sqlite). Default: <the dataset's last path segment>.sqlite here"
-    ),
-    branch: str | None = typer.Option(None, "--branch", "-b", help="The branch to build on: a name such as main, or refs/heads/<name>. Default: the default branch"),
-    storage: str | None = typer.Option(
-        None,
-        help="The dataset's root in its object storage (s3://…), to write new data files there directly instead of uploading them on commit",
-    ),
-) -> None:
-    """Make a working metadata file from the version a branch holds."""
-    working = working or _default_working(remote)
-    store = _store(remote)
-    try:
-        ref = (branch if branch.startswith("refs/") else f"refs/heads/{branch}") if branch else repo.default_branch(store)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    # A dataset over HTTP takes no writes from DuckDB: new data files go to
-    # a folder beside the working metadata until the commit uploads them, or
-    # straight to the dataset's storage when the writer has keys to it.
-    local = (
-        None
-        if storage or repo.writes_data_files(store)
-        else _folder(working) / "data"
-    )
-    try:
-        version = repo.clone(store, working, ref=ref, local_data=local, storage=storage)
-        if storage:
-            data = repo.storage_data_path(storage)
-        else:
-            data = repo.data_url(store) if local is None else local.resolve().as_posix() + "/"
-        # What the version declares; a commit takes it over, with what fdl table and fdl dependency change.
-        facts = repo.declarations(store, version).declared() if version else declaring.Facts()
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    state = {
-        "remote": remote,
-        "ref": ref,
-        "base": version.id if version else None,
-        "declared": facts.to_json(),
+# Options across all subcommands that consume the following token as a value,
+# so a value like `-C` passed to `-m -C` is not misinterpreted as global `-C`.
+_VALUE_OPTIONS: frozenset[str] = frozenset(
+    {
+        "-m",
+        "--message",
+        "-o",
+        "--output",
+        "--out-dir",
+        "--to",
+        "--from",
+        "--name",
+        "--url",
+        "--type",
+        "--encoding",
+        "--version",
+        "--stopped-owner",
     }
-    if local:
-        state["data"] = str(local)
-    if storage:
-        state["storage"] = storage
-    _write_state(working, state)
-    typer.echo(f"{working} at {version.id if version else 'empty metadata'}")
-    typer.echo("Write to it with:")
-    typer.echo("  " + catalog.attach_sql(working, alias="lake", data_path=data)[-1] + ";")
-
-
-@app.command("config")
-def config_command(
-    key: str = typer.Argument(help="author.name or author.email"),
-    value: str | None = typer.Argument(None, help="The value to set. Without it, print the one set"),
-) -> None:
-    """Set or print who makes the versions you commit, kept in ~/.config/fdl/config.toml.
-
-    FDL_AUTHOR_NAME and FDL_AUTHOR_EMAIL override them, and --author overrides both.
-    """
-    try:
-        if value is None:
-            typer.echo(config.get(key) or "")
-        else:
-            config.set_value(key, value)
-    except config.ConfigError as exc:
-        raise _fail(exc) from exc
-
-@app.command()
-def commit(
-    working: Path = Working,
-    message: str = typer.Option(..., "-m", "--message", help="What changed"),
-    author: str | None = typer.Option(None, help="Who made it (default: fdl config author.name)"),
-    allow_empty: bool = typer.Option(
-        False, "--allow-empty", help="Make a version even if nothing changed since the last one"
-    ),
-    assets_dir: Path | None = typer.Option(
-        None,
-        "--assets",
-        exists=True,
-        file_okay=False,
-        help="A folder with the files the asset columns point at, to upload those the dataset lacks",
-    ),
-) -> None:
-    """Freeze the working metadata into a version, kept beside it until you push it.
-
-    The declarations (fdl table, fdl dependency) are checked against the tables and views
-    first. Nothing is made when the tables, their rows, the views and the
-    declarations are what the last pushed version holds. Committing again before pushing replaces the version not
-    pushed yet.
-    """
-    state = _read_state(working)
-    store = _store(state["remote"])
-    try:
-        version = _commit(
-            store,
-            working,
-            state,
-            message=message,
-            author=config.author(author),
-            assets_dir=assets_dir,
-            allow_empty=allow_empty,
-        )
-    except repo.NothingToCommit as exc:
-        typer.echo(f"Nothing to commit: {exc}")
-        return
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"Committed {version.id} (version {version.seq}). Push it to {state['ref']} with:")
-    typer.echo(f"  fdl push {working}")
-
-
-def _pending_dir(working: Path) -> Path:
-    """Where the committed version not pushed yet waits, as ``<ID>/``."""
-    return _folder(working) / "pending"
-
-
-def _commit(
-    store,
-    working: Path,
-    state: dict,
-    *,
-    message: str,
-    author: dict,
-    assets_dir: Path | None,
-    allow_empty: bool,
-    facts: declaring.Facts | None = None,
-    merged=None,
-):
-    """Freeze the working metadata into a version beside it, to push later.
-
-    Its parent is the version the working metadata was cloned at (or last
-    pushed). Any version committed before and not pushed is replaced. ``facts``
-    are the declarations to commit instead of those kept beside the working
-    metadata (a revert's or a merge's); they are kept there after.
-    """
-    out = Path(tempfile.mkdtemp(prefix="commit-", dir=_folder(working).resolve()))
-    try:
-        parent = repo.read_version(store, state["base"]) if state["base"] else None
-        facts = facts if facts is not None else _declared(state)
-        inherited = repo.declarations(store, parent) if parent else None
-        written = _written(state)
-
-        def make(allow_empty: bool):
-            setup = _fresh_reading(store, state)[1]
-            return repo.commit(
-                working,
-                out,
-                parent=parent,
-                data_path=repo.data_url(store),
-                author=author,
-                message=message,
-                allow_empty=allow_empty,
-                working_data=written,
-                setup=setup,
-                facts=facts,
-                inherited=inherited,
-                merged=merged,
-            )
-
-        try:
-            version = make(allow_empty)
-        except repo.CannotCompare as exc:
-            typer.echo(f"warning: could not tell whether anything changed ({exc}); committing", err=True)
-            version = make(True)
-        index = json.loads((out / version.id / layout.TABLES).read_text(encoding="utf-8"))
-        reading, setup = _fresh_reading(store, state)
-        held = objects.asset_values(
-            working, objects.indexed_asset_columns(index), data_path=reading, setup=setup
-        )
-        pending = _pending_dir(working)
-        shutil.rmtree(pending, ignore_errors=True)
-        out.rename(pending)
-    except repo.NothingToCommit:
-        # The working metadata holds what the last pushed version holds, so a
-        # version committed before and not pushed no longer matches it.
-        # It also declares what the last pushed version declares.
-        _drop_pending(working, state, declared=(inherited or declaring.Facts()).to_json())
-        raise
-    finally:
-        shutil.rmtree(out, ignore_errors=True)
-    _write_state(
-        working,
-        {
-            **state,
-            # What the version declares: a table dropped took its declarations with it,
-            # so a table made again under its name does not get them back.
-            "declared": declaring.from_index(index).to_json(),
-            "pending": {
-                "id": version.id,
-                "assets": sorted(held),
-                "assets_dir": str(assets_dir.resolve()) if assets_dir else None,
-            },
-        },
-    )
-    return version
-
-
-def _declared(state: dict) -> declaring.Facts:
-    """The declarations kept beside the working metadata."""
-    return declaring.Facts.from_json(state["declared"])
-
-
-def _drop_pending(working: Path, state: dict, **changes) -> None:
-    """Forget the version committed and not pushed, and delete it."""
-    _write_state(working, {key: value for key, value in state.items() if key != "pending"} | changes)
-    shutil.rmtree(_pending_dir(working), ignore_errors=True)
-
-
-def _written(state: dict) -> str | None:
-    """Where the working metadata writes its new data files, when not where it records."""
-    if state.get("storage"):
-        return repo.storage_data_path(state["storage"])
-    if state.get("data"):
-        return Path(state["data"]).resolve().as_posix() + "/"
-    return None
-
-
-def _reading(store, state: dict) -> tuple[str, list[str]]:
-    """Where the working metadata's data files are read from, and the setup to read them."""
-    return _written(state) or repo.data_url(store), _read_setup(store) + _storage_setup(state.get("storage"))
-
-
-def _fresh_reading(store, state: dict) -> tuple[str, list[str]]:
-    """`_reading` with the token asked for again, for each long read to start with a fresh one."""
-    refresh = getattr(store, "refresh", None)
-    if refresh:
-        refresh()
-    return _reading(store, state)
-
-
-@app.command()
-def push(
-    working: Path = Working,
-    no_profile: bool = typer.Option(
-        False, "--no-profile", help="Upload the version without profiling its tables"
-    ),
-) -> None:
-    """Upload the committed version and move the branch to it.
-
-    First it profiles the version's tables and views (a summary of each,
-    measured from the data), reading only the tables whose data files or
-    columns changed since the parent, and the views when any table or view
-    changed, and uploads the profiles with the version.
-
-    Refused when someone else moved the branch since the clone: clone
-    again, redo the work, commit and push, or merge the branch into your work.
-    """
-    state = _read_state(working)
-    pending = state.get("pending")
-    if not pending:
-        if state.get("forward"):
-            _push_forward(working, state)
-            return
-        typer.echo("Nothing to push: commit first")
-        return
-    store = _store(state["remote"])
-    folder = _pending_dir(working) / pending["id"]
-    try:
-        version = parse_version((folder / layout.VERSION_RECORD).read_bytes(), expected_id=pending["id"])
-        if not no_profile:
-            _profile_pending(store, working, state, folder, version)
-        assets_dir = pending.get("assets_dir")
-        repo.push(
-            store,
-            folder,
-            version,
-            ref=state["ref"],
-            local_data=Path(state["data"]) if state.get("data") else None,
-            assets=pending["assets"],
-            local_objects=objects.ByContent(Path(assets_dir) if assets_dir else None),
-        )
-    except (*ERRORS, OSError) as exc:
-        raise _fail(exc) from exc
-    # The version is pushed: record it before anything else can fail.
-    _drop_pending(working, {key: value for key, value in state.items() if key != "forward"}, base=version.id)
-    if state.get("data"):
-        _drop_uploaded(store, working, Path(state["data"]), version)
-    typer.echo(f"{state['ref']} -> {version.id} (version {version.seq})")
-    _show_warnings(store)
-
-
-def _show_warnings(store) -> None:
-    """What the host said about the push without refusing it."""
-    for warning in getattr(store, "warnings", []):
-        typer.echo(f"warning: {warning}", err=True)
-
-
-def _push_forward(working: Path, state: dict) -> None:
-    """Move the branch to the version a fast-forward merge rebuilt the working metadata from."""
-    store = _store(state["remote"])
-    try:
-        version = repo.read_version(store, state["base"])
-        repo.forward(store, state["ref"], version)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    _write_state(working, {key: value for key, value in state.items() if key != "forward"})
-    typer.echo(f"{state['ref']} -> {version.id} (version {version.seq})")
-    _show_warnings(store)
-
-
-@app.command()
-def revert(
-    version_id: str = typer.Argument(help="The version whose contents come back: a version ID, or a ref"),
-    working: Path = Working,
-    message: str | None = typer.Option(None, "-m", "--message", help="Why (default: Revert to version <seq>)"),
-    author: str | None = typer.Option(None, help="Who made it (default: fdl config author.name)"),
-) -> None:
-    """Commit a new version that holds what an earlier version held.
-
-    The working metadata is written back to the earlier version's tables, and
-    the new version builds on the one it was cloned at, so the branch
-    moves forward when you push: the versions in between stay in its history.
-    Changes not committed are lost. To take out data that must not be
-    published, use withdraw instead.
-    """
-    state = _read_state(working)
-    store = _store(state["remote"])
-    try:
-        target = _version(store, version_id)
-        if repo.is_expired(store, target.id):
-            raise repo.RepoError(f"{target.id} is past retention or withdrawn and cannot come back")
-        base = repo.read_version(store, state["base"]) if state["base"] else None
-        # By first parent: a revert brings back an earlier version of this branch.
-        if base is None or not repo.in_history(store, target.id, base):
-            raise repo.RepoError(f"{target.id} is not in the first-parent history of {base.id if base else 'the working metadata'}")
-        reading, setup = _reading(store, state)
-        # Read from the version's own metadata: a frozen metadata holds only its last snapshot.
-        with tempfile.TemporaryDirectory(prefix="fdl-revert-") as tmp:
-            frozen = Path(tmp) / "target.duckdb"
-            frozen.write_bytes(store.get(layout.version_metadata(target)))
-            repo.check_catalog(frozen, target)
-            # What the earlier version declared comes back with its tables.
-            facts = repo.declarations(store, target).declared()
-            catalog.restore(
-                working, frozen, data_path=reading, dataset_data=repo.data_url(store), setup=setup
-            )
-        version = _commit(
-            store,
-            working,
-            state,
-            message=message or f"Revert to version {target.seq}",
-            author=config.author(author),
-            assets_dir=None,
-            allow_empty=False,
-            facts=facts,
-        )
-    except repo.NothingToCommit:
-        typer.echo(f"Nothing to revert: {base.id} already holds what {target.id} (version {target.seq}) held")
-        return
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"Committed {version.id} (version {version.seq}), holding what version {target.seq} held. Push it with:")
-    typer.echo(f"  fdl push {working}")
-
-
-@app.command()
-def merge(
-    theirs_name: str = typer.Argument(..., metavar="THEIRS", help="What to merge: a ref such as refs/heads/<name>, or a version ID"),
-    working: Path = Working,
-    message: str | None = typer.Option(None, "-m", "--message", help="What the merge brings (default: Merge <THEIRS>)"),
-    author: str | None = typer.Option(None, help="Who made it (default: fdl config author.name)"),
-) -> None:
-    """Merge another branch into the working metadata's branch.
-
-    Tables and rows only the other branch changed come over. A table both
-    branches changed is merged cell by cell, by the primary key both declare
-    for it; anything both changed differently is a conflict, and then nothing
-    is changed. The merge version waits beside the working
-    metadata until you push it.
-    """
-    state = _read_state(working)
-    store = _store(state["remote"])
-    if state.get("pending"):
-        raise _fail(repo.RepoError(f"a version is committed and not pushed: fdl push {working} first"))
-    try:
-        theirs = _version(store, theirs_name)
-        ours = repo.read_version(store, state["base"]) if state["base"] else None
-        if ours is None:
-            raise repo.RepoError(f"{state['ref']} holds no version yet, so there is nothing to merge into")
-        if catalog.last_snapshot(working) != ours.ducklake.snapshot_id:
-            raise repo.RepoError(f"the working metadata has changes not committed: commit and push them, or clone again")
-        if _declared(state) != repo.declarations(store, ours).declared():
-            raise repo.RepoError("the declarations have changes not committed (fdl table, fdl dependency): commit and push them, or clone again")
-        bases = repo.merge_bases(store, ours, theirs)
-        if not bases:
-            raise repo.RepoError(f"{ours.id} and {theirs.id} have no version in common")
-        if len(bases) > 1:
-            raise repo.RepoError(f"{ours.id} and {theirs.id} have more than one merge base: " + ", ".join(v.id for v in bases))
-        base = bases[0]
-        if base.id == theirs.id:
-            typer.echo(f"Already up to date: {theirs.id} (version {theirs.seq}) is in the history of {ours.id}")
-            return
-        if base.id == ours.id:
-            _fast_forward(store, working, state, theirs)
-            return
-        for version in (base, theirs):
-            if repo.is_expired(store, version.id):
-                raise repo.RepoError(f"{version.id} is past retention, so the merge cannot read it")
-        version, plan = _merge(store, working, state, ours, theirs, base, message=message or f"Merge {theirs_name}", author=config.author(author))
-    except merging.Conflicts as exc:
-        typer.echo(f"Merging {theirs_name} into {state['ref']}: {len(exc.conflicts)} conflict(s). Nothing was changed.", err=True)
-        for conflict in exc.conflicts:
-            typer.echo(f"  conflict  {conflict}", err=True)
-        raise typer.Exit(1) from exc
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    for key in plan.taken:
-        typer.echo(f"  from theirs  {'.'.join(key)}")
-    for key in plan.dropped:
-        typer.echo(f"  dropped      {'.'.join(key)}")
-    for key, count in plan.rows.items():
-        typer.echo(f"  rows merged  {'.'.join(key)} ({count:,} row(s) added, changed or deleted by theirs)")
-    for slot in plan.comments:
-        typer.echo(f"warning: both sides changed the comment of {slot} differently; ours is kept", err=True)
-    typer.echo(f"Committed {version.id} (version {version.seq}), merging {theirs.id}. Push it with:")
-    typer.echo(f"  fdl push {working}")
-
-
-def _fast_forward(store, working: Path, state: dict, theirs) -> None:
-    """Rebuild the working metadata from ``theirs``, for push to move the branch there."""
-    local = Path(state["data"]) if state.get("data") else None
-    repo.clone(store, working, local_data=local, version=theirs, storage=state.get("storage"))
-    facts = repo.declarations(store, theirs).declared()
-    _write_state(working, {**state, "base": theirs.id, "forward": True, "declared": facts.to_json()})
-    typer.echo(f"Fast-forward to {theirs.id} (version {theirs.seq}). Move {state['ref']} there with:")
-    typer.echo(f"  fdl push {working}")
-
-
-def _merge(store, working: Path, state: dict, ours, theirs, base, *, message: str, author: dict):
-    """Write the merge into the working metadata and commit it, or raise `merging.Conflicts`."""
-    with tempfile.TemporaryDirectory(prefix="fdl-merge-") as tmp:
-        frozen = {}
-        for name, version in (("base", base), ("theirs", theirs)):
-            frozen[name] = Path(tmp) / f"{name}.duckdb"
-            frozen[name].write_bytes(store.get(layout.version_metadata(version)))
-            repo.check_catalog(frozen[name], version)
-        said = {
-            "base": repo.declarations(store, base).declared(),
-            "ours": repo.declarations(store, ours).declared(),
-            "theirs": repo.declarations(store, theirs).declared(),
-        }
-        held = {"base": repo.tables_of(store, base), "ours": repo.tables_of(store, ours), "theirs": repo.tables_of(store, theirs)}
-        # What one side changed of the declarations since the base comes over.
-        facts, found = declaring.merged(said["base"], said["ours"], said["theirs"])
-        conflicts = [f"declarations: {item}" for item in found]
-        plan = merging.tables(
-            working,
-            frozen["base"],
-            frozen["theirs"],
-            keys=merging.primary_keys(*((said[side], held[side]) for side in ("base", "ours", "theirs"))),
-            data_path=_written(state),
-            dataset_data=repo.data_url(store),
-            setup=_read_setup(store) + _storage_setup(state.get("storage")),
-            # Written only when a version can be committed from it.
-            write=not conflicts,
-        )
-    conflicts += plan.conflicts
-    if conflicts:
-        raise merging.Conflicts(conflicts)
-    try:
-        version = _commit(
-            store,
-            working,
-            state,
-            message=message,
-            author=author,
-            assets_dir=None,
-            allow_empty=True,
-            facts=facts,
-            merged=theirs,
-        )
-    except declaring.DeclarationError as exc:
-        # The merge holds what the declarations refuse: one side dropped a column the other made a key, say.
-        repo.clone(store, working, local_data=Path(state["data"]) if state.get("data") else None, version=ours, storage=state.get("storage"))
-        raise merging.Conflicts([f"declarations: {problem}" for problem in exc.problems]) from exc
-    return version, plan
-
-
-def _drop_uploaded(store, working: Path, local: Path, version) -> None:
-    """Free the disk the uploaded data files took.
-
-    The working metadata is made again from the version just pushed, so it
-    reads those files from the dataset, and the local copies go. The
-    conversion replaces the working metadata only once it is complete, so on
-    failure the working metadata and its local files stay as they were.
-    """
-    try:
-        repo.clone(store, working, local_data=local, version=version)
-    except (*ERRORS, OSError) as exc:
-        typer.echo(f"warning: kept the local data files ({exc})", err=True)
-        return
-    shutil.rmtree(local, ignore_errors=True)
-    local.mkdir(parents=True, exist_ok=True)
-
-
-def _storage_setup(storage: str | None) -> list[str]:
-    """A DuckDB secret for an ``s3://`` storage, from the ``AWS_*`` variables.
-
-    None without ``AWS_ACCESS_KEY_ID``: DuckDB then uses a secret of the
-    writer's own, if any.
-    """
-    env = os.environ
-    if not storage or not storage.startswith("s3://") or not env.get("AWS_ACCESS_KEY_ID"):
-        return []
-
-    def quoted(value: str) -> str:
-        return "'" + value.replace("'", "''") + "'"
-
-    endpoint = urlparse(env.get("AWS_ENDPOINT_URL_S3") or env.get("AWS_ENDPOINT_URL") or "")
-    options = [
-        f"KEY_ID {quoted(env['AWS_ACCESS_KEY_ID'])}",
-        f"SECRET {quoted(env.get('AWS_SECRET_ACCESS_KEY', ''))}",
-        *([f"SESSION_TOKEN {quoted(env['AWS_SESSION_TOKEN'])}"] if env.get("AWS_SESSION_TOKEN") else []),
-        f"REGION {quoted(env.get('AWS_REGION') or env.get('AWS_DEFAULT_REGION') or 'auto')}",
-        *(
-            [f"ENDPOINT {quoted(endpoint.netloc)}", "URL_STYLE 'path'", f"USE_SSL {str(endpoint.scheme != 'http').lower()}"]
-            if endpoint.netloc
-            else []
-        ),
-    ]
-    return [f"CREATE SECRET fdl_storage (TYPE s3, {', '.join(options)}, SCOPE {quoted(storage)})"]
-
-
-def _read_setup(store) -> list[str]:
-    """What DuckDB needs to read the dataset's data files: the token over HTTP, the ``AWS_*`` keys on S3."""
-    if isinstance(store, S3Store):
-        return _storage_setup(store.url)
-    token = getattr(store, "token", None)
-    if not token:
-        return []
-    scope = store.url.replace("'", "''")
-    secret = token.replace("'", "''")
-    return [f"CREATE SECRET fdl_remote (TYPE http, BEARER_TOKEN '{secret}', SCOPE '{scope}')"]
-
-
-def _change_declarations(working: Path, change) -> None:
-    """Apply ``change`` to the declarations kept beside the working metadata, refusing
-    what the tables and views refuse that they did not refuse before."""
-    state = _read_state(working)
-    store = _store(state["remote"])
-    try:
-        before = _declared(state)
-        after = change(before)
-        reading, setup = _reading(store, state)
-        found = declaring.found_in(working, data_path=reading, setup=setup)
-        old = set(declaring.check(before, found))
-        problems = [p for p in declaring.check(after, found) if p not in old]
-        if problems:
-            raise declaring.DeclarationError(problems)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    _write_state(working, {**state, "declared": after.to_json()})
-
-
-def _with(found: dict, name: str, value) -> dict:
-    return {**{k: v for k, v in found.items() if k != name}, **({name: value} if value else {})}
-
-
-Table = typer.Argument(None, help="The table or view, as schema.name. Without it, all of them are listed")
-
-
-def _objects(working: Path, state: dict):
-    """The tables and views of the working metadata."""
-    store = _store(state["remote"])
-    try:
-        reading, setup = _reading(store, state)
-        return declaring.found_in(working, data_path=reading, setup=setup)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-
-
-@app.command()
-def table(
-    working: Path = Working,
-    name: str | None = Table,
-    primary_key: list[str] | None = typer.Option(
-        None, "--primary-key", help="A column that identifies a row. Repeat it for each column"
-    ),
-    no_primary_key: bool = typer.Option(False, "--no-primary-key", help="Remove the primary key"),
-    asset_columns: list[str] | None = typer.Option(
-        None, "--assets", help="A VARCHAR column that holds a file's sha256. Repeat it for each column"
-    ),
-    no_assets: bool = typer.Option(False, "--no-assets", help="Remove the asset columns"),
-    profiled: bool | None = typer.Option(None, "--profile/--no-profile", help="Whether a push profiles it"),
-    as_json: bool = typer.Option(False, "--json", help="Print the declarations as JSON"),
-) -> None:
-    """Show or set what the next commit declares of a table or view: its primary key, its asset
-    columns and whether a push profiles it. A commit starts from its parent's declarations."""
-    keys = [] if no_primary_key else (list(primary_key) if primary_key else None)
-    kept = [] if no_assets else (list(asset_columns) if asset_columns else None)
-    if (no_primary_key and primary_key) or (no_assets and asset_columns):
-        raise _fail(declaring.DeclarationError(["give the columns or remove them, not both"]))
-    changing = keys is not None or kept is not None or profiled is not None
-    if changing and name is None:
-        raise _fail(declaring.DeclarationError(["name the table or view to declare"]))
-    if changing:
-
-        def change(f: declaring.Facts) -> declaring.Facts:
-            return dataclasses.replace(
-                f,
-                primary_keys=f.primary_keys if keys is None else _with(f.primary_keys, name, keys),
-                assets=f.assets if kept is None else _with(f.assets, name, kept),
-                unprofiled=f.unprofiled
-                if profiled is None
-                else (f.unprofiled - {name} if profiled else f.unprofiled | {name}),
-            )
-
-        _change_declarations(working, change)
-        if not as_json:
-            return
-    state = _read_state(working)
-    facts = _declared(state)
-    if name is not None:
-        facts = facts.only({name})
-        # Nothing declared of a name it does not hold would look like a table with no declarations
-        if not changing and not (facts.primary_keys or facts.assets or facts.unprofiled):
-            found = _objects(working, state)
-            if name not in found.tables and name not in found.views:
-                raise _fail(declaring.DeclarationError([f"there is no table or view {name}"]))
-    if as_json:
-        held = facts.to_json()
-        typer.echo(json.dumps({k: held[k] for k in ("primary_keys", "assets", "unprofiled")}, ensure_ascii=False, indent=2))
-        return
-    for key, columns in sorted(facts.primary_keys.items()):
-        typer.echo(f"{key} primary_key {' '.join(columns)}")
-    for key, columns in sorted(facts.assets.items()):
-        typer.echo(f"{key} assets {' '.join(columns)}")
-    for key in sorted(facts.unprofiled):
-        typer.echo(f"{key} profile false")
-
-
-dependency_app = typer.Typer(no_args_is_help=True)
-app.add_typer(
-    dependency_app,
-    name="dependency",
-    help="Manage the other datasets the views read (dependencies). Each commit reads the version "
-    "their default branch holds then, and records it in the version.",
 )
-DependencyName = typer.Argument(help="The name the views' SQL reads the other dataset under")
 
 
-@dependency_app.command("add")
-def dependency_add(
-    working: Path = Working,
-    name: str = DependencyName,
-    url: str = typer.Argument(help="The URL of its root, ending in /"),
-) -> None:
-    """Add another dataset the views read, or change its URL."""
-    _change_declarations(working, lambda f: dataclasses.replace(f, dependencies=_with(f.dependencies, name, {"url": url})))
+def _extract_global_dir(argv: list[str]) -> tuple[Path, list[str]]:
+    """Extract global `-C` / `--dir` anywhere before `--` (matching clap `global = true`)."""
+    result: list[str] = []
+    dir_val = "."
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            result.extend(argv[i:])
+            break
+        if tok in _VALUE_OPTIONS:
+            result.append(tok)
+            if i + 1 < len(argv):
+                result.append(argv[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        if tok in ("-C", "--dir") and i + 1 < len(argv):
+            dir_val = argv[i + 1]
+            i += 2
+            continue
+        if tok.startswith("--dir="):
+            dir_val = tok[len("--dir=") :]
+            i += 1
+            continue
+        if tok.startswith("-C") and len(tok) > 2:
+            dir_val = tok[2:]
+            i += 1
+            continue
+        result.append(tok)
+        i += 1
+    return Path(dir_val), result
 
 
-@dependency_app.command("remove")
-def dependency_remove(working: Path = Working, name: str = DependencyName) -> None:
-    """Remove a dataset the views read."""
-    if name not in _declared(_read_state(working)).dependencies:
-        raise _fail(declaring.DeclarationError([f"there is no dependency {name}"]))
-    _change_declarations(working, lambda f: dataclasses.replace(f, dependencies=_with(f.dependencies, name, None)))
-
-
-@dependency_app.command("list")
-def dependency_list(
-    working: Path = Working,
-    as_json: bool = typer.Option(False, "--json", help="Print them as JSON"),
-) -> None:
-    """The datasets the views read, one a line: name and URL."""
-    dependencies = _declared(_read_state(working)).dependencies
-    if as_json:
-        typer.echo(json.dumps(dependencies, ensure_ascii=False, indent=2))
-        return
-    for name, entry in sorted(dependencies.items()):
-        typer.echo(f"{name} {entry['url']}")
-
-
-@app.command()
-def assets(folder: Path = typer.Argument(..., help="The folder of files the rows will point at")) -> None:
-    """List the files below a folder as CSV: path, sha256, bytes, media_type.
-
-    Read it into a table (DuckDB's read_csv, say) and declare its sha256 column
-    an asset column with `fdl table --assets`. `fdl commit --assets <folder>`
-    then uploads the files the dataset lacks.
-    """
-    import csv
-    import sys
+def _parse_typed_arg(value: str) -> Any:
+    from fdl import add as add_mod
 
     try:
-        found = objects.manifest(folder)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    writer = csv.DictWriter(sys.stdout, fieldnames=["path", "sha256", "bytes", "media_type"], lineterminator="\n")
-    writer.writeheader()
-    writer.writerows(found)
+        return add_mod.typed(value)
+    except FdlError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
-@app.command()
-def log(remote: str = Remote, ref: str = typer.Option(layout.HEAD)) -> None:
-    """Versions from the one a ref holds back to the first."""
-    store = _store(remote)
+def _parse_uuid_arg(value: str) -> uuid.UUID:
     try:
-        if repo.head(store, ref) is None:
-            typer.echo(str(repo.unborn(store, ref)), err=True)
-        for version in repo.log(store, ref):
-            mark = " (expired)" if repo.is_expired(store, version.id) else ""
-            typer.echo(f"{version.seq:>4}  {version.id}  {version.created_at}  {version.author['name']}{mark}")
-            for line in version.message.splitlines() or [""]:
-                typer.echo(f"      {line}".rstrip())
-    except ERRORS as exc:
-        raise _fail(exc) from exc
+        return parse_uuid(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid UUID {value!r}: {exc}") from exc
 
 
-@app.command()
-def url(
-    remote: str = Remote,
-    ref: str = typer.Option(layout.HEAD),
-    attach: bool = typer.Option(False, "--attach", help="Print a read-only ATTACH statement with the data path"),
-    alias: str = typer.Option("lake", help="The name to ATTACH it as, with --attach"),
-) -> None:
-    """Where the metadata of the version a ref holds is, to ATTACH."""
-    store = _store(remote)
+def _parse_version_arg(value: str) -> Version:
     try:
-        version = repo.readable(store, ref)
-        where = store.url.rstrip("/") + "/" + layout.version_metadata(version)
-        data = repo.data_url(store)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    if not attach:
-        typer.echo(where)
-        return
-    where, data = (value.replace("'", "''") for value in (where, data))
-    typer.echo(
-        f"ATTACH 'ducklake:{where}' AS {alias} (DATA_PATH '{data}', OVERRIDE_DATA_PATH true, READ_ONLY);"
+        return Version.parse(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid version {value!r}: {exc}") from exc
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="fdl",
+        description="Distribute datasets from static file hosts with FDL descriptors and Apache Iceberg v3 tables.",
+    )
+    parser.add_argument(
+        "-V", "--version", action="version", version=f"fdl {__version__}"
+    )
+    parser.add_argument(
+        "-C", "--dir", default=".", help="Dataset directory."
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # init
+    p_init = sub.add_parser("init", help="Create datapackage.json, README.md and .gitignore.")
+    p_init.add_argument("--name", default=None, help="Dataset name. Defaults to the directory name.")
+
+    # table
+    p_table = sub.add_parser("table", help="Import or remove tables in the dataset.")
+    sub_table = p_table.add_subparsers(dest="table_action", required=True)
+    p_tadd = sub_table.add_parser("add", help="Import a CSV, JSON or Parquet file as a table.")
+    p_tadd.add_argument("file", type=Path)
+    p_tadd.add_argument(
+        "--name",
+        default=None,
+        help="Table name, as TABLE or SCHEMA.TABLE. Defaults to the file name, in the schema `main`.",
+    )
+    p_tadd.add_argument(
+        "--type",
+        dest="types",
+        metavar="COLUMN=TYPE",
+        type=_parse_typed_arg,
+        action="append",
+        default=[],
+        help="Type of a column, such as code=string. Repeat for further columns.",
+    )
+    p_tadd.add_argument(
+        "--encoding",
+        default=None,
+        help="Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.",
+    )
+    p_trem = sub_table.add_parser(
+        "remove", help="Remove a table that `fdl table add` made. Published versions keep it."
+    )
+    p_trem.add_argument("table")
+
+    # host
+    p_host = sub.add_parser("host", help="Add a host to publish to, or list the hosts.")
+    sub_host = p_host.add_subparsers(dest="host_action", required=True)
+    p_hadd = sub_host.add_parser("add", help="Add a host.")
+    p_hadd.add_argument("store", nargs="?", default="site")
+    p_hadd.add_argument("--url", default=None)
+    p_hadd.add_argument("--name", default="default")
+    sub_host.add_parser("list", help="List the hosts.")
+
+    # dep
+    p_dep = sub.add_parser(
+        "dep", help="Manage dataset dependencies and entity definitions in datapackage.json and fdl-lock.json."
+    )
+    sub_dep = p_dep.add_subparsers(dest="dep_action", required=True)
+    p_dadd = sub_dep.add_parser(
+        "add", help="Add or update a dependency or definition dataset and lock it in fdl-lock.json."
+    )
+    p_dadd.add_argument("name")
+    p_dadd.add_argument("url")
+    p_dadd.add_argument("--version", default=None)
+    p_dadd.add_argument("--definitions", action="store_true")
+    p_drem = sub_dep.add_parser(
+        "remove", help="Remove a dependency or definition dataset from datapackage.json and fdl-lock.json."
+    )
+    p_drem.add_argument("name")
+    p_drem.add_argument("--definitions", action="store_true")
+    sub_dep.add_parser("list", help="List declared dependencies and their locked versions.")
+
+    # lock
+    p_lock = sub.add_parser("lock", help="Resolve unlocked or changed dependencies into fdl-lock.json.")
+    p_lock.add_argument("--verify", action="store_true")
+
+    # update
+    p_upd = sub.add_parser(
+        "update", help="Update dependencies in fdl-lock.json to the highest versions matching their SemVer ranges."
+    )
+    p_upd.add_argument("names", nargs="*")
+
+    # env
+    sub.add_parser("env", help="Print build environment variables from fdl-lock.json offline.")
+
+    # run
+    p_run = sub.add_parser(
+        "run", help="Run a command with dependency environment variables injected from fdl-lock.json offline."
+    )
+    p_run.add_argument("command_args", metavar="COMMAND", nargs="+")
+
+    # export
+    p_exp = sub.add_parser("export", help="Export normalized FDL metadata JSON (or a static bundle).")
+    p_exp.add_argument("-o", "--output", type=Path, default=None)
+    p_exp.add_argument("--out-dir", metavar="DIR", type=Path, default=None)
+    p_exp.add_argument("--meta-only", action="store_true")
+    p_exp.add_argument("--to", default=None)
+    p_exp.add_argument("--from", dest="from_url", metavar="URL", default=None)
+    p_exp.add_argument("version", nargs="?", default=None)
+
+    # check
+    sub.add_parser("check", help="Validate descriptions and list documents, tables, guides, and keys without committing.")
+
+    # status
+    p_st = sub.add_parser("status", help="Show what is not committed, pushed or published yet.")
+    p_st.add_argument("--to", default=None)
+
+    # commit
+    p_com = sub.add_parser("commit", help="Freeze the dataset into an immutable commit.")
+    p_com.add_argument("-m", "--message", action="append", default=[])
+    grp_com = p_com.add_mutually_exclusive_group()
+    grp_com.add_argument("--data-only", action="store_true")
+    grp_com.add_argument("--meta-only", action="store_true")
+    p_com.add_argument("--to", default=None)
+
+    # ducklake
+    p_dl = sub.add_parser("ducklake", help="Manage DuckLake catalogs for incremental builds.")
+    sub_dl = p_dl.add_subparsers(dest="ducklake_action", required=True)
+    p_dlf = sub_dl.add_parser("fetch", help="Fetch the DuckLake catalog of a version, to build on it.")
+    p_dlf.add_argument("--to", default=None)
+    p_dlf.add_argument("--pushed", action="store_true")
+    p_dlf.add_argument("version", nargs="?", default=None)
+
+    # push
+    p_push = sub.add_parser("push", help="Upload a commit to a host and write its Iceberg metadata.")
+    p_push.add_argument("--to", default=None)
+    p_push.add_argument("commit", nargs="?", default=None)
+
+    # publish
+    p_pub = sub.add_parser("publish", help="Commit changes if needed, push, and publish a version.")
+    p_pub.add_argument("--to", default=None)
+    p_pub.add_argument("commit", nargs="?", default=None)
+    p_pub.add_argument("-m", "--message", action="append", default=[])
+    grp_pub_part = p_pub.add_mutually_exclusive_group()
+    grp_pub_part.add_argument("--data-only", action="store_true")
+    grp_pub_part.add_argument("--meta-only", action="store_true")
+    grp_pub_lvl = p_pub.add_mutually_exclusive_group()
+    grp_pub_lvl.add_argument("--minor", action="store_true")
+    grp_pub_lvl.add_argument("--major", action="store_true")
+
+    # serve
+    p_srv = sub.add_parser("serve", help="Serve the local folder of a host at its URL, to read it on this computer.")
+    p_srv.add_argument("--to", default=None)
+
+    # log
+    p_log = sub.add_parser("log", help="List the published versions, the newest first.")
+    grp_log = p_log.add_mutually_exclusive_group()
+    grp_log.add_argument("--to", default=None)
+    grp_log.add_argument("--from", dest="from_url", metavar="URL", default=None)
+
+    # url
+    p_url = sub.add_parser(
+        "url", help="Print where to read a version: its Iceberg REST catalog, or the metadata of each table."
+    )
+    grp_url = p_url.add_mutually_exclusive_group()
+    grp_url.add_argument("--to", default=None)
+    grp_url.add_argument("--from", dest="from_url", metavar="URL", default=None)
+    p_url.add_argument("--sql", action="store_true")
+    p_url.add_argument("version", nargs="?", default="latest")
+
+    # diff
+    p_diff = sub.add_parser("diff", help="Show what changed between two versions.")
+    grp_diff = p_diff.add_mutually_exclusive_group()
+    grp_diff.add_argument("--to", default=None)
+    grp_diff.add_argument("--from", dest="from_url", metavar="URL", default=None)
+    p_diff.add_argument("before", metavar="OLD")
+    p_diff.add_argument("after", metavar="NEW")
+
+    # repackage
+    p_rep = sub.add_parser(
+        "repackage", help="Create a local commit from the latest legacy version without rebuilding its data."
+    )
+    p_rep.add_argument("--to", required=True)
+    p_rep.add_argument("-m", "--message", action="append", required=True)
+
+    # restore
+    p_res = sub.add_parser("restore", help="Commit the content of an earlier version again.")
+    p_res.add_argument("--to", default=None)
+    p_res.add_argument("version")
+    p_res.add_argument("-m", "--message", action="append", required=True)
+    p_res.add_argument("--data-only", action="store_true")
+
+    # unlock
+    p_unl = sub.add_parser(
+        "unlock", help="Inspect the S3 writer lock or release it after verifying the writer has stopped."
+    )
+    p_unl.add_argument("--to", default=None)
+    p_unl.add_argument("--stopped-owner", type=_parse_uuid_arg, default=None)
+
+    # repair
+    p_rpr = sub.add_parser("repair", help="Make the version list of a host again from the records of its versions.")
+    p_rpr.add_argument("--to", default=None)
+
+    # expire
+    p_exp2 = sub.add_parser("expire", help="Delete all host files and commit manifests of retired versions.")
+    p_exp2.add_argument("--to", default=None)
+    p_exp2.add_argument("versions", type=_parse_version_arg, nargs="+")
+    p_exp2.add_argument("--yes", action="store_true")
+    p_exp2.add_argument("--resume", action="store_true")
+
+    return parser
+
+
+def _resolve_commit(project: Project, commit_arg: str | None) -> str:
+    if commit_arg is not None:
+        return commit_arg
+    head = project.head()
+    if head is None:
+        raise FdlError("no commits yet: run `fdl commit`")
+    return head
+
+
+def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    cmd = args.command
+    if cmd == "export":
+        if args.output is not None and args.out_dir is not None:
+            parser.error("the argument '--output' cannot be used with '--out-dir'")
+        if args.meta_only and args.from_url is not None:
+            parser.error("the argument '--meta-only' cannot be used with '--from'")
+        if args.meta_only and args.to is not None:
+            parser.error("the argument '--meta-only' cannot be used with '--to'")
+        if args.to is not None and args.from_url is not None:
+            parser.error("the argument '--to' cannot be used with '--from'")
+    elif cmd == "ducklake" and args.ducklake_action == "fetch":
+        if args.pushed and args.version is not None:
+            parser.error("the argument '--pushed' cannot be used with '[VERSION]'")
+    elif cmd == "publish":
+        if args.commit is not None and (args.message or args.data_only or args.meta_only):
+            parser.error(
+                "the argument '[COMMIT]' cannot be used with '--message', '--data-only', or '--meta-only'"
+            )
+
+
+def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
+    from fdl import (
+        add as add_mod,
+        descriptions,
+        export as export_mod,
+        read as read_mod,
+        releases,
+        serve as serve_mod,
+        upstream,
+        versions as versions_mod,
     )
 
+    cmd = args.command
+    if cmd == "init":
+        project_mod.init_project(work_dir, args.name)
+        print(f"created {work_dir / SOURCE}")
+        return 0
 
-def _version(store, target: str):
-    """The version ``target`` names: a version ID, or a ref."""
-    if is_id(target):
-        return repo.read_version(store, target)
-    found = repo.head(store, target)
-    if found is None:
-        raise repo.unborn(store, target)
-    return found
+    if cmd == "table":
+        proj = Project.open(work_dir)
+        if args.table_action == "add":
+            for line in add_mod.add(proj, args.file, args.name, args.encoding, args.types):
+                print(line)
+            return 0
+        if args.table_action == "remove":
+            removed = add_mod.remove(proj, args.table)
+            print(f"removed table {removed}")
+            return 0
 
+    if cmd == "host":
+        proj = Project.open(work_dir)
+        if args.host_action == "add":
+            url = host_mod.add_host(proj, args.name, args.url, args.store)
+            print(f"added host {args.name}: files in {args.store}, read at {url}")
+            return 0
+        if args.host_action == "list":
+            for name, url, store_val in host_mod.list_hosts(proj):
+                print(f"{name}\t{url}\t{store_val}")
+            return 0
 
-def _print_diff(result: dict, as_json: bool) -> None:
-    if as_json:
-        typer.echo(json.dumps(result, ensure_ascii=False, indent=2))
-        return
-    for line in diffs.lines(result) or ["No changes"]:
-        typer.echo(line)
+    if cmd == "dep":
+        proj = Project.open(work_dir)
+        if args.dep_action == "add":
+            req, resolved = upstream.dep_add(proj, args.name, args.url, args.version, args.definitions)
+            print(f"added {args.name} ({req}, locked at {resolved})")
+            return 0
+        if args.dep_action == "remove":
+            upstream.dep_remove(proj, args.name, args.definitions)
+            print(f"removed {args.name}")
+            return 0
+        if args.dep_action == "list":
+            for line in upstream.dep_list(proj):
+                print(line)
+            return 0
 
+    if cmd == "lock":
+        proj = Project.open(work_dir)
+        lines = upstream.lock(proj, args.verify)
+        if not lines:
+            print("lockfile verified" if args.verify else "lockfile is up to date")
+        else:
+            for line in lines:
+                print(line)
+        return 0
 
-@app.command()
-def diff(
-    remote: str = Remote,
-    target: str = typer.Argument(layout.HEAD, help="A version ID, or a ref"),
-    against: str | None = typer.Option(None, help="The version or ref to compare with (default: the target's parent)"),
-    as_json: bool = typer.Option(False, "--json", help="Print the differences as JSON"),
-) -> None:
-    """What changed in a version: tables, rows, columns and data files.
+    if cmd == "update":
+        proj = Project.open(work_dir)
+        lines = upstream.update(proj, args.names)
+        if not lines:
+            print("all dependencies are up to date")
+        else:
+            for line in lines:
+                print(line)
+        return 0
 
-    Compared with the version's parent, or with --against.
-    """
-    store = _store(remote)
-    try:
-        new = _version(store, target)
-        old = _version(store, against) if against else (repo.read_version(store, new.parents[0]) if new.parents else None)
-        result = diffs.versions(store, old, new)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    _print_diff(result, as_json)
+    if cmd == "env":
+        proj = Project.open(work_dir)
+        for k, v in upstream.env_vars(proj):
+            print(f"{k}={v}")
+        return 0
 
+    if cmd == "run":
+        proj = Project.open(work_dir)
+        return upstream.run_command(proj, list(args.command_args))
 
-@app.command()
-def show(
-    remote: str = Remote,
-    target: str = typer.Argument(layout.HEAD, help="A version ID, or a ref"),
-    as_json: bool = typer.Option(False, "--json", help="Print version.json and the differences as JSON"),
-) -> None:
-    """A version: its record, its tables, and what changed from its parent."""
-    store = _store(remote)
-    try:
-        version = _version(store, target)
-        parent = repo.read_version(store, version.parents[0]) if version.parents else None
-        expired = repo.is_expired(store, version.id)
-        listed = None if expired else _tables_of(store, version)
-        result = None if expired else diffs.versions(store, parent, version)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    if as_json:
-        typer.echo(json.dumps(
-            {"version": json.loads(version.to_json()), "expired": expired, "diff": result},
-            ensure_ascii=False, indent=2,
-        ))
-        return
-    typer.echo(f"version {version.seq}  {version.id}" + ("  (expired)" if expired else ""))
-    typer.echo(f"parent    {version.parents[0] if version.parents else '-'}")
-    for merged in version.parents[1:]:
-        typer.echo(f"merged    {merged}")
-    typer.echo(f"author    {version.author.get('name', '')}")
-    typer.echo(f"date      {version.created_at}")
-    typer.echo("")
-    for line in version.message.splitlines() or [""]:
-        typer.echo(f"    {line}".rstrip())
-    if listed:
-        typer.echo("")
-        for name, rows in listed:
-            shown = f"{rows:,} row{'' if rows == 1 else 's'}" if isinstance(rows, int) else rows
-            typer.echo(f"  {name}  {shown}")
-    if result is not None:
-        typer.echo("")
-        for line in diffs.lines(result) or ["No changes from the parent"]:
-            typer.echo(line)
+    if cmd == "export":
+        opts = export_mod.Options(
+            output=args.output,
+            out_dir=args.out_dir,
+            meta_only=args.meta_only,
+            to=args.to,
+            from_url=args.from_url,
+            version=args.version,
+        )
+        out = export_mod.export(work_dir, opts)
+        if out is not None:
+            print(out)
+        return 0
 
-
-def _tables_of(store, version) -> list[tuple[str, int | str]]:
-    """Each table with its rows, and each view, of a version, from its `tables.json`."""
-    index = diffs.indexed(store, version) or {}
-    tables = [
-        (name, sum(f["rows"] - f.get("deletes", {}).get("rows", 0) for f in table.get("files", [])))
-        for name, table in index.get("tables", {}).items()
-    ]
-    return sorted(tables) + [(name, "view") for name in sorted(index.get("views", {}))]
-
-
-@app.command()
-def status(
-    working: Path = Working,
-    as_json: bool = typer.Option(False, "--json", help="Print the differences as JSON"),
-) -> None:
-    """What the working metadata changed since it was cloned, or since the commit not pushed yet."""
-    state = _read_state(working)
-    store = _store(state["remote"])
-    pending_id = (state.get("pending") or {}).get("id")
-    try:
-        base = repo.read_version(store, state["base"]) if state["base"] else None
-        pending = (
-            parse_version(
-                (_pending_dir(working) / pending_id / layout.VERSION_RECORD).read_bytes(),
-                expected_id=pending_id,
+    if cmd == "check":
+        proj = Project.open(work_dir)
+        checked = descriptions.load(proj, None, True)
+        if checked.missing:
+            print(
+                f"warning: {len(checked.missing)} data files are not here, and `fdl commit` needs them",
+                file=sys.stderr,
             )
-            if pending_id
+        for doc in checked.documents:
+            if doc.translation is not None:
+                of_path, lang = doc.translation
+                print(f"document {doc.path} ({lang} of {of_path})")
+            else:
+                print(f"document {doc.path}")
+        checked.preview()
+        print("descriptions checked")
+        return 0
+
+    if cmd == "status":
+        proj = Project.open(work_dir)
+        for line in status_mod.status(proj, args.to):
+            print(line)
+        return 0
+
+    if cmd == "commit":
+        proj = Project.open(work_dir)
+        part = (
+            manifest.Part.DATA
+            if args.data_only
+            else manifest.Part.META
+            if args.meta_only
             else None
         )
-        result = diffs.working(working, pending or base)
-        if pending:
-            committed = declaring.from_index(json.loads((_pending_dir(working) / pending_id / layout.TABLES).read_text())).declared()
-        else:
-            committed = repo.declarations(store, base).declared() if base else declaring.Facts()
-        now = _declared(state)
-        named = {*committed.primary_keys, *committed.assets, *committed.unprofiled, *now.primary_keys, *now.assets, *now.unprofiled}
-        result["declarations"] = declaring.changed(committed, now, named)
-        result["dependencies"] = declaring.dependencies_changed(committed, now)
-        data_path = _written(state) or repo.data_url(store)
-    except (*ERRORS, OSError) as exc:
-        raise _fail(exc) from exc
-    if as_json:
-        where = {"remote": state["remote"], "ref": state["ref"], "base": state["base"], "data_path": data_path}
-        typer.echo(json.dumps({**where, "pending": pending_id, **result}, ensure_ascii=False, indent=2))
-        return
-    typer.echo(f"On {state['ref']} of {state['remote']}, from " + (f"{base.id} (version {base.seq})" if base else "no version yet"))
-    if pending:
-        typer.echo(f"Committed, not pushed: {pending.id} (version {pending.seq}); fdl push {working}")
-    elif state.get("forward"):
-        typer.echo(f"Fast-forwarded, not pushed: fdl push {working} moves {state['ref']} there")
-    for line in diffs.lines(result) or ["Nothing to commit"]:
-        typer.echo(line)
-
-
-@app.command()
-def branch(
-    remote: str = Remote,
-    name: str | None = typer.Argument(None, help="The branch, without refs/heads/. Omit to list the branches"),
-    target: str = typer.Argument(layout.HEAD, help="A version ID, or the ref whose version to start at"),
-    delete: bool = typer.Option(False, "-d", "--delete", help="Delete the branch"),
-) -> None:
-    """List branches, start a branch at a version, or delete a branch."""
-    store = _store(remote)
-    try:
-        if name is None:
-            found = repo.branches(store)
-            if not found:
-                repo.read_config(store)
-            for branch_name, version_id in found.items():
-                typer.echo(f"{branch_name}  {version_id}")
-            return
-        if delete:
-            repo.delete_branch(store, name)
-            typer.echo(f"Deleted refs/heads/{name}")
-            return
-        version_id = target if is_id(target) else refs.resolve(store, target)[1]
-        if version_id is None:
-            raise repo.unborn(store, target)
-        repo.branch(store, name, version_id)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"refs/heads/{name} -> {version_id}")
-
-
-@app.command()
-def tag(
-    remote: str = Remote,
-    name: str | None = typer.Argument(None, help="The tag, without refs/tags/. Omit to list the tags"),
-    target: str = typer.Argument(layout.HEAD, help="A version ID, or the ref whose version to tag"),
-    delete: bool = typer.Option(False, "-d", "--delete", help="Delete the tag"),
-) -> None:
-    """List tags, tag a version, or delete a tag. Tags never move."""
-    store = _store(remote)
-    try:
-        if name is None:
-            found = repo.tags(store)
-            if not found:
-                repo.read_config(store)
-            for tag_name, version_id in found.items():
-                typer.echo(f"{tag_name}  {version_id}")
-            return
-        if delete:
-            repo.delete_tag(store, name)
-            typer.echo(f"Deleted refs/tags/{name}")
-            return
-        version_id = target if is_id(target) else refs.resolve(store, target)[1]
-        if version_id is None:
-            raise repo.unborn(store, target)
-        repo.tag(store, name, version_id)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"refs/tags/{name} -> {version_id}")
-
-
-@app.command()
-def profile(
-    remote: str = Remote,
-    ref: str = typer.Option(layout.HEAD, help="The branch or tag whose version to profile. Default: the default branch"),
-) -> None:
-    """Profile the tables of a pushed version that have no profile.
-
-    `fdl push` profiles the version it uploads. This is for a version pushed
-    without them: made before fdl wrote profiles, pushed with --no-profile,
-    or whose tables could not be read then. Profiles already there are left
-    as they are.
-    """
-    store = _store(remote)
-    try:
-        version = repo.readable(store, ref)
-        put, unread = repo.add_profiles(store, version, setup=_read_setup(store))
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    for relative in put:
-        typer.echo(f"put {relative}")
-    _warn_unread(unread)
-    typer.echo(f"Profiled {len(put)} table(s) of {version.id} (version {version.seq}).")
-
-
-def _warn_unread(tables: list[str]) -> None:
-    if tables:
-        typer.echo(f"warning: tables were not profiled, as they could not be read: {', '.join(tables)}", err=True)
-
-
-def _profile_pending(store, working: Path, state: dict, folder: Path, version) -> None:
-    """Profile the version committed in ``working``, beside it, for the push to upload.
-
-    A profile is never worth a failed push: when the working metadata no longer
-    holds what was committed, or the tables cannot be read, it warns and the
-    version goes without them (`fdl profile <remote>` adds them later).
-    """
-    def unprofiled(wanted: list[dict]) -> list[str]:
-        return [
-            f"{table['schema']}.{table['name']}"
-            for table in wanted
-            if not (folder / profiles.path(table["schema"], table["name"])).is_file()
-        ]
-
-    try:
-        reading, setup = _reading(store, state)
-        index = json.loads((folder / layout.TABLES).read_text(encoding="utf-8"))
-        wanted = profiles.indexed(index, declaring.from_index(index).unprofiled)
-        if not unprofiled(wanted):
-            return  # no tables, or all profiled by a push that stopped before it finished
-        if catalog.last_snapshot(working) != version.ducklake.snapshot_id:
-            typer.echo(
-                "warning: tables were not profiled, as the working metadata changed after the commit; "
-                f"commit again, or run fdl profile {state['remote']} after the push",
-                err=True,
-            )
-            return
-        parent = repo.read_version(store, version.parents[0]) if version.parents else None
-        repo.write_profiles(store, folder, parent, working, data_path=reading, setup=setup)
-    except Exception as exc:  # noqa: BLE001 - a profile is never worth a failed push
-        typer.echo(f"warning: tables were not profiled ({exc})", err=True)
-        return
-    _warn_unread(unprofiled(wanted))
-
-
-@app.command()
-def mirror(
-    origin: str = typer.Argument(help="The dataset to copy: https://host/path/, s3://bucket/prefix/ or a folder"),
-    destination: str = typer.Argument(help="Where the copy goes: s3://bucket/prefix/, https://host/path/ or a folder"),
-    per_minute: float = typer.Option(200, "--per-minute", min=0.1, help="Requests for files to the origin a minute, to stay under its rate limit"),
-    prune: bool = typer.Option(False, "--prune", help="Delete files in the copy that the copied version does not read"),
-) -> None:
-    """Copy the version the origin's default branch holds to your own store.
-
-    Copies the data files and assets the version reaches, then its own files, then
-    the refs. Run it again to follow the origin: what is there is skipped. A mirror
-    is for reading; do not push to it.
-    """
-    from .mirror import mirror as copy
-
-    source, target = _store(origin), _store(destination)
-    try:
-        result = copy(
-            source,
-            target,
-            per_minute=per_minute,
-            prune=prune,
-            setup=_read_setup(source),
-            log=lambda line: typer.echo(line, err=True),
+        target_host = host_mod.open_host(proj, args.to) if (part is not None or args.to is not None) else None
+        latest = versions_mod.latest(target_host) if target_host is not None else None
+        cid = commit_mod.commit(
+            proj,
+            part,
+            latest,
+            target_host,
+            add_mod.file_info,
+            lambda: authorship_mod.read_authorship(proj, args.message),
         )
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(
-        f"{result.version}: copied {len(result.copied)} files, {result.skipped} were already there, "
-        f"deleted {len(result.deleted)}"
-    )
+        print(cid if cid is not None else "nothing to commit")
+        return 0
 
+    if cmd == "ducklake":
+        proj = Project.open(work_dir)
+        if args.ducklake_action == "fetch":
+            target_host = host_mod.open_host(proj, args.to)
+            ver = args.version if args.version is not None else "latest"
+            fetched = fetch_mod.fetch(proj, target_host, ver, args.pushed)
+            if fetched is not None:
+                print(f"fetched the DuckLake catalog of {fetched}")
+            else:
+                print("nothing is published: build from an empty catalog")
+            return 0
 
-@app.command()
-def expire(
-    remote: str = Remote,
-    keep: int = typer.Option(1, help="How many of the newest versions to keep on each branch"),
-    since: str | None = typer.Option(None, help="Also keep those made at or after this time (ISO 8601)"),
-    grace: str = typer.Option("7d", help="Also keep those made more recently than this: 7d, 24h or 30m"),
-    by: str | None = typer.Option(None, help="Who or what takes them out, recorded in expired.json"),
-    message: str | None = typer.Option(None, "-m", "--message", help="Why they are taken out, recorded in expired.json"),
-) -> None:
-    """Take older versions out of retention: mark them and delete their metadata.
+    if cmd == "push":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        cid = _resolve_commit(proj, args.commit)
+        push_mod.push(proj, target_host, cid)
+        print(f"pushed {cid} to {target_host.url}")
+        return 0
 
-    Kept are the newest on each branch, the versions refs point at and their
-    merge bases with the default branch. Data files are left in place; `fdl gc` deletes them.
-    """
-    store = _store(remote)
-    try:
-        expired = repo.prune(store, keep=keep, since=since, grace=_duration(grace), by=by, message=message)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"Expired {len(expired)} version(s).")
-
-
-def _duration(value: str) -> dt.timedelta:
-    """``7d``, ``24h`` or ``30m``."""
-    match = re.fullmatch(r"(\d+)([dhm])", value.strip())
-    if match is None:
-        raise typer.BadParameter(f"expected a number and d, h or m, such as 7d: {value!r}")
-    unit = {"d": "days", "h": "hours", "m": "minutes"}[match[2]]
-    return dt.timedelta(**{unit: int(match[1])})
-
-
-@app.command()
-def gc(
-    remote: str = Remote,
-    grace: str = typer.Option("7d", help="Keep objects written more recently than this: 7d, 24h or 30m"),
-    yes: bool = typer.Option(False, "--yes", help="Do it. Without this, only say what would be deleted"),
-) -> None:
-    """Delete data files and assets no live version reaches, once past the grace period.
-
-    These are files of versions past retention, and files a working metadata file
-    wrote and never pushed. Run it after expire.
-    """
-    store = _store(remote)
-    try:
-        plan = repo.plan_collection(store, grace=_duration(grace), setup=_read_setup(store))
-        for key in plan.deleted:
-            typer.echo(f"delete file  {key}")
-        if not yes:
-            typer.echo(f"{len(plan.deleted)} file(s) would be deleted. Run again with --yes to delete them.")
-            return
-        deleted = repo.collect(store, plan=plan, setup=_read_setup(store))
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    typer.echo(f"Deleted {len(deleted)} file(s).")
-
-
-def _withdrawn_objects(path: Path) -> dict[str, list[str]]:
-    """The names `--objects` gives: `deleted` of an expired.json, or that object itself."""
-    try:
-        raw = json.loads(path.read_text())
-    except (OSError, ValueError) as exc:
-        raise repo.RepoError(f"{path}: {exc}") from exc
-    named = raw.get("deleted", raw) if isinstance(raw, dict) else None
-    if not isinstance(named, dict) or not any(kind in named for kind in repo.DELETED_KINDS):
-        raise repo.RepoError(f"{path} names no objects: give `deleted` of an expired.json, or that file")
-    for kind in repo.DELETED_KINDS:
-        names = named.get(kind, [])
-        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-            raise repo.RepoError(f"{path}: `{kind}` is not a list of names")
-    return {kind: named.get(kind, []) for kind in repo.DELETED_KINDS}
-
-
-@app.command()
-def withdraw(
-    remote: str = Remote,
-    versions: list[str] = typer.Argument(None, help="The versions that hold the data"),
-    objects: Path | None = typer.Option(
-        None,
-        "--objects",
-        help="A JSON file naming objects another dataset withdrew, as `deleted` of its expired.json (or that file itself). Every version that reaches one is withdrawn too",
-    ),
-    yes: bool = typer.Option(False, "--yes", help="Do it. Without this, only say what would be done"),
-    by: str | None = typer.Option(None, help="Who withdraws them, recorded in expired.json"),
-    message: str | None = typer.Option(None, "-m", "--message", help="Why they are withdrawn, recorded in expired.json"),
-    as_json: bool = typer.Option(False, "--json", help="Print the plan as JSON, listing the refs that block it instead of failing"),
-) -> None:
-    """Remove versions that hold data that must not be published.
-
-    Move every branch to a version without the data first. This deletes the
-    tags that point at the versions, the data files and assets no kept version
-    reaches, and the versions' metadata files, at once. Their version.json stays. A
-    version already past retention has no metadata, so then every data file and
-    asset no live version reaches is deleted.
-
-    With --objects, a mirror applies a withdrawal made in the
-    dataset it was copied from.
-    """
-    store = _store(remote)
-    try:
-        named = None
-        if objects is not None:
-            named = _withdrawn_objects(objects)
-        if not versions and named is None:
-            raise repo.RepoError("Name the versions, or the objects with --objects")
-        plan = repo.plan_withdrawal(
-            store, versions or [], setup=_read_setup(store), objects=named, refuse_refs=not as_json
+    if cmd == "publish":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        lvl = (
+            diff_mod.Level.MAJOR
+            if args.major
+            else diff_mod.Level.MINOR
+            if args.minor
+            else None
         )
-        if as_json:
-            typer.echo(
-                json.dumps(
-                    {
-                        "versions": plan.versions,
-                        "tags": plan.tags,
-                        "deleted": plan.deleted,
-                        "still_read": plan.still_read,
-                        "blocked": plan.blocked,
-                    }
-                )
+        has_commit_opts = bool(args.message) or args.data_only or args.meta_only
+        # Read before committing, so that a damaged list leaves no commit.
+        cur_list = releases.current(target_host.store)
+        listed = (
+            versions_mod.Listed.read(versions_mod.parse_list(cur_list.bytes))
+            if cur_list is not None
+            else []
+        )
+        head = proj.head()
+        unpublished_head = (
+            head if (head is not None and not any(v.commit == head for v in listed)) else None
+        )
+        if args.commit is not None:
+            cid, created_now = args.commit, False
+        elif has_commit_opts:
+            part = (
+                manifest.Part.DATA
+                if args.data_only
+                else manifest.Part.META
+                if args.meta_only
+                else None
             )
+            latest = versions_mod.latest(target_host)
+            cid = commit_mod.commit(
+                proj,
+                part,
+                latest,
+                target_host,
+                add_mod.file_info,
+                lambda: authorship_mod.read_authorship(proj, args.message),
+            )
+            if cid is None:
+                # Such as a commit of `fdl restore`, which the source does not have.
+                if unpublished_head is not None:
+                    print(
+                        f"warning: commit {unpublished_head} is not published: "
+                        f"run `fdl publish {unpublished_head}` to publish it",
+                        file=sys.stderr,
+                    )
+                print("nothing to publish")
+                return 0
+            created_now = True
+        elif unpublished_head is not None:
+            try:
+                changes = commit_mod.uncommitted(proj, None, target_host, add_mod.file_info)
+                if changes:
+                    print(
+                        f"warning: uncommitted changes in the source are not included in commit {unpublished_head}",
+                        file=sys.stderr,
+                    )
+            except Exception:
+                pass
+            cid, created_now = unpublished_head, False
         else:
-            for name in plan.tags:
-                typer.echo(f"delete tag   {name}")
-            for key in plan.deleted:
-                typer.echo(f"delete file  {key}")
-            for version_id in plan.versions:
-                typer.echo(f"withdraw     {version_id}")
-            for key in plan.still_read:
-                typer.echo(f"keep file    {key} (a kept version reaches it)")
-        if not yes:
-            if not as_json:
-                typer.echo("Nothing was changed. Run again with --yes to do this.")
+            latest = versions_mod.latest(target_host)
+            cid = commit_mod.commit(
+                proj,
+                None,
+                latest,
+                target_host,
+                add_mod.file_info,
+                lambda: authorship_mod.read_authorship(proj, args.message),
+            )
+            if cid is None:
+                print("nothing to publish")
+                return 0
+            created_now = True
+
+        try:
+            if not host_mod.is_pushed(target_host, cid):
+                push_mod.push(proj, target_host, cid)
+                print(f"pushed {cid} to {target_host.url}")
+            ver = publish_mod.publish(proj, target_host, cid, lvl)
+            print(f"published {cid} as {ver}")
+        except Exception as exc:
+            if created_now:
+                raise FdlError(
+                    f"commit {cid} was kept locally; run `fdl publish` again to finish publishing: {exc}"
+                ) from exc
+            raise
+        return 0
+
+    if cmd == "serve":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        serve_mod.serve(
+            target_host,
+            lambda: print(f"serving {target_host.url} (stop with Ctrl-C)", flush=True),
+        )
+        return 0
+
+    if cmd == "log":
+        ds = read_mod.Dataset.open(work_dir, args.to, args.from_url)
+        for line in ds.log():
+            print(line)
+        return 0
+
+    if cmd == "url":
+        ds = read_mod.Dataset.open(work_dir, args.to, args.from_url)
+        for line in ds.urls(args.version, args.sql):
+            print(line)
+        return 0
+
+    if cmd == "diff":
+        if args.from_url is not None:
+            ds = read_mod.Dataset.open(work_dir, None, args.from_url)
+            changes = ds.diff(args.before, args.after)
+        else:
+            # Reading two snapshots needs only .fdl, even when the working
+            # descriptor is absent or under construction.
+            proj = Project(work_dir)
+            if args.to is None and local.present(proj, args.before) and local.present(proj, args.after):
+                changes = local.diff(proj, args.before, args.after)
+            else:
+                target_host = host_mod.open_host(proj, args.to)
+                changes = publish_mod.diff_host(proj, target_host, args.before, args.after)
+        if not changes:
+            print("no difference")
+        for c in changes:
+            print(c)
+        return 0
+
+    if cmd == "repackage":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        cid = restore_mod.repackage(proj, target_host, args.message)
+        print(cid if cid is not None else "nothing to repackage")
+        return 0
+
+    if cmd == "restore":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        author = authorship_mod.read_authorship(proj, args.message)
+        # The content does not come from the source that is checked out.
+        author.git_head = None
+        cid = restore_mod.restore(proj, target_host, args.version, args.data_only, author)
+        print(cid)
+        return 0
+
+    if cmd == "unlock":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        print(target_host.store.unlock(args.stopped_owner))
+        return 0
+
+    if cmd == "repair":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        listed, changed = releases.repair(target_host)
+        if changed:
+            print(f"made the list of {len(listed)} versions again")
+        else:
+            print("the version list is complete")
+        expiring = next((v for v in listed if v.expiring), None)
+        if expiring is not None:
+            print(
+                f"the data of version {expiring.number} may not be deleted completely: "
+                f"run `fdl expire {expiring.number} --resume --yes` if no other `fdl expire` is running"
+            )
+        return 0
+
+    if cmd == "expire":
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        plan = expire_mod.expire(target_host, args.versions, args.yes, args.resume)
+        for path in sorted(plan.delete):
+            print(f"delete {path}")
+        for ver, cid, path in plan.versions:
+            print(f"expire {ver} (commit {cid}, delete {path})")
+        if not plan.versions:
+            print("nothing left to delete")
+        else:
+            print(
+                f"{len(plan.delete)} files to delete, {plan.kept} kept because other versions or commits read them"
+            )
+            if not args.yes:
+                print("nothing is deleted yet: add --yes to delete")
+        return 0
+
+    raise FdlError(f"unknown command: {cmd}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    raw = sys.argv[1:] if argv is None else argv
+    work_dir, cleaned = _extract_global_dir(raw)
+
+    # Hidden legacy moved commands: ignore all trailing flags (including --help)
+    # and exit with code 2, matching clap `hide = true, disable_help_flag = true`.
+    if cleaned and cleaned[0] in _MOVED_COMMANDS:
+        print(_MOVED_COMMANDS[cleaned[0]], file=sys.stderr)
+        raise SystemExit(2)
+
+    parser = _build_parser()
+
+    # Handle `fdl run -- <command...>` directly so flags belonging to `<command>`
+    # (such as `--help` or `-v`) are forwarded verbatim instead of parsed by argparse.
+    if cleaned and cleaned[0] == "run":
+        rest_tokens = cleaned[1:]
+        if rest_tokens and rest_tokens[0] in ("-h", "--help"):
+            parser.parse_args(cleaned)
             return
-        repo.withdraw(store, plan.versions, plan=plan, by=by, message=message)
-    except ERRORS as exc:
-        raise _fail(exc) from exc
-    if not as_json:
-        typer.echo(f"Withdrew {len(plan.versions)} version(s) and deleted {len(plan.deleted)} file(s).")
+        if "--" in rest_tokens:
+            dash_idx = rest_tokens.index("--")
+            before_dash = rest_tokens[:dash_idx]
+            cmd_tokens = rest_tokens[dash_idx + 1 :]
+            if before_dash:
+                parser.error(f"unrecognized arguments: {' '.join(before_dash)}")
+            if not cmd_tokens:
+                parser.error("the following arguments are required: COMMAND")
+            args = argparse.Namespace(command="run", command_args=cmd_tokens)
+        else:
+            parser.error("the following arguments are required: -- COMMAND...")
+    else:
+        args = parser.parse_args(cleaned)
+        _validate_conflicts(parser, args)
 
-
-def main() -> None:
-    app()
+    try:
+        code = _dispatch(args, work_dir)
+    except FdlError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+    except KeyboardInterrupt:
+        print("error: interrupted by SIGINT", file=sys.stderr)
+        raise SystemExit(1) from None
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+    if code != 0:
+        raise SystemExit(code)

@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fdl.queria.io/schemas/v2/catalog.json",
+  "title": "FDL v2 version list (Data Package Catalog)",
+  "description": "Root datapackage.json served on a host. Follows the Data Package 2.0 Data Catalog recipe; readers must ignore unknown properties for forward compatibility.",
+  "type": "object",
+  "required": [
+    "$schema",
+    "profile",
+    "id",
+    "name",
+    "resources"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "const": "https://fdl.queria.io/schemas/v2/catalog.json"
+    },
+    "profile": {
+      "const": "data-package-catalog"
+    },
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "profile",
+          "format",
+          "path",
+          "fdl:version",
+          "fdl:commit"
+        ],
+        "additionalProperties": true,
+        "allOf": [
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "fdl:withdrawn"
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "created",
+                "fdl:published"
+              ]
+            }
+          },
+          {
+            "if": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "fdl:withdrawn"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fdl:expired"
+                    ]
+                  }
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "hash"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "profile": {
+            "const": "data-package"
+          },
+          "format": {
+            "const": "json"
+          },
+          "mediatype": {
+            "const": "application/json"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^(datapackage-[0-9a-f-]{36}\\.json|commits/[0-9a-f-]{36}\\.json)$"
+          },
+          "hash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "created": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fdl:version": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fdl:commit": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fdl:catalog": {
+            "type": "string",
+            "pattern": "^catalog/[0-9a-f-]{36}/$"
+          },
+          "fdl:published": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fdl:author": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "additionalProperties": true,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "email": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "fdl:message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fdl:restored": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fdl:expired": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fdl:expiring": {
+            "const": true
+          },
+          "fdl:withdrawn": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Read-only legacy marker on previously withdrawn versions. FDL 2.0 does not write new fdl:withdrawn entries."
+          }
+        }
+      }
+    }
+  }
+}

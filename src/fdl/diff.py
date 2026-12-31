@@ -1,237 +1,399 @@
-"""What changed between two versions, or in a working catalog since its clone.
-
-Both are brought to one shape first: each table's row count, data files and
-columns. A version gives them from its `tables.json`; a catalog gives them from
-two of its snapshots. Then one comparison lists the differences, in four kinds:
-
-- tables added and dropped
-- row counts
-- columns added, dropped, renamed or given another type (``changes``)
-- data files: a table whose files differ, even with the same rows
-
-Between two versions, and in a commit's own diff, ``declarations`` lists the
-tables and views whose declarations changed, and ``dependencies`` the other
-datasets the views read whose entry changed.
-"""
+"""Compare two commit manifests to determine semver level and human-readable diffs."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from enum import IntEnum
 import json
-from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
-from . import catalog, layout
-from .store import Store, is_missing
-from .version import Version
-
-#: A table as compared: rows, data files and columns (name to type).
-Table = dict[str, Any]
-
-
-def from_version(index: dict | None) -> dict[str, Table]:
-    """Each table of a version, from its `tables.json`."""
-    return {
-        name: {
-            "rows": sum(f["rows"] - f.get("deletes", {}).get("rows", 0) for f in table.get("files", [])),
-            "files": _file_set(table),
-            "columns": {c["name"]: c.get("type") for c in table.get("columns", [])},
-        }
-        for name, table in (index or {}).get("tables", {}).items()
-    }
+from fdl import manifest
+from fdl.manifest import (
+    CIRCUMSTANCES,
+    DEFINITIONS,
+    DEPENDENCIES,
+    DEPENDS_ON,
+    PROFILE,
+    SOURCE_PATH,
+    SQL,
+    UNCHECKED,
+    Snapshot,
+    qualified,
+)
 
 
-def from_catalog(catalog_path: Path, snapshot: int) -> dict[str, Table]:
-    """Each table of a catalog at ``snapshot``: rows and data files, with columns."""
-    listed = catalog.table_files(catalog_path, snapshot, absolute=True)
-    columns = catalog.table_columns(catalog_path, snapshot)
-    return {
-        name: {
-            "rows": sum(f["rows"] for f in table["files"])
-            - sum(f["deletes"]["rows"] for f in table["files"] if "deletes" in f),
-            "files": _file_set(table),
-            "columns": columns.get(name, {}),
-        }
-        for name, table in listed.items()
-    }
+class Level(IntEnum):
+    PATCH = 0
+    MINOR = 1
+    MAJOR = 2
 
 
-def between(
-    catalog_path: Path,
-    before: int | None,
-    after: int,
-) -> dict[str, Any] | None:
-    """The differences between two snapshots of one catalog, ``before`` ``None`` for none.
+@dataclass
+class Change:
+    level: Level
+    at: str
+    what: str
 
-    What a commit records as its version's ``diff``. ``None`` when the catalog no longer holds
-    ``before``: once expired, its tables and files cannot be read.
-    """
-    if before is not None and not catalog.has_snapshot(catalog_path, before):
-        return None
-    new = from_catalog(catalog_path, after)
-    if before is None:
-        return compare({}, new)
-    return compare(
-        from_catalog(catalog_path, before),
-        new,
-        changes=catalog.column_changes(catalog_path, before, after),
-    )
+    def __str__(self) -> str:
+        lvl = {Level.PATCH: "patch", Level.MINOR: "minor", Level.MAJOR: "major"}[self.level]
+        target = self.at if self.at else "dataset"
+        return f"{lvl}  {target}: {self.what}"
 
 
-def _file_set(table: dict) -> frozenset[str]:
-    files = table.get("files", [])
-    return frozenset(f["path"] for f in files) | frozenset(
-        f["deletes"]["path"] for f in files if "deletes" in f
-    )
+PHYSICAL_TABLE = (
+    "type",
+    "fdl:lastColumnId",
+    "name",
+    "schema",
+    "path",
+    "format",
+    "mediatype",
+    "materialized",
+    SOURCE_PATH,
+    PROFILE,
+    UNCHECKED,
+    DEPENDS_ON,
+    SQL,
+    DEPENDENCIES,
+)
+
+PHYSICAL_FIELD = (
+    "name",
+    "type",
+    "fdl:id",
+    "fdl:type",
+    "fdl:fields",
+    "fdl:element",
+    "fdl:key",
+    "fdl:value",
+)
+
+_NESTED = (
+    ("fdl:element", "element"),
+    ("fdl:key", "key"),
+    ("fdl:value", "value"),
+)
 
 
-def _columns_by_name(name: str, old: dict | None, new: dict | None) -> list[dict]:
-    """Column changes found by name, for when no ``changes`` were recorded."""
-    if old is None or new is None:
-        return []
-    added = [
-        {"table": name, "kind": "add_column", "column": c, "breaking": False}
-        for c in new
-        if c not in old
-    ]
-    dropped = [
-        {"table": name, "kind": "drop_column", "column": c, "breaking": True}
-        for c in old
-        if c not in new
-    ]
-    retyped = [
-        {
-            "table": name,
-            "kind": "change_type",
-            "column": c,
-            "from_type": old[c],
-            "to_type": new[c],
-            "breaking": catalog.is_breaking_type_change(old[c], new[c]),
-        }
-        for c in new
-        if c in old and old[c] != new[c] and old[c] is not None and new[c] is not None
-    ]
-    return added + dropped + retyped
+def normalize_keys(schema: dict[str, Any]) -> None:
+    """Canonicalize uniqueKeys and foreignKeys in-place for comparison copies."""
+    if isinstance(schema.get("uniqueKeys"), list):
+        ukeys = schema["uniqueKeys"]
+        for fields in ukeys:
+            if isinstance(fields, list):
+                fields.sort(key=lambda v: (1, v) if isinstance(v, str) else (0, ""))
+        ukeys.sort(key=lambda v: json.dumps(v, sort_keys=True, separators=(",", ":")))
 
+    if isinstance(schema.get("foreignKeys"), list):
+        fkeys = schema["foreignKeys"]
+        for key in fkeys:
+            if not isinstance(key, dict):
+                continue
+            fields = key.get("fields")
+            ref = key.get("reference")
+            target = ref.get("fields") if isinstance(ref, dict) else None
+            if isinstance(fields, list) and isinstance(target, list) and len(fields) == len(target):
+                pairs = sorted(
+                    zip(fields, target),
+                    key=lambda pair: (1, pair[0]) if isinstance(pair[0], str) else (0, ""),
+                )
+                key["fields"] = [a for a, _ in pairs]
+                ref["fields"] = [b for _, b in pairs]
 
-def compare(
-    old: dict[str, Table],
-    new: dict[str, Table],
-    *,
-    changes: Iterable[dict] | None = None,
-) -> dict[str, Any]:
-    """The differences from ``old`` to ``new``.
-
-    ``changes`` are the column changes ``new`` recorded against ``old`` (its
-    parent), which know renames; without them columns are compared by name.
-    """
-    kept = sorted(old.keys() & new.keys())
-    recorded = list(changes) if changes is not None else None
-    columns = (
-        [c for c in recorded if c.get("table") in kept]
-        if recorded is not None
-        else [c for name in kept for c in _columns_by_name(name, old[name]["columns"], new[name]["columns"])]
-    )
-    rows = [
-        {"table": name, "from": old[name]["rows"], "to": new[name]["rows"]}
-        for name in kept
-        if None not in (old[name]["rows"], new[name]["rows"]) and old[name]["rows"] != new[name]["rows"]
-    ]
-    data = [
-        name
-        for name in kept
-        if None not in (old[name]["files"], new[name]["files"]) and old[name]["files"] != new[name]["files"]
-    ]
-    return {
-        "tables": {
-            "added": sorted(new.keys() - old.keys()),
-            "dropped": sorted(old.keys() - new.keys()),
-        },
-        "rows": rows,
-        "columns": columns,
-        "data": data,
-    }
-
-
-def lines(result: dict[str, Any]) -> list[str]:
-    """The differences as lines for a terminal, one change a line."""
-
-    def column(change: dict) -> str:
-        where = f"{change['table']}.{change['column']}"
-        mark = "  (breaking)" if change.get("breaking") else ""
-        kind = change.get("kind")
-        if kind == "add_column":
-            return f"+ column {where}{mark}"
-        if kind == "drop_column":
-            return f"- column {where}{mark}"
-        if kind == "rename_column":
-            return f"~ column {change['table']}.{change.get('from')} -> {change['column']}{mark}"
-        if kind == "change_type":
-            return f"~ column {where}: {change.get('from_type')} -> {change.get('to_type')}{mark}"
-        return f"~ column {where}: {kind}{mark}"
-
-    return (
-        [f"+ table {name}" for name in result["tables"]["added"]]
-        + [f"- table {name}" for name in result["tables"]["dropped"]]
-        + [f"~ rows {r['table']}: {r['from']:,} -> {r['to']:,}" for r in result["rows"]]
-        + [column(c) for c in result["columns"]]
-        + [f"~ data {name}" for name in result["data"]]
-        + [f"~ declarations {name}" for name in result.get("declarations", [])]
-        + [f"~ dependency {name}" for name in result.get("dependencies", [])]
-    )
-
-
-# -- reading what a version holds ---------------------------------------------
-
-
-def _get_json(store: Store, key: str) -> dict | None:
-    try:
-        return json.loads(store.get(key))
-    except Exception as exc:  # noqa: BLE001 - stores raise their own types
-        if is_missing(exc):
-            return None
-        raise
-
-
-def indexed(store: Store, version: Version) -> dict | None:
-    """A version's `tables.json`, or ``None`` past retention."""
-    return _get_json(store, layout.version_dir(version.id) + layout.TABLES) if version.tables else None
-
-
-def versions(store: Store, old: Version | None, new: Version) -> dict[str, Any]:
-    """The differences from ``old`` to ``new``. Before the first version ``old`` is ``None``.
-
-    Against its first parent (or before the first version) a version's own
-    ``diff`` is the answer; otherwise, or for a version written without one,
-    the two are compared from their files.
-    """
-    if new.diff is not None and (new.parents[:1] == ((old.id,) if old else ())):
-        return new.diff
-    before, after = (indexed(store, old) if old else None), indexed(store, new)
-    from . import declared
-
-    old_facts, new_facts = declared.from_index(before), declared.from_index(after)
-    return {
-        **compare(from_version(before), from_version(after)),
-        "declarations": declared.changed(old_facts, new_facts, _names(before) & _names(after)),
-        "dependencies": declared.dependencies_changed(old_facts, new_facts),
-    }
-
-
-def _names(index: dict | None) -> set[str]:
-    return set((index or {}).get("tables", {})) | set((index or {}).get("views", {}))
-
-
-def working(working_path: Path, base: Version | None) -> dict[str, Any]:
-    """What a working catalog changed since the version it was cloned at."""
-    import tempfile
-
-    with tempfile.TemporaryDirectory(prefix="fdl-status-") as tmp:
-        frozen = Path(tmp) / "status.duckdb"
-        catalog.convert(working_path, frozen, data_path=catalog.working_data_path(working_path))
-        last = catalog.snapshot_range(frozen, None)[1]
-        result = between(frozen, base.ducklake.snapshot_id if base else None, last)
-        if result is None:
-            raise catalog.CatalogError(
-                "the working catalog no longer holds the snapshot it was cloned at"
+        def _fk_sort_key(key: Any) -> tuple[str, str, str]:
+            if not isinstance(key, dict):
+                return ("null", "null", "null")
+            ref = key.get("reference")
+            ref_dict = ref if isinstance(ref, dict) else {}
+            return (
+                json.dumps(key.get("fields"), sort_keys=True, separators=(",", ":")),
+                json.dumps(ref_dict.get("resource"), sort_keys=True, separators=(",", ":")),
+                json.dumps(ref_dict.get("fields"), sort_keys=True, separators=(",", ":")),
             )
-        return result
+
+        fkeys.sort(key=_fk_sort_key)
+
+
+@dataclass
+class TableData:
+    paths: set[str] = field(default_factory=set)
+    vectors: dict[str, bytes] = field(default_factory=dict)
+    rows: int = 0
+
+    @classmethod
+    def read(cls, snapshot: Snapshot, resource: dict[str, Any]) -> TableData:
+        data = cls()
+        name = resource.get("name", "")
+        for df in manifest.scan(snapshot.tables, name):
+            data.rows += df.rows or 0
+            data.paths.add(
+                json.dumps(
+                    [df.file.path, df.file.hash, df.file.bytes, df.rows],
+                    separators=(",", ":"),
+                )
+            )
+            if df.deletes is not None:
+                del_rows = df.deletes.rows or 0
+                data.rows -= min(del_rows, data.rows)
+                data.paths.add(
+                    json.dumps(
+                        [df.file.path, df.deletes.file.path, df.deletes.file.hash, df.deletes.rows],
+                        separators=(",", ":"),
+                    )
+                )
+                if df.vector is not None:
+                    data.vectors[df.file.path] = df.vector
+        return data
+
+
+def _named(items: Any) -> list[tuple[str, dict[str, Any]]]:
+    if not isinstance(items, list):
+        return []
+    out: list[tuple[str, dict[str, Any]]] = []
+    for item in items:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            out.append((item["name"], item))
+    return out
+
+
+def _find(items: list[tuple[str, dict[str, Any]]], name: str) -> dict[str, Any] | None:
+    for n, obj in items:
+        if n == name:
+            return obj
+    return None
+
+
+def _tables(desc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    return [(qualified(r.get("name", "")), r) for r in manifest.tables(desc)]
+
+
+def compare(before: Snapshot, after: Snapshot) -> list[Change]:
+    return compare_with(
+        before.descriptor,
+        after.descriptor,
+        lambda _name, tbl: TableData.read(before, tbl),
+        lambda _name, tbl: TableData.read(after, tbl),
+    )
+
+
+_MISSING = object()
+
+
+def compare_with(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    old_data: Callable[[str, dict[str, Any]], TableData],
+    new_data: Callable[[str, dict[str, Any]], TableData],
+) -> list[Change]:
+    changes: list[Change] = []
+
+    def add(lvl: Level, at: str, what: str) -> None:
+        changes.append(Change(lvl, at, what))
+
+    def diff_descriptions(at: str, a: dict[str, Any], b: dict[str, Any], skip: set[str]) -> None:
+        for key in sorted(set(a.keys()) | set(b.keys())):
+            if key not in skip and a.get(key, _MISSING) != b.get(key, _MISSING):
+                add(Level.MINOR, at, f"{key} changed")
+
+    def diff_keys(at: str, a_schema: dict[str, Any], b_schema: dict[str, Any]) -> None:
+        if a_schema.get("primaryKey", _MISSING) != b_schema.get("primaryKey", _MISSING):
+            add(Level.MINOR, at, "primaryKey changed")
+        norm_pair: list[dict[str, Any]] = []
+        for s in (a_schema, b_schema):
+            copy_s: dict[str, Any] = {}
+            for kind in ("uniqueKeys", "foreignKeys"):
+                if kind in s:
+                    copy_s[kind] = json.loads(json.dumps(s[kind]))
+            normalize_keys(copy_s)
+            norm_pair.append(copy_s)
+        old_k, new_k = norm_pair
+        for kind, label in (("uniqueKeys", "unique key"), ("foreignKeys", "foreign key")):
+            raw_a = old_k.get(kind)
+            raw_b = new_k.get(kind)
+            a_list = raw_a if isinstance(raw_a, list) else []
+            b_list = raw_b if isinstance(raw_b, list) else []
+            for item in a_list:
+                if item not in b_list:
+                    add(
+                        Level.MINOR,
+                        at,
+                        f"{label} removed: {json.dumps(item, separators=(',', ':'), ensure_ascii=False)}",
+                    )
+            for item in b_list:
+                if item not in a_list:
+                    add(
+                        Level.MINOR,
+                        at,
+                        f"{label} added: {json.dumps(item, separators=(',', ':'), ensure_ascii=False)}",
+                    )
+
+    def diff_types(at: str, a: dict[str, Any], b: dict[str, Any]) -> None:
+        ta, tb = a.get("fdl:type"), b.get("fdl:type")
+        if ta != tb:
+            sa = ta if isinstance(ta, str) else "unknown"
+            sb = tb if isinstance(tb, str) else "unknown"
+            add(Level.MAJOR, at, f"type changed from {sa} to {sb}")
+            return
+        for key, label in _NESTED:
+            na, nb = a.get(key), b.get(key)
+            if isinstance(na, dict) and isinstance(nb, dict):
+                diff_types(f"{at}.{label}", na, nb)
+        diff_fields(at, a.get("fdl:fields"), b.get("fdl:fields"))
+
+    def diff_fields(at: str, a_fields: Any, b_fields: Any) -> None:
+        before_f = _named(a_fields)
+        after_f = _named(b_fields)
+        for fname, fa in before_f:
+            fat = f"{at}.{fname}"
+            fb = _find(after_f, fname)
+            if fb is None:
+                add(Level.MAJOR, fat, "column removed")
+            else:
+                diff_types(fat, fa, fb)
+                diff_descriptions(fat, fa, fb, set(PHYSICAL_FIELD))
+        for fname, _ in after_f:
+            if _find(before_f, fname) is None:
+                add(Level.MINOR, f"{at}.{fname}", "column added")
+
+    root_skip = set(CIRCUMSTANCES) | {"$schema", "resources", "fdl:schemas", DEPENDENCIES, DEFINITIONS}
+    diff_descriptions("", before, after, root_skip)
+
+    old_schemas = _named(before.get("fdl:schemas"))
+    new_schemas = _named(after.get("fdl:schemas"))
+    for sname in sorted({n for n, _ in old_schemas} | {n for n, _ in new_schemas}):
+        sa = _find(old_schemas, sname) or {}
+        sb = _find(new_schemas, sname) or {}
+        diff_descriptions(f"schema {sname}", sa, sb, {"name"})
+
+    for key, kind in ((DEPENDENCIES, "dependency"), (DEFINITIONS, "definitions of")):
+        old_deps = _named(before.get(key))
+        new_deps = _named(after.get(key))
+        for dname in sorted({n for n, _ in old_deps} | {n for n, _ in new_deps}):
+            at = f"{kind} {dname}"
+            da = _find(old_deps, dname)
+            db = _find(new_deps, dname)
+            if da is not None and db is not None:
+                if da.get("id", _MISSING) != db.get("id", _MISSING):
+                    add(Level.MINOR, at, "another dataset")
+                elif da.get("entities", _MISSING) != db.get("entities", _MISSING):
+                    add(Level.MINOR, at, "entities changed")
+                elif da.get("commit", _MISSING) != db.get("commit", _MISSING):
+                    va = da.get("version") if isinstance(da.get("version"), str) else ""
+                    vb = db.get("version") if isinstance(db.get("version"), str) else ""
+                    add(Level.PATCH, at, f"version {va} to {vb}")
+            elif da is None:
+                add(Level.MINOR, at, "added")
+            else:
+                add(Level.MINOR, at, "removed")
+
+    def _non_asset_docs(m: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        return [
+            (d.get("name", ""), d)
+            for d in manifest.documents(m)
+            if not manifest.is_asset(d)
+        ]
+
+    old_docs = _non_asset_docs(before)
+    new_docs = _non_asset_docs(after)
+    for dname in sorted({n for n, _ in old_docs} | {n for n, _ in new_docs}):
+        da = _find(old_docs, dname)
+        db = _find(new_docs, dname)
+        if da is not None and db is not None:
+            if da != db:
+                add(Level.MINOR, f"document {dname}", "changed")
+        elif da is None:
+            add(Level.MINOR, f"document {dname}", "added")
+        else:
+            add(Level.MINOR, f"document {dname}", "removed")
+
+    old_tables = _tables(before)
+    new_tables = _tables(after)
+    for tname, ta in old_tables:
+        tb = _find(new_tables, tname)
+        if tb is None:
+            add(Level.MAJOR, tname, "table removed")
+            continue
+        sa = ta.get("schema") if isinstance(ta.get("schema"), dict) else {}
+        sb = tb.get("schema") if isinstance(tb.get("schema"), dict) else {}
+        diff_fields(tname, sa.get("fields"), sb.get("fields"))
+        diff_keys(tname, sa, sb)
+        diff_descriptions(tname, ta, tb, set(PHYSICAL_TABLE))
+        if ta.get(DEPENDENCIES, _MISSING) != tb.get(DEPENDENCIES, _MISSING):
+            add(Level.MINOR, tname, "upstream tables changed")
+        if ta.get(DEPENDS_ON, _MISSING) != tb.get(DEPENDS_ON, _MISSING):
+            add(Level.MINOR, tname, "tables it is built from changed")
+        da = old_data(tname, ta)
+        db = new_data(tname, tb)
+        vec_changed = any(
+            path in db.vectors and db.vectors[path] != blob
+            for path, blob in da.vectors.items()
+        )
+        if da.paths != db.paths or da.rows != db.rows or vec_changed:
+            if da.rows == db.rows:
+                msg = f"data changed, still {db.rows} rows"
+            else:
+                msg = f"data changed, {da.rows} to {db.rows} rows"
+            add(Level.PATCH, tname, msg)
+
+    for tname, tb in new_tables:
+        if _find(old_tables, tname) is None:
+            rows = new_data(tname, tb).rows
+            add(Level.MINOR, tname, f"table added, {rows} rows")
+
+    return changes
+
+
+def level(changes: list[Change]) -> Level:
+    if not changes:
+        return Level.PATCH
+    return max(c.level for c in changes)
+
+
+def losses(before: Snapshot, after: Snapshot) -> list[str]:
+    """Detect suspicious row or column value losses between two snapshots."""
+    old_tables = _tables(before.descriptor)
+    new_tables = _tables(after.descriptor)
+    found: list[str] = []
+    for name, ta in old_tables:
+        tb = _find(new_tables, name)
+        if tb is None:
+            continue
+        rows = TableData.read(before, ta).rows
+        left = TableData.read(after, tb).rows
+        if left < (rows + 1) // 2:
+            found.append(f"table {name} went from {rows} to {left} rows")
+        had = _has_values(before, ta)
+        has = _has_values(after, tb)
+        for col, some in had.items():
+            if some and left > 0 and has.get(col) is False:
+                found.append(f"column {col} of table {name} no longer has any value")
+    return found
+
+
+def _has_values(snapshot: Snapshot, resource: dict[str, Any]) -> dict[str, bool]:
+    files = manifest.scan(snapshot.tables, resource.get("name", ""))
+    out: dict[str, bool] = {}
+    schema = resource.get("schema") if isinstance(resource.get("schema"), dict) else {}
+    for col_name, fld in _named(schema.get("fields")):
+        fid = fld.get("fdl:id")
+        if fid is None:
+            continue
+        fid_str = str(fid)
+        each: list[bool | None] = []
+        for df in files:
+            nulls = df.nulls.get(fid_str)
+            if not isinstance(nulls, int) or isinstance(nulls, bool) or nulls < 0 or df.rows is None:
+                each.append(None)
+                continue
+            vals = max(0, df.rows - nulls)
+            del_rows = df.deletes.rows if df.deletes and df.deletes.rows is not None else 0
+            if vals == 0 or vals > del_rows:
+                each.append(vals > 0)
+            else:
+                each.append(None)
+        if True in each:
+            out[col_name] = True
+        elif each and None not in each:
+            out[col_name] = False
+    return out

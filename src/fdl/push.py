@@ -1,0 +1,214 @@
+"""`fdl push`: upload a commit to a host and materialize Iceberg metadata."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from fdl import local, manifest, rest, table as table_mod
+from fdl.disk import sha256_bytes
+from fdl.errors import FdlError
+from fdl.host import Host, absent, place
+from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, manifest_name
+from fdl.project import SOURCE, Project
+from fdl.uuidv7 import parse_uuid, uuid5
+
+
+def push(project: Project, host: Host, commit_id: str) -> None:
+    """Push `commit_id` to `host` under an exclusive host lock."""
+    from fdl import assets, documents, fetch, profile, releases, versions
+
+    def _work() -> None:
+        try:
+            sequence = manifest.commit_ms(commit_id)
+        except FdlError as exc:
+            raise FdlError(f"invalid commit ID: {exc}") from exc
+        target = manifest_name(commit_id)
+        existing_pair = versions.stored_object(host.store, commit_id)
+        existing = existing_pair[1] if existing_pair is not None else None
+        bytes_to_write = local.distribution(
+            project, commit_id, existing.bytes if existing is not None else None
+        )
+
+        def _verify(remote_bytes: bytes) -> None:
+            if sha256_bytes(remote_bytes) != sha256_bytes(bytes_to_write):
+                raise FdlError(f"commit {commit_id} on host {host.name} differs from the local commit")
+
+        if existing is not None:
+            _verify(existing.bytes)
+
+        current_list = releases.current(host.store)
+        if current_list is not None:
+            listed = versions.Listed.read(versions.parse_list(current_list.bytes))
+            versions.check_expired(listed, commit_id)
+
+        snap = project.commit_manifest(commit_id)
+        did = dataset_id(snap.descriptor)
+        if not did:
+            raise FdlError("missing dataset id")
+        try:
+            ns = parse_uuid(did)
+        except ValueError as exc:
+            raise FdlError(f"invalid dataset id: {exc}") from exc
+        resources = manifest.tables(snap.descriptor)
+
+        if existing is not None:
+            checked = manifest.hashes(snap)
+        else:
+            checked = _published_hashes(host)
+            parent_id = snap.descriptor.get("fdl:parent")
+            if isinstance(parent_id, str):
+                parent_desc = fetch.pushed_manifest(host, parent_id)
+                if parent_desc is not None:
+                    checked.update(manifest.hashes(local.remote(host, parent_desc)))
+            checked.update(host.already_read(project))
+
+        entries: list[tuple[StoredFile, Path]] = []
+        for res in resources:
+            prof = res.get(manifest.PROFILE)
+            prof_path = prof.get("path") if isinstance(prof, dict) else None
+            for sf in manifest.table_files(snap.tables, res):
+                lp = (
+                    profile.local(project, sf.path)
+                    if sf.path == prof_path
+                    else project.root / sf.path
+                )
+                entries.append((sf, lp))
+        _place_all(host, entries, checked)
+
+        local_assets = assets.local(project)
+        listed_assets = manifest.assets(snap.descriptor)
+        asset_paths = {a.get("path") for a in listed_assets}
+        doc_entries = [
+            (
+                sf,
+                local_assets[sf.path]
+                if (sf.path in local_assets and sf.path in asset_paths)
+                else documents.local(project, sf.path),
+            )
+            for sf in manifest.document_files(snap.descriptor)
+        ]
+        _place_all(host, doc_entries, checked)
+
+        kept = manifest.catalog_file(snap.descriptor)
+        if kept is not None:
+            place(
+                host,
+                kept.path,
+                kept.require_bytes(),
+                kept.hash,
+                kept.mediatype,
+                fetch.local(project, kept.path),
+                checked,
+            )
+
+        rest_keys = [(k, None) for k in rest.keys(host.store, commit_id, resources)]
+        write_catalog = bool(absent(host.store, rest_keys))
+        language = default_language(snap.descriptor)
+
+        def _write_one(res: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
+            name = res.get("name")
+            if not isinstance(name, str):
+                raise FdlError("resource without name")
+            qual = manifest.qualified(name)
+            t_uuid = uuid5(ns, qual)
+            tbl_key = f"{catalog_dir(commit_id)}{qual}"
+            files = manifest.scan(snap.tables, name)
+            keys = table_mod.table_keys(tbl_key, files)
+            if not absent(host.store, keys):
+                meta = table_mod.verify_table(host, tbl_key, t_uuid, sequence)
+            else:
+                meta = table_mod.write_table(
+                    host, sequence, res, language, tbl_key, t_uuid, None, files
+                )
+            loc = f"{host.url}{tbl_key}/metadata/v1.metadata.json"
+            return qual, loc, meta
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            written = list(pool.map(_write_one, resources))
+
+        if write_catalog:
+            catalog = rest.Catalog()
+            for qual, loc, meta in written:
+                catalog.add(qual, loc, meta)
+            catalog.write(host.store, commit_id)
+
+        desc_for_check = (
+            manifest.parse_manifest(existing.bytes)
+            if existing is not None
+            else snap.descriptor
+        )
+        uploaded = local.remote(host, desc_for_check)
+        tables_match = uploaded.tables == snap.tables or (
+            existing is not None
+            and _tables_to_json(uploaded.tables) == _tables_to_json(snap.tables)
+        )
+        if not tables_match:
+            raise FdlError(f"Iceberg tables on {host.name} differ from local commit {commit_id}")
+
+        if existing is not None:
+            host.forget_read(project)
+            fetch.pushed(project, host, commit_id, snap.descriptor)
+            return
+
+        if not host.store.create(target, bytes_to_write):
+            winner = host.store.read(target)
+            if winner is None:
+                raise FdlError("manifest missing after concurrent push")
+            _verify(winner.bytes)
+        host.forget_read(project)
+        fetch.pushed(project, host, commit_id, snap.descriptor)
+
+    host.store.exclusive(_work)
+
+
+def _tables_to_json(tables: manifest.Tables) -> dict[str, list[dict[str, Any]]]:
+    return {name: [f.to_dict() for f in files] for name, files in tables.items()}
+
+
+def _place_all(
+    host: Host,
+    files: list[tuple[StoredFile, Path]],
+    checked: dict[str, str],
+) -> None:
+    seen: set[str] = set()
+    unique: list[tuple[StoredFile, Path]] = []
+    for sf, lp in files:
+        if sf.path not in seen:
+            seen.add(sf.path)
+            unique.append((sf, lp))
+
+    def _one(item: tuple[StoredFile, Path]) -> None:
+        sf, lp = item
+        place(host, sf.path, sf.require_bytes(), sf.hash, sf.mediatype, lp, checked)
+
+    if unique:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(_one, unique))
+
+
+def _published_hashes(host: Host) -> dict[str, str]:
+    from fdl import versions
+
+    obj = host.store.read(SOURCE)
+    if obj is None:
+        return {}
+    listed = versions.Listed.read(versions.parse_list(obj.bytes))
+    if not listed:
+        return {}
+    return manifest.hashes(versions.Listed.latest(listed).manifest(host))
+
+
+def missing(host: Host, commit_id: str, snap: manifest.Snapshot) -> list[str]:
+    """Return host keys required by `commit_id` that are missing or incomplete."""
+    needed: list[tuple[str, int | None]] = [sf.key() for sf in manifest.all_files(snap)]
+    tables_list = manifest.tables(snap.descriptor)
+    for res in tables_list:
+        name = res.get("name")
+        if not isinstance(name, str):
+            raise FdlError("resource without name")
+        tbl_key = f"{catalog_dir(commit_id)}{manifest.qualified(name)}"
+        needed.extend(table_mod.table_keys(tbl_key, manifest.scan(snap.tables, name)))
+    needed.extend((k, None) for k in rest.keys(host.store, commit_id, tables_list))
+    return absent(host.store, needed)

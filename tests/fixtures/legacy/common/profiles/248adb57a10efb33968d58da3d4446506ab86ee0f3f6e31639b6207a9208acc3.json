@@ -1,0 +1,1 @@
+{"rows":2,"columns":[{"name":"id","type":"long","null_count":0,"min":0.0,"max":2.0,"mean":1.0,"std":1.4142135623730951,"q1":0.0,"median":1.0,"q3":2.0,"distinct_count":2,"values":[{"value":"0","count":1},{"value":"2","count":1}],"histogram":[{"start":0.0,"end":0.1,"count":1},{"start":1.9000000000000001,"end":2.0,"count":1}]}],"head":[{"id":0},{"id":2}]}
