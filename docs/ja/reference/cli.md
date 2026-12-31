@@ -25,7 +25,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl table remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
 | `fdl check` | 識別子、[説明](/ja/reference/descriptions)、テーブルの参照を検証し、配布する文書と、各テーブルの題名・列数・説明のある列数・ガイド・キーを一覧にします |
 | `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
-| `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | 正規化した Data Package 2.0 の目録を標準出力または `-o FILE` に出力します。`--out-dir DIR` では公開先と同じ `datapackage.json` と `assets/<sha256>` の一式を書き出します。`--meta-only` を付けると、手元にデータファイルが無くても説明だけを出力できます |
+| `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | 正規化した FDL 目録を標準出力または `-o FILE` に出力します。`--out-dir DIR` では公開先と同じ `datapackage.json` と `assets/<sha256>` の一式を書き出します。`--meta-only` を付けると、手元にデータファイルが無くても説明だけを出力できます |
 
 ## 公開する
 
@@ -67,6 +67,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | 以前のバージョンの内容をもう一度コミットします。`--data-only` で最新の説明を引き継ぎます |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | 期限切れにするバージョンのデータ、Iceberg メタデータ、プロファイル、参照されなくなったアセット、コミット目録を削除します |
 | `fdl repair [--to HOST]` | 失われたか壊れたバージョンの一覧（`datapackage.json`）を `releases/` の記録から作り直します |
+| `fdl unlock [--to HOST] [--stopped-owner UUID]` | S3 の書き込みロックを表示します。停止を確認した実行の UUID を指定すると、ロックの更新がないことを確認して解放します |
 
 `ducklake fetch`・`url`・`export`・`restore` にはバージョン番号かコミット ID を指定します。最初の 3 つでは省くと `latest` になります。`diff` の比較元と比較先にも `latest` を指定できます。`commit`・`publish`・`restore` では `-m` を繰り返すと段落を分けられます。
 

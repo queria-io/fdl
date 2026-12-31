@@ -3776,7 +3776,7 @@ fn versions_of_dependencies_are_recorded() {
 #[test]
 #[cfg(unix)]
 fn credentials_come_from_the_aws_configuration() {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("ds");
     fdl(&root, &["init"]);
@@ -3790,25 +3790,49 @@ fn credentials_come_from_the_aws_configuration() {
     let endpoint = format!("http://{}", server.local_addr().unwrap());
     let (keys, seen) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let mut lock = Vec::new();
         for (i, stream) in server.incoming().enumerate() {
             let mut stream = stream.unwrap();
-            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
-            let head = lines.map(|l| l.unwrap()).take_while(|l| !l.is_empty());
-            for line in head {
+            let mut input = BufReader::new(stream.try_clone().unwrap());
+            let mut lines = input.by_ref().lines();
+            let request = lines.next().unwrap().unwrap();
+            let mut length = 0;
+            for line in lines.map(|l| l.unwrap()).take_while(|l| !l.is_empty()) {
                 if let Some((_, rest)) = line.split_once("Credential=") {
                     keys.send(rest.split('/').next().unwrap().to_owned())
                         .unwrap();
                 }
+                if let Some((key, value)) = line.split_once(':')
+                    && key.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
             }
+            // Allow the writer to take and release its lock. All other objects are absent.
+            let mut body = Vec::new();
+            input.take(length).read_to_end(&mut body).unwrap();
             // The first answer comes after the key is due.
             if i == 0 {
                 std::thread::sleep(std::time::Duration::from_secs(4));
             }
-            stream
-                .write_all(
-                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .unwrap();
+            if request.contains("/.fdl-publish.lock") {
+                if request.starts_with("PUT ") {
+                    lock = body;
+                }
+                let reply = if request.starts_with("GET ") {
+                    lock.as_slice()
+                } else {
+                    &[]
+                };
+                write!(stream,"HTTP/1.1 200 OK\r\nETag: \"writer\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",reply.len()).unwrap();
+                stream.write_all(reply).unwrap();
+            } else {
+                stream
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+            }
         }
     });
     let config = tmp.path().join("config");

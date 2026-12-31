@@ -139,6 +139,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl fetch` | Get the DuckLake catalog of a published version |
 | `fdl repair` | Make the version list again from the records |
 | `fdl expire` | Delete the data of old versions |
+| `fdl unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |
 | `fdl withdraw` | Delete the files of versions that hold data that must not be published |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).

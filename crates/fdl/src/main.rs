@@ -245,6 +245,14 @@ enum Command {
         #[arg(long)]
         data_only: bool,
     },
+    /// Inspect the S3 writer lock or release it after verifying the writer has stopped.
+    Unlock {
+        #[arg(long)]
+        to: Option<String>,
+        /// UUID of the writer you confirmed has stopped. Omit to inspect only.
+        #[arg(long)]
+        stopped_owner: Option<uuid::Uuid>,
+    },
     /// Make the version list of a host again from the records of its versions.
     Repair {
         #[arg(long)]
@@ -762,6 +770,10 @@ async fn run(cli: Cli) -> Result<i32> {
             authorship.git_head = None;
             let id = restore::restore(&project, &host, &version, data_only, authorship).await?;
             println!("{id}");
+        }
+        Command::Unlock { to, stopped_owner } => {
+            let host = host::host(&Project::open(&cli.dir)?, to.as_deref()).await?;
+            println!("{}", host.store.unlock(stopped_owner).await?);
         }
         Command::Repair { to } => {
             let host = host::host(&Project::open(&cli.dir)?, to.as_deref()).await?;

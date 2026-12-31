@@ -85,7 +85,7 @@ A public dataset can also be published on GitHub Pages: see [Publish on GitHub P
 
 ### Static catalog sites and metadata export
 
-FDL core publishes machine-readable Data Package 2.0 manifests and Iceberg v3 metadata without generating a root `index.html` page. To export normalized Data Package 2.0 metadata and documents for a separate static site or catalog generator, run `fdl export --out-dir DIR` (or `fdl export --meta-only` before data files exist).
+FDL core publishes machine-readable FDL manifests and Iceberg v3 metadata without generating a root `index.html` page. To export normalized FDL metadata and documents for a separate static site or catalog generator, run `fdl export --out-dir DIR` (or `fdl export --meta-only` before data files exist).
 
 ### S3-compatible storage
 
@@ -131,7 +131,11 @@ While creating the commit, FDL also checks:
 
 If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Running `fdl publish` again finishes pushing and publishing that same commit.
 
-Two publishers at once do not overwrite each other. On S3-compatible storage, the version list is replaced only if it has not changed since it was read. A local store is locked with `.fdl-publish.lock` at its root. If a process was interrupted, confirm that no publisher is running before you remove a stale lock.
+Local stores create `.fdl-publish.lock` at the root while writing. If a crash leaves the file behind, confirm that all writing has stopped before removing it.
+
+On S3, run `fdl unlock --to HOST` to inspect the owner UUID, acquisition time and origin. The origin includes the process ID and the first available value from `FDL_WRITER_ID`, `GITHUB_RUN_ID` and the OS name. Use a public job label for `FDL_WRITER_ID` since the object may be publicly readable.
+
+Only after confirming that the process or job has stopped and no writes are in flight, run `fdl unlock --to HOST --stopped-owner UUID`. Recovery fails if the owner differs or the lock changes during the 30-second check. A network outage or a paused process can interrupt heartbeats, so the time alone cannot establish that the writer is dead. Recovery only reads the lock and issues a conditional PUT. It requires no list or delete permissions.
 
 To publish the same commit to the S3 host as well, run:
 

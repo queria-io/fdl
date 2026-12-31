@@ -307,10 +307,23 @@ fn expire_deletes_commit_manifest_and_removes_hash() {
     assert!(e1.get("created").is_some());
     assert!(e1.get("fdl:published").is_some());
 
+    let checkpoint = site.join(format!("expiration/{c1}.json"));
+    let done = read_json(&checkpoint);
+    assert_eq!(done["commit"], c1);
+    assert_eq!(done["version"], "1.0.0");
+    assert_eq!(
+        done["hash"],
+        read_json(&site.join("releases/1.0.0.json"))["hash"]
+    );
+    // Pre-checkpoint writers also removed the descriptor after cleanup.
+    fs::remove_file(checkpoint).unwrap();
     // Repair preserves expired state without hash.
     fdl(&root, &["repair"]);
     let catalog_repaired = read_json(&site.join("datapackage.json"));
     assert!(catalog_repaired["resources"][0].get("hash").is_none());
+    let (c3, _) = publish_sample(&root, &site, "id,secret\n1,last\n", "last");
+    fdl(&root, &["expire", "1.0.1", "--yes"]);
+    assert!(site.join(format!("datapackage-{c3}.json")).is_file());
 }
 
 #[test]
