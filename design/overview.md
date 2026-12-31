@@ -70,7 +70,7 @@ The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema
 
 Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
-For DuckLake inputs, read the current files from its catalog at build time. Once committed, resolve files from the Iceberg snapshot.
+For DuckLake inputs, read the current files from its catalog at build time. Once committed, resolve files from the Iceberg snapshot. Python writers can prepare and freeze a SQLite working catalog with `fdl.build` (#78).
 
 ## Layout on a host
 
