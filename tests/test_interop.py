@@ -145,7 +145,7 @@ def test_both_commands_publish_the_same_manifest(tmp_path: Path) -> None:
             _run(PY_FDL, work, "table", "add", "sales.csv")
             with duckdb.connect() as db:
                 db.execute(
-                    "COPY (SELECT unnest([0.1, 16777216, 3.4e38])::FLOAT AS f, 1.0::DOUBLE AS d,"
+                    "COPY (SELECT unnest([-3.4e38, 1048576.25])::FLOAT AS f, 1125899906842624.25::DOUBLE AS d, unnest([0.000244140625, 1234567.25])::FLOAT AS h,"
                     f" '売'::VARCHAR AS s, 1.50::DECIMAL(5, 2) AS e) TO '{work}/kinds.parquet'"
                 )
             _run(PY_FDL, work, "table", "add", "kinds.parquet")

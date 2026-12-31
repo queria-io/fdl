@@ -8,9 +8,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
-from typing import Any
-
-from jsonschema import Draft202012Validator, FormatChecker
+from typing import TYPE_CHECKING, Any
 
 from fdl import http_auth
 from fdl.disk import read_object, sha256_bytes, write_json
@@ -35,6 +33,10 @@ from fdl.store import Store, check_location
 from fdl.uuidv7 import parse_uuid
 from fdl.versions import Listed
 
+if TYPE_CHECKING:
+    from jsonschema import Draft202012Validator
+
+
 ENTITIES_KEY = "entities"
 
 _LOCK_SCHEMA_PATH = Path(__file__).parent / "schemas" / "v2" / "lock.json"
@@ -58,6 +60,8 @@ class _Read:
 
 
 def _get_lock_validator() -> Draft202012Validator:
+    from jsonschema import Draft202012Validator, FormatChecker
+
     global _LOCK_VALIDATOR
     if _LOCK_VALIDATOR is None:
         schema = json.loads(_LOCK_SCHEMA_PATH.read_text(encoding="utf-8"))

@@ -51,6 +51,7 @@ def test_direct_reading_needs_the_current_columns(tmp_path: Path) -> None:
         assert not bounds.matches_schema(
             path, [*fields[:index], {**field, "name": "renamed"}, *fields[index + 1 :]]
         )
+    assert not bounds.matches_schema(path, [{**fields[0], "fdl:type": "long"}, *fields[1:]])
     assert not bounds.matches_schema(tmp_path / "missing.parquet", fields)
 
 

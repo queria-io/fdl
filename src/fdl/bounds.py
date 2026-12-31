@@ -4,19 +4,17 @@ plus Parquet footer statistics.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from decimal import Decimal
-import json
+from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Context, Decimal
 import math
 from pathlib import Path
 import re
 import struct
 from typing import Any
 
-import pyarrow as pa
-import pyarrow.parquet as pq
-
 from fdl.errors import FdlError
+from fdl.parquet import metadata, top_level, top_level_leaves
 
 _I32_MIN = -(1 << 31)
 _I32_MAX = (1 << 31) - 1
@@ -110,15 +108,21 @@ def _to_f32(v: float) -> float | None:
 
 
 def format_f32(v: float) -> str:
-    # The shortest digits that give the same 32-bit number.
-    for digits in range(1, 9):
-        text = f"{v:.{digits}g}"
-        if _to_f32(float(text)) == v:
-            return _positional(text)
-    return _positional(f"{v:.9g}")
+    return _shortest(v, 9, _to_f32)
 
 
 def format_f64(v: float) -> str:
+    return _shortest(v, 17, lambda x: x)
+
+
+def _shortest(v: float, most: int, read: Callable[[float], float | None]) -> str:
+    """The fewest digits that read back as `v`. A tie rounds away from zero, as in 0.51."""
+    exact = Decimal(v)
+    for digits in range(1, most + 1):
+        for rounding in (ROUND_HALF_UP, ROUND_UP, ROUND_DOWN):
+            text = str(Context(prec=digits, rounding=rounding).plus(exact))
+            if read(float(text)) == v:
+                return _positional(text)
     return _positional(repr(v))
 
 
@@ -622,67 +626,41 @@ def matches_schema(path: Path, fields: list[dict[str, Any]]) -> bool:
     The names, the field IDs that the file has and the types must match.
     """
     try:
-        meta = pq.read_metadata(path)
-        arrow = meta.schema.to_arrow_schema()
+        columns = list(top_level(metadata(path)[2]))
     except Exception:
         return False
-    # Arrow reads INT96 as a timestamp, but the format does not say what it is.
-    if any(meta.schema.column(i).physical_type == "INT96" for i in range(len(meta.schema))):
+    by_name = {c["name"]: c for c in columns}
+    if len(columns) != len(fields) or len(by_name) != len(fields):
         return False
-    by_name = {f.name: f for f in arrow}
-    if len(arrow) != len(fields) or len(by_name) != len(fields):
-        return False
-    ids = _arrow_field_ids(meta)
     for f in fields:
-        name = f.get("name")
-        found = by_name.get(name) if isinstance(name, str) else None
-        if found is None or ids.get(found.name, f.get("fdl:id")) != f.get("fdl:id"):
+        found = by_name.get(f.get("name"))
+        if found is None or found["field_id"] not in (None, f.get("fdl:id")):
             return False
-        if not _type_matches(found.type, str(f.get("fdl:type"))):
+        if not _type_matches(found, str(f.get("fdl:type"))):
             return False
     return True
 
 
-def _type_matches(kind: pa.DataType, expected: str) -> bool:
-    if isinstance(kind, pa.BaseExtensionType):
-        if expected == "uuid":
-            return kind.extension_name == "arrow.uuid"
-        kind = kind.storage_type
-    if pa.types.is_dictionary(kind):
-        kind = kind.value_type
-    text = pa.types.is_string(kind) or pa.types.is_large_string(kind)
-    match expected:
-        case "boolean":
-            return pa.types.is_boolean(kind)
-        case "int":
-            return pa.types.is_integer(kind) and (kind.bit_width < 32 or pa.types.is_int32(kind))
-        case "long":
-            return pa.types.is_int64(kind) or pa.types.is_uint32(kind)
-        case "float":
-            return pa.types.is_float32(kind)
-        case "double":
-            return pa.types.is_float64(kind)
-        case "string":
-            return text
-        case "date":
-            return pa.types.is_date(kind)
-        case "time":
-            return pa.types.is_time(kind)
-        case "timestamp":
-            return pa.types.is_timestamp(kind) and kind.tz is None
-        case "timestamptz":
-            return pa.types.is_timestamp(kind) and kind.tz is not None
-        case "uuid":
-            return pa.types.is_fixed_size_binary(kind) and kind.byte_width == 16
-        case "binary" | "geometry":
-            return text or pa.types.is_binary(kind) or pa.types.is_large_binary(kind)
-        case "list":
-            return pa.types.is_list(kind) or pa.types.is_large_list(kind)
-        case "map":
-            return pa.types.is_map(kind)
-        case "struct":
-            return pa.types.is_struct(kind)
-    return expected.startswith("decimal(") and pa.types.is_decimal(kind)
+def _type_matches(column: dict[str, Any], expected: str) -> bool:
+    kind = column["duckdb_type"] or ""
+    # A timestamp of 96 bits has no annotation that says what it is.
+    if column["type"] == "INT96":
+        return False
+    if expected in ("binary", "geometry"):
+        return column["type"] == "BYTE_ARRAY"
+    if expected == "uuid":
+        return column["type"] == "FIXED_LEN_BYTE_ARRAY" and kind in ("UUID", "BLOB")
+    if expected == "long" and kind == "INTEGER":  # the column was widened after this file
+        return False
+    if expected == "list":
+        return kind.endswith("[]")
+    if expected in ("map", "struct"):
+        return kind.startswith(f"{expected.upper()}(") and not kind.endswith("[]")
+    if expected.startswith("decimal("):
+        return kind.startswith("DECIMAL(") and not kind.endswith("[]")
+    if expected in ("time", "timestamp", "timestamptz") and kind.endswith("_NS"):
+        return kind == {"time": "TIME", "timestamp": "TIMESTAMP", "timestamptz": "TIMESTAMPTZ"}[expected] + "_NS"
+    return kind in _BOUND_TYPES.get(expected, ())
 
 
 def ducklake_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
@@ -690,297 +668,75 @@ def ducklake_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
     return _read_stats(path, fields, by_id=True)
 
 
-@dataclass
-class _LeafInfo:
-    col_idx: int
-    id_key: str
-    fdl_type: str
-    physical_type: str
-    logical_type: str
-    logical_json: dict[str, Any]
-    converted_type: str
-    scale: int
-
-
-def _parse_logical_json(col: Any) -> dict[str, Any]:
-    try:
-        parsed = json.loads(col.logical_type.to_json())
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        return {}
-
-
-def _arrow_field_ids(meta: pq.FileMetaData) -> dict[str, int]:
-    """Extract top-level column name -> PARQUET:field_id from Parquet metadata."""
-    out: dict[str, int] = {}
-    arrow_schema = meta.schema.to_arrow_schema()
-    for afield in arrow_schema:
-        raw_id = (afield.metadata or {}).get(b"PARQUET:field_id")
-        if raw_id is None:
-            continue
-        try:
-            out[afield.name] = int(raw_id.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            continue
-    return out
+_BOUND_TYPES = {
+    "boolean": ("BOOLEAN",),
+    "int": ("TINYINT", "SMALLINT", "INTEGER", "UTINYINT", "USMALLINT"),
+    "long": ("INTEGER", "UINTEGER", "BIGINT"),
+    "float": ("FLOAT",),
+    "double": ("DOUBLE",),
+    "string": ("VARCHAR", "JSON"),
+    "date": ("DATE",),
+    "time": ("TIME",),
+    "timestamp": ("TIMESTAMP", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"),
+    "timestamptz": ("TIMESTAMP WITH TIME ZONE",),
+}
 
 
 def _read_stats(path: Path, fields: list[dict[str, Any]], by_id: bool) -> ParquetStats:
     try:
-        meta = pq.read_metadata(path)
+        rows, groups, schema, chunks = metadata(path)
     except Exception as exc:
         raise FdlError(f"cannot read Parquet metadata of {path}: {exc}") from exc
 
-    rows = int(meta.num_rows)
-    field_by_name: dict[str, tuple[int, str]] = {}
-    field_by_id: dict[int, tuple[int, str]] = {}
-    for f in fields:
-        name = f.get("name")
-        fid = f.get("fdl:id")
-        kind = f.get("fdl:type")
-        if isinstance(name, str) and isinstance(fid, int) and not isinstance(fid, bool) and isinstance(kind, str):
-            field_by_name[name] = (fid, kind)
-            field_by_id[fid] = (fid, kind)
+    lookup = {}
+    for field in fields:
+        fid, name, kind = field.get("fdl:id"), field.get("name"), field.get("fdl:type")
+        if type(fid) is int and isinstance(name, str) and isinstance(kind, str):
+            lookup[fid if by_id else name] = (str(fid), kind)
 
-    parquet_ids = _arrow_field_ids(meta) if by_id else {}
-    leaves: list[_LeafInfo] = []
-    for col_idx in range(len(meta.schema)):
-        col = meta.schema.column(col_idx)
-        if "." in col.path:
+    columns: dict[int, dict[int, tuple]] = {}
+    for index, group, *values in chunks or ():
+        columns.setdefault(index, {})[group] = tuple(values)
+
+    result = ParquetStats(rows=rows, lower={}, upper={}, nulls={})
+    for index, col in top_level_leaves(schema):
+        target = lookup.get(col["field_id" if by_id else "name"])
+        if target is None:
             continue
-        if by_id:
-            pid = parquet_ids.get(col.path)
-            found = field_by_id.get(pid) if pid is not None else None
-        else:
-            found = field_by_name.get(col.path)
-        if found is None:
+        key, kind = target
+        parts = columns.get(index, {})
+        if len(parts) != groups or sum(v[0] for v in parts.values()) != rows:
             continue
-        fid, fdl_type = found
-        leaves.append(
-            _LeafInfo(
-                col_idx=col_idx,
-                id_key=str(fid),
-                fdl_type=fdl_type,
-                physical_type=col.physical_type,
-                logical_type=col.logical_type.type,
-                logical_json=_parse_logical_json(col),
-                converted_type=col.converted_type,
-                scale=col.scale,
-            )
-        )
+        if all(n is not None and 0 <= n <= size for size, n, *_ in parts.values()):
+            result.nulls[key] = sum(v[1] for v in parts.values())
 
-    lower: dict[str, Any] = {}
-    upper: dict[str, Any] = {}
-    nulls: dict[str, Any] = {}
+        # Rendered decimals are valid only with the expected scale.
+        sql_type = col["duckdb_type"]
+        dec = decimal_type(kind)
+        if dec is not None:
+            if col["scale"] != dec[1] or not (sql_type or "").startswith("DECIMAL("):
+                continue
+        elif sql_type not in _BOUND_TYPES.get(kind, ()):
+            continue
 
-    for leaf in leaves:
-        total_nulls = 0
-        nulls_complete = True
-        acc: tuple[str, Any, Any, int] | None = None  # (tag, lo, hi, scale)
-
-        # Parquet has decimals without their point. Of another scale, they are other numbers.
-        dec = decimal_type(leaf.fdl_type)
-        if dec is None:
-            bounds_valid = True
-        else:
-            _, expected_scale = dec
-            bounds_valid = (
-                leaf.logical_type == "DECIMAL" or leaf.converted_type == "DECIMAL"
-            ) and leaf.scale == expected_scale
-
-        for rg_idx in range(meta.num_row_groups):
-            rg = meta.row_group(rg_idx)
-            chunk = rg.column(leaf.col_idx)
-            stats = chunk.statistics
-            if stats is None:
-                nulls_complete = False
-                bounds_valid = False
+        low = high = None
+        for size, nulls, lo, hi, exact_lo, exact_hi in parts.values():
+            if not size or nulls == size:
+                continue
+            if lo is None or hi is None or exact_lo is False or exact_hi is False:
                 break
-            if stats.has_null_count:
-                total_nulls += int(stats.null_count)
-            else:
-                nulls_complete = False
-            rg_rows = int(rg.num_rows)
-            all_null = stats.has_null_count and int(stats.null_count) == rg_rows
-            if rg_rows == 0 or all_null:
-                continue
-            if not bounds_valid:
-                continue
-            item = _extract_stat(stats, leaf)
-            if item is not None:
-                acc = item if acc is None else _merge_stat(acc, item)
-            else:
-                bounds_valid = False
-
-        if nulls_complete and total_nulls <= rows:
-            nulls[leaf.id_key] = total_nulls
-        if bounds_valid and acc is not None:
-            formatted = _format_stat(acc)
-            if formatted is not None:
-                lo_str, hi_str = formatted
-                lower[leaf.id_key] = lo_str
-                upper[leaf.id_key] = hi_str
-
-    return ParquetStats(rows=rows, lower=lower, upper=upper, nulls=nulls)
-
-
-def _time_unit(leaf: _LeafInfo) -> str | None:
-    if leaf.logical_type in ("TIME", "TIMESTAMP"):
-        unit = leaf.logical_json.get("timeUnit")
-        if unit in ("milliseconds", "microseconds", "nanoseconds"):
-            return unit
-    if leaf.converted_type in ("TIME_MILLIS", "TIMESTAMP_MILLIS"):
-        return "milliseconds"
-    if leaf.converted_type in ("TIME_MICROS", "TIMESTAMP_MICROS"):
-        return "microseconds"
-    return None
-
-
-def _to_micros_pair(lo: int, hi: int, unit: str) -> tuple[int, int] | None:
-    if unit == "milliseconds":
-        lo_us = lo * 1_000
-        hi_us = hi * 1_000
-        if not (_I64_MIN <= lo_us <= _I64_MAX and _I64_MIN <= hi_us <= _I64_MAX):
-            return None
-        return lo_us, hi_us
-    if unit == "microseconds":
-        return lo, hi
-    if unit == "nanoseconds":
-        lo_us = lo // 1_000
-        hi_us = hi // 1_000 + (1 if hi % 1_000 != 0 else 0)
-        return lo_us, hi_us
-    return None
-
-
-def _extract_stat(
-    stats: Any,
-    leaf: _LeafInfo,
-) -> tuple[str, Any, Any, int] | None:
-    if not stats.has_min_max:
-        return None
-    lo = stats.min_raw
-    hi = stats.max_raw
-    if lo is None or hi is None:
-        return None
-    fdl_type = leaf.fdl_type
-    phys = leaf.physical_type
-
-    if fdl_type == "boolean" and phys == "BOOLEAN":
-        return ("bool", bool(lo), bool(hi), 0)
-    if fdl_type == "int" and phys == "INT32":
-        return ("int", int(lo), int(hi), 0)
-    if fdl_type == "long" and phys in ("INT64", "INT32"):
-        return ("long", int(lo), int(hi), 0)
-    if fdl_type == "float" and phys == "FLOAT":
-        lo_f, hi_f = float(lo), float(hi)
-        if not (math.isfinite(lo_f) and math.isfinite(hi_f)):
-            return None
-        return ("float", lo_f, hi_f, 0)
-    if fdl_type == "double" and phys == "DOUBLE":
-        lo_f, hi_f = float(lo), float(hi)
-        if not (math.isfinite(lo_f) and math.isfinite(hi_f)):
-            return None
-        return ("double", lo_f, hi_f, 0)
-    if fdl_type == "string" and phys == "BYTE_ARRAY":
-        if not isinstance(lo, (bytes, bytearray)) or not isinstance(hi, (bytes, bytearray)):
-            return None
-        try:
-            return ("str", bytes(lo).decode("utf-8"), bytes(hi).decode("utf-8"), 0)
-        except UnicodeDecodeError:
-            return None
-    if fdl_type == "date" and phys == "INT32":
-        return ("date", int(lo), int(hi), 0)
-    if fdl_type == "time":
-        if phys == "INT64":
-            unit = _time_unit(leaf)
-            if unit is None:
-                return None
-            pair = _to_micros_pair(int(lo), int(hi), unit)
-            return ("time", pair[0], pair[1], 0) if pair is not None else None
-        if phys == "INT32":
-            return ("time", int(lo) * 1_000, int(hi) * 1_000, 0)
-        return None
-    if fdl_type == "timestamp" and phys == "INT64":
-        unit = _time_unit(leaf)
-        if unit is None:
-            return None
-        pair = _to_micros_pair(int(lo), int(hi), unit)
-        return ("timestamp", pair[0], pair[1], 0) if pair is not None else None
-    if fdl_type == "timestamptz" and phys == "INT64":
-        unit = _time_unit(leaf)
-        if unit is None:
-            return None
-        pair = _to_micros_pair(int(lo), int(hi), unit)
-        return ("timestamptz", pair[0], pair[1], 0) if pair is not None else None
-
-    dec = decimal_type(fdl_type)
-    if dec is not None:
-        _, scale = dec
-        if phys in ("INT32", "INT64"):
-            return ("decimal", int(lo), int(hi), scale)
-        if phys == "FIXED_LEN_BYTE_ARRAY":
-            if (
-                not isinstance(lo, (bytes, bytearray))
-                or not isinstance(hi, (bytes, bytearray))
-                or not lo
-                or not hi
-                or len(lo) > 16
-                or len(hi) > 16
-            ):
-                return None
-            return (
-                "decimal",
-                int.from_bytes(lo, byteorder="big", signed=True),
-                int.from_bytes(hi, byteorder="big", signed=True),
-                scale,
-            )
-    return None
-
-
-def _merge_stat(
-    a: tuple[str, Any, Any, int],
-    b: tuple[str, Any, Any, int],
-) -> tuple[str, Any, Any, int]:
-    tag, a_lo, a_hi, scale = a
-    b_tag, b_lo, b_hi, _ = b
-    if tag != b_tag:
-        return a
-    if tag == "bool":
-        return (tag, a_lo and b_lo, a_hi or b_hi, 0)
-    return (tag, min(a_lo, b_lo), max(a_hi, b_hi), scale)
-
-
-def _format_stat(acc: tuple[str, Any, Any, int]) -> tuple[str, str] | None:
-    tag, lo, hi, scale = acc
-    if tag == "bool":
-        return ("true" if lo else "false", "true" if hi else "false")
-    if tag in ("int", "long"):
-        return (str(lo), str(hi))
-    if tag == "float":
-        return (format_f32(lo), format_f32(hi))
-    if tag == "double":
-        return (format_f64(lo), format_f64(hi))
-    if tag == "str":
-        return (lo, hi)
-    if tag == "date":
-        d_lo = _civil_from_days(lo)
-        d_hi = _civil_from_days(hi)
-        if _valid_year(d_lo[0]) and _valid_year(d_hi[0]):
-            return (format_date(d_lo), format_date(d_hi))
-        return None
-    if tag == "time":
-        if 0 <= lo < _MICROS_PER_DAY and 0 <= hi < _MICROS_PER_DAY:
-            return (format_time_micros(lo), format_time_micros(hi))
-        return None
-    if tag == "timestamp":
-        s_lo = format_timestamp_micros(lo)
-        s_hi = format_timestamp_micros(hi)
-        return (s_lo, s_hi) if s_lo is not None and s_hi is not None else None
-    if tag == "timestamptz":
-        s_lo = format_timestamptz_micros(lo)
-        s_hi = format_timestamptz_micros(hi)
-        return (s_lo, s_hi) if s_lo is not None and s_hi is not None else None
-    if tag == "decimal":
-        return (format_decimal(lo, scale), format_decimal(hi, scale))
-    return None
-
+            # Compare typed values, never decimal or timestamp strings.
+            a = to_datum(kind, lo, False)
+            b = to_datum(kind, hi, True)
+            if a is None or b is None or a.value > b.value:
+                break
+            if low is None or a.value < low.value:
+                low = a
+            if high is None or b.value > high.value:
+                high = b
+        else:
+            if low is not None and high is not None:
+                lower, upper = bound_text(low), bound_text(high)
+                if lower is not None and upper is not None:
+                    result.lower[key], result.upper[key] = lower, upper
+    return result
