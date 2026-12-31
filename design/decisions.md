@@ -598,6 +598,18 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - This replaces the exception in #41 that required readers to locate tables themselves on folder hosts. A static HTTP server serves each directory's `index.html` for listing requests. Report catalog errors without switching commits
 - Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI freezes, uploads and publishes the package
 
+### 72. Manage packages at dataset scope (2026-12-31, revises the manifest in #5, #25 and #69)
+
+FDL pins tables and inputs together and manages publication and retention. Readers obtain physical table information through the pinned Iceberg catalog in #71. The FDL descriptor reuses Data Package properties without requiring table paths or a separate file inventory. It makes no claim of full Data Package compliance. Derive the catalog URL once per commit. Vocabulary, analysis, visualization and search can be used independently.
+
+Keep the existing CLI inventory until the [migration checks](package-core.md) pass. The new format does not require a legacy reader.
+
+### 73. Freeze local Iceberg snapshots on commit (2026-12-31, implements part of #72)
+
+Write an Iceberg v3 snapshot per table. Omit table `path` and `fdl:files` from the local descriptor. Compare descriptions, schemas, manifests and deletion vectors for two unpushed commits. This is a file-level comparison. Local table properties retain hashes and the sources of deletes for resuming builds. Absolute file URIs assume the working directory stays in place.
+
+Push materializes Iceberg with host-specific URIs. Reconstruct the file list for build checks and the distribution descriptor during this transition. Removing the published inventory and verifying references for expiration remain separate work.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

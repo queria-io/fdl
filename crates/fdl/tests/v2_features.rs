@@ -506,7 +506,12 @@ fn safe_path_omitted_for_deletes_and_renamed_columns() {
     .unwrap();
 
     let commit = fdl(&root, &["commit", "-m", "check safe paths"]);
-    let manifest = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
+    let local = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
+    for table in local["resources"].as_array().unwrap() {
+        assert!(table.get("path").is_none() && table.get("fdl:files").is_none());
+    }
+    fdl(&root, &["push"]);
+    let manifest = read_json(&site.join(format!("datapackage-{commit}.json")));
     let table = |name: &str| {
         manifest["resources"]
             .as_array()

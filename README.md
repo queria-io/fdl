@@ -72,7 +72,7 @@ fdl url --sql
 | `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
 | `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze descriptions and local Iceberg snapshots in `.fdl/commits/` |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
 | `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
@@ -85,7 +85,7 @@ fdl url --sql
 | `fdl run -- COMMAND [ARGS...]` | Run a build command with locked dependency variables injected |
 | `fdl log [--to HOST \| --from URL]` | List published versions |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print reader URL or DuckDB `ATTACH` SQL |
-| `fdl diff [--to HOST \| --from URL] OLD NEW` | Compare two versions or commits |
+| `fdl diff [--to HOST \| --from URL] OLD NEW` | Compare two versions or commits. Two local commit IDs work offline before push |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Republish an earlier version under a new version number |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
 | `fdl repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |

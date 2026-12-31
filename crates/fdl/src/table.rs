@@ -146,18 +146,22 @@ pub async fn write_table(
         let mut vectors = Vec::new();
         for (data_path, delete) in &deletes {
             let (path, rows) = (&delete.file.path, delete.row_count()?);
-            let object = input(path).read(path).await?;
-            let object = object.with_context(|| format!("missing {path}"))?;
-            let file = staging.path().join("positions.parquet");
-            fs::write(&file, object.bytes)?;
-            let positions = crate::ducklake::positions(&file)?;
-            if positions.len() as u64 != rows {
-                bail!(
-                    "{path} holds {} positions, the commit says {rows}",
-                    positions.len()
-                );
-            }
-            let data = deletion_vector(&positions)?;
+            let data = if let Some(blob) = local_commit.and_then(|t| t.vectors.get(*data_path)) {
+                blob.clone()
+            } else {
+                let object = input(path).read(path).await?;
+                let object = object.with_context(|| format!("missing {path}"))?;
+                let file = staging.path().join("positions.parquet");
+                fs::write(&file, object.bytes)?;
+                let positions = crate::ducklake::positions(&file)?;
+                if positions.len() as u64 != rows {
+                    bail!(
+                        "{path} holds {} positions, the commit says {rows}",
+                        positions.len()
+                    );
+                }
+                deletion_vector(&positions)?
+            };
             let length = data.len() as u64;
             let referenced = data_url(data_path)?;
             writer

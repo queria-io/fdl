@@ -32,9 +32,65 @@ pub struct Target<'a> {
     root: PathBuf,
     store: Store,
     remote: Option<&'a Store>,
+    pub vectors: HashMap<String, Vec<u8>>,
 }
 
 impl Target<'_> {
+    fn reuse_vectors(
+        &mut self,
+        project: &Project,
+        parent: Option<&str>,
+        ns: Uuid,
+        obj: &Object,
+    ) -> Result<()> {
+        self.vectors.clear();
+        if let Some(parent) = parent
+            && manifest::files(obj)?.iter().any(|file| {
+                file.deletes
+                    .as_ref()
+                    .is_some_and(|d| !self.root.join(&d.file.path).is_file())
+            })
+            && present(project, parent)?
+        {
+            let previous = description(project, parent)?;
+            if namespace(&previous)? == ns
+                && let Some(old) = manifest::tables(&previous)?
+                    .into_iter()
+                    .find(|t| t.get("name") == obj.get("name"))
+            {
+                let snapshot = Snapshot::new(project, parent, &previous)?;
+                let mut projection = Projection {
+                    vectors: Some(HashMap::new()),
+                    ..Default::default()
+                };
+                snapshot.read(&old, Some(&mut projection))?;
+                let mut vectors = projection.vectors.unwrap();
+                // Both the data and its source positions must be unchanged.
+                let wanted = manifest::files(obj)?
+                    .into_iter()
+                    .map(|f| (f.file.path.clone(), f))
+                    .collect::<HashMap<_, _>>();
+                for old in projection.files {
+                    let path = old["path"].as_str().context("missing data path")?;
+                    if let Some(new) = wanted.get(path)
+                        && let Some(delete) = &new.deletes
+                        && new.file.hash.is_some()
+                        && delete.file.hash.is_some()
+                        && old["hash"].as_str() == new.file.hash.as_deref()
+                        && old["rows"] == new.row_count()?
+                        && old["deletes"]["path"] == delete.file.path
+                        && old["deletes"]["hash"].as_str() == delete.file.hash.as_deref()
+                        && old["deletes"]["rows"] == delete.row_count()?
+                        && let Some(blob) = vectors.remove(path)
+                    {
+                        self.vectors.insert(path.to_owned(), blob);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn input(&self, path: &str) -> &Store {
         if self.root.join(path).is_file() {
             &self.store
@@ -119,10 +175,15 @@ pub async fn freeze(
             .map_err(|_| anyhow::anyhow!("invalid commit directory"))?
             .into(),
     };
-    let target = Target {
+    let parent = m
+        .get("fdl:parent")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let mut target = Target {
         store: Store::Local(root.clone()),
         root,
         remote: remote.map(|h| &h.store),
+        vectors: HashMap::new(),
     };
     let resources = m
         .get_mut("resources")
@@ -132,6 +193,7 @@ pub async fn freeze(
         let obj = r.as_object_mut().unwrap();
         let name = table_name(obj)?;
         let uuid = Uuid::new_v5(&ns, name.as_bytes());
+        target.reuse_vectors(project, parent.as_deref(), ns, obj)?;
         table::write_table(
             &host,
             sequence,
@@ -197,9 +259,9 @@ pub fn projected(project: &Project, id: &str) -> Result<Object> {
         .filter(|v| manifest::is_table(v))
     {
         let table = r.as_object_mut().unwrap();
-        let mut files = vec![];
-        let mut direct = false;
-        snapshot.read(table, Some((&mut files, &mut direct)))?;
+        let mut projection = Projection::default();
+        snapshot.read(table, Some(&mut projection))?;
+        let Projection { files, direct, .. } = projection;
         if direct {
             table.insert(
                 "path".into(),
@@ -215,6 +277,13 @@ pub fn distribution(project: &Project, id: &str) -> Result<Vec<u8>> {
     let mut bytes = serde_json::to_vec_pretty(&projected(project, id)?)?;
     bytes.push(b'\n');
     Ok(bytes)
+}
+
+#[derive(Default)]
+struct Projection {
+    files: Vec<Value>,
+    direct: bool,
+    vectors: Option<HashMap<String, Vec<u8>>>,
 }
 
 struct Snapshot {
@@ -236,11 +305,7 @@ impl Snapshot {
         })
     }
 
-    fn read(
-        &self,
-        table: &Object,
-        projection: Option<(&mut Vec<Value>, &mut bool)>,
-    ) -> Result<diff::Data> {
+    fn read(&self, table: &Object, mut projection: Option<&mut Projection>) -> Result<diff::Data> {
         let name = table_name(table)?;
         let dir = self.dir.join("catalog").join(name);
         let location = url::Url::from_directory_path(&dir)
@@ -286,12 +351,12 @@ impl Snapshot {
         let mut indices = HashMap::new();
         let mut deleted = BTreeMap::new();
         let mut puffin = None;
-        let mut manifests = list.entries().iter();
+        let manifests = list.entries();
         ensure!(
             matches!(manifests.len(), 1 | 2),
             "unexpected manifest count for {name}"
         );
-        for (index, entry) in manifests.by_ref().enumerate() {
+        for (index, entry) in manifests.iter().enumerate() {
             let filename = if index == 0 {
                 "data.avro"
             } else {
@@ -376,12 +441,18 @@ impl Snapshot {
                                 .context("missing deletion vectors")?,
                         );
                     }
-                    let digest = vector(puffin.as_deref().unwrap(), file, total)?;
+                    let blob = vector(puffin.as_deref().unwrap(), file, total)?;
                     ensure!(
                         deleted.insert(i, rows).is_none(),
                         "duplicate deletion vector"
                     );
+                    let digest = hex::encode(Sha256::digest(blob));
                     data.paths.insert(serde_json::to_string(&(target, digest))?);
+                    if let Some(vectors) = projection.as_mut().and_then(|out| out.vectors.as_mut())
+                    {
+                        vectors
+                            .insert(files[i]["path"].as_str().unwrap().to_owned(), blob.to_vec());
+                    }
                     data.rows = data
                         .rows
                         .checked_sub(rows)
@@ -405,21 +476,26 @@ impl Snapshot {
             }
         }
         let summary = &snapshot["summary"];
+        let removed = deleted.values().sum::<u64>();
         ensure!(
-            summary["total-data-files"] == indices.len().to_string()
+            summary["total-records"].as_str().unwrap_or_default()
+                == (data.rows + removed).to_string()
+                && summary["total-position-deletes"].as_str().unwrap_or("0") == removed.to_string()
+                && summary["total-data-files"].as_str().unwrap_or_default()
+                    == indices.len().to_string()
                 && summary["total-delete-files"].as_str().unwrap_or("0")
                     == deleted.len().to_string(),
             "incomplete Iceberg snapshot for {name}"
         );
-        if let Some((out, direct)) = projection {
-            *out = files;
-            *direct = doc["properties"]["fdl.direct-read"] == "true" && deleted.is_empty();
+        if let Some(out) = projection {
+            out.files = files;
+            out.direct = doc["properties"]["fdl.direct-read"] == "true" && deleted.is_empty();
         }
         Ok(data)
     }
 }
 
-fn vector(buf: &[u8], file: &iceberg::spec::DataFile, total: u64) -> Result<String> {
+fn vector<'a>(buf: &'a [u8], file: &iceberg::spec::DataFile, total: u64) -> Result<&'a [u8]> {
     ensure!(
         buf.starts_with(b"PFA1")
             && buf.ends_with(b"PFA1")
@@ -443,5 +519,5 @@ fn vector(buf: &[u8], file: &iceberg::spec::DataFile, total: u64) -> Result<Stri
         bitmap.len() == file.record_count() && bitmap.max().is_none_or(|n| n < total),
         "invalid DV positions"
     );
-    Ok(hex::encode(Sha256::digest(blob)))
+    Ok(blob)
 }

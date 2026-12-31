@@ -725,7 +725,11 @@ async fn run(cli: Cli) -> Result<i32> {
                 let dataset = read::Dataset::open(&cli.dir, None, from.as_deref()).await?;
                 dataset.diff(&before, &after).await?
             } else {
-                let project = Project::open(&cli.dir)?;
+                // Reading two snapshots needs only .fdl, even when the working
+                // descriptor is absent or under construction.
+                let project = Project {
+                    root: cli.dir.clone(),
+                };
                 if to.is_none()
                     && local::present(&project, &before)?
                     && local::present(&project, &after)?

@@ -4461,3 +4461,92 @@ fn ducklake_checks_composite_references_after_deletes() {
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(error.contains("unmatched rows: 1"), "{error}");
 }
+
+#[test]
+fn local_diff_reads_only_frozen_iceberg_snapshots() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("local");
+    let csv = tmp.path().join("sales.csv");
+    fdl(&root, &["init"]);
+    let commit = |value| {
+        fs::write(&csv, format!("amount\n{value}\n")).unwrap();
+        fdl(&root, &["table", "add", csv.to_str().unwrap()]);
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        let data = local_data(&root, &id, "main.sales");
+        let path = url::Url::parse(data.entries()[0].data_file().file_path())
+            .unwrap()
+            .to_file_path()
+            .unwrap();
+        (id, path)
+    };
+    let (a, first) = commit(100);
+    let (b, second) = commit(200);
+    assert_ne!(a, b);
+    for path in [first, second, csv, root.join("datapackage.json")] {
+        if path.exists() {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let args = ["diff", &a, &b];
+    let diff = fdl(&root, &args);
+    assert!(
+        diff.contains("main.sales") && diff.contains("data changed, still 1 rows"),
+        "{diff}"
+    );
+    let dir = root.join(".fdl/commits").join(&b);
+    let descriptor = dir.join("datapackage.json");
+    let mut doc = read_json(&descriptor);
+    doc["resources"][0]["fdl:files"] = json!([{"rows":999}]);
+    fs::write(descriptor, doc.to_string()).unwrap();
+    assert_eq!(fdl(&root, &args), diff);
+    let meta = dir.join("catalog/main.sales/metadata");
+    for file in ["v1.metadata.json", "snap-1.avro", "data.avro"] {
+        let path = meta.join(file);
+        let bytes = fs::read(&path).unwrap();
+        fs::write(&path, b"broken").unwrap();
+        let out = run(&root, &args);
+        assert!(
+            !out.status.success() && !String::from_utf8_lossy(&out.stderr).contains("panicked"),
+            "{out:?}"
+        );
+        fs::write(path, bytes).unwrap();
+    }
+}
+
+#[test]
+fn local_diff_checks_deletion_vectors_offline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.main.a AS SELECT range AS i FROM range(10);
+        DELETE FROM l.main.a WHERE i=2",
+    );
+    let a = fdl(&root, &["commit"]).trim().to_owned();
+    let db = duckdb::Connection::open_in_memory().unwrap();
+    db.execute_batch(&format!(
+        "LOAD ducklake; ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT 0);
+        DELETE FROM l.main.a WHERE i=5; DETACH l",
+        root.join("metadata.db").display(),
+        root.join("tables").display()
+    ))
+    .unwrap();
+    std::mem::forget(db);
+    let b = fdl(&root, &["commit"]).trim().to_owned();
+    fs::rename(root.join("tables"), root.join("offline")).unwrap();
+    let args = ["diff", &a, &b];
+    let diff = fdl(&root, &args);
+    assert!(diff.contains("data changed, 9 to 8 rows"), "{diff}");
+    let file = root
+        .join(".fdl/commits")
+        .join(b.as_str())
+        .join("catalog/main.a/data/deletes.puffin");
+    let mut bytes = fs::read(&file).unwrap();
+    bytes[12] ^= 1;
+    fs::write(file, bytes).unwrap();
+    let out = run(&root, &args);
+    assert!(
+        !out.status.success() && String::from_utf8_lossy(&out.stderr).contains("checksum"),
+        "{out:?}"
+    );
+}
