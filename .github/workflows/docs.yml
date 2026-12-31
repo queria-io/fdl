@@ -6,7 +6,7 @@ on:
     paths:
       - "docs/**"
       - "public/**"
-      - "crates/fdl/schemas/v2/**"
+      - "src/fdl/schemas/v2/**"
       - "blume.config.ts"
       - "package.json"
       - "package-lock.json"

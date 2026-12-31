@@ -1,0 +1,317 @@
+"""`releases/`: immutable per-version records backing the host's version list.
+
+The version list is what everyone reads, and the only thing that decides
+which versions exist. The records are written after it, so that `fdl repair`
+can rebuild the list if it is lost or damaged.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
+import copy
+import json
+from typing import Any
+
+from fdl.errors import FdlError
+from fdl.host import Host
+from fdl.manifest import CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id
+from fdl.project import SOURCE
+from fdl.semver import Version
+from fdl.store import Object, Store
+from fdl.versions import (
+    Listed,
+    next_versions,
+    parse_list,
+    read_list,
+    retry_conflicts,
+    stored_manifest,
+    write_list,
+)
+
+DIR = "releases/"
+# What happened to a version later goes to a file of its own.
+MARKS: tuple[tuple[str, str], ...] = (
+    (WITHDRAWN, ".withdrawn"),
+    (EXPIRED, ".expired"),
+)
+
+
+class Recorded:
+    """The records of a host: each version and any later lifecycle mark."""
+
+    def __init__(self, records: list[tuple[Version, str | None]]) -> None:
+        self.records = records
+
+    @classmethod
+    def read(cls, store: Store) -> Recorded:
+        """Read records before the version list.
+
+        A record follows its list, so the list then has at least as much,
+        even while other writers publish concurrently.
+        """
+        names = store.list(DIR)
+        records: list[tuple[Version, str | None]] = []
+        for name in names:
+            if not name.endswith(".json"):
+                continue
+            stem = name[: -len(".json")]
+            matched_mark: str | None = None
+            number_str = stem
+            for mark, suffix in MARKS:
+                if stem.endswith(suffix):
+                    matched_mark = mark
+                    number_str = stem[: -len(suffix)]
+                    break
+            try:
+                version = Version.parse(number_str)
+            except ValueError:
+                continue
+            records.append((version, matched_mark))
+        return cls(records)
+
+    def check(self, versions: Sequence[Listed]) -> None:
+        """Refuse to proceed from a version list that lost recorded history."""
+        for number, mark in self.records:
+            listed = next((v for v in versions if v.number == number), None)
+            if listed is None:
+                complete = False
+            elif mark == WITHDRAWN:
+                complete = listed.withdrawn is not None
+            elif mark is not None:
+                complete = listed.expired is not None
+            else:
+                complete = True
+            if not complete:
+                raise FdlError(
+                    f"the version list lost what `releases/` records about version {number}: "
+                    "run `fdl repair` first"
+                )
+
+
+def _key(number: Version, mark: str | None) -> str:
+    suffix = next((s for m, s in MARKS if m == mark), "")
+    return f"{DIR}{number}{suffix}.json"
+
+
+def current(store: Store) -> Object | None:
+    """Read the version list unless it lost its newest versions or marks.
+
+    Unlike `Recorded.read`, this does not list files, which publish-only
+    credentials may not be permitted to do.
+    """
+
+    def _attempt() -> tuple[Object | None] | None:
+        cur = store.read(SOURCE)
+        versions = Listed.read(parse_list(cur.bytes)) if cur is not None else []
+        kept = [v for v in versions if v.withdrawn is None and v.expired is None]
+        checks: list[tuple[Version, str | None]] = [(num, None) for num in next_versions(versions)]
+        for v in kept:
+            for mark, _ in MARKS:
+                checks.append((v.number, mark))
+
+        def _probe(item: tuple[Version, str | None]) -> Version | None:
+            number, mark = item
+            rec = store.read(_key(number, mark))
+            return number if rec is not None else None
+
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            found = list(pool.map(_probe, checks))
+
+        for number in found:
+            if number is None:
+                continue
+            # Another run may have updated the list in the meantime.
+            reread = store.read(SOURCE)
+            old_bytes = cur.bytes if cur is not None else None
+            new_bytes = reread.bytes if reread is not None else None
+            if new_bytes != old_bytes:
+                return None
+            raise FdlError(
+                f"the version list lost what `releases/` records about version {number}: "
+                "run `fdl repair` first"
+            )
+        return (cur,)
+
+    return retry_conflicts(_attempt)[0]
+
+
+def append(host: Host) -> None:
+    """Record the newest versions of the list back to one that already has a record."""
+    store = host.store
+    _, data = read_list(host)
+    try:
+        entries: list[Any] = []
+        for version in reversed(Listed.read(data)):
+            if store.read(_key(version.number, None)) is not None:
+                break
+            entries.append(data["resources"][version.position])
+        # Write oldest first so an interrupted run leaves no gap.
+        entries.reverse()
+        _write(store, {"resources": entries}, Recorded([]))
+    except FdlError as exc:
+        raise FdlError(f"version published but not recorded; run the command again: {exc}") from exc
+
+
+def record(host: Host) -> None:
+    """Record everything in the version list that does not have a record yet."""
+    _, data = read_list(host)
+    recorded = Recorded.read(host.store)
+    try:
+        _write(host.store, data, recorded)
+    except FdlError as exc:
+        raise FdlError(
+            f"version list updated but not recorded; run the command again: {exc}"
+        ) from exc
+
+
+def _write(store: Store, data: dict[str, Any], recorded: Recorded) -> None:
+    """Write missing release records for entries in `data`."""
+    resources = data.get("resources")
+    if not isinstance(resources, list):
+        return
+    existing = set(recorded.records)
+    for entry in resources:
+        try:
+            versions = Listed.read({"resources": [entry]})
+        except FdlError:
+            continue
+        entry_copy = copy.deepcopy(entry)
+        records: list[tuple[str | None, Any]] = []
+        if isinstance(entry_copy, dict):
+            entry_copy.pop(EXPIRING, None)
+            for mark, _ in MARKS:
+                if mark in entry_copy:
+                    value = entry_copy.pop(mark)
+                    records.append((mark, {mark: value}))
+        # A mark means nothing without the publication record.
+        records.insert(0, (None, entry_copy))
+        for version in versions:
+            for mark, rec in records:
+                if (version.number, mark) not in existing:
+                    raw = json.dumps(rec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                    store.create(_key(version.number, mark), raw)
+
+
+def repair(host: Host) -> tuple[list[Listed], bool]:
+    """Rebuild the version list from `releases/`. Returns `(versions, changed)`."""
+
+    def _work() -> tuple[list[Listed], bool]:
+        store = host.store
+
+        def _attempt() -> tuple[dict[str, Any], bool] | None:
+            cur = store.read(SOURCE)
+            old: dict[str, Any] | None = None
+            if cur is not None:
+                try:
+                    parsed = json.loads(cur.bytes.decode("utf-8"))
+                    if isinstance(parsed, dict):
+                        old = parsed
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    old = None
+            if old is not None:
+                _write(store, old, Recorded.read(store))
+            rebuilt = _rebuild(host, old)
+            if old == rebuilt:
+                return (rebuilt, False)
+            written = write_list(store, cur, rebuilt)
+            return (rebuilt, True) if written else None
+
+        rebuilt, changed = retry_conflicts(_attempt)
+        # An earlier run may have stopped before updating the REST catalog.
+        sync_latest(host)
+        return Listed.read(rebuilt), changed
+
+    return host.store.exclusive(_work)
+
+
+def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
+    store = host.store
+    records = Recorded.read(store).records
+
+    def _load(item: tuple[Version, str | None]) -> tuple[Version, str | None, Any]:
+        number, mark = item
+        k = _key(number, mark)
+        obj = store.read(k)
+        if obj is None:
+            raise FdlError(f"missing {k}")
+        try:
+            parsed = json.loads(obj.bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise FdlError(f"invalid {k}: {exc}") from exc
+        return (number, mark, parsed)
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        loaded = list(pool.map(_load, records))
+
+    marks: list[tuple[Version, str | None, Any]] = []
+    entries: dict[Version, Any] = {}
+    for number, mark, rec in loaded:
+        if mark is not None:
+            marks.append((number, mark, rec))
+        else:
+            entries[number] = rec
+
+    if not entries:
+        raise FdlError(f"host {host.name} has no records in {DIR} to make the version list from")
+
+    for number, mark, rec in marks:
+        assert mark is not None
+        entry = entries.get(number)
+        if not isinstance(entry, dict):
+            raise FdlError(f"missing {_key(number, None)}")
+        entry[mark] = rec.get(mark) if isinstance(rec, dict) else None
+        # Neither is true once the files and manifest are gone.
+        entry.pop("fdl:catalog", None)
+        entry.pop("hash", None)
+
+    sorted_entries = [entries[v] for v in sorted(entries)]
+    old_resources = old.get("resources") if isinstance(old, dict) else None
+    for entry in sorted_entries:
+        if not isinstance(entry, dict):
+            continue
+        listed = isinstance(old_resources, list) and any(e == entry for e in old_resources)
+        # Nothing records that the files are gone: `fdl expire --resume` has to
+        # delete them again before anybody relies on them.
+        if EXPIRED in entry and WITHDRAWN not in entry and not listed:
+            entry[EXPIRING] = True
+
+    if old is not None:
+        result = copy.deepcopy(old)
+    else:
+        active = next(
+            (
+                e
+                for e in reversed(sorted_entries)
+                if isinstance(e, dict) and EXPIRED not in e and WITHDRAWN not in e
+            ),
+            sorted_entries[-1],
+        )
+        commit_id = active.get("fdl:commit") if isinstance(active, dict) else None
+        if not isinstance(commit_id, str):
+            raise FdlError("invalid record")
+        manifest = stored_manifest(store, commit_id)
+        result = {
+            "$schema": CATALOG_SCHEMA,
+            "profile": "data-package-catalog",
+            "name": manifest.get("name", "dataset"),
+        }
+        ds_id = dataset_id(manifest)
+        if ds_id is not None:
+            result["id"] = ds_id
+
+    result["resources"] = sorted_entries
+    Listed.read(result)
+    return result
+
+
+def sync_latest(host: Host) -> None:
+    """Point readers of the REST catalog to the latest version in the list."""
+    from fdl import rest
+
+    try:
+        retry_conflicts(lambda: True if rest.sync_latest(host.store) else None)
+    except FdlError as exc:
+        raise FdlError(
+            f"version list updated but catalog update failed; run the command again: {exc}"
+        ) from exc

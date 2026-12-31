@@ -598,11 +598,11 @@ Identify a table by `type: "table"`. Readers use the static Iceberg REST catalog
 
 FDL pins tables and inputs together and manages publication and retention. Readers obtain physical table information through the pinned Iceberg catalog in #71. The FDL descriptor reuses Data Package properties without requiring table paths or a separate file inventory. It makes no claim of full Data Package compliance. Derive the catalog URL once per commit. Vocabulary, analysis, visualization and search can be used independently.
 
-Follow the [verification criteria](package-core.md). The new format does not require a legacy reader.
+Follow the [verification criteria](package-core.md). For existing hosts see #74.
 
 ### 73. Freeze local Iceberg snapshots on commit (2026-12-31, implements part of #72)
 
-Write an Iceberg v3 snapshot per table. Omit table `path` and file lists from the local descriptor. Compare descriptions, schemas, manifests and deletion vectors for two unpushed commits. This is a file-level comparison. Local table properties retain hashes and the sources of deletes for resuming builds. Absolute file URIs assume the working directory stays in place.
+Write an Iceberg v3 snapshot per table. Omit table `path` and file lists from the local descriptor. Compare descriptions, schemas, manifests and deletion vectors for two unpushed commits. This is a file-level comparison. Local table properties retain hashes and the sources of deletes for resuming builds. Validate the saved URI prefix, then resolve local paths under the current project root.
 
 Push materializes Iceberg metadata with host-specific URIs.
 
@@ -611,6 +611,8 @@ Push materializes Iceberg metadata with host-specific URIs.
 `fdl repackage` records the latest version with a legacy descriptor as a new local commit. This lets publishers migrate unchanged datasets while keeping the original manifest and files. The commit records its source in `fdl:base` so publication fails if the latest version changes.
 
 Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
+
+A build may restore a published descriptor alone. When the local catalog directory is absent, commands with a host can rebuild it from the same active publication after verifying the dataset ID, commit, hash and original descriptor bytes. Stage all tables before installing the directory. Preserve the descriptor and never replace an existing catalog.
 
 ### 75. Recover S3 writer locks
 
@@ -626,6 +628,14 @@ The public API includes documented commands, options, exit codes and machine-rea
 
 Before tagging 1.0.0, review changes since the start of the period and verify existing clients against published datasets. Resolve any known incompatibility and include planned breaking changes in a 0.x release before starting the final month. The date does not trigger publication. Dataset versions and schema URLs have independent lifecycles.
 
+### 77. Write the CLI in Python (2026-12-31, replaces #22 and the binary distribution in the versioning policy)
+
+Write the CLI as the Python package `fdl-cli` in `src/fdl` and remove the Rust implementation. One wheel runs on every platform with Python 3.11 or later, so a release no longer compiles DuckDB for five targets, and builds that already use Python can depend on the package. The commands, options, exit codes, published files and writer lock keep the contract of 0.51.0. The Rust source stays at the tag `cli-v0.51.0`.
+
+The package writes Iceberg v3 metadata, manifests and Puffin deletion vectors itself with fastavro and pyroaring instead of the iceberg crate. Interoperability with 0.51.0 is a release condition: each command has to continue a dataset that the other one published, and a repeated push has to leave the original bytes in place. Do not mix the two while a push is incomplete, because their Avro encodings differ in size.
+
+Costs accepted: a start-up time of about 0.4 seconds, and dependencies that are resolved at installation. Install the command in an environment of its own.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
@@ -636,4 +646,3 @@ Before tagging 1.0.0, review changes since the start of the period and verify ex
 - Whether `fdl export --site` is needed
 - The name of the command that rewrites URLs in a copied folder, and moving a host to a new URL on the same storage, which needs a catalog directory per URL
 - Separating file import and its DuckDB dependency
-- Encoding deletion bitmaps when using iceberg-rust

@@ -1,7 +1,7 @@
 name: CLI release
 
-# Pushing the tag cli-v<version>, with the version in crates/fdl/Cargo.toml, builds the
-# command line tool, attaches it to a GitHub release and publishes its wheels to PyPI. The tag comes first because
+# Pushing the tag cli-v<version>, with the version in pyproject.toml, builds the wheel,
+# attaches it to a GitHub release and publishes it to PyPI. The tag comes first because
 # GITHUB_TOKEN cannot create a release at a commit whose workflows differ from main.
 on:
   push:
@@ -9,60 +9,36 @@ on:
   pull_request:
     paths:
       - ".github/workflows/cli-release.yml"
-      - "crates/fdl/pyproject.toml"
+      - "pyproject.toml"
+      - "uv.lock"
 
 permissions:
   contents: read
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            # The oldest runner: the binary needs its glibc or a newer one.
-            os: ubuntu-22.04
-          - target: aarch64-unknown-linux-gnu
-            os: ubuntu-22.04-arm
-          - target: aarch64-apple-darwin
-            os: macos-latest
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
-          - target: x86_64-pc-windows-msvc
-            os: windows-latest
-            exe: .exe
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
-    env:
-      # DuckDB needs 10.13, and maturin asks for 10.12 on Intel unless this is set. One value
-      # for cargo and maturin also keeps DuckDB from being compiled twice.
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
       - name: Check that the tag names the version
         if: github.event_name == 'push'
-        run: grep -qxF "version = \"${GITHUB_REF_NAME#cli-v}\"" crates/fdl/Cargo.toml
-      - run: rustup show
-      - run: cargo build --release --locked --bin fdl
-      - run: target/release/fdl --version
-      - run: tar -czf "fdl-${{ matrix.target }}.tar.gz" -C target/release fdl${{ matrix.exe }}
-      - uses: astral-sh/setup-uv@v7
-      - name: Build the wheel and run the command from it
+        run: test "$(uv version --short)" = "${GITHUB_REF_NAME#cli-v}"
+      - run: uv build --wheel --out-dir wheels
+      - name: Run the command from the wheel
         run: |
-          uvx maturin@1.17.1 build --release --locked --manifest-path crates/fdl/Cargo.toml --out wheels
-          uvx --from wheels/*.whl fdl --version
+          uv tool install wheels/*.whl
+          fdl --version
+          printf 'id\n1\n' > items.csv
+          fdl -C demo init
+          fdl -C demo table add items.csv
+          fdl -C demo check
       - uses: actions/upload-artifact@v7
         with:
-          name: fdl-${{ matrix.target }}
-          path: |
-            fdl-${{ matrix.target }}.tar.gz
-            wheels/*.whl
+          name: fdl-wheel
+          path: wheels/*.whl
 
   release:
     if: github.event_name == 'push'
@@ -74,17 +50,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          merge-multiple: true
-      - run: mv wheels/*.whl .
-      - run: sha256sum fdl-*.tar.gz *.whl | tee SHA256SUMS
+          name: fdl-wheel
+      - run: sha256sum *.whl | tee SHA256SUMS
       - name: Create GitHub release
         run: |
           version="${GITHUB_REF_NAME#cli-v}"
           args=()
-          if [[ "$version" == *-* ]]; then
+          if [[ "$version" =~ [a-z] ]]; then
             args+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" fdl-*.tar.gz *.whl SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" *.whl SHA256SUMS \
             --verify-tag "${args[@]}" --title "FDL $version" --notes ""
         env:
           GH_TOKEN: ${{ github.token }}

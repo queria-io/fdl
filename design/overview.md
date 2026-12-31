@@ -29,7 +29,7 @@ The CLI moves to 1.0.0 after one calendar month without a breaking public API ch
 | SHA-256 (`sha256:` prefix) | `hash` of files and manifests |
 | UUIDv7 | Commit IDs |
 | HTTP GET, Range and ETag | Reading from hosts and detecting updates |
-| Rust, the iceberg crate, DuckDB 2.x | Implementation (#22) |
+| Python 3.11 or later, DuckDB 2.x | Implementation (#77) |
 | DuckDB and Icebird | Reference readers used for verification |
 
 Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribution format (it is read as input, and a copy is kept for the next build, #18, #57), and a running Iceberg REST Catalog server (its responses are static files).
