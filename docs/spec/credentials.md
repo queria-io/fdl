@@ -27,7 +27,7 @@ FDL resolves credentials for a target URL in the following order (first match wi
    - `FDL_TOKEN` — Bearer token sent only to the host given to `--from`, never to dependencies (`fdl:dependencies` / `fdl:definitions`).
 3. **Local credentials file**:
    - Default path: `~/.config/fdl/credentials.toml` (override with `FDL_CREDENTIALS_FILE`).
-   - On Unix systems, FDL warns or refuses to read the file if it is readable by group or others (recommended mode `0600`).
+   - On Unix systems, FDL refuses to read the file if it is readable by group or others (recommended mode `0600`).
    - Entries are keyed by URL prefix; the **longest matching path** on the same origin applies.
 
 ```toml

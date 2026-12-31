@@ -81,11 +81,11 @@ console.log(rows);
 
 For tables that have delete files (`fdl:files[].deletes`) or renamed columns (`resources[].path` omitted), read through Apache Iceberg (`catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`) so position deletes and field-ID resolution are applied.
 
-FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/queria-io/static-db-builder).
+FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
 ## Read from authenticated hosts
 
-For private hosts requiring HTTP Bearer tokens or custom headers (see [Credentials](/spec/credentials)):
+For private hosts requiring HTTP Bearer tokens or custom headers (see [Private hosts and authentication](/guides/authentication) and [Credentials](/spec/credentials)):
 
 - Pass `FDL_TOKEN=<token>` with `--from <url>` on `fdl log`, `fdl url`, `fdl diff`, and `fdl export`
 - Or store host-scoped credentials in `~/.config/fdl/credentials.toml` (permissions `0600`)

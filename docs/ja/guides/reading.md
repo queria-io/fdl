@@ -81,11 +81,11 @@ console.log(rows);
 
 削除ファイル（`fdl:files[].deletes`）があるテーブルや列名変更前のファイルが残るテーブル（`resources[].path` が省略されるテーブル）は、位置削除とフィールド ID 解決を正しく適用するため Apache Iceberg（`catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`）経由で読んでください。
 
-FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + Data Package 2.0）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/queria-io/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
+FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + Data Package 2.0）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
 
 ## 認証が必要な公開先から読む
 
-HTTP Bearer トークンやカスタムヘッダーが必要な非公開の公開先では、次の方法で認証情報を渡します（[認証情報の仕様](/ja/spec/credentials)）。
+HTTP Bearer トークンやカスタムヘッダーが必要な非公開の公開先では、次の方法で認証情報を渡します（[プライベート公開と認証](/ja/guides/authentication)・[認証情報の仕様](/ja/spec/credentials)）。
 
 - `fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from <url>` と一緒に `FDL_TOKEN=<token>` を渡します
 - または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に公開先 URL ごとの認証情報を設定します

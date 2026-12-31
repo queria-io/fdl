@@ -21,12 +21,18 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
 
 The full documentation and FDL 2.0 specification are at [fdl.queria.io](https://fdl.queria.io).
 
+- [Static Database architecture](https://fdl.queria.io/concepts/architecture)
+- [Getting started](https://fdl.queria.io/getting-started) & [Publishing guide](https://fdl.queria.io/guides/publishing)
+- [Metadata and catalog authoring](https://fdl.queria.io/guides/metadata) & [Private hosts and authentication](https://fdl.queria.io/guides/authentication)
+- [Reading (DuckDB, Python, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
+
 ## Key concepts
 
-- **Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + Data Package 2.0). Readers only need HTTP GET and Range requests.
+- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, Polars, PyArrow, Frictionless, or `hyparquet` in a browser.
 - **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl dep`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
-- **Self-describing metadata**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, and guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
+- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
+- **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
 
 ## Quick start
 
@@ -88,7 +94,7 @@ On S3-compatible storage, `fdl push` and `fdl publish` require read and write pe
 
 ## Earlier releases
 
-FDL 0.x (Python CLI for DuckLake metadata snapshots) is preserved on the [`legacy`](https://github.com/queria-io/fdl/tree/legacy) branch. See [Moving from FDL 0.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing 0.x dataset in the FDL 2.0 layout.
+FDL 0.x (Python CLI for DuckLake metadata snapshots) is preserved under the [`v0.50.2`](https://github.com/queria-io/fdl/releases/tag/v0.50.2) release. See [Moving from FDL 0.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing 0.x dataset in the FDL 2.0 layout.
 
 ## License
 
