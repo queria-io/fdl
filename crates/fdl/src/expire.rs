@@ -72,7 +72,23 @@ async fn expire_locked(
                 version.number
             );
         }
-        let dataset = list["id"].as_str().context("missing dataset ID")?;
+        // Alpha indexes omit the dataset ID. Only trust the manifest
+        // matching the latest live release's path, commit and SHA-256.
+        let latest;
+        let dataset = if let Some(id) = list.get("id") {
+            id.as_str().context("invalid dataset ID")?
+        } else {
+            let version = Listed::latest(&versions)?;
+            ensure!(
+                version.path == manifest::manifest_name(&version.commit)
+                    || version.path == manifest::legacy_manifest_name(&version.commit),
+                "unsupported manifest path: {}", version.path
+            );
+            manifest::commit_ms(&version.commit)?;
+            let object = store.read(&version.path).await?.context("missing latest manifest")?;
+            latest = version.verified(&object.bytes)?;
+            manifest::dataset_id(&latest).context("missing dataset ID")?
+        };
         let plan = plan(host, dataset, &versions, targets).await?;
         if !delete || plan.versions.is_empty() {
             return Ok(Some(plan));

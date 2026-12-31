@@ -16,12 +16,71 @@ use std::{
     env, fs,
     io::{ErrorKind as IoKind, Read, Write},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
+
+use tokio::sync::{OwnedRwLockReadGuard, RwLock, oneshot};
 
 pub enum Store {
     Local(PathBuf),
     S3(Operator),
+}
+
+// Install listeners before trying to claim the lock. Do not drop a pending
+// conditional PUT: the store may already have applied it.
+#[cfg(unix)]
+fn interrupt() -> std::io::Result<impl Future<Output = &'static str>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut int = signal(SignalKind::interrupt())?;
+    let mut term = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = int.recv() => "SIGINT",
+            _ = term.recv() => "SIGTERM",
+        }
+    })
+}
+
+#[cfg(windows)]
+fn interrupt() -> std::io::Result<impl Future<Output = &'static str>> {
+    let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    let mut ctrl_break = tokio::signal::windows::ctrl_break()?;
+    Ok(async move {
+        tokio::select! {
+            _ = ctrl_c.recv() => "Ctrl+C",
+            _ = ctrl_break.recv() => "Ctrl+Break",
+        }
+    })
+}
+
+tokio::task_local! {
+    // Shared permits protect already-started writes. The lock maintenance
+    // task is outside this scope so it can still renew and release.
+    static WRITES: Arc<RwLock<()>>;
+}
+
+pub async fn writing() -> Option<OwnedRwLockReadGuard<()>> {
+    let gate = WRITES.try_with(Arc::clone).ok()?;
+    // Even a loop of purely synchronous local writes must poll signals.
+    tokio::task::yield_now().await;
+    Some(gate.read_owned().await)
+}
+
+async fn drain_on_stop<T>(
+    stop: oneshot::Receiver<()>,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
+    let gate = Arc::new(RwLock::new(()));
+    tokio::select! {
+        biased;
+        _ = async {
+            let _ = stop.await;
+            // Tokio queues this exclusive permit before new writes.
+            let _drained = gate.write().await;
+        } => bail!("writer interrupted"),
+        result = WRITES.scope(gate.clone(), Box::pin(work)) => result,
+    }
 }
 
 fn json_cache_control(key: &str) -> &'static str {
@@ -259,15 +318,35 @@ impl Store {
     /// Updating the version list with If-Match alone cannot protect a pushed
     /// commit that has no entry yet. Serialize all writers on the host.
     pub async fn exclusive<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+        let signal = interrupt()?;
+        let (cancel, stop) = oneshot::channel();
+        let mut operation = Box::pin(self.locked(stop, work));
+        tokio::select! {
+            biased;
+            reason = signal => {
+                let _ = cancel.send(());
+                operation.await.with_context(|| format!("interrupted by {reason}"))?;
+                bail!("interrupted by {reason}")
+            }
+            result = &mut operation => result,
+        }
+    }
+
+    async fn locked<T>(
+        &self,
+        mut stop: oneshot::Receiver<()>,
+        work: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
         match self {
             Self::Local(root) => {
                 fs::create_dir_all(root)?;
                 let path = root.join(WRITER);
                 for _ in 0..100 {
+                    ensure!(stop.try_recv().is_err(), "writer interrupted");
                     match fs::File::create_new(&path) {
                         Ok(_) => {
                             let _guard = Lock(path);
-                            return work.await;
+                            return drain_on_stop(stop, work).await;
                         }
                         Err(e) if e.kind() == IoKind::AlreadyExists => {
                             tokio::time::sleep(Duration::from_millis(50)).await
@@ -281,18 +360,18 @@ impl Store {
                 // The independent task owns acquisition and release. Dropping
                 // the caller at *any* await closes the channel, even during PUT.
                 let store = Self::S3(op.clone());
-                let (ready, acquired) = tokio::sync::oneshot::channel();
+                let (ready, mut acquired) = tokio::sync::oneshot::channel();
                 let (guard, mut finished) = tokio::sync::oneshot::channel::<()>();
                 let mut task = tokio::spawn(async move {
                     let mut writer = Writer::new();
                     let mut delay = Duration::from_millis(50);
                     for attempt in 0..12 {
+                        if ready.is_closed() {
+                            return Ok(());
+                        }
                         match store.claim(&writer).await {
                             Ok(true) => break,
                             Ok(false) if attempt < 11 => {
-                                if ready.is_closed() {
-                                    return Ok(());
-                                }
                                 tokio::time::sleep(delay).await;
                                 delay = (delay * 2).min(Duration::from_secs(1));
                             }
@@ -327,7 +406,17 @@ impl Store {
                         .await
                         .context("failed to release the host writer lock")
                 });
-                if acquired.await.is_err() {
+                let ready = tokio::select! {
+                    biased;
+                    _ = &mut stop => {
+                        drop(acquired);
+                        drop(guard);
+                        task.await??;
+                        bail!("writer interrupted");
+                    }
+                    ready = &mut acquired => ready,
+                };
+                if ready.is_err() {
                     task.await??;
                     bail!("writer stopped before acquiring {WRITER}");
                 }
@@ -337,7 +426,7 @@ impl Store {
                         stopped??;
                         bail!("writer stopped before finishing the operation");
                     }
-                    result = Box::pin(work) => result,
+                    result = Box::pin(drain_on_stop(stop, work)) => result,
                 };
                 drop(guard);
                 let released = task.await?;
@@ -474,6 +563,7 @@ impl Store {
     }
 
     pub async fn create(&self, key: &str, bytes: Vec<u8>) -> Result<bool> {
+        let _permit = writing().await;
         check_key(key)?;
         match self {
             Self::Local(root) => atomic(&root.join(key), false, |f| Ok(f.write_all(&bytes)?)),
@@ -496,6 +586,7 @@ impl Store {
     }
 
     pub async fn replace(&self, key: &str, bytes: Vec<u8>, etag: Option<&str>) -> Result<bool> {
+        let _permit = writing().await;
         check_key(key)?;
         match self {
             Self::Local(root) => atomic(&root.join(key), true, |f| Ok(f.write_all(&bytes)?)),
@@ -513,6 +604,7 @@ impl Store {
 
     /// Delete an object. One that is not there counts as deleted.
     pub async fn delete(&self, key: &str) -> Result<()> {
+        let _permit = writing().await;
         check_key(key)?;
         match self {
             Self::Local(root) => absent(fs::remove_file(root.join(key))),
@@ -522,6 +614,7 @@ impl Store {
 
     /// Delete everything under a directory, whose key ends with a slash.
     pub async fn delete_dir(&self, dir: &str) -> Result<()> {
+        let _permit = writing().await;
         check_key(dir.strip_suffix('/').context("directory without a slash")?)?;
         match self {
             Self::Local(root) => absent(fs::remove_dir_all(root.join(dir))),
@@ -630,6 +723,7 @@ impl Store {
         if key.ends_with(".json") {
             return self.create(key, fs::read(path)?).await;
         }
+        let _permit = writing().await;
         match self {
             Self::Local(root) => atomic(&root.join(key), false, |out| {
                 std::io::copy(&mut fs::File::open(path)?, out)?;
@@ -710,6 +804,38 @@ mod tests {
         ] {
             assert!(check_key(invalid).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn interruption_removes_local_lock() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = Store::Local(root.path().to_owned());
+        let (cancel, stop) = oneshot::channel();
+        let work = async {
+            assert!(root.path().join(WRITER).exists());
+            cancel.send(()).unwrap();
+            std::future::pending().await
+        };
+        assert!(store.locked::<()>(stop, work).await.is_err());
+        assert!(!root.path().join(WRITER).exists());
+        store.exclusive(async { Ok(()) }).await
+    }
+
+    #[tokio::test]
+    async fn interruption_drains_started_writes_and_stops_new_ones() {
+        let (cancel, stop) = oneshot::channel();
+        let mut completed = false;
+        let work = async {
+            let permit = writing().await.unwrap();
+            cancel.send(()).unwrap();
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            completed = true;
+            drop(permit);
+            let _next = writing().await;
+            panic!("started another write");
+        };
+        assert!(drain_on_stop::<()>(stop, work).await.is_err());
+        assert!(completed);
     }
 
     #[tokio::test]

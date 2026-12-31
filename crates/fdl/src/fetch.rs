@@ -4,9 +4,7 @@
 use crate::disk::{sha256_file, write_json};
 use crate::ducklake;
 use crate::host::Host;
-use crate::manifest::{
-    DATA_PATH, HEAD, KEPT, WITHDRAWN, dataset_id, legacy_manifest_name, manifest_name,
-};
+use crate::manifest::{DATA_PATH, HEAD, KEPT, WITHDRAWN, dataset_id};
 use crate::project::{Project, SOURCE, STATE_DIR};
 use crate::sql::{sql_ident, sql_path, sql_string};
 use crate::versions::{Listed, retry_conflicts, version_list};
@@ -330,10 +328,9 @@ pub async fn pushed(
 /// The manifest of a commit on the host, unless it is missing or legacy-withdrawn.
 pub async fn pushed_manifest(host: &Host, id: &str) -> Result<Option<Map<String, Value>>> {
     uuid::Uuid::parse_str(id).context("invalid commit ID")?;
-    let object = match host.store.read(&manifest_name(id)).await? {
-        Some(o) => Some(o),
-        None => host.store.read(&legacy_manifest_name(id)).await?,
-    };
+    let object = crate::versions::stored_object(&host.store, id)
+        .await?
+        .map(|(_, object)| object);
     let Some(object) = object else {
         return Ok(None);
     };
@@ -481,10 +478,9 @@ pub async fn fetch(
 async fn adopt(project: &Project, host: &Host, id: &str) -> Result<()> {
     let dir = project.commit_dir(id);
     if !dir.exists() {
-        let object = match host.store.read(&manifest_name(id)).await? {
-            Some(o) => Some(o),
-            None => host.store.read(&legacy_manifest_name(id)).await?,
-        };
+        let object = crate::versions::stored_object(&host.store, id)
+            .await?
+            .map(|(_, object)| object);
         let object = object.with_context(|| format!("missing commit {id}"))?;
         let manifest = crate::manifest::parse_manifest(&object.bytes)?;
         ensure!(

@@ -610,6 +610,8 @@ Read files, hashes, metrics and delete sources from legacy `fdl:files` where pre
 
 Writers record owner, acquisition time and origin and update the lock periodically. Never take over a lock because of its age. An operator must confirm that the writer has stopped and supply its UUID. Recovery uses a conditional PUT against the ETag observed before checking for activity. A partition or pause can mask a live writer, so external verification is necessary. Recovery requires neither list nor delete permissions.
 
+On SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows), wait for pending writes, including a pending claim, before releasing the lock. Cancel reads and do not start new writes. Keep the ownership and ETag checks during shutdown.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

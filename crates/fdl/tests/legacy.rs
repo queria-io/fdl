@@ -1,4 +1,4 @@
-//! Continue a real legacy release without using its Iceberg metadata.
+//! Continue legacy releases with and without their original Iceberg metadata.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path, process::Command};
@@ -51,6 +51,61 @@ fn rc_2() {
     continue_release("rc.2");
 }
 
+#[test]
+fn push_and_publish_again_with_legacy_catalogs() {
+    for version in ["alpha.8", "rc.1", "rc.2"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("shop");
+        let site = tmp.path().join("site");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+        copy_tree(&fixtures.join("common"), &site);
+        copy_tree(&fixtures.join(version), &site);
+        copy_tree(&fixtures.join("published").join(version), &site);
+        let index = site.join("datapackage.json");
+        let list = read_json(&index);
+        let entry = &list["resources"][0];
+        let id = entry["fdl:commit"].as_str().unwrap();
+        let path = site.join(entry["path"].as_str().unwrap());
+        let bytes = fs::read(&path).unwrap();
+        let descriptor = read_json(&path);
+        let parent = root.join(".fdl/commits").join(id);
+        fs::create_dir_all(&parent).unwrap();
+        fs::write(parent.join("datapackage.json"), &bytes).unwrap();
+        fs::write(root.join(".fdl/HEAD"), format!("{id}\n")).unwrap();
+        fs::write(root.join("datapackage.json"), json!({
+            "name":"shop", "id":descriptor.get("id").unwrap_or(&descriptor["fdl:id"]),
+            "resources":[], "fdl:publish":{"h":{"url":"https://example.com/shop/","store":"../site"}}
+        }).to_string()).unwrap();
+        fdl(&root, &["push", id, "--to", "h"]);
+        assert!(fdl(&root, &["publish", id, "--to", "h"]).contains("as 1.0.0"));
+        assert_eq!(read_json(&index), list);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        if version == "alpha.8" {
+            assert!(!site.join(format!("datapackage-{id}.json")).exists());
+            assert!(list.get("id").is_none());
+            let expire = || {
+                Command::new(env!("CARGO_BIN_EXE_fdl"))
+                    .arg("-C")
+                    .arg(&root)
+                    .args(["expire", "1.0.0", "--yes"])
+                    .output()
+                    .unwrap()
+            };
+            let out = expire();
+            assert!(!out.status.success());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("is the latest"));
+            // The fallback must reject an altered latest manifest before deleting anything.
+            let mut changed = bytes.clone();
+            changed.push(b' ');
+            fs::write(&path, changed).unwrap();
+            let out = expire();
+            assert!(!out.status.success());
+            assert!(String::from_utf8_lossy(&out.stderr).contains("SHA-256 mismatch"));
+            assert_eq!(read_json(&index), list);
+        }
+    }
+}
+
 fn continue_release(version: &str) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("shop");
@@ -96,6 +151,15 @@ fn continue_release(version: &str) {
     let restored = fdl(&root, &["restore", "1.0.0", "-m", "Back"]);
     assert!(fdl(&root, &["publish"]).contains("as 1.2.0"));
     assert_eq!(fdl(&root, &["diff", "1.0.0", "1.2.0"]), "no difference");
+    if version == "alpha.8" {
+        // Newer publish commands fill in the ID. Exercise the original index
+        // shape with multiple releases, including one we can safely retire.
+        let index = site.join("datapackage.json");
+        let mut list = read_json(&index);
+        list.as_object_mut().unwrap().shift_remove("id");
+        fs::write(index, list.to_string()).unwrap();
+        fdl(&root, &["expire", "1.0.0"]);
+    }
     fdl(&root, &["expire", "1.0.0", "--yes"]);
     assert!(!old_path.exists());
     for table in ["main.plain", "main.trimmed"] {

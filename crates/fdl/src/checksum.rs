@@ -61,6 +61,7 @@ pub async fn upload(
     hash: &str,
     mediatype: Option<&str>,
 ) -> Result<()> {
+    let _permit = crate::store::writing().await;
     let bytes = tokio::fs::metadata(path).await?.len();
     if bytes > LIMIT {
         bail!("{} is larger than 5 GiB", path.display());
