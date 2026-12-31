@@ -1,10 +1,10 @@
-# FDL v2 の設計
+# FDL CLI 0.51 の設計
 
 [English](overview.md) · [設計判断の記録](decisions.ja.md)
 
 > [パッケージの再設計](package-core.ja.md)で、決定72の目標と現行実装の差を確認できます。
 
-FDL v2 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
+FDL CLI 0.51 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
 ## 目的と目標
 

@@ -19,7 +19,7 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
   profiles/<sha256>.json            table summary profiles
 ```
 
-The full documentation and FDL 2.0 specification are at [fdl.queria.io](https://fdl.queria.io).
+The full documentation and FDL 0.51 specification are at [fdl.queria.io](https://fdl.queria.io).
 
 - [Static Database architecture](https://fdl.queria.io/concepts/architecture)
 - [Getting started](https://fdl.queria.io/getting-started) & [Publishing guide](https://fdl.queria.io/guides/publishing)
@@ -38,8 +38,10 @@ The full documentation and FDL 2.0 specification are at [fdl.queria.io](https://
 
 Install `fdl` with [uv](https://docs.astral.sh/uv/) or download a release binary from [GitHub Releases](https://github.com/queria-io/fdl/releases):
 
+FDL 0.51.0 ships the Rust binary only. Pin `fdl-cli==0.50.2` if you import the Python module or use the previous CLI commands.
+
 ```sh
-uv tool install --prerelease allow fdl-cli
+uv tool install 'fdl-cli==0.51.0'
 fdl --version
 ```
 
@@ -94,7 +96,7 @@ On S3-compatible storage, `fdl push` and `fdl publish` require read and write pe
 
 ## Earlier releases
 
-FDL 0.x (Python CLI for DuckLake metadata snapshots) is preserved under the [`v0.50.2`](https://github.com/queria-io/fdl/releases/tag/v0.50.2) release. See [Moving from FDL 0.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing 0.x dataset in the FDL 2.0 layout.
+FDL 0.50.x (Python CLI for DuckLake metadata snapshots) is preserved under the [`v0.50.2`](https://github.com/queria-io/fdl/releases/tag/v0.50.2) release. See [Moving from FDL 0.50.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing Python CLI dataset in the FDL 0.51 layout.
 
 ## License
 

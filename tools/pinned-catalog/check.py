@@ -1,11 +1,11 @@
 """Exercise a local static catalog through two independent REST readers."""
+import argparse
 import json
 import os
 from pathlib import Path
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 from urllib.error import HTTPError
@@ -42,7 +42,7 @@ def read(url, version):
                    check=True, timeout=60)
 
 
-def check(root, binary):
+def check(root, binary, previous):
     work, site = root / "project", root / "site"
     work.mkdir()
     site.mkdir()
@@ -51,8 +51,10 @@ def check(root, binary):
         sock.bind(("127.0.0.1", 0))
         host = f"http://127.0.0.1:{sock.getsockname()[1]}/"
 
+    writer = previous or binary
+
     def cli(*args):
-        return subprocess.check_output([binary, *args], cwd=work, env=env, text=True,
+        return subprocess.check_output([writer, *args], cwd=work, env=env, text=True,
                                        timeout=90).strip()
 
     print(cli("--version"), "DuckDB", duckdb.__version__, flush=True)
@@ -86,9 +88,14 @@ def check(root, binary):
                 expected = {"main.blank": [], "main.ordinary": [(number,)],
                             "main.filtered": [(1,), (3,)] if number == 1 else [(1,)]}
                 assert values.fetchall() == expected[table["name"]], table["name"]
-        cli("publish")
-        assert (site / f"datapackage-{commit}.json").read_bytes() == package
         assert all("fdl:files" not in table for table in tables)
+        cli("publish", commit)
+        published = (site / f"datapackage-{commit}.json").read_bytes()
+        if number == 1 and previous:
+            old = [r for r in json.loads(published)["resources"] if r.get("type") == "table"]
+            assert len(old) == 3 and all("fdl:files" in r for r in old)
+        else:
+            assert published == package
         assert list((site / "catalog" / commit / "main.filtered").rglob("*.puffin"))
         return commit
 
@@ -98,6 +105,15 @@ def check(root, binary):
         "CREATE TABLE lake.main.filtered AS SELECT * FROM (VALUES (1),(2),(3)) t(n)",
         "DELETE FROM lake.main.filtered WHERE n = 2",
     ])
+
+    original = site / f"datapackage-{first}.json"
+    before = original.read_bytes()
+    if previous:
+        writer = binary
+        print("Continuing with", cli("--version"), flush=True)
+        cli("push", first)
+        cli("publish", first)
+        assert original.read_bytes() == before
 
     def resolve(commit):
         url = host + "rest/" + commit
@@ -132,6 +148,7 @@ def check(root, binary):
             "DELETE FROM lake.main.filtered WHERE n = 3",
         ])
         assert first != second
+        assert original.read_bytes() == before
         assert json.loads((site / "rest/v1/config").read_text())["overrides"]["prefix"] == second
         updated = resolve(second)
         # Expose only Iceberg objects. Retain the original artifacts outside the server root.
@@ -153,6 +170,15 @@ def check(root, binary):
         server.wait(timeout=10)
 
 
+def executable(path):
+    return Path(shutil.which(path) or path).resolve()
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=executable)
+    parser.add_argument("--previous-cli", type=executable,
+                        help="Publish the first snapshot with the 0.51.0 CLI")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp).resolve(), Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())
+        check(Path(tmp).resolve(), args.binary, args.previous_cli)

@@ -1,9 +1,11 @@
 ---
 title: 配置
-description: FDL 2.0 が公開先に書くファイル、FDL 目録と Iceberg v3 の形式、公開先に必要な条件。
+description: FDL が公開先に書くファイル、FDL 目録と Iceberg v3 の形式、公開先に必要な条件。
 ---
 
-公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL 2.0 で公開先のルート以下に置くファイルを定義します。
+このページは開発中の配置を説明します。公開済みの CLI 0.51.0 は互換性のため、表に `fdl:files` と、条件を満たす場合に `path` を出力します。どちらの形式も、読み手はコミットを固定して Iceberg から表を読みます。
+
+公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL で公開先のルート以下に置くファイルを定義します。
 
 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` でバージョンを公開します。読み手は公開されたバージョンを変更できません。
 
@@ -62,7 +64,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 - バージョン一覧の各項目の `path` をたどってコミットの目録を取得します。
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
 - `fdl:expired` は `fdl expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上から Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
-- `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。読み手は `fdl:withdrawn` の付いた行を読めないバージョンとして扱います（バージョン解決から除外し、データ読み取りを拒否します）。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL 2.0 が新しく `fdl:withdrawn` を書き込むことはありません。
+- `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。読み手は `fdl:withdrawn` の付いた行を読めないバージョンとして扱います（バージョン解決から除外し、データ読み取りを拒否します）。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL が新しく `fdl:withdrawn` を書き込むことはありません。
 
 ## キャッシュと不変性
 
@@ -148,7 +150,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 テーブルを読む正式な経路は、静的な Iceberg REST カタログの 1 つです。コミット目録は、テーブルの説明・バージョン・依存を記録します。
 
-FDL 2.0 は、すべてのテーブルについて **Apache Iceberg Format Version 3** を書き出します。
+FDL は、すべてのテーブルについて **Apache Iceberg Format Version 3** を書き出します。
 
 - テーブルメタデータは `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に置きます。
 - データファイルは公開先の読み取り用 URL の下の完全な URL で指します。
@@ -181,7 +183,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 ## 前方互換性
 
-公開される記述子（`datapackage.json`、`datapackage-<commit>.json`、`fdl-lock.json`）は未知のプロパティを許容します（`additionalProperties: true`）。読む側は未知のプロパティを無視する必要があります。これにより、将来の 2.x での拡張（Iceberg のパーティション定義や、古いバージョン一覧のアーカイブ分割など）を、FDL 2.0 のリーダーを壊さずに追加できます。
+公開される記述子（`datapackage.json`、`datapackage-<commit>.json`、`fdl-lock.json`）は未知のプロパティを許容します（`additionalProperties: true`）。読む側は未知のプロパティを無視する必要があります。これにより、将来の拡張（Iceberg のパーティション定義や、古いバージョン一覧のアーカイブ分割など）を、FDL のリーダーを壊さずに追加できます。
 
 ## push 前のローカルコミット
 

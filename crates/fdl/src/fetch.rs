@@ -491,7 +491,7 @@ async fn adopt(project: &Project, host: &Host, id: &str) -> Result<()> {
             project,
             id,
             crate::local::remote(host, manifest).await?,
-            Some(host),
+            crate::local::Inputs::Project(Some(host)),
             Some(&object.bytes),
         )
         .await?;

@@ -3,7 +3,7 @@ title: Dependencies and lockfile
 description: SemVer dataset dependencies in datapackage.json, the Git-tracked fdl-lock.json lockfile, and reproducible build commands.
 ---
 
-FDL 2.0 treats datasets as versioned packages. A dataset declares its upstream datasets with SemVer version ranges in `datapackage.json`, pins exact resolved commits and hashes in `fdl-lock.json`, and reads them remotely during builds without copying data files locally.
+FDL 0.51 treats datasets as versioned packages. A dataset declares its upstream datasets with SemVer version ranges in `datapackage.json`, pins exact resolved commits and hashes in `fdl-lock.json`, and reads them remotely during builds without copying data files locally.
 
 ## Declaring dependencies
 

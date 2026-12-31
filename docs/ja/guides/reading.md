@@ -92,7 +92,7 @@ SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metada
 
 ## 説明を読む
 
-エントリの `path`（FDL 2.0 の公開先では `datapackage-<commit>.json`）をたどると、題名・説明・キーワード・`fdl:translations` を読めます。
+エントリの `path`（FDL 0.51 の公開先では `datapackage-<commit>.json`）をたどると、題名・説明・キーワード・`fdl:translations` を読めます。
 
 ```sql
 SELECT r.name, r.title

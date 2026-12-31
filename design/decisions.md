@@ -4,6 +4,10 @@
 
 This page records what has been decided for FDL v2. The specification and the implementation build only on the entries here. To change a decision, keep the original entry and add a new one that says "replaces #N".
 
+## CLI versioning (2026-12-31)
+
+Release the Rust CLI as 0.51.0 after the Python CLI 0.50.2. Pin 0.50.2 for workflows that depend on the Python commands or modules. Keep the existing 2.0.0 previews and the `schemas/v2/` URLs. Dataset versions are independent of CLI releases.
+
 ## Decisions
 
 ### 1. Audience and hosting (2026-12-20)
@@ -603,6 +607,8 @@ Write an Iceberg v3 snapshot per table. Omit table `path` and file lists from th
 Push materializes Iceberg metadata with host-specific URIs.
 
 ### 74. Resolve table files through Iceberg throughout the lifecycle (2026-12-31, revises #23, #25, #59, #69 and #73)
+
+`fdl repackage` records the latest version with a legacy descriptor as a new local commit. This lets publishers migrate unchanged datasets while keeping the original manifest and files. The commit records its source in `fdl:base` so publication fails if the latest version changes.
 
 Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
 

@@ -92,7 +92,7 @@ SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metada
 
 ## Read the descriptions
 
-Follow the entry's `path` (`datapackage-<commit>.json` on FDL 2.0 hosts) to read titles, descriptions, keywords, and `fdl:translations`:
+Follow the entry's `path` (`datapackage-<commit>.json` on FDL 0.51 hosts) to read titles, descriptions, keywords, and `fdl:translations`:
 
 ```sql
 SELECT r.name, r.title

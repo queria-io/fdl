@@ -73,7 +73,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install fdl
         run: |
-          gh release download cli-v2.0.0-rc.2 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          gh release download cli-v0.51.0 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
           sha256sum --ignore-missing -c SHA256SUMS
           sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
         env:

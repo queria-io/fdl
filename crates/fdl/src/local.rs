@@ -29,18 +29,23 @@ pub fn present(project: &Project, id: &str) -> Result<bool> {
     Ok(manifest::commit_ms(id).is_ok() && project.commit_dir(id).try_exists()?)
 }
 
+pub enum Inputs<'a> {
+    Project(Option<&'a Host>),
+    Published(&'a Host),
+}
+
 pub struct Target<'a> {
     root: PathBuf,
     store: Store,
-    remote: Option<&'a Store>,
+    inputs: Inputs<'a>,
 }
 
 impl Target<'_> {
     pub fn input(&self, path: &str) -> &Store {
-        if self.root.join(path).is_file() {
-            &self.store
-        } else {
-            self.remote.unwrap_or(&self.store)
+        match self.inputs {
+            Inputs::Published(host) => &host.store,
+            Inputs::Project(Some(host)) if !self.root.join(path).is_file() => &host.store,
+            Inputs::Project(_) => &self.store,
         }
     }
     pub fn data_url(&self, path: &str) -> Result<String> {
@@ -99,7 +104,7 @@ pub async fn freeze(
     project: &Project,
     id: &str,
     snapshot: manifest::Snapshot,
-    remote: Option<&Host>,
+    inputs: Inputs<'_>,
     adopted: Option<&[u8]>,
 ) -> Result<()> {
     let manifest::Snapshot {
@@ -128,7 +133,7 @@ pub async fn freeze(
     let target = Target {
         store: Store::Local(root.clone()),
         root,
-        remote: remote.map(|h| &h.store),
+        inputs,
     };
     let resources = m
         .get_mut("resources")
@@ -246,8 +251,10 @@ pub fn distribution(project: &Project, id: &str, existing: Option<&[u8]>) -> Res
     manifest::commit_ms(id)?;
     let dir = project.commit_dir(id);
     let bytes = fs::read(dir.join(SOURCE))?;
+    let has_catalog = dir.join("catalog").try_exists()?;
     if let Some(remote) = existing
         && remote != bytes
+        && has_catalog
     {
         if dir.join("published.json").try_exists()?
             && fs::read(dir.join("published.json"))? == remote
@@ -266,7 +273,9 @@ pub fn distribution(project: &Project, id: &str, existing: Option<&[u8]>) -> Res
             }
         }
     }
-    if existing != Some(bytes.as_slice()) && !dir.join("catalog").try_exists()? {
+    // Without a local catalog the original bytes are authoritative. The
+    // only other valid representation is our own normalized distribution.
+    if existing != Some(bytes.as_slice()) && !has_catalog {
         let snapshot = open(project, id)?;
         return Ok(serde_json::to_vec_pretty(&snapshot.descriptor)?);
     }

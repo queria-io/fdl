@@ -11,7 +11,7 @@ FDL の公開先は、公開データでも非公開データでもまったく�
 
 ## 対応する認証方式
 
-FDL 2.0 は、リモートデータセットを読み取るコマンド（`fdl lock`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`）で標準の HTTP 認証に対応します。
+FDL 0.51 は、リモートデータセットを読み取るコマンド（`fdl lock`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`）で標準の HTTP 認証に対応します。
 
 1. **Bearer トークン**：`Authorization: Bearer <token>` を送信します。Iceberg REST カタログクライアント（DuckDB の `TYPE http` シークレットなど）や OAuth 2.0 / OIDC アクセストークンとそのまま連携できます。
 2. **カスタム HTTP ヘッダ**：`CF-Access-Client-Id` / `CF-Access-Client-Secret` や `X-API-Key` など、任意のヘッダを送信します。
@@ -60,4 +60,4 @@ credential_process = ["acme-auth", "print-token"]
 
 ## OAuth 2.0 / OIDC（`fdl login`）への前方互換性
 
-`credentials.toml` の形式は、将来の FDL 2.x での対話型 SSO（OIDC Discovery と RFC 9728 Protected Resource Metadata を使った OAuth 2.0 PKCE / Device Flow による `fdl login <URL>`）、OAuth 2.0 Client Credentials、CI の OIDC ワークロード連携に備えて、任意の予約フィールド（`refresh_token`・`expires_at`・`issuer`・`client_id`）を受け入れます。現在標準の Bearer トークンを検証する公開先であれば、ファイル配置を変えずにこれらの方式へ対応できます。
+`credentials.toml` の形式は、将来の FDL での対話型 SSO（OIDC Discovery と RFC 9728 Protected Resource Metadata を使った OAuth 2.0 PKCE / Device Flow による `fdl login <URL>`）、OAuth 2.0 Client Credentials、CI の OIDC ワークロード連携に備えて、任意の予約フィールド（`refresh_token`・`expires_at`・`issuer`・`client_id`）を受け入れます。現在標準の Bearer トークンを検証する公開先であれば、ファイル配置を変えずにこれらの方式へ対応できます。

@@ -80,6 +80,21 @@ fn push_and_publish_again_with_legacy_catalogs() {
         assert!(fdl(&root, &["publish", id, "--to", "h"]).contains("as 1.0.0"));
         assert_eq!(read_json(&index), list);
         assert_eq!(fs::read(&path).unwrap(), bytes);
+        // A legacy commit must match the published bytes, even for equivalent JSON.
+        let mut altered = bytes.clone();
+        altered.push(b' ');
+        fs::write(&path, &altered).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_fdl"))
+            .arg("-C")
+            .arg(&root)
+            .args(["push", id, "--to", "h"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{version} accepted altered bytes");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("differs from the local commit"));
+        assert_eq!(fs::read(&path).unwrap(), altered);
+        assert_eq!(read_json(&index), list);
+        fs::write(&path, &bytes).unwrap();
         if version == "alpha.8" {
             assert!(!site.join(format!("datapackage-{id}.json")).exists());
             assert!(list.get("id").is_none());
@@ -389,4 +404,124 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
         &["commit", "--to", "default", "--meta-only", "-m", "meta"],
     );
     assert_ne!(m_only, "nothing to commit");
+}
+
+#[test]
+fn repackage_uses_only_the_latest_legacy_release() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shop");
+    let site = tmp.path().join("site");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+    copy_tree(&fixtures.join("common"), &site);
+    copy_tree(&fixtures.join("alpha.8"), &site);
+    let list = fs::read(site.join("datapackage.json")).unwrap();
+    let release = read_json(&site.join("releases/1.0.0.json"));
+    let old = release["fdl:commit"].as_str().unwrap();
+    let path = site.join(release["path"].as_str().unwrap());
+    let original = fs::read(&path).unwrap();
+    let descriptor = read_json(&path);
+    let source = root.join("datapackage.json");
+    fs::create_dir_all(&root).unwrap();
+    let mut doc = json!({
+        "name": "shop", "id": uuid::Uuid::now_v7().to_string(), "resources": [],
+        "title": "Uncommitted", "fdl:publish": {"h":{"url":"https://example.com/shop/","store":"../site"}}
+    });
+    fs::write(&source, doc.to_string()).unwrap();
+    let args = ["repackage", "--to", "h", "-m", "Upgrade descriptor"];
+    let failed = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_fdl"))
+            .env("FDL_AUTHOR_NAME", "Tester")
+            .arg("-C")
+            .arg(&root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(failed(&args).contains("another dataset id"));
+    assert!(!root.join(".fdl/HEAD").exists());
+    doc["id"] = descriptor["fdl:id"].clone();
+    fs::write(&source, doc.to_string()).unwrap();
+    // An unrelated working file must not shadow the published delete source.
+    let deletes = &descriptor["resources"][1]["fdl:files"][0]["deletes"];
+    let collision = root.join(deletes["path"].as_str().unwrap());
+    fs::create_dir_all(collision.parent().unwrap()).unwrap();
+    fs::write(&collision, "not Parquet").unwrap();
+    let first = fdl(&root, &args);
+    let next = fdl(&root, &args);
+    assert_ne!(first, next);
+    fs::remove_file(&collision).unwrap();
+    assert_eq!(fs::read(site.join("datapackage.json")).unwrap(), list);
+    assert!(!site.join(format!("datapackage-{next}.json")).exists());
+    assert_eq!(read_json(&source), doc);
+    let commit = root.join(".fdl/commits").join(&next);
+    let package = read_json(&commit.join("datapackage.json"));
+    assert_eq!(package["fdl:base"], old);
+    assert_eq!(package["fdl:message"], "Upgrade descriptor");
+    assert_eq!(
+        package["fdl:ducklakeCatalog"],
+        descriptor["fdl:ducklakeCatalog"]
+    );
+    assert!(package.get("fdl:gitHead").is_none());
+    assert!(package.get("title").is_none());
+    assert!(
+        commit
+            .join("catalog/main.trimmed/data/deletes.puffin")
+            .is_file()
+    );
+    assert!(
+        commit
+            .join("catalog/main.plain/metadata/data.avro")
+            .is_file()
+    );
+    assert_eq!(fdl(&root, &["diff", "1.0.0", &next]), "no difference");
+    fdl(&root, &["push", "--to", "h", &next]);
+    assert!(fdl(&root, &["publish", "--to", "h", &next]).contains("as 1.0.1"));
+    let published = read_json(&site.join(format!("datapackage-{next}.json")));
+    let tables: Vec<_> = published["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["type"] == "table")
+        .collect();
+    assert_eq!(tables.len(), 2);
+    for table in tables {
+        assert!(table.get("path").is_none());
+        assert!(table.get("fdl:files").is_none());
+    }
+    fdl(&root, &["push", "--to", "h", &next]);
+    assert_eq!(fdl(&root, &["diff", "1.0.0", "1.0.1"]), "no difference");
+    assert_eq!(fdl(&root, &args), "nothing to repackage");
+    assert_eq!(
+        fs::read_to_string(root.join(".fdl/HEAD")).unwrap().trim(),
+        next
+    );
+    assert_eq!(fs::read(path).unwrap(), original);
+    fdl(&root, &["push", "--to", "h", &first]);
+    assert!(failed(&["publish", "--to", "h", &first]).contains("was not made from version"));
+}
+
+#[test]
+fn repackage_skips_current_descriptors_with_legacy_inventories() {
+    for version in ["rc.1", "rc.2"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("shop");
+        let site = tmp.path().join("site");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy");
+        copy_tree(&fixtures.join(version), &site);
+        let release = read_json(&site.join("releases/1.0.0.json"));
+        let descriptor = read_json(&site.join(release["path"].as_str().unwrap()));
+        fs::create_dir_all(&root).unwrap();
+        let doc = json!({
+            "name": "shop", "id": descriptor["id"], "resources": [],
+            "fdl:publish": {"h":{"url":"https://example.com/shop/","store":"../site"}}
+        });
+        fs::write(root.join("datapackage.json"), doc.to_string()).unwrap();
+        assert_eq!(
+            fdl(&root, &["repackage", "--to", "h", "-m", "Upgrade"]),
+            "nothing to repackage"
+        );
+        assert!(!root.join(".fdl/HEAD").exists());
+    }
 }

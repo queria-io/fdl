@@ -1,9 +1,11 @@
 ---
 title: Layout
-description: The files that FDL 2.0 writes to a host, their FDL descriptors and Iceberg v3 formats, and host requirements.
+description: The files that FDL writes to a host, their FDL descriptors and Iceberg v3 formats, and host requirements.
 ---
 
-A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root for FDL 2.0.
+This page describes the layout under development. The released CLI 0.51.0 includes `fdl:files` and, where safe, `path` on tables for compatibility. Readers of either format should pin the commit and use Iceberg for table access.
+
+A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root for FDL.
 
 Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
 
@@ -62,7 +64,7 @@ FDL core does not generate a human-facing HTML page (such as a root `index.html`
 - Follow the version entry’s `path` to load the commit manifest.
 - Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
 - `fdl:expired` marks a version retired by `fdl expire`. Expiring a version deletes its Iceberg/REST metadata, the commit manifest referenced by the entry's `path`, and any data files, profiles, assets, and DuckLake catalog that are referenced by neither any remaining version nor any unpublished pushed commit. It also removes `hash` and `fdl:catalog` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
-- `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL 2.0 does not write new `fdl:withdrawn` entries.
+- `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL does not write new `fdl:withdrawn` entries.
 
 ## Caching and immutability
 
@@ -148,7 +150,7 @@ A resource without `type: "table"` is a document or asset under `assets/<SHA-256
 
 The static Iceberg REST catalog is the one supported way to read tables. The commit manifest describes them and lists versions and dependencies.
 
-FDL 2.0 writes **Apache Iceberg Format Version 3** for every table:
+FDL writes **Apache Iceberg Format Version 3** for every table:
 
 - Table metadata lives at `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`.
 - Data files are named by their full reader URL under the host's `url`.
@@ -181,7 +183,7 @@ Data files are immutable and shared across versions. Tables imported with `fdl t
 
 ## Forward compatibility
 
-Published descriptors (`datapackage.json`, `datapackage-<commit>.json`, `fdl-lock.json`) allow unknown properties (`additionalProperties: true`). Readers must ignore properties they do not recognize. This guarantees that future 2.x additions — such as Iceberg partition specs or archiving old version entries out of `datapackage.json` — remain non-breaking for FDL 2.0 readers.
+Published descriptors (`datapackage.json`, `datapackage-<commit>.json`, `fdl-lock.json`) allow unknown properties (`additionalProperties: true`). Readers must ignore properties they do not recognize. This guarantees that future additions — such as Iceberg partition specs or archiving old version entries out of `datapackage.json` — remain non-breaking for FDL readers.
 
 ## Local commits before push
 
