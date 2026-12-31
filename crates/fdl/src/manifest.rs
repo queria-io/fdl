@@ -58,7 +58,8 @@ pub const TRANSLATIONS: &str = "fdl:translations";
 /// On a schema, table or column, keywords in the default language.
 pub const KEYWORDS: &str = "fdl:keywords";
 
-/// `guide` or `image`, and `asset` for a file that a table names.
+/// On a column, `entity`, `time`, `category` or `measure`. On a document, `guide` or
+/// `image`, and `asset` for a file that a table names.
 pub const ROLE: &str = "fdl:role";
 /// The schemas and tables that a document is about, and "" for the dataset.
 pub const ABOUT: &str = "fdl:about";
@@ -131,14 +132,40 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<Map<String, Value>> {
     Ok(normalize_manifest(obj))
 }
 
+/// Give a column written before `fdl:role` the role that its other properties imply.
+fn assign_role(field: &mut Map<String, Value>) {
+    let dimension = field.shift_remove("fdl:dimension");
+    if field.contains_key(ROLE) {
+        return;
+    }
+    let role = match dimension.as_ref().and_then(Value::as_str) {
+        _ if field.contains_key(ENTITY) => "entity",
+        Some("categorical") => "category",
+        Some("time") => "time",
+        _ if field.contains_key("fdl:granularity") => "time",
+        _ => return,
+    };
+    field.insert(ROLE.into(), role.into());
+}
+
 /// Normalize a parsed commit manifest object into canonical FDL 2.0 form.
-/// Already-v2 manifests (`$schema == MANIFEST_SCHEMA`) and legacy withdrawal
-/// tombstones (`fdl:withdrawn` without `resources`) are returned unchanged.
+/// Already-v2 manifests (`$schema == MANIFEST_SCHEMA`) only get the roles of their
+/// columns, and legacy withdrawal tombstones (`fdl:withdrawn` without `resources`)
+/// are returned unchanged.
 pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
     if obj.contains_key(WITHDRAWN) && !obj.contains_key("resources") {
         return obj;
     }
     if obj.get("$schema").and_then(Value::as_str) == Some(MANIFEST_SCHEMA) {
+        // Release candidates wrote `fdl:dimension` under the same `$schema`.
+        let resources = obj.get_mut("resources").and_then(Value::as_array_mut);
+        for resource in resources.into_iter().flatten() {
+            let fields = resource.pointer_mut("/schema/fields");
+            let fields = fields.and_then(Value::as_array_mut).into_iter().flatten();
+            fields
+                .filter_map(Value::as_object_mut)
+                .for_each(assign_role);
+        }
         return obj;
     }
     obj.insert("$schema".into(), Value::String(MANIFEST_SCHEMA.into()));
@@ -444,6 +471,7 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
                         rename_key(f, "entity", ENTITY);
                         rename_key(f, "dimension", "fdl:dimension");
                         rename_key(f, "granularity", "fdl:granularity");
+                        assign_role(f);
                         rename_key(f, "asset", ASSET_FIELD);
                         rename_key(f, "annotations", "fdl:annotations");
                         if let (Some(fid), Some(ftype)) = (
@@ -820,6 +848,34 @@ mod tests {
             let r = json!({"name": "t", "path": [p]});
             assert!(paths(r.as_object().unwrap()).is_err(), "{p}");
         }
+    }
+
+    #[test]
+    fn columns_of_release_candidates_get_roles() {
+        let fields = |fields: Value| {
+            let manifest = json!({"$schema": MANIFEST_SCHEMA,
+                "resources": [{"name": "main.t", "schema": {"fields": fields}}]});
+            let mut manifest = normalize_manifest(manifest.as_object().unwrap().clone());
+            manifest["resources"][0]["schema"]["fields"].take()
+        };
+        let current = json!([
+            {"name": "a", "fdl:entity": "x", "fdl:role": "entity"},
+            {"name": "b", "fdl:role": "category"},
+            {"name": "c", "fdl:granularity": "year", "fdl:role": "time"},
+            {"name": "d", "fdl:role": "time"},
+            {"name": "e"},
+            {"name": "f", "fdl:unit": "JPY", "fdl:role": "measure"}
+        ]);
+        let earlier = json!([
+            {"name": "a", "fdl:entity": "x", "fdl:dimension": "categorical"},
+            {"name": "b", "fdl:dimension": "categorical"},
+            {"name": "c", "fdl:granularity": "year"},
+            {"name": "d", "fdl:dimension": "time"},
+            {"name": "e"},
+            {"name": "f", "fdl:unit": "JPY", "fdl:role": "measure"}
+        ]);
+        assert_eq!(fields(earlier), current);
+        assert_eq!(fields(current.clone()), current);
     }
 
     #[test]

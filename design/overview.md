@@ -49,7 +49,7 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 ## Sources
 
-The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, column semantics (`entity`, `dimension`, `granularity`), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
+The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
 
 Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
 

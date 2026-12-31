@@ -29,6 +29,10 @@ const COLUMN_META: &[&str] = &[
     "topics",
     "synonyms",
     "asset",
+    "role",
+    "form",
+    "unit",
+    "aggregate",
     "annotations",
 ];
 

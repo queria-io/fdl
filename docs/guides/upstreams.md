@@ -54,7 +54,7 @@ And writes `fdl-lock.json` pinning the exact version, commit ID, manifest path, 
 
 Commit `fdl-lock.json` to Git alongside `datapackage.json` so every CI run and collaborator builds against the exact same upstream snapshot.
 
-Dependency names must match `[a-z][a-z0-9_-]*` and cannot end with `_version`, `_manifest`, or `_token` (reserved for environment variable suffixes).
+Dependency names must match `[a-z_][a-z0-9_]*` and cannot end with `_version`, `_manifest`, or `_token` (reserved for environment variable suffixes).
 
 ## Run a build with locked inputs
 
@@ -76,7 +76,7 @@ Use `fdl run -- <command>` to inject those variables directly into your build sc
 fdl run -- sh -c '
   duckdb -c "
     INSTALL iceberg; LOAD iceberg;
-    ATTACH '\''x'\'' AS shop (TYPE iceberg, URI '\''$FDL_DEP_SHOP'\'',
+    ATTACH '\''x'\'' AS shop (TYPE iceberg, ENDPOINT '\''$FDL_DEP_SHOP'\'',
       AUTHORIZATION_TYPE '\''none'\'', ACCESS_DELEGATION_MODE '\''none'\'', DEFAULT_SCHEMA '\''main'\'');
     COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
           GROUP BY store ORDER BY store) TO '\''totals.csv'\'' (HEADER);
@@ -121,7 +121,7 @@ This writes to `fdl:definitions` in `datapackage.json` and `definitions` in `fdl
 
 ## Authenticated dependencies
 
-Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Credentials](/spec/credentials):
+Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Private hosts and authentication](/guides/authentication) and [Credentials](/spec/credentials):
 
 - Set `FDL_DEP_<NAME>_TOKEN` (for example `FDL_DEP_SHOP_TOKEN`) in CI or shell environments. `FDL_TOKEN` is only sent to `--from` hosts and is never forwarded to dependencies
 - Or configure URL-scoped tokens, custom headers, or `credential_process` in `~/.config/fdl/credentials.toml` (permissions `0600`)

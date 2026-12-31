@@ -75,16 +75,16 @@ print(df)
 
 A table without `path` can only be read through Iceberg. Do not read `fdl:files`: it is a record that `fdl` keeps for its own commands, and a later 2.x release may leave it out.
 
-FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/queria-io/static-db-builder).
+FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
 ## Read from authenticated hosts
 
-For private hosts requiring HTTP Bearer tokens or custom headers (see [Credentials](/spec/credentials)):
+For private hosts requiring HTTP Bearer tokens or custom headers (see [Private hosts and authentication](/guides/authentication) and [Credentials](/spec/credentials)):
 
 - Pass `FDL_TOKEN=<token>` with `--from <url>` on `fdl log`, `fdl url`, `fdl diff`, and `fdl export`
 - Or store host-scoped credentials in `~/.config/fdl/credentials.toml` (permissions `0600`)
 
-When `fdl url --sql --from <url>` runs against an authenticated host, it prints a DuckDB `CREATE SECRET` template using a placeholder (`<FDL_TOKEN>`) rather than printing the raw secret token to stdout.
+When `fdl url --sql --from <url>` runs against an authenticated host, it also prints a DuckDB `CREATE SECRET` statement that covers the catalog, metadata, and data files of that host. The statement has a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) instead of the raw secret. Replace the placeholder in your DuckDB session. DuckDB forwards custom headers when a host redirects to another host, so use them only with hosts that serve the files themselves.
 
 ## Find the versions
 

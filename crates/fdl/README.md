@@ -214,7 +214,7 @@ fdl expire 1.2.0 1.2.1 --yes
 
 ### Read with Iceberg readers
 
-`fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` prints a `CREATE SECRET` template with a `<FDL_TOKEN>` placeholder rather than exposing raw secrets on stdout.
+`fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` also prints a `CREATE SECRET` statement for the whole host, with a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) rather than exposing raw secrets on stdout.
 
 Other Iceberg readers use the static REST catalog at `<url>/rest`, or `<url>/rest/<commit>` for one version. The manifest `datapackage-<commit>.json` describes the version. A table has `resources[].path` when it has no delete files and every Parquet file matches `schema.fields`, for Data Package tools such as Frictionless. `fdl:files` is a record for the commands of `fdl`: readers must not depend on it.
 

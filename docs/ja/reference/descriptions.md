@@ -7,14 +7,14 @@ FDL は同梱の `/schemas/v2/` 配下の JSON Schema（Draft 2020-12）で、�
 
 | 文書 | スキーマ URL | ファイル | 必須のプロパティ |
 | --- | --- | --- | --- |
-| [データセット](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | ソースの `datapackage.json` | `name` |
-| [スキーマ](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/schema.json) | `https://fdl.queria.io/schemas/v2/schema.json` | `*.fdl.yml` または `*.fdl.md` のフロントマター | `schema` |
-| [テーブル](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/table.json) | `https://fdl.queria.io/schemas/v2/table.json` | `*.fdl.yml` または `*.fdl.md` のフロントマター | `table`（`<schema>.<table>`） |
-| [コミット目録](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/manifest.json) | `https://fdl.queria.io/schemas/v2/manifest.json` | 公開先の `datapackage-<commit>.json` | `name`, `resources` |
-| [バージョン一覧](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/catalog.json) | `https://fdl.queria.io/schemas/v2/catalog.json` | 公開先の `datapackage.json` | `profile`, `resources` |
-| [ロックファイル](https://github.com/queria-io/fdl/blob/v2/crates/fdl/schemas/v2/lock.json) | `https://fdl.queria.io/schemas/v2/lock.json` | `fdl-lock.json` | `lockfileVersion` |
+| [データセット](https://fdl.queria.io/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | ソースの `datapackage.json` | `name` |
+| [スキーマ](https://fdl.queria.io/schemas/v2/schema.json) | `https://fdl.queria.io/schemas/v2/schema.json` | `*.fdl.yml` または `*.fdl.md` のフロントマター | `schema` |
+| [テーブル](https://fdl.queria.io/schemas/v2/table.json) | `https://fdl.queria.io/schemas/v2/table.json` | `*.fdl.yml` または `*.fdl.md` のフロントマター | `table`（`<schema>.<table>`） |
+| [コミット目録](https://fdl.queria.io/schemas/v2/manifest.json) | `https://fdl.queria.io/schemas/v2/manifest.json` | 公開先の `datapackage-<commit>.json` | `name`, `resources` |
+| [バージョン一覧](https://fdl.queria.io/schemas/v2/catalog.json) | `https://fdl.queria.io/schemas/v2/catalog.json` | 公開先の `datapackage.json` | `profile`, `resources` |
+| [ロックファイル](https://fdl.queria.io/schemas/v2/lock.json) | `https://fdl.queria.io/schemas/v2/lock.json` | `fdl-lock.json` | `lockfileVersion` |
 
-任意のプロパティ `$schema` はエディター向けの定義を識別します。省いても FDL は手元の同梱スキーマでファイルを検証します。ソースの各項目がコミット時・エクスポート時に Data Package 2.0 へどう正規化されるかは[メタデータとエクスポートの仕様](/ja/spec/metadata)を見てください。
+任意のプロパティ `$schema` はエディター向けの定義を識別します。省いても FDL は手元の同梱スキーマでファイルを検証します。実践的な書き方は[メタデータとカタログの作成](/ja/guides/metadata)を、ソースの各項目がコミット時・エクスポート時に Data Package 2.0 へどう正規化されるかは[メタデータとエクスポートの仕様](/ja/spec/metadata)を参照してください。
 
 ソースファイルでは、永続的なデータセット ID に `id`（UUID）、タグに `keywords` を使います。移行期間のため以前の `fdl:id` と `topics` も受理しますが、同じ場所に新旧両方の名前を同時に書くとエラーになります。
 

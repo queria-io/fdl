@@ -13,7 +13,7 @@ Credentials must **never** appear in `datapackage.json`, `datapackage-<commit>.j
 
 FDL 2.0 supports standard HTTP request authentication when reading remote datasets (`fdl lock`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`):
 
-1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE iceberg` secrets) and OAuth 2.0 / OIDC access tokens.
+1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE http` secrets) and OAuth 2.0 / OIDC access tokens.
 2. **Custom HTTP headers** — sends arbitrary headers such as `CF-Access-Client-Id` / `CF-Access-Client-Secret` or `X-API-Key`.
 3. **External credential command (`credential_process`)** — invokes a local command that prints a short-lived token to stdout, enabling integration with enterprise SSO CLIs without storing static tokens on disk.
 
@@ -27,7 +27,7 @@ FDL resolves credentials for a target URL in the following order (first match wi
    - `FDL_TOKEN` — Bearer token sent only to the host given to `--from`, never to dependencies (`fdl:dependencies` / `fdl:definitions`).
 3. **Local credentials file**:
    - Default path: `~/.config/fdl/credentials.toml` (override with `FDL_CREDENTIALS_FILE`).
-   - On Unix systems, FDL warns or refuses to read the file if it is readable by group or others (recommended mode `0600`).
+   - On Unix systems, FDL refuses to read the file if it is readable by group or others (recommended mode `0600`).
    - Entries are keyed by URL prefix; the **longest matching path** on the same origin applies.
 
 ```toml

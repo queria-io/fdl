@@ -146,11 +146,31 @@
       "minLength": 1,
       "description": "Code system or identifier name, such as jp.legal_entity or jp.city."
     },
+    "role": {
+      "enum": [
+        "entity",
+        "time",
+        "category",
+        "measure"
+      ],
+      "description": "What the values of the column are: the identifiers or names of an entity, points in time, categories, or quantities."
+    },
+    "aggregate": {
+      "enum": [
+        "sum",
+        "average",
+        "min",
+        "max",
+        "none"
+      ],
+      "description": "How to combine the values of a measure over rows. none if no combination is meaningful."
+    },
     "dimension": {
       "enum": [
         "categorical",
         "time"
-      ]
+      ],
+      "description": "Legacy form of role: categorical is category, and time is time."
     },
     "granularity": {
       "enum": [
@@ -225,8 +245,22 @@
           "type": "boolean",
           "description": "True when each value is the lowercase SHA-256 of an attached asset file."
         },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
         "entity": {
           "$ref": "#/$defs/entity"
+        },
+        "form": {
+          "const": "name",
+          "description": "Set to name when the values are names of the entity rather than its identifiers."
+        },
+        "unit": {
+          "$ref": "./dataset.json#/$defs/text",
+          "description": "Unit of a measure, such as JPY or %."
+        },
+        "aggregate": {
+          "$ref": "#/$defs/aggregate"
         },
         "dimension": {
           "$ref": "#/$defs/dimension"
