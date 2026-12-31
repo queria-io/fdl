@@ -298,7 +298,11 @@ impl Snapshot {
     fn new(project: &Project, id: &str, m: &Object) -> Result<Self> {
         Ok(Self {
             dir: project.commit_dir(id).canonicalize()?,
-            root: project.root.canonicalize()?,
+            // Windows canonicalize() can add a verbatim prefix that a file
+            // URL drops. Decode the root just like the manifest entries.
+            root: url::Url::from_directory_path(project.root.canonicalize()?)
+                .and_then(|url| url.to_file_path())
+                .map_err(|_| anyhow::anyhow!("invalid dataset directory"))?,
             ns: namespace(m)?,
             sequence: manifest::commit_ms(id)?,
             language: manifest::default_language(m).to_owned(),
