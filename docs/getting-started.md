@@ -7,16 +7,16 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 ## Install
 
-FDL 2 is a preview. Install it with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later), macOS or Windows:
+FDL 1.0 is a preview. Install it with [uv](https://docs.astral.sh/uv/) on Linux (glibc 2.35 or later), macOS or Windows:
 
 ```sh
-uv tool install --prerelease allow fdl-cli
+uv tool install 'fdl-cli==1.0.0rc1'
 fdl --version
 ```
 
 Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
 
-This page needs `2.0.0-rc.2` or later.
+Pin this candidate explicitly. Installing with unrestricted prereleases can select an older preview numbered `2.0.0rc1`. The CLI version is independent of the `schemas/v2/` URLs in dataset metadata.
 
 This page also uses [DuckDB CLI](https://duckdb.org/) 1.5 or later to read the result.
 

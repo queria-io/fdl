@@ -3,11 +3,11 @@ title: メタデータと出力
 description: JSON Schema の URL 体系、ソース記述から Data Package 2.0 への正規化規則、単体メタデータ出力（fdl export）の仕様。
 ---
 
-FDL 2.0 はデータセットのメタデータをパッケージ管理フローに統合し、手元の記述ファイルを標準の Data Package 2.0 JSON に正規化します。
+FDL 1.0 はデータセットのメタデータをパッケージ管理フローに統合し、手元の記述ファイルを標準の Data Package 2.0 JSON に正規化します。
 
 ## JSON Schema
 
-FDL 2.0 の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.queria.io/schemas/v2/` の下で公開します。
+FDL 1.0 の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.queria.io/schemas/v2/` の下で公開します。
 
 | ファイル | `$schema` URL | 未知プロパティの扱い |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ FDL 2.0 の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://f
 
 - ソース `datapackage.json` では、Data Package 2.0 公式の `$schema` URL（`https://datapackage.org/profiles/2.0/datapackage.json`）も受理します。
 - ソースファイル内の未知の `fdl:*` キーは常にエラーとし、`fdl check` でタイプミスを検知します。
-- 2.x での後方互換な項目追加は `/schemas/v2/` をそのまま更新し、破壊的変更のときだけ新しいメジャーパスを作ります。
+- スキーマ v2 での後方互換な項目追加は `/schemas/v2/` をそのまま更新し、破壊的変更のときだけ新しいメジャーパスを作ります。
 
 ## ソースから目録への正規化
 

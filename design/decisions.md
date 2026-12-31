@@ -4,6 +4,10 @@
 
 This page records what has been decided for FDL v2. The specification and the implementation build only on the entries here. To change a decision, keep the original entry and add a new one that says "replaces #N".
 
+## CLI versioning (2026-12-31)
+
+The first stable release after 0.x is 1.0.0. Candidates start at 1.0.0-rc.1. Keep the previous 2.0.0 preview releases intact. CLI releases do not change the `schemas/v2/` identifiers, dataset versions, or the versions of the Data Package and Iceberg specifications.
+
 ## Decisions
 
 ### 1. Audience and hosting (2026-12-20)

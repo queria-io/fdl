@@ -78,7 +78,7 @@ FDL は複数クライアントからの同時トランザクション更新は�
 - [ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets) — Iceberg v3 ジオメトリ列と行参照アセット
 - [dbt のモデルを公開する](/ja/guides/dbt) — dbt モデルと説明の取り込み
 - [GitHub Pages で公開する](/ja/guides/github-pages) — GitHub Actions による日次自動公開
-- [FDL 0.x からの移行](/ja/guides/migrating-from-v1) — 既存の 0.x データファイルをコピーせずに FDL 2.0 レイアウトへ移行する
+- [FDL 0.x からの移行](/ja/guides/migrating-from-v1) — 既存の 0.x データファイルをコピーせずに FDL 1.0 レイアウトへ移行する
 
 ### 仕様・リファレンス
 - [仕様](/ja/spec/layout) — ファイルレイアウト・メタデータ正規化・依存関係・認証情報の仕様

@@ -7,16 +7,16 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 ## インストール
 
-FDL 2 はプレビューです。Linux（glibc 2.35 以降）、macOS、Windows で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
+FDL 1.0 はプレビューです。Linux（glibc 2.35 以降）、macOS、Windows で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
 
 ```sh
-uv tool install --prerelease allow fdl-cli
+uv tool install 'fdl-cli==1.0.0rc1'
 fdl --version
 ```
 
 uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
 
-このページの手順には `2.0.0-rc.2` 以降が必要です。
+以前のプレビュー版 `2.0.0rc1` が選ばれるのを避けるため、バージョンを指定しています。CLI のバージョンが変わっても、目録のスキーマ URL は `schemas/v2/` のままです。
 
 このページでは、結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降を使います。
 

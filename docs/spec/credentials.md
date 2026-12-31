@@ -11,7 +11,7 @@ Credentials must **never** appear in `datapackage.json`, `datapackage-<commit>.j
 
 ## Supported authentication methods
 
-FDL 2.0 supports standard HTTP request authentication when reading remote datasets (`fdl lock`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`):
+FDL 1.0 supports standard HTTP request authentication when reading remote datasets (`fdl lock`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`):
 
 1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE http` secrets) and OAuth 2.0 / OIDC access tokens.
 2. **Custom HTTP headers** — sends arbitrary headers such as `CF-Access-Client-Id` / `CF-Access-Client-Secret` or `X-API-Key`.
@@ -60,4 +60,4 @@ Commands that print connection snippets or environment variables (`fdl url --sql
 
 ## Forward compatibility for OAuth 2.0 / OIDC (`fdl login`)
 
-The `credentials.toml` format reserves optional fields (`refresh_token`, `expires_at`, `issuer`, `client_id`) for future FDL 2.x interactive SSO (`fdl login <URL>` using OAuth 2.0 PKCE / Device Flow with OIDC Discovery and RFC 9728 Protected Resource Metadata), OAuth 2.0 Client Credentials, and CI OIDC workload token exchange. Hosts that validate standard Bearer tokens today will work with those flows without layout changes.
+The `credentials.toml` format reserves optional fields (`refresh_token`, `expires_at`, `issuer`, `client_id`) for future FDL 1.x interactive SSO (`fdl login <URL>` using OAuth 2.0 PKCE / Device Flow with OIDC Discovery and RFC 9728 Protected Resource Metadata), OAuth 2.0 Client Credentials, and CI OIDC workload token exchange. Hosts that validate standard Bearer tokens today will work with those flows without layout changes.

@@ -1,13 +1,13 @@
-# fdl (v2)
+# fdl (CLI 1.0)
 
-A Rust implementation of FDL 2.0. It publishes versioned datasets as static [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files from any static host: a folder, GitHub Pages, or S3-compatible object storage.
+The FDL CLI is written in Rust. It publishes versioned datasets as static [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files from any static host: a folder, GitHub Pages, or S3-compatible object storage.
 
 ## Install
 
 With [uv](https://docs.astral.sh/uv/), on Linux (glibc 2.35 or later) and macOS, x86_64 and ARM, and on Windows, x86_64:
 
 ```sh
-uv tool install --prerelease allow fdl-cli
+uv tool install 'fdl-cli==1.0.0rc1'
 fdl --version
 ```
 
@@ -151,7 +151,7 @@ jobs:
         with: { path: site, ref: site }
       - name: Install fdl
         run: |
-          gh release download cli-v2.0.0-rc.2 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          gh release download cli-v1.0.0-rc.1 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
           sha256sum --ignore-missing -c SHA256SUMS
           sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
         env:

@@ -1,15 +1,15 @@
 ---
 title: Moving from FDL 0.x
-description: Publish a dataset written by the Python CLI in the layout of FDL 2, on the same host and the same data files.
+description: Publish a dataset written by the Python CLI in the layout of FDL 1.0, on the same host and the same data files.
 ---
 
-FDL 0.x, the Python CLI, keeps versions of a DuckLake metadata file under `versions/` and names the current one in `refs/heads/main`. FDL 2 publishes Iceberg metadata and a version list. This page publishes an existing dataset in the new layout. The data files stay where they are and are not copied.
+FDL 0.x, the Python CLI, keeps versions of a DuckLake metadata file under `versions/` and names the current one in `refs/heads/main`. FDL 1.0 publishes Iceberg metadata and a version list. This page publishes an existing dataset in the new layout. The data files stay where they are and are not copied.
 
 Both layouts can live on the same host. Readers of `refs/heads/main` keep working, and get no new versions unless you also keep writing with the Python CLI.
 
 ## What changes
 
-| | FDL 0.x | FDL 2 |
+| | FDL 0.x | FDL 1.0 |
 | --- | --- | --- |
 | Readers start from | `refs/heads/main` | `datapackage.json`, the version list |
 | A version is | `versions/<ID>/metadata.db`, a DuckLake catalog | `datapackage-<ID>.json` and Iceberg v3 metadata under `catalog/<ID>/` |
@@ -18,7 +18,7 @@ Both layouts can live on the same host. Readers of `refs/heads/main` keep workin
 | You write to | A working metadata file made by `fdl clone` | A DuckLake catalog in the dataset directory, fetched with `fdl ducklake fetch` |
 | Source of the dataset | None. The dataset is the host | A dataset directory with `datapackage.json`, kept in version control |
 
-FDL 2 has no branches, tags or merges.
+FDL 1.0 has no branches, tags or merges.
 
 ## 1. Make a dataset directory
 
@@ -77,8 +77,8 @@ The host now has both layouts. The files of FDL 0.x are untouched:
 ```
 towns/
   fdl.json  HEAD  refs/  refs.json  versions/          FDL 0.x
-  datapackage.json  datapackage-<ID>.json  releases/   FDL 2
-  commits/  catalog/  assets/  profiles/  rest/        FDL 2
+  datapackage.json  datapackage-<ID>.json  releases/   FDL 1.0
+  commits/  catalog/  assets/  profiles/  rest/        FDL 1.0
   tables/main/towns/ducklake-….parquet                 read by both
 ```
 
@@ -135,6 +135,6 @@ See [Describe the dataset](/guides/publishing#describe-the-dataset).
 ## While both layouts are on the host
 
 - `fdl expire` refuses the host, because a version under `versions/` may read the same data files
-- A version written by FDL 2 does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with the Python CLI as well
+- A version written by FDL 1.0 does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with the Python CLI as well
 
 See [Attach the DuckLake catalog](/guides/reading#attach-the-ducklake-catalog) to read the published copy.

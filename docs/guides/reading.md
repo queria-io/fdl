@@ -73,7 +73,7 @@ df = pl.read_parquet(urls)
 print(df)
 ```
 
-A table without `path` can only be read through Iceberg. Do not read `fdl:files`: it is a record that `fdl` keeps for its own commands, and a later 2.x release may leave it out.
+A table without `path` can only be read through Iceberg. Do not read `fdl:files`: it is a record that `fdl` keeps for its own commands, and a later release may leave it out.
 
 FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
@@ -107,7 +107,7 @@ SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metada
 
 ## Read the descriptions
 
-Follow the entry's `path` (`datapackage-<commit>.json` on FDL 2.0 hosts) to read titles, descriptions, keywords, and `fdl:translations`:
+Follow the entry's `path` (`datapackage-<commit>.json` on FDL 1.0 hosts) to read titles, descriptions, keywords, and `fdl:translations`:
 
 ```sql
 SELECT r.name, r.title
