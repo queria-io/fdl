@@ -1,6 +1,6 @@
 ---
 title: Reading
-description: Read a published dataset over HTTP with DuckDB, lightweight Parquet/Data Package libraries, or authenticated hosts.
+description: Read a published dataset over HTTP with DuckDB, JavaScript, Data Package tools, or authenticated hosts.
 ---
 
 A published dataset is read over HTTP. This page uses `<url>` for the reader URL of the host, such as `https://data.example.org/shop`. Replace it with the dataset URL without a trailing slash. For `shop` from [Getting started](/getting-started), run `fdl serve` in `shop` and use `http://localhost:8000` for `<url>` in a second terminal.
@@ -34,15 +34,29 @@ SELECT * FROM shop_pinned.main.sales;
 - `/rest` names the latest version at the time of `ATTACH`. Readers may cache that answer for 60 seconds. Attach again to pick up a new version
 - DuckDB versions before 2.0 need `DEFAULT_SCHEMA 'main'` to find the tables in `main`. `fdl url --sql` adds it if the version has a table in `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist
 
-## Read without DuckDB (lightweight static database)
+## Read without DuckDB
 
-FDL 2.0 hosts expose standard Data Package 2.0 manifests (`datapackage.json` and `datapackage-<commit>.json`) directly at the host root alongside Parquet data files. Any tool that can speak HTTP GET and Range requests can read a dataset without DuckDB or Iceberg:
+Tables are read through the Iceberg REST catalog of the host, `<url>/rest` for the latest version or `<url>/rest/<commit>` for a specific one. It consists of static files, so any Iceberg reader that supports format version 3 can use it with HTTP GET and Range requests. The reader applies deleted rows, renamed columns and type changes, and skips files that cannot match a condition. It does not need `datapackage.json`.
 
-1. Fetch `<url>/datapackage.json` and select an active entry (no `fdl:expired` or `fdl:withdrawn`)
-2. Follow that entry's `path` (such as `datapackage-<commit>.json`) to load the commit manifest
-3. Read each table's Parquet files from `resources[].path` (when present) or `resources[].fdl:files[].path`, using `lower`/`upper` bounds to skip files that cannot match a filter
+### JavaScript / browser (Icebird)
 
-### Python (Polars / PyArrow / Frictionless)
+In browsers, Cloudflare Workers, or Node.js, use an Iceberg library such as [Icebird](https://github.com/hyparam/icebird):
+
+```js
+import { collect, icebergQuery, restCatalogConnect } from "icebird";
+
+const catalog = await restCatalogConnect({ url: "http://localhost:8000/rest" });
+const rows = await collect(
+  await icebergQuery({ catalog, query: 'SELECT * FROM "main.sales" LIMIT 10' }),
+);
+console.log(rows);
+```
+
+Icebird returns decimals as JavaScript numbers, which hold about 15 digits.
+
+### Data Package tools
+
+The manifest `<url>/datapackage-<commit>.json` describes the version: titles, descriptions, licenses, columns, relations, dependencies and documents. It is a standard Data Package 2.0. When the Parquet files of a table can be read as they are, without deleted rows or changed columns, the table also has `path`, so [Frictionless](https://framework.frictionlessdata.io/) and similar tools can open it:
 
 ```python
 import urllib.request, json, polars as pl
@@ -59,27 +73,7 @@ df = pl.read_parquet(urls)
 print(df)
 ```
 
-Standard Data Package 2.0 tools such as [Frictionless](https://framework.frictionlessdata.io/) can also open `<url>/datapackage-<commit>.json` directly whenever a table emits `resources[].path` (tables without delete files whose physical Parquet schema matches `schema.fields`).
-
-### JavaScript / browser (hyparquet)
-
-In browsers, Cloudflare Workers, or Node.js, fetch `<url>/datapackage-<commit>.json`, prune files with `fdl:files[].lower` / `upper`, and stream only the needed Parquet row groups via HTTP Range requests using a pure-JS reader such as [hyparquet](https://github.com/hyparam/hyparquet):
-
-```js
-import { asyncBufferFromUrl, parquetReadObjects } from "hyparquet";
-
-const base = "http://localhost:8000/";
-const catalog = await (await fetch(base + "datapackage.json")).json();
-const latest = catalog.resources.filter((r) => !r["fdl:expired"] && !r["fdl:withdrawn"]).at(-1);
-const manifest = await (await fetch(base + latest.path)).json();
-const sales = manifest.resources.find((r) => r.name === "main.sales");
-
-const file = await asyncBufferFromUrl({ url: base + sales["fdl:files"][0].path });
-const rows = await parquetReadObjects({ file });
-console.log(rows);
-```
-
-For tables that have delete files (`fdl:files[].deletes`) or renamed columns (`resources[].path` omitted), read through Apache Iceberg (`catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`) so position deletes and field-ID resolution are applied.
+A table without `path` can only be read through Iceberg. Do not read `fdl:files`: it is a record that `fdl` keeps for its own commands, and a later 2.x release may leave it out.
 
 FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
@@ -118,7 +112,7 @@ Follow the entry's `path` (`datapackage-<commit>.json` on FDL 2.0 hosts) to read
 ```sql
 SELECT r.name, r.title
 FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.json'))
-WHERE r."fdl:files" IS NOT NULL;
+WHERE r.type = 'table';
 ```
 
 Or run `fdl export --from <url>` to retrieve the normalized Data Package 2.0 manifest directly.

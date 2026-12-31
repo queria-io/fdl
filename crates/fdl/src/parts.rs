@@ -316,11 +316,11 @@ mod tests {
     fn parent_child() -> Map<String, Value> {
         let field = |name: &str| json!({"name":name, "type":"integer", "fdl:type":"int"});
         let dataset = json!({"resources":[
-            {"name":"main.child", "fdl:files":[], "schema":{
+            {"name":"main.child", "type": "table", "fdl:files":[], "schema":{
                 "fields":[field("parent")],
                 "foreignKeys":[{"fields":["parent"], "reference":{"resource":"main.parent","fields":["id"]}}]
             }},
-            {"name":"main.parent", "fdl:files":[], "schema":{
+            {"name":"main.parent", "type": "table", "fdl:files":[], "schema":{
                 "fields":[field("id"),field("other")],
                 "uniqueKeys":[["id"]]
             }}
@@ -429,7 +429,7 @@ mod tests {
         let package = |tables: &[&str], schemas: Value| {
             let tables: Vec<_> = tables
                 .iter()
-                .map(|t| json!({"name": t, "schema": {"fields": []}}))
+                .map(|t| json!({"name": t, "type": "table", "schema": {"fields": []}}))
                 .collect();
             let package = json!({"resources": tables, SCHEMAS: schemas});
             package.as_object().unwrap().clone()
@@ -451,7 +451,7 @@ mod tests {
 
     #[test]
     fn guides_bring_their_translations() {
-        let table = json!({"name": "main.a", "schema": {"fields": []}});
+        let table = json!({"name": "main.a", "type": "table", "schema": {"fields": []}});
         let package = |documents: Value| {
             let mut resources = vec![table.clone()];
             resources.extend(documents.as_array().unwrap().iter().cloned());
@@ -495,7 +495,8 @@ mod tests {
     #[test]
     fn documents_follow_what_they_are_about() {
         let package = |tables: &[&str], documents: &[(&str, &[&str], &[&str])]| {
-            let tables = { tables.iter() }.map(|t| json!({"name": t, "schema": {"fields": []}}));
+            let tables = { tables.iter() }
+                .map(|t| json!({"name": t, "type": "table", "schema": {"fields": []}}));
             let documents = documents.iter().map(|(name, about, links)| {
                 let mut document = json!({"name": name, "path": "assets/x", LINKS: links});
                 if !about.is_empty() {
@@ -567,7 +568,7 @@ mod tests {
             if let Some(pk) = pk {
                 schema["primaryKey"] = json!(pk);
             }
-            let mut table = json!({"name": "main.t", "schema": schema});
+            let mut table = json!({"name": "main.t", "type": "table", "schema": schema});
             let extra = extra.as_object().unwrap().clone();
             table.as_object_mut().unwrap().extend(extra);
             let package = json!({"resources": [table]});

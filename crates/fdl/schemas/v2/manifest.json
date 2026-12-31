@@ -270,8 +270,13 @@
       "items": {
         "type": "object",
         "if": {
+          "properties": {
+            "type": {
+              "const": "table"
+            }
+          },
           "required": [
-            "fdl:files"
+            "type"
           ]
         },
         "then": {
@@ -741,8 +746,7 @@
         "name",
         "type",
         "format",
-        "schema",
-        "fdl:files"
+        "schema"
       ],
       "additionalProperties": true,
       "properties": {
@@ -1056,6 +1060,7 @@
           }
         },
         "fdl:files": {
+          "description": "A record that fdl keeps for its own commands. Read tables through the Iceberg REST catalog instead: a later 2.x release may leave this out.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/dataFile"

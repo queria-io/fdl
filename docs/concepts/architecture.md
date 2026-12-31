@@ -30,22 +30,18 @@ FDL builds on existing open specifications rather than inventing a proprietary b
   │  assets/<sha256>           Documents, guides, row-referenced files      │
   │  profiles/<sha256>.json    Table previews and column statistics         │
   └──────────────┬──────────────────────────────────────────┬───────────────┘
-                 │ Iceberg REST / iceberg_scan              │ HTTP GET + Range
+                 │ Iceberg REST: tables                     │ HTTP GET: descriptions
                  ▼                                          ▼
-     DuckDB (Iceberg REST)                  Python (Polars, PyArrow, Frictionless)
-                                            JavaScript / Browser (hyparquet)
+     DuckDB, Icebird, Iceberg readers       Catalog sites, Data Package tools
 ```
 
 Because `datapackage-<commit>.json` sits at the host root alongside `tables/` and `assets/`, relative paths resolve directly in standard Data Package 2.0 tools without rewriting URLs or running a proxy.
 
-## Read with or without DuckDB
+## Read tables through Iceberg
 
-Different readers have different constraints. FDL supports two read paths over the same published files:
+The static Iceberg REST catalog is the one supported way to read tables. Attach to `<url>/rest` for the latest version or `<url>/rest/<commit>` for a pinned one, from DuckDB, from JavaScript with a library such as Icebird, or from another reader of Iceberg format version 3. Iceberg readers apply deleted rows, follow renamed columns by field ID, and skip files that cannot match a condition.
 
-1. **DuckDB (Iceberg REST)** attaches to `<url>/rest` (latest) or `<url>/rest/<commit>` (pinned). It gets full SQL pushdown, schema evolution by field ID, position deletes, and Iceberg v3 geometry columns.
-2. **Lightweight readers without DuckDB (Polars, PyArrow, Frictionless, browsers, Cloudflare Workers)** fetch `datapackage.json`, follow the active entry's `path` to `datapackage-<commit>.json`, prune files with `fdl:files[].lower` and `upper` bounds, and stream only the needed Parquet row groups via HTTP Range requests.
-
-Tables with delete files or renamed columns omit the top-level Data Package `path` field so naive Parquet readers never return deleted rows or mismatched column names; those tables are read through Iceberg metadata. See [Reading](/guides/reading) for working examples in DuckDB, Python, and JavaScript.
+The commit manifest `datapackage-<commit>.json` is for descriptions, versions, and dependencies. A table has the Data Package `path` property only when its Parquet files can be read as they are, for tools such as Frictionless. See [Reading](/guides/reading) for working examples.
 
 ## A package manager for data, not Git for data
 

@@ -4,7 +4,7 @@
 
 Publish versioned datasets as static files — [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files.
 
-FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB, Data Package tools, or lightweight Parquet libraries in Python and JavaScript.
+FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB or a JavaScript library.
 
 ```
 <host>/
@@ -24,11 +24,11 @@ The full documentation and FDL 2.0 specification are at [fdl.queria.io](https://
 - [Static Database architecture](https://fdl.queria.io/concepts/architecture)
 - [Getting started](https://fdl.queria.io/getting-started) & [Publishing guide](https://fdl.queria.io/guides/publishing)
 - [Metadata and catalog authoring](https://fdl.queria.io/guides/metadata) & [Private hosts and authentication](https://fdl.queria.io/guides/authentication)
-- [Reading (DuckDB, Python, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
+- [Reading (DuckDB, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
 
 ## Key concepts
 
-- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, Polars, PyArrow, Frictionless, or `hyparquet` in a browser.
+- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
 - **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl dep`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
 - **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.

@@ -2,15 +2,15 @@
 title: FDL
 sidebar:
   label: Introduction
-description: Publish versioned analytical datasets as static Data Package 2.0 and Apache Iceberg v3 files — queryable over HTTP with DuckDB or lightweight Parquet readers.
+description: Publish versioned analytical datasets as static Data Package 2.0 and Apache Iceberg v3 files — queryable over HTTP with DuckDB and other Iceberg readers.
 ---
 
-FDL publishes versioned analytical datasets as static files on any HTTP host: an S3-compatible bucket behind a CDN, Cloudflare R2, GitHub Pages, or a local web folder. Readers query tables directly over HTTP with an [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB, or read the [Data Package 2.0](https://datapackage.org/) manifests and Parquet files directly in Python, JavaScript, or the browser — with no catalog server or database process to operate.
+FDL publishes versioned analytical datasets as static files on any HTTP host: an S3-compatible bucket behind a CDN, Cloudflare R2, GitHub Pages, or a local web folder. Readers query tables directly over HTTP with an [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB or a JavaScript library in the browser, and get descriptions, versions, and dependencies from [Data Package 2.0](https://datapackage.org/) manifests. There is no catalog server or database process to operate.
 
 ## Why FDL
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Apache Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests, and CDNs cache versioned files indefinitely.
-- **Works with or without DuckDB**: Attach via Iceberg REST in DuckDB, or skip DuckDB and read Parquet row groups directly from `datapackage-<commit>.json` using Polars, PyArrow, Frictionless, or `hyparquet` in a browser or Cloudflare Worker.
+- **One way to read tables**: Every version has a static Iceberg REST catalog. Attach it in DuckDB, or read it with an Iceberg library in a browser or Cloudflare Worker.
 - **Package manager workflow for data**: `fdl publish` diffs schema and data changes to bump SemVer versions automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Downstream datasets declare upstream dependencies with SemVer ranges in `datapackage.json` and pin exact commits and SHA-256 hashes in `fdl-lock.json`.
 - **Self-describing metadata catalog**: Author table and column descriptions, multilingual translations, licenses, entities, relations, metrics, and Markdown guides next to your build code. Validate with `fdl check` and export normalized Data Package 2.0 JSON standalone with `fdl export`.
 - **Public or private hosts**: Serve open data publicly or put private datasets behind any HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) without writing credentials into manifests or lockfiles.
@@ -72,7 +72,7 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 - [Publishing](/guides/publishing) — `fdl init` through `fdl publish`, S3/R2 hosts, and incremental DuckLake builds
 - [Metadata and catalog authoring](/guides/metadata) — `datapackage.json`, `*.fdl.yml` / `*.fdl.md`, multilingual docs, licenses, entities, metrics, and `fdl export`
 - [Private hosts and authentication](/guides/authentication) — auth proxies, `credentials.toml`, CI tokens, and authenticated DuckDB queries
-- [Reading](/guides/reading) — DuckDB, Polars/PyArrow, browser `hyparquet`, and table profiles
+- [Reading](/guides/reading) — DuckDB, JavaScript, Data Package tools, and table profiles
 - [Dependencies](/guides/upstreams) — SemVer ranges, `fdl-lock.json`, `fdl lock --verify`, and `fdl run`
 - [Versions](/guides/versions) — automatic SemVer, `fdl diff`, `fdl restore`, `fdl expire`, and `fdl repair`
 - [Geometry and asset columns](/guides/geometry-and-assets) — Iceberg v3 geometry and row-referenced files

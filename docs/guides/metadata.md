@@ -123,18 +123,20 @@ columns:
   - name: month
     title: Month
     description: First day of the reporting month.
-    dimension: time
+    role: time
     granularity: month
   - name: store_id
     title: Store ID
     entity: example.store
   - name: city_code
     title: Municipality code
-    entity: jp.city
-    dimension: categorical
+    entity: example.city
   - name: amount
     title: Sales amount (JPY)
     description: Total sales including tax.
+    role: measure
+    unit: JPY
+    aggregate: sum
 metrics:
   - name: total_sales
     agg: sum
@@ -167,9 +169,10 @@ columns:
 
 ### Column roles for catalog UIs and search
 
-- **`entity`**: Identifies the code system or identifier domain (such as `jp.city`, `jp.legal_entity`, or a custom identifier defined under `entities` in `datapackage.json`). Columns sharing an `entity` can be joined across tables and datasets.
-- **`dimension`**: Marks columns useful for grouping and filtering (`categorical` or `time`).
-- **`granularity`**: Pairs with `dimension: time` to specify time resolution (`nanosecond` through `year`).
+- **`role`**: Says what the column is for: `entity`, `time`, `category` or `measure`. A column has one role. You can leave it out where another property tells it, such as `entity`. See [Column roles](/guides/publishing#column-roles).
+- **`entity`**: Names what the values identify, such as `example.store`. Columns sharing an `entity` can be joined across tables and datasets. Define your own identifiers under `entities` in `datapackage.json`, and use those of another dataset through [`fdl:definitions`](/guides/upstreams#entity-definitions-from-another-dataset).
+- **`granularity`**: Specifies the time resolution of a `time` column (`nanosecond` through `year`).
+- **`unit`** and **`aggregate`**: Describe a `measure` column: the unit of its values and how to total them.
 - **`asset: true`**: Marks a column whose values are lowercase SHA-256 hashes of attached asset files under `assets/`. See [Geometry and asset columns](/guides/geometry-and-assets).
 - **`hidden: true`** (on a table) or **`"fdl:undescribed": "hidden"`** (in `datapackage.json`): Hides helper or staging tables from catalog listings while keeping them queryable.
 

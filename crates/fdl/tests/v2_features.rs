@@ -834,6 +834,48 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
 }
 
 #[test]
+fn a_version_without_the_list_of_its_files_is_not_restored() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (root, site) = (base.join("shop"), base.join("site"));
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+    let (first, _) = publish_sample(&root, &site, "id\n1\n", "v1");
+    publish_sample(&root, &site, "id\n1\n2\n", "v2");
+    let head = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+
+    let path = site.join(format!("datapackage-{first}.json"));
+    let mut manifest = read_json(&path);
+    for resource in manifest["resources"].as_array_mut().unwrap() {
+        resource.as_object_mut().unwrap().remove("fdl:files");
+    }
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let hash = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
+    let mut list = read_json(&site.join("datapackage.json"));
+    for entry in list["resources"].as_array_mut().unwrap() {
+        if entry["path"] == format!("datapackage-{first}.json") {
+            entry["hash"] = hash.clone();
+            fs::write(site.join("releases/1.0.0.json"), entry.to_string()).unwrap();
+        }
+    }
+    fs::write(site.join("datapackage.json"), list.to_string()).unwrap();
+
+    for args in [
+        &["restore", "1.0.0", "-m", "Back"][..],
+        &["restore", "1.0.0", "--data-only", "-m", "Back"],
+        &["diff", "1.0.0", "latest"],
+    ] {
+        let out = run(&root, args, &[]);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(err.contains("has no fdl:files"), "{args:?}: {err}");
+    }
+    assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), head);
+}
+
+#[test]
 fn columns_are_published_with_one_role() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("roles");

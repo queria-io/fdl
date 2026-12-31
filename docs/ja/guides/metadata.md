@@ -123,18 +123,20 @@ columns:
   - name: month
     title: 対象月
     description: 集計対象月の初日。
-    dimension: time
+    role: time
     granularity: month
   - name: store_id
     title: 店舗 ID
     entity: example.store
   - name: city_code
     title: 市区町村コード
-    entity: jp.city
-    dimension: categorical
+    entity: example.city
   - name: amount
     title: 売上金額（円）
     description: 税込の合計売上金額。
+    role: measure
+    unit: JPY
+    aggregate: sum
 metrics:
   - name: total_sales
     agg: sum
@@ -167,9 +169,10 @@ columns:
 
 ### カタログ UI と検索のための列属性
 
-- **`entity`**: 列の値が表す識別子体系（`jp.city` や `jp.legal_entity`、あるいは `datapackage.json` の `entities` で定義した独自識別子）を指定します。同じ `entity` を持つ列は、別のテーブルやデータセットの間で結合キーとして対応付けられます。
-- **`dimension`**: 集計軸や絞り込み軸になる列に `categorical` または `time` を指定します。
-- **`granularity`**: `dimension: time` の列の時間粒度（`nanosecond` から `year` まで）を指定します。
+- **`role`**: 列の役割を `entity`・`time`・`category`・`measure` から 1 つ指定します。`entity` のように、ほかの項目から役割が決まる場合は省略できます。詳しくは[列の役割](/ja/guides/publishing#列の役割)を参照してください。
+- **`entity`**: `example.store` のように、値が何を識別するかを表す名前を指定します。同じ `entity` を持つ列は、別のテーブルやデータセットの列とも結合できます。独自の識別子は `datapackage.json` の `entities` で定義し、ほかのデータセットの識別子は [`fdl:definitions`](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う) で参照します。
+- **`granularity`**: `time` の列の時間粒度（`nanosecond` から `year` まで）を指定します。
+- **`unit`** と **`aggregate`**: `measure` の列について、値の単位と集計方法を指定します。
 - **`asset: true`**: 添付アセット（`assets/` 配下）の小文字 SHA-256 を格納する列であることを示します。詳しくは[ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets)を参照してください。
 - **`hidden: true`**（テーブル単位）または **`"fdl:undescribed": "hidden"`**（`datapackage.json`）: 中間テーブルなどをカタログ一覧から隠しつつ、SQL からは引き続き参照できる状態にします。
 

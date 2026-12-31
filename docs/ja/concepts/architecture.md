@@ -30,22 +30,19 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
   │  assets/<sha256>           文書・ガイド・行から参照されるアセット         │
   │  profiles/<sha256>.json    テーブル要約と列統計                           │
   └──────────────┬──────────────────────────────────────────┬───────────────┘
-                 │ Iceberg REST / iceberg_scan              │ HTTP GET + Range
+                 │ Iceberg REST：テーブル                    │ HTTP GET：説明
                  ▼                                          ▼
-     DuckDB（Iceberg REST）                  Python（Polars / PyArrow / Frictionless）
-                                            JavaScript / ブラウザ（hyparquet）
+     DuckDB・Icebird などの                  カタログサイト
+     Iceberg リーダー                        Data Package のツール
 ```
 
 コミット目録 `datapackage-<commit>.json` は `tables/` や `assets/` と同じホストのルートに配置します。これにより、標準の Data Package 2.0 ツールが相対パスを書き換えずにデータファイルと文書をそのまま読み込めます。
 
-## DuckDB があってもなくても読める構成
+## テーブルは Iceberg で読む
 
-利用環境によって使えるライブラリは異なります。FDL は同じ公開ファイルに対して 2 つの読み取り経路を用意しています。
+テーブルを読む正式な経路は、静的な Iceberg REST カタログの 1 つです。最新のバージョンは `<url>/rest`、特定のバージョンは `<url>/rest/<commit>` に接続します。DuckDB、Icebird などの JavaScript のライブラリ、Iceberg の形式バージョン 3 に対応したほかのリーダーを使えます。Iceberg のリーダーは、削除した行を除き、列名の変更をフィールド ID で追跡し、条件に合わないファイルを読み飛ばします。
 
-1. **DuckDB（Iceberg REST）**: `<url>/rest`（最新）または `<url>/rest/<commit>`（固定バージョン）へ接続します。SQL による絞り込み、フィールド ID に基づくスキーマ変更の追跡、削除ファイルの適用、Iceberg v3 ジオメトリ列の読み取りに対応します。
-2. **DuckDB を使わない軽量リーダー（Polars・PyArrow・Frictionless・ブラウザ・Cloudflare Workers）**: `datapackage.json` を取得し、有効なバージョンの `path` から `datapackage-<commit>.json` を開きます。`fdl:files[].lower` と `upper` の統計境界で対象外のファイルを除外し、必要な Parquet の行グループだけを HTTP Range リクエストで取得します。
-
-削除ファイルを持つテーブルや列名を変更した履歴が残るテーブルでは、トップレベルの Data Package `path` を省略します。これにより、削除ファイルやフィールド ID を解釈しない単純な Parquet リーダーが誤った行や列を返す事態を防ぎます。具体的な読み取りコードは[読む](/ja/guides/reading)を参照してください。
+コミット目録 `datapackage-<commit>.json` は、説明・バージョン・依存に使います。Data Package の `path` は、Parquet ファイルをそのまま読めるテーブルだけに付けます。Frictionless などのツールのための項目です。具体的なコードは[読む](/ja/guides/reading)を参照してください。
 
 ## データの Git ではなく、データのパッケージマネージャ
 
