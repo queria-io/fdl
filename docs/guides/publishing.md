@@ -170,7 +170,7 @@ Both need a published version, so make the first commit without them. `fdl publi
 
 ## Describe the dataset
 
-See [JSON Schemas for descriptions](/reference/descriptions) for the fields each file accepts.
+See [Metadata and catalog authoring](/guides/metadata) for a full guide (including keys, metrics, built-in licenses, and standalone `fdl export`) and [JSON Schemas for descriptions](/reference/descriptions) for the schema URLs.
 
 Add titles and descriptions to `datapackage.json`:
 

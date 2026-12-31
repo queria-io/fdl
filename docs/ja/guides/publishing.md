@@ -171,7 +171,7 @@ fdl commit --to local --meta-only
 
 ## データセットを説明する
 
-各ファイルに書ける項目は[説明ファイルの JSON Schema](/ja/reference/descriptions)を参照してください。
+キー・メトリクス・内蔵ライセンス・単体エクスポート（`fdl export`）を含む詳しい手順は[メタデータとカタログの作成](/ja/guides/metadata)を、各ファイルに書ける項目のスキーマ URL は[説明ファイルの JSON Schema](/ja/reference/descriptions)を参照してください。
 
 `datapackage.json` に題名と説明を追加します。
 

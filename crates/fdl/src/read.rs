@@ -2,7 +2,7 @@
 
 use crate::diff::{self, Change};
 use crate::host::{self, Host};
-use crate::http_auth::{self, Scope};
+use crate::http_auth::{self, AuthKind, Scope};
 use crate::manifest::{self, qualified};
 use crate::project::{Project, SOURCE};
 use crate::versions::{Listed, parse_list};
@@ -102,8 +102,10 @@ impl Dataset {
             .collect::<Vec<_>>();
 
         let url = self.url();
-        let authenticated =
-            matches!(self, Self::Served(_)) && http_auth::has_credentials(url, Scope::FromHost);
+        let auth = match self {
+            Self::Served(_) => http_auth::auth_kind(url, Scope::FromHost),
+            Self::Host(_) => None,
+        };
         let pinned = format!("rest/{}", wanted.commit);
         // An Iceberg client needs a server for the catalog, but not for files.
         let served = !url.starts_with("file://");
@@ -114,7 +116,12 @@ impl Dataset {
             };
             let name = list["name"].as_str().unwrap_or("dataset");
             return Ok(vec![if sql {
-                attach(&endpoint, name, &names, authenticated)
+                match &auth {
+                    Some(auth) => {
+                        format!("{}\n{}", secret(url, auth), attach(&endpoint, name, &names))
+                    }
+                    None => attach(&endpoint, name, &names),
+                }
             } else {
                 endpoint
             }]);
@@ -155,23 +162,38 @@ fn describe(version: &Listed, entry: &Value) -> Vec<String> {
 
 /// Before 2.0, DuckDB finds the tables of `main` only if it is the default
 /// schema, and 2.0 refuses a default schema that does not exist.
-/// Never leaks raw secret tokens: authenticated hosts emit a secret placeholder.
-pub fn attach(endpoint: &str, name: &str, tables: &[String], authenticated: bool) -> String {
+pub fn attach(endpoint: &str, name: &str, tables: &[String]) -> String {
     let main = tables.iter().any(|table| table.starts_with("main."));
     let default_schema = if main { ", DEFAULT_SCHEMA 'main'" } else { "" };
-    if authenticated {
-        format!(
-            "CREATE SECRET fdl_auth (TYPE iceberg, TOKEN '<FDL_TOKEN>', ENDPOINT '{ep}');\nATTACH 'x' AS \"{n}\" (TYPE iceberg, ENDPOINT '{ep}', SECRET fdl_auth, ACCESS_DELEGATION_MODE 'none'{default_schema});",
-            ep = quoted(endpoint, '\''),
-            n = quoted(name, '"'),
-        )
-    } else {
-        format!(
-            "ATTACH 'x' AS \"{}\" (TYPE iceberg, ENDPOINT '{}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none'{default_schema});",
-            quoted(name, '"'),
-            quoted(endpoint, '\''),
-        )
-    }
+    format!(
+        "ATTACH 'x' AS \"{}\" (TYPE iceberg, ENDPOINT '{}', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none'{default_schema});",
+        quoted(name, '"'),
+        quoted(endpoint, '\''),
+    )
+}
+
+/// The DuckDB secret for a host that needs credentials, with placeholders in
+/// place of their values. It is an `http` secret because the `iceberg` type
+/// covers only the catalog requests, not the metadata and data files.
+fn secret(url: &str, auth: &AuthKind) -> String {
+    let (note, credentials) = match auth {
+        AuthKind::Bearer => ("", "BEARER_TOKEN '<FDL_TOKEN>'".to_owned()),
+        AuthKind::Headers(names) => {
+            let headers = names.iter().map(|name| {
+                let name = quoted(name, '\'');
+                format!("'{name}': '<{name}>'")
+            });
+            let headers = headers.collect::<Vec<_>>().join(", ");
+            (
+                "-- If this host redirects to another host, DuckDB sends these headers there too.\n",
+                format!("EXTRA_HTTP_HEADERS MAP {{{headers}}}"),
+            )
+        }
+    };
+    format!(
+        "{note}CREATE SECRET fdl_auth (TYPE http, {credentials}, SCOPE '{}');",
+        quoted(url, '\'')
+    )
 }
 
 fn quoted(text: &str, quote: char) -> String {
@@ -184,26 +206,24 @@ mod tests {
 
     #[test]
     fn attach_names_the_default_schema_only_if_it_exists() {
-        let sql = attach(
-            "https://example.org/ds/rest",
-            "a\"b",
-            &["main.t".into()],
-            false,
-        );
+        let sql = attach("https://example.org/ds/rest", "a\"b", &["main.t".into()]);
         assert_eq!(
             sql,
             "ATTACH 'x' AS \"a\"\"b\" (TYPE iceberg, ENDPOINT 'https://example.org/ds/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');"
         );
-        assert!(
-            !attach("https://example.org/", "ds", &["other.t".into()], false).contains("SCHEMA")
+        assert!(!attach("https://example.org/", "ds", &["other.t".into()]).contains("SCHEMA"));
+    }
+
+    #[test]
+    fn secret_covers_the_whole_host_with_placeholders() {
+        assert_eq!(
+            secret("https://example.org/ds/", &AuthKind::Bearer),
+            "CREATE SECRET fdl_auth (TYPE http, BEARER_TOKEN '<FDL_TOKEN>', SCOPE 'https://example.org/ds/');"
         );
-        let auth_sql = attach(
-            "https://example.org/ds/rest",
-            "ds",
-            &["main.t".into()],
-            true,
+        let headers = AuthKind::Headers(vec!["X-Id".into(), "X-Key".into()]);
+        assert_eq!(
+            secret("https://example.org/ds/", &headers),
+            "-- If this host redirects to another host, DuckDB sends these headers there too.\nCREATE SECRET fdl_auth (TYPE http, EXTRA_HTTP_HEADERS MAP {'X-Id': '<X-Id>', 'X-Key': '<X-Key>'}, SCOPE 'https://example.org/ds/');"
         );
-        assert!(auth_sql.contains("TOKEN '<FDL_TOKEN>'"));
-        assert!(!auth_sql.contains("AUTHORIZATION_TYPE 'none'"));
     }
 }
