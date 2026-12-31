@@ -37,6 +37,7 @@ _VALUE_OPTIONS: frozenset[str] = frozenset(
         "--url",
         "--type",
         "--encoding",
+        "--interval-ms",
         "--version",
         "--stopped-owner",
     }
@@ -253,6 +254,12 @@ def _build_parser() -> argparse.ArgumentParser:
     grp_log.add_argument("--to", default=None)
     grp_log.add_argument("--from", dest="from_url", metavar="URL", default=None)
 
+    p_mirror = sub.add_parser("mirror", help="Download a release and build offline Iceberg tables.")
+    p_mirror.add_argument("url", metavar="URL")
+    p_mirror.add_argument("directory", type=Path, metavar="DIRECTORY")
+    p_mirror.add_argument("--version", default="latest", help="Release number, commit ID or latest")
+    p_mirror.add_argument("--interval-ms", type=int, default=250, help="Minimum interval between HTTP requests (default: 250 ms)")
+
     # url
     p_url = sub.add_parser(
         "url", help="Print where to read a version: its Iceberg REST catalog, or the metadata of each table."
@@ -338,6 +345,14 @@ def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespac
 
 def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
     cmd = args.command
+    if cmd == "mirror":
+        import json
+        from fdl.mirror import mirror
+
+        result = mirror(args.url, work_dir / args.directory, args.version, args.interval_ms)
+        print(json.dumps(result))
+        return 0
+
     if cmd == "init":
         from fdl import project as project_mod
 
