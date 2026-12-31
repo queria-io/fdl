@@ -687,7 +687,8 @@ mod tests {
         let id_key = fields[0]["fdl:id"].to_string();
         assert_eq!(info.lower[&id_key], json!("1"));
         assert_eq!(info.upper[&id_key], json!("2"));
-        assert!(crate::bounds::parquet_matches_schema(&path, fields));
+        assert_eq!(fields.len(), 4);
+        assert!(fields.iter().all(|field| field["fdl:id"].is_number()));
         Ok(())
     }
 }

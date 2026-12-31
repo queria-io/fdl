@@ -62,6 +62,8 @@ impl Dataset {
     pub async fn diff(&self, before: &str, after: &str) -> Result<Vec<Change>> {
         let a = self.manifest(before).await?;
         let b = self.manifest(after).await?;
+        let a = crate::local::load(self.url(), a, async |key| self.find(key).await).await?;
+        let b = crate::local::load(self.url(), b, async |key| self.find(key).await).await?;
         diff::compare(&a, &b)
     }
 
@@ -89,9 +91,7 @@ impl Dataset {
         // It goes into SQL, and the list may not be ours.
         uuid::Uuid::parse_str(&wanted.commit).context("invalid commit ID")?;
         let catalog = list["resources"][wanted.position]["fdl:catalog"].as_str();
-        let catalog = catalog.context(
-            "this dataset has no Iceberg metadata: read it through its Data Package manifest",
-        )?;
+        let catalog = catalog.context("this dataset has no Iceberg catalog")?;
         let manifest = self.find(&wanted.path).await?;
         let manifest = manifest.with_context(|| format!("missing {}", wanted.path))?;
         let tables = manifest::tables(&wanted.verified(&manifest)?)?;

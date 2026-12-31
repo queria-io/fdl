@@ -94,11 +94,11 @@ impl Listed {
         Ok(())
     }
 
-    pub async fn manifest(&self, host: &Host) -> Result<Map<String, Value>> {
+    pub async fn manifest(&self, host: &Host) -> Result<crate::manifest::Snapshot> {
         let path = &self.path;
         let object = host.store.read(path).await?;
         let object = object.with_context(|| format!("missing published manifest {path}"))?;
-        self.verified(&object.bytes)
+        crate::local::remote(host, self.verified(&object.bytes)?).await
     }
 
     /// Read the manifest if it is the one that was published.
@@ -108,7 +108,13 @@ impl Listed {
         if Some(hash) != self.hash {
             bail!("{path} differs from what was published (SHA-256 mismatch)");
         }
-        crate::manifest::parse_manifest(bytes).with_context(|| format!("invalid {path}"))
+        let m =
+            crate::manifest::parse_manifest(bytes).with_context(|| format!("invalid {path}"))?;
+        anyhow::ensure!(
+            m.get("fdl:commit").and_then(Value::as_str) == Some(&self.commit),
+            "commit mismatch in {path}"
+        );
+        Ok(m)
     }
 }
 
@@ -178,13 +184,24 @@ pub async fn stored_manifest_at(store: &Store, path: &str) -> Result<Option<Map<
         .transpose()
 }
 
-/// Read a commit manifest from the store, checking root `datapackage-<id>.json`
-/// first and falling back to legacy `commits/<id>.json`.
-pub async fn stored_manifest_opt(store: &Store, id: &str) -> Result<Option<Map<String, Value>>> {
-    match stored_manifest_at(store, &manifest_name(id)).await? {
-        Some(manifest) => Ok(Some(manifest)),
-        None => stored_manifest_at(store, &legacy_manifest_name(id)).await,
+/// Keep the original path and bytes when an older CLI already pushed this commit.
+pub async fn stored_object(store: &Store, id: &str) -> Result<Option<(String, Object)>> {
+    for path in [manifest_name(id), legacy_manifest_name(id)] {
+        if let Some(object) = store.read(&path).await? {
+            return Ok(Some((path, object)));
+        }
     }
+    Ok(None)
+}
+
+pub async fn stored_manifest_opt(store: &Store, id: &str) -> Result<Option<Map<String, Value>>> {
+    stored_object(store, id)
+        .await?
+        .map(|(path, object)| {
+            crate::manifest::parse_manifest(&object.bytes)
+                .with_context(|| format!("invalid {path}"))
+        })
+        .transpose()
 }
 
 pub async fn stored_manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {

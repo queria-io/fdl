@@ -170,28 +170,31 @@ async fn write(store: &Store, list: &Value, recorded: &Recorded) -> Result<()> {
 /// Make the version list again from the records. Returns its versions, and
 /// whether anything was wrong.
 pub async fn repair(host: &Host) -> Result<(Vec<Listed>, bool)> {
-    let _guard = host.store.lock().await?;
-    let store = &host.store;
-    let (list, changed) = retry_conflicts(|| async move {
-        let current = store.read(SOURCE).await?;
-        let old = current
-            .as_ref()
-            .and_then(|old| serde_json::from_slice::<Value>(&old.bytes).ok())
-            .filter(Value::is_object);
-        if let Some(old) = &old {
-            write(store, old, &Recorded::read(store).await?).await?;
-        }
-        let list = rebuild(host, old.as_ref()).await?;
-        if old.as_ref() == Some(&list) {
-            return Ok(Some((list, false)));
-        }
-        let written = write_list(store, current, &list).await?;
-        Ok(written.then_some((list, true)))
-    })
-    .await?;
-    // An earlier run may have stopped before this.
-    sync_latest(host).await?;
-    Ok((Listed::read(&list)?, changed))
+    host.store
+        .exclusive(async {
+            let store = &host.store;
+            let (list, changed) = retry_conflicts(|| async move {
+                let current = store.read(SOURCE).await?;
+                let old = current
+                    .as_ref()
+                    .and_then(|old| serde_json::from_slice::<Value>(&old.bytes).ok())
+                    .filter(Value::is_object);
+                if let Some(old) = &old {
+                    write(store, old, &Recorded::read(store).await?).await?;
+                }
+                let list = rebuild(host, old.as_ref()).await?;
+                if old.as_ref() == Some(&list) {
+                    return Ok(Some((list, false)));
+                }
+                let written = write_list(store, current, &list).await?;
+                Ok(written.then_some((list, true)))
+            })
+            .await?;
+            // An earlier run may have stopped before this.
+            sync_latest(host).await?;
+            Ok((Listed::read(&list)?, changed))
+        })
+        .await
 }
 
 async fn rebuild(host: &Host, old: Option<&Value>) -> Result<Value> {

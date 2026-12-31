@@ -62,7 +62,12 @@ pub fn catalog(project: &Project) -> Result<Option<Catalog>> {
 
 /// Replace the resources of `manifest` with the tables of the DuckLake catalog.
 /// Properties that the source gives for a table of the same name are kept.
-pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> Result<()> {
+pub fn merge(
+    root: &Path,
+    value: &Value,
+    manifest: &mut Map<String, Value>,
+    scans: &mut crate::manifest::Tables,
+) -> Result<()> {
     let config = config(value)?;
     let catalog = root.join(&config.catalog);
     if !catalog.is_file() {
@@ -359,7 +364,7 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         resource.remove("path");
         resource.insert("schema".into(), json!({ "fields": fields }));
         resource.insert("fdl:lastColumnId".into(), json!(last_id));
-        resource.insert("fdl:files".into(), Value::Array(files));
+        scans.insert(name.clone(), serde_json::from_value(Value::Array(files))?);
         resources.push(Value::Object(resource));
     }
     // Tables added with `fdl table add` stay next to the DuckLake tables.

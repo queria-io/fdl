@@ -80,23 +80,20 @@ fn definitions(table: &Value, kind: &str) -> Map<String, Value> {
     schema
 }
 
-/// Bounds and null counts follow from the files. Which ones are written depends on FDL
-/// and on where the files are.
-fn same_files(a: &Value, b: &Value) -> bool {
-    let (Some(a), Some(b)) = (a.as_array(), b.as_array()) else {
-        return a == b;
-    };
-    let same = |(a, b): (&Value, &Value)| {
-        ["path", "bytes", "rows", "hash", "deletes"]
-            .iter()
-            .all(|key| a.get(key) == b.get(key))
-    };
-    a.len() == b.len() && a.iter().zip(b).all(same)
-}
-
 /// Look in one commit only. A foreign key relies on the previous check of
 /// both tables together, including the referenced key's uniqueness.
 pub(crate) fn reusable(resources: &[Value], previous: &[Value], table: &Value, kind: &str) -> bool {
+    // Partial restore keeps all physical files of the source snapshot.
+    reusable_in(resources, previous, table, kind, |_| true)
+}
+
+fn reusable_in(
+    resources: &[Value],
+    previous: &[Value],
+    table: &Value,
+    kind: &str,
+    same: impl Fn(&str) -> bool,
+) -> bool {
     let matches = |current: &Value, key: &str| {
         previous
             .iter()
@@ -108,7 +105,7 @@ pub(crate) fn reusable(resources: &[Value], previous: &[Value], table: &Value, k
                         kinds.is_empty() || kinds.iter().any(|k| k == UNIQUE || k == FOREIGN)
                     }))
                     && !unchecked(p, key)
-                    && same_files(&p["fdl:files"], &current["fdl:files"])
+                    && current["name"].as_str().is_some_and(&same)
                     && data(p) == data(current)
                     && (kind == UNIQUE
                         || crate::manifest::primary_key(p) == crate::manifest::primary_key(current))
@@ -129,7 +126,7 @@ pub(crate) fn reusable(resources: &[Value], previous: &[Value], table: &Value, k
 /// references. Revisit every unchecked kind on a later commit.
 pub async fn check(
     resources: &mut [Value],
-    parent: Option<&Map<String, Value>>,
+    parent: Option<&crate::manifest::Snapshot>,
     sources: &mut Sources<'_>,
 ) -> Result<()> {
     let previous = parent
@@ -149,7 +146,12 @@ pub async fn check(
                 UNIQUE => list(&table["schema"]["uniqueKeys"]),
                 _ => list(&table["schema"]["foreignKeys"]),
             };
-            let missing = if keys.is_empty() || reusable(resources, previous, table, kind) {
+            let missing = if keys.is_empty()
+                || reusable_in(resources, previous, table, kind, |name| {
+                    parent.is_some_and(|p| {
+                        crate::manifest::unchanged(&p.tables, &sources.tables, name)
+                    })
+                }) {
                 false
             } else {
                 check_kind(resources, table, kind, keys, sources, &mut errors).await?
@@ -331,11 +333,11 @@ mod tests {
 
     fn pair() -> Vec<Value> {
         vec![
-            json!({"name":"child","type": "table", "fdl:files":[{"path":"child.parquet"}],"schema":{
+            json!({"name":"child","type": "table","schema":{
                 "fields":[{"name":"x"},{"name":"y"}],
                 "foreignKeys":[{"fields":["x","y"],"reference":{"resource":"parent","fields":["b","a"]}}]
             }}),
-            json!({"name":"parent","type": "table", "fdl:files":[{"path":"parent.parquet"}],"schema":{
+            json!({"name":"parent","type": "table","schema":{
                 "fields":[{"name":"a"},{"name":"b"}],"uniqueKeys":[["a","b"]]
             }}),
         ]
@@ -359,14 +361,15 @@ mod tests {
         assert!(kept(&current));
         current[0]["schema"]["foreignKeys"][0]["fields"] = json!(["x", "y"]);
         assert!(!kept(&current));
-        let mut current = previous.clone();
-        current[1]["fdl:files"][0]["deletes"] = json!({"path":"deleted.parquet"});
-        assert!(!kept(&current));
-        current[0]["fdl:files"][0]["path"] = json!("changed.parquet");
-        let mut other = current.clone();
-        other[1] = previous[1].clone();
-        assert!(!reusable(&current, &other, &current[0], FOREIGN));
-        assert!(!reusable(&current, &previous, &current[0], FOREIGN));
+        for changed in ["child", "parent"] {
+            assert!(!reusable_in(
+                &previous,
+                &previous,
+                &previous[0],
+                FOREIGN,
+                |name| name != changed
+            ));
+        }
         let mut before = previous.clone();
         mark(&mut before[1], UNIQUE, true);
         assert!(!reusable(&previous, &before, &previous[0], FOREIGN));
@@ -380,6 +383,20 @@ mod tests {
             root: tmp.path().to_owned(),
         };
         let mut sources = Sources::new(&project, None, None);
+        sources.set_tables(
+            ["child", "parent", "a", "b"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        vec![
+                            serde_json::from_value(json!({"path":format!("{name}.parquet")}))
+                                .unwrap(),
+                        ],
+                    )
+                })
+                .collect(),
+        );
         let db = Connection::open_in_memory()?;
         crate::profile::load(&db, "parquet")?;
         let write = |name: &str, sql: &str| {
@@ -397,17 +414,27 @@ mod tests {
         check(&mut tables, None, &mut sources).await?;
         assert_eq!(tables[0][UNCHECKED], json!([FOREIGN]));
         assert_eq!(tables[1][UNCHECKED], json!([UNIQUE]));
-        let previous = json!({"resources":tables});
+        let previous = crate::manifest::Snapshot {
+            descriptor: json!({"resources":tables}).as_object().unwrap().clone(),
+            tables: (*sources.tables).clone(),
+        };
         write(
             "parent",
             "SELECT * FROM (VALUES (1,2),(1,NULL),(1,NULL)) t(a,b)",
         )?;
-        check(&mut tables, previous.as_object(), &mut sources).await?;
+        check(&mut tables, Some(&previous), &mut sources).await?;
         assert!(tables.iter().all(|r| r[UNCHECKED] == json!([])));
-        let previous = json!({"resources":tables});
+        let previous = crate::manifest::Snapshot {
+            descriptor: json!({"resources":tables}).as_object().unwrap().clone(),
+            tables: (*sources.tables).clone(),
+        };
         write("changed", "SELECT * FROM (VALUES (1,3)) t(a,b)")?;
-        tables[1]["fdl:files"][0]["path"] = json!("changed.parquet");
-        let err = check(&mut tables, previous.as_object(), &mut sources)
+        std::sync::Arc::make_mut(&mut sources.tables)
+            .get_mut("parent")
+            .unwrap()[0]
+            .file
+            .path = "changed.parquet".into();
+        let err = check(&mut tables, Some(&previous), &mut sources)
             .await
             .unwrap_err();
         assert!(
@@ -416,7 +443,11 @@ mod tests {
             "{err}"
         );
         write("duplicate", "SELECT * FROM (VALUES (1,2),(1,2)) t(a,b)")?;
-        tables[1]["fdl:files"][0]["path"] = json!("duplicate.parquet");
+        std::sync::Arc::make_mut(&mut sources.tables)
+            .get_mut("parent")
+            .unwrap()[0]
+            .file
+            .path = "duplicate.parquet".into();
         let err = check(&mut tables, None, &mut sources).await.unwrap_err();
         assert!(
             err.to_string().contains("(a, b) repeat, in 2 rows"),
@@ -435,6 +466,20 @@ mod tests {
             root: tmp.path().to_owned(),
         };
         let mut sources = Sources::new(&project, None, None);
+        sources.set_tables(
+            ["child", "parent", "a", "b"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.into(),
+                        vec![
+                            serde_json::from_value(json!({"path":format!("{name}.parquet")}))
+                                .unwrap(),
+                        ],
+                    )
+                })
+                .collect(),
+        );
         let db = Connection::open_in_memory()?;
         crate::profile::load(&db, "parquet")?;
         let mut tables = Vec::new();
@@ -445,16 +490,14 @@ mod tests {
                 "COPY (SELECT 1 AS id, 1 AS parent_id) TO {} (FORMAT PARQUET)",
                 sql_string(&path.to_string_lossy())
             ))?;
-            tables.push(
-                json!({"name":name,"type": "table", "fdl:files":[{"path":file}],"schema":{
-                    "primaryKey":["id"],
-                    "fields":[{"name":"id"},{"name":"parent_id"}],
-                    "foreignKeys":[
-                        {"fields":["parent_id"],"reference":{"fields":["id"]}},
-                        {"fields":["parent_id"],"reference":{"resource":other,"fields":["id"]}}
-                    ]
-                }}),
-            );
+            tables.push(json!({"name":name,"type": "table","schema":{
+                "primaryKey":["id"],
+                "fields":[{"name":"id"},{"name":"parent_id"}],
+                "foreignKeys":[
+                    {"fields":["parent_id"],"reference":{"fields":["id"]}},
+                    {"fields":["parent_id"],"reference":{"resource":other,"fields":["id"]}}
+                ]
+            }}));
         }
         check(&mut tables, None, &mut sources).await?;
         assert!(tables.iter().all(|r| r[UNCHECKED] == json!([])));

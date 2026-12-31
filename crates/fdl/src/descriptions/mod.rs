@@ -54,7 +54,8 @@ pub struct Checked {
     suggestions: Vec<String>,
     dataset: Value,
     schemas: Records,
-    tables: Records,
+    table_descriptions: Records,
+    pub tables: crate::manifest::Tables,
     guides: BTreeSet<String>,
     pub documents: Vec<Document>,
     /// Data files that the source names and that are not here, as in a checkout
@@ -72,7 +73,7 @@ impl Checked {
         let language = self.dataset["language"].as_str().unwrap_or("und");
         for resource in array(&self.dataset["resources"]) {
             let name = qualified(resource["name"].as_str().unwrap());
-            let table = &self.tables[&name];
+            let table = &self.table_descriptions[&name];
             let title = table["title"]
                 .get(language)
                 .or_else(|| table["title"].as_object()?.values().next())
@@ -101,7 +102,7 @@ impl Checked {
             let schema = name.split_once('.').and_then(|(s, _)| self.schemas.get(s));
             !hidden(&self.dataset, schema, table, self.guides.contains(*name))
         };
-        self.tables
+        self.table_descriptions
             .iter()
             .filter(shown)
             .map(|(name, _)| name.clone())
@@ -115,7 +116,7 @@ impl Checked {
         }
         let visible = self.visible();
         let tables: Vec<_> = { visible.iter() }
-            .filter(|name| array(&self.tables[*name]["licenses"]).is_empty())
+            .filter(|name| array(&self.table_descriptions[*name]["licenses"]).is_empty())
             .map(String::as_str)
             .collect();
         match tables.len() {
@@ -133,7 +134,7 @@ impl Checked {
     pub fn manifest(self) -> Result<Object> {
         let visible = self.visible();
         let mut dataset = self.dataset;
-        let tables = self.tables;
+        let tables = self.table_descriptions;
         let schemas_map = self.schemas;
 
         // Collect all real BCP 47 tags used anywhere in descriptions or guide translations.
@@ -300,6 +301,7 @@ impl Checked {
             rename_key(r, "metrics", "fdl:metrics");
             rename_key(r, "annotations", "fdl:annotations");
             rename_key(r, "source_path", crate::manifest::SOURCE_PATH);
+            rules::check_table_keys(r)?;
             // Settled here, so that readers need not know the rules.
             r.shift_remove("hidden");
             r.shift_remove(crate::manifest::HIDDEN);
@@ -942,7 +944,12 @@ fn inline(source: &Value, sources: &mut Sources) {
 }
 
 impl Sources {
-    fn check_targets(&mut self, root: &Path, dataset: &Value) {
+    fn check_targets(
+        &mut self,
+        root: &Path,
+        dataset: &Value,
+        input: Option<&crate::manifest::Tables>,
+    ) {
         let mut names = BTreeSet::new();
         let mut schemas = BTreeSet::new();
         for (i, r) in array(&dataset["resources"]).iter().enumerate() {
@@ -965,7 +972,8 @@ impl Sources {
                     .push(format!("{label}: duplicate table {name}"));
             }
             schemas.insert(schema.to_owned());
-            if r.get("fdl:files").is_none() {
+            // A source import requires a path. Check explicit paths even for metadata-only exports.
+            if r.get("path").is_some() || input.is_some_and(|merged| !merged.contains_key(&name)) {
                 match crate::manifest::paths(r.as_object().unwrap()) {
                     Ok(paths) => {
                         for path in paths {
@@ -1103,6 +1111,12 @@ impl Sources {
 }
 
 pub fn check_manifest(manifest: &Value) -> Result<()> {
+    for r in array(&manifest["resources"])
+        .iter()
+        .filter(|r| crate::manifest::is_table(r))
+    {
+        rules::check_table_keys(r.as_object().unwrap())?;
+    }
     let mut report = Report::default();
     report.validate("manifest", manifest, SOURCE);
     report.finish()
@@ -1159,12 +1173,13 @@ fn load_with(
     let source = dataset.clone();
     let obj = dataset.as_object_mut().unwrap();
     obj.remove("fdl:publish");
+    let mut merged = crate::manifest::Tables::default();
     let ducklake = obj.remove("fdl:ducklake");
     if let Some(published) = published {
         crate::parts::use_tables(obj, published)?;
     } else if !meta_only
         && let Some(config) = ducklake
-        && let Err(e) = crate::ducklake::merge(&root, &config, obj)
+        && let Err(e) = crate::ducklake::merge(&root, &config, obj, &mut merged)
     {
         sources
             .report
@@ -1249,8 +1264,7 @@ fn load_with(
                 "name": name,
                 "type": "table",
                 "format": "parquet",
-                "schema": { "fields": fields },
-                "fdl:files": []
+                "schema": { "fields": fields }
             }));
         }
     }
@@ -1264,7 +1278,8 @@ fn load_with(
             "{SOURCE}/resources: nothing to commit: add a table, or define `entities` and add README.md"
         ));
     }
-    sources.check_targets(&root, &dataset);
+    let input = (published.is_none() && !meta_only).then_some(&merged);
+    sources.check_targets(&root, &dataset, input);
     let Sources {
         mut schemas,
         mut tables,
@@ -1352,7 +1367,8 @@ fn load_with(
         suggestions: vec![],
         dataset,
         schemas,
-        tables,
+        table_descriptions: tables,
+        tables: merged,
         guides,
         documents,
         missing,
@@ -1360,7 +1376,7 @@ fn load_with(
     report.warnings.extend(checked.unlicensed());
     report.finish()?;
     if !meta_only {
-        constraints::apply(&mut checked.dataset, &mut checked.tables)?;
+        constraints::apply(&mut checked.dataset, &mut checked.table_descriptions)?;
     } else {
         // Move primary_key / unique_keys / foreign_keys into schema without physical type checks.
         let Some(resources) = checked
@@ -1374,7 +1390,7 @@ fn load_with(
             let qname = qualified(r["name"].as_str().unwrap());
             r["name"] = json!(qname);
             if let Some(table) = checked
-                .tables
+                .table_descriptions
                 .get_mut(&qname)
                 .and_then(Value::as_object_mut)
             {
@@ -1465,7 +1481,8 @@ mod tests {
                 suggestions: vec![],
                 dataset,
                 schemas: Records::new(),
-                tables: Records::from([("main.a".into(), a), ("main.b".into(), b)]),
+                tables: Default::default(),
+                table_descriptions: Records::from([("main.a".into(), a), ("main.b".into(), b)]),
                 guides: BTreeSet::new(),
                 documents: vec![],
                 missing: vec![],
@@ -1621,7 +1638,10 @@ mod tests {
                 "name":"t","original_file_path":path,"config":{"materialized":"table"}}}});
             fs::write(p.root.join("dbt.json"), manifest.to_string()).unwrap();
             let checked = read(&p, None).unwrap();
-            assert_eq!(checked.tables["main.t"]["source_path"], expected);
+            assert_eq!(
+                checked.table_descriptions["main.t"]["source_path"],
+                expected
+            );
         }
         // Outside a repository, the path stays as dbt gives it.
         fs::remove_dir_all(tmp.path().join(".git")).unwrap();
@@ -1629,7 +1649,10 @@ mod tests {
         let manifest = manifest.replace("models/gone.sql", "own/t.sql");
         fs::write(p.root.join("dbt.json"), manifest).unwrap();
         let checked = read(&p, None).unwrap();
-        assert_eq!(checked.tables["main.t"]["source_path"], "own/t.sql");
+        assert_eq!(
+            checked.table_descriptions["main.t"]["source_path"],
+            "own/t.sql"
+        );
     }
     #[test]
     fn a_manifest_has_only_what_the_source_gives() {
@@ -1684,14 +1707,14 @@ mod tests {
         let columns = "table: main.t\ncolumns: [{name: id, entity: a}, {name: file, entity: b}]\n";
         let write = |text: &str| fs::write(&path, text).unwrap();
         write(columns);
-        let table = read(&p, None).unwrap().tables["main.t"].clone();
+        let table = read(&p, None).unwrap().table_descriptions["main.t"].clone();
         assert!(table.get("relations").is_none());
 
         write(&format!(
             "{columns}relations: [{{subject: ID, property: owner, object: File}}]"
         ));
         assert_eq!(
-            read(&p, None).unwrap().tables["main.t"]["relations"],
+            read(&p, None).unwrap().table_descriptions["main.t"]["relations"],
             json!([{"subject":"id","property":"owner","object":"file"}])
         );
 
@@ -1723,7 +1746,10 @@ mod tests {
             checked.dataset["resources"][0]["schema"]["primaryKey"][0],
             "id"
         );
-        assert_eq!(checked.tables["main.t"]["columns"][0]["name"], "id");
+        assert_eq!(
+            checked.table_descriptions["main.t"]["columns"][0]["name"],
+            "id"
+        );
         fs::write(
             path,
             "table: main.t\nprimary_key: [oops]\ncolumns: [{name: bad}, {name: ID, asset: true}]",
@@ -1804,8 +1830,11 @@ mod tests {
         );
         p.write_source(&doc).unwrap();
         let checked = read(&p, None).unwrap();
-        assert_eq!(checked.tables["main.t"]["sources"][0]["title"], "Resolved");
-        let c = &checked.tables["main.t"]["columns"][0];
+        assert_eq!(
+            checked.table_descriptions["main.t"]["sources"][0]["title"],
+            "Resolved"
+        );
+        let c = &checked.table_descriptions["main.t"]["columns"][0];
         assert_eq!(c["title"]["und"], "Code");
         assert_eq!(c["description"]["und"], "Key");
     }

@@ -17,6 +17,7 @@ mod geometry;
 mod host;
 mod http_auth;
 mod keys;
+mod local;
 mod manifest;
 mod parts;
 mod profile;
@@ -40,7 +41,7 @@ use clap::{Parser, Subcommand};
 use project::Project;
 use std::path::PathBuf;
 
-/// Distribute datasets from static file hosts as Data Package 2.0 and Apache Iceberg v3 tables.
+/// Distribute datasets from static file hosts with FDL descriptors and Apache Iceberg v3 tables.
 #[derive(Parser)]
 #[command(name = "fdl", version)]
 struct Cli {
@@ -102,7 +103,7 @@ enum Command {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
-    /// Export normalized Data Package 2.0 metadata JSON (or a static bundle).
+    /// Export normalized FDL metadata JSON (or a static bundle).
     Export {
         /// Write normalized JSON to a file instead of stdout.
         #[arg(short, long, conflicts_with = "out_dir")]
@@ -344,7 +345,9 @@ enum DepAction {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    match run(Cli::parse()).await {
+    // The dispatch future includes the largest command, even for synchronous
+    // commands like check. Keep it off the main thread's stack while polling.
+    match Box::pin(run(Cli::parse())).await {
         Ok(0) => {}
         Ok(code) => std::process::exit(code),
         Err(e) => {
@@ -724,9 +727,20 @@ async fn run(cli: Cli) -> Result<i32> {
                 let dataset = read::Dataset::open(&cli.dir, None, from.as_deref()).await?;
                 dataset.diff(&before, &after).await?
             } else {
-                let project = Project::open(&cli.dir)?;
-                let host = host::host(&project, to.as_deref()).await?;
-                publish::diff(&project, &host, &before, &after).await?
+                // Reading two snapshots needs only .fdl, even when the working
+                // descriptor is absent or under construction.
+                let project = Project {
+                    root: cli.dir.clone(),
+                };
+                if to.is_none()
+                    && local::present(&project, &before)?
+                    && local::present(&project, &after)?
+                {
+                    local::diff(&project, &before, &after)?
+                } else {
+                    let host = host::host(&project, to.as_deref()).await?;
+                    publish::diff(&project, &host, &before, &after).await?
+                }
             };
             if changes.is_empty() {
                 println!("no difference");

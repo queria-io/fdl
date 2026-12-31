@@ -216,6 +216,11 @@ impl Store {
         Ok(Self::S3(retrying(Operator::new(builder)?, retries)))
     }
 
+    pub async fn exclusive<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+        let _guard = self.lock().await?;
+        work.await
+    }
+
     pub async fn lock(&self) -> Result<Option<Lock>> {
         let Self::Local(root) = self else {
             return Ok(None);
