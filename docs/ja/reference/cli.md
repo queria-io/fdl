@@ -82,5 +82,5 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
 | `FDL_TOKEN` | `--from` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
-| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字、`-` は `_` に変換） |
+| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字） |
 | `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |

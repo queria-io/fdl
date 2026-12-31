@@ -38,7 +38,8 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 | Contributors | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
 | Table name | Always `<schema>.<table>` (e.g., `main.sales`) in source files (`table.json`); omitting `main.` is accepted only in CLI arguments | Always `<schema>.<table>` (e.g., `main.sales`) |
 | Keys | `primary_key`, `unique_keys`, `foreign_keys` | `schema.primaryKey`, `schema.uniqueKeys`, `schema.foreignKeys` |
-| Other metadata | `synonyms`, `repository`, `update_frequency`, `temporal_coverage`, `spatial_coverage`, `entities`, `hidden`, `relations`, `metrics`, `entity`, `dimension`, `granularity`, `asset`, `annotations` | `fdl:synonyms`, `fdl:repository`, `fdl:updateFrequency`, `fdl:temporalCoverage`, `fdl:spatialCoverage`, `fdl:entities`, `fdl:hidden`, `fdl:relations`, `fdl:metrics`, `fdl:entity`, `fdl:dimension`, `fdl:granularity`, `fdl:asset`, `fdl:annotations` |
+| Column role | `role`, or `dimension: categorical` / `time` in the legacy form | `fdl:role`: `entity`, `time`, `category` or `measure`. `fdl:dimension` is not written |
+| Other metadata | `synonyms`, `repository`, `update_frequency`, `temporal_coverage`, `spatial_coverage`, `entities`, `hidden`, `relations`, `metrics`, `entity`, `form`, `granularity`, `unit`, `aggregate`, `asset`, `annotations` | `fdl:synonyms`, `fdl:repository`, `fdl:updateFrequency`, `fdl:temporalCoverage`, `fdl:spatialCoverage`, `fdl:entities`, `fdl:hidden`, `fdl:relations`, `fdl:metrics`, `fdl:entity`, `fdl:form`, `fdl:granularity`, `fdl:unit`, `fdl:aggregate`, `fdl:asset`, `fdl:annotations` |
 
 ## Standalone metadata export (`fdl export`)
 

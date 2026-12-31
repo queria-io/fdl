@@ -560,6 +560,31 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - Without a version, the statement for a REST catalog follows the latest version. Lines for a folder name the files of one version, because a folder has no entry point for the latest one
 - Rejected: `--attach` as in v1. A folder is read with `iceberg_scan`, not with `ATTACH`
 
+### 67. FDL has no list of identifiers (2026-12-31, replaces the identifier list in #29)
+
+- FDL no longer describes identifiers such as `jp.city`. Datasets define them in `entities`, and other datasets refer to these definitions with `fdl:definitions`, fixed to a version by `fdl-lock.json`
+- Reason: a list inside FDL needs a release of FDL for each new identifier, and it had drifted from the lists that others keep
+- An entity with only `name` and `register` tells which table lists the identifiers. It does not define the identifier, so the definition of the other dataset is still recorded
+- An identifier without a definition does not stop a commit. `fdl check` lists each one once
+
+### 68. A column has one role (2026-12-31)
+
+- `role` in the description of a column is `entity`, `time`, `category` or `measure`. The manifest has it as `fdl:role`, with `fdl:entity` and `fdl:form` for an entity, `fdl:granularity` for a time, and `fdl:unit` and `fdl:aggregate` for a measure
+- Reason: `entity` and `dimension` were two separate marks for the same question, and there was none for quantities, so a reader could not tell whether a column may be summed
+- `role` can be left out if another property implies it. `dimension` is still read: `categorical` is `category`, and `time` is `time`. A column with `entity` and `dimension: categorical` is an `entity`. Any other combination of two roles is an error
+- Manifests of earlier versions are read in the same way. `fdl:dimension` is no longer written
+- `form: name` marks a column with the names of an entity. Readers must not join on it
+- Calculations over several columns stay in `metrics`
+
+### 69. Tables are read through Iceberg, and `fdl:files` is optional (2026-12-31, changes #25 and #59)
+
+- The static Iceberg REST catalog is the one supported way to read tables. The commit manifest is for descriptions, versions and dependencies. Reading the Parquet files that a manifest lists is no longer a second way: each reader would have to handle deleted rows, renamed columns and types by itself
+- A table that is safe to read directly still has `path`, for Data Package tools
+- `fdl:files` is a record for the commands of `fdl`. Readers must not depend on it, and a later 2.x release may leave it out
+- A resource is a table if it has `type: "table"`. Whether it has `fdl:files` no longer decides that. Every manifest of 2.0 has `type` on its tables. `fdl` adds it when it reads an earlier manifest, where a table imported with `fdl add` may lack it
+- `fdl:files` is not required in a manifest. `fdl commit` still writes it, and `fdl diff`, `restore`, `push` and `expire` still read it. They fail if a table has none
+- Reason: the Iceberg metadata of the version lists the same files. Readers that already allow for a table without `fdl:files` make it possible to leave it out later without a new major version of the format
+
 ### 70. No bounds for geometry, `uuid` and `binary` columns yet (2026-12-31)
 
 - `fdl` writes no `lower` and `upper` for geometry columns. With them, `iceberg_scan` of DuckDB 1.5.5 and 1.5.6 returns no rows for `g = ST_Point(100, 30)` where one matches. DuckDB 2.0.1 returns the row, and the bounds let it skip files for conditions such as `ST_Intersects`. [geometry_bounds.py](geometry_bounds.py) shows the difference with a table of one point

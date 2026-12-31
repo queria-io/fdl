@@ -212,11 +212,11 @@ fdl expire 1.2.0 1.2.1 --yes
 
 `fdl expire` prints what it would delete until you add `--yes`. It deletes the version's Iceberg/REST metadata, its commit manifest (`datapackage-<ID>.json` or legacy `commits/<ID>.json`, deleted last so `--resume` is crash-safe), and any data files, profiles, assets, and DuckLake catalog not referenced by any remaining active version or unpublished pushed commit. It removes `hash` and `fdl:catalog` from the entry in `datapackage.json` and records `fdl:expired`, keeping the version number retired so it is never reused. Legacy entries marked `fdl:withdrawn` on older hosts remain unreadable and are skipped by version resolution.
 
-### Read with DuckDB or lightweight Data Package / Parquet readers
+### Read with Iceberg readers
 
-`fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` prints a `CREATE SECRET` template with a `<FDL_TOKEN>` placeholder rather than exposing raw secrets on stdout.
+`fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` also prints a `CREATE SECRET` statement for the whole host, with a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) rather than exposing raw secrets on stdout.
 
-Readers without DuckDB can fetch `<url>/datapackage.json`, follow an active entry's `path` (`datapackage-<commit>.json`), and read `resources[].path` (present whenever a table has no delete files and every Parquet file matches `schema.fields`) or `resources[].fdl:files` directly with Parquet libraries such as Polars, PyArrow, Frictionless, or `hyparquet`.
+Other Iceberg readers use the static REST catalog at `<url>/rest`, or `<url>/rest/<commit>` for one version. The manifest `datapackage-<commit>.json` describes the version. A table has `resources[].path` when it has no delete files and every Parquet file matches `schema.fields`, for Data Package tools such as Frictionless. `fdl:files` is a record for the commands of `fdl`: readers must not depend on it.
 
 ### Dependencies, lockfile, and HTTP credentials
 

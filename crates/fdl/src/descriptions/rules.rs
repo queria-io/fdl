@@ -69,8 +69,6 @@ static SCHEMA: LazyLock<Validator> = LazyLock::new(|| compile(SCHEMA_SRC));
 static TABLE: LazyLock<Validator> = LazyLock::new(|| compile(TABLE_SRC));
 static LICENSES: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/licenses.json")).unwrap());
-static ENTITIES: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("../../schemas/entities.json")).unwrap());
 
 fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value
@@ -129,17 +127,6 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
                 ));
             }
         }
-        // Readers could not tell which of two descriptions holds.
-        if let Some(name) = entity["name"].as_str()
-            && ENTITIES.get(name).is_some()
-        {
-            let keys = entity.as_object().into_iter().flat_map(|e| e.keys());
-            for key in keys.filter(|k| !matches!(k.as_str(), "name" | "register")) {
-                errors.push(format!(
-                    "/entities/{i}/{key}: FDL describes {name}, so only its register can be given"
-                ));
-            }
-        }
         if let Some(pattern) = entity["pattern"].as_str()
             && regex::Regex::new(pattern).is_err()
         {
@@ -158,27 +145,69 @@ pub fn validate(kind: &str, value: &Value, errors: &mut Vec<String>, warnings: &
     }
 }
 
-/// The identifiers that neither FDL nor the dataset, with its `defined` ones, describes.
-pub fn notes(value: &Value, defined: &[&str]) -> Vec<String> {
-    items(value, "columns")
-        .iter()
-        .enumerate()
-        .filter_map(|(i, col)| {
-            let name = col["entity"].as_str()?;
-            (ENTITIES.get(name).is_none() && !defined.contains(&name))
-                .then(|| format!("/columns/{i}/entity: unknown entity {name}"))
-        })
-        .collect()
+/// Give each column one `role`, from the properties that only one role has.
+pub fn roles(table: &mut Value) -> Vec<String> {
+    let mut errors = vec![];
+    let columns = table.get_mut("columns").and_then(Value::as_array_mut);
+    for (i, column) in columns.into_iter().flatten().enumerate() {
+        let Some(column) = column.as_object_mut() else {
+            continue;
+        };
+        let dimension = column.shift_remove("dimension");
+        let given = column.get("role").and_then(Value::as_str);
+        let mut implied: Vec<_> = [
+            ("entity", "entity"),
+            ("form", "entity"),
+            ("granularity", "time"),
+            ("unit", "measure"),
+            ("aggregate", "measure"),
+        ]
+        .into_iter()
+        .filter(|(key, _)| column.contains_key(*key))
+        .collect();
+        match dimension.as_ref().and_then(Value::as_str) {
+            Some("time") => implied.push(("dimension", "time")),
+            // Both used to be given for an identifier with few values.
+            Some("categorical") if !column.contains_key("entity") => {
+                implied.push(("dimension", "category"));
+            }
+            _ => {}
+        }
+        let Some(role) = given.or(implied.first().map(|(_, role)| *role)) else {
+            continue;
+        };
+        for (key, other) in implied.iter().filter(|(_, other)| *other != role) {
+            errors.push(format!(
+                "/columns/{i}/{key}: for the role {other}, but the role of the column is {role}"
+            ));
+        }
+        if role == "entity" && !column.contains_key("entity") {
+            errors.push(format!("/columns/{i}/entity: required for the role entity"));
+        }
+        let role = json!(role);
+        column.insert("role".into(), role);
+    }
+    errors
 }
 
-/// The identifiers of columns that neither FDL nor the dataset, with its `own`
-/// ones, describes.
-pub fn foreign<'a>(value: &'a Value, own: &[&str]) -> Vec<&'a str> {
-    items(value, "columns")
+/// The identifiers of the columns, each with the number of columns that have it.
+pub fn entities(value: &Value) -> BTreeMap<&str, usize> {
+    let mut out = BTreeMap::new();
+    for name in items(value, "columns")
         .iter()
         .filter_map(|col| col["entity"].as_str())
-        .filter(|name| ENTITIES.get(name).is_none() && !own.contains(name))
-        .collect()
+    {
+        *out.entry(name).or_default() += 1;
+    }
+    out
+}
+
+/// Whether an entity says what the identifier is, rather than only which table lists it.
+pub fn describes(entity: &Value) -> bool {
+    entity["register"].is_null()
+        || entity
+            .as_object()
+            .is_some_and(|e| e.keys().any(|k| !matches!(k.as_str(), "name" | "register")))
 }
 
 fn present(value: &Value) -> bool {
@@ -195,7 +224,7 @@ fn normalize_fields(value: &mut Value, language: &str) {
     {
         record.insert("keywords".into(), topics);
     }
-    for key in ["title", "description", "keywords", "synonyms"] {
+    for key in ["title", "description", "keywords", "synonyms", "unit"] {
         if let Some(field) = record.get_mut(key) {
             if let Some(map) = field.as_object_mut() {
                 map.retain(|_, v| present(v));
@@ -448,11 +477,6 @@ mod tests {
                 ),
                 (
                     "entities",
-                    json!([{"name":"jp.city","register":{"table":"s.t","column":"id"}}]),
-                    json!([{"name":"jp.city","title":"City"}]),
-                ),
-                (
-                    "entities",
                     json!([{"name":"a","pattern":"[0-9]"}]),
                     json!([{"name":"a","pattern":"[0-9"}]),
                 ),
@@ -494,6 +518,11 @@ mod tests {
             "{:?}",
             check("manifest", &v)
         );
+        for (key, valid) in [("fdl:files", true), ("type", false)] {
+            let mut v = v.clone();
+            v["resources"][0].as_object_mut().unwrap().remove(key);
+            assert_eq!(check("manifest", &v).is_empty(), valid, "{key}");
+        }
         v["resources"][0]["fdl:files"][0]["rows"] = json!(-1);
         assert!(!check("manifest", &v).is_empty());
     }
@@ -532,6 +561,16 @@ mod tests {
                     "columns",
                     json!([{"name":"date","dimension":"time"}]),
                     json!([{"name":"date","dimension":"boolean"}]),
+                ),
+                (
+                    "columns",
+                    json!([{"name":"a","role":"measure","unit":{"en":"people"},"aggregate":"none"}]),
+                    json!([{"name":"a","role":"metric"}]),
+                ),
+                (
+                    "columns",
+                    json!([{"name":"a","role":"entity","entity":"jp.city","form":"name"}]),
+                    json!([{"name":"a","role":"entity","entity":"jp.city","form":"code"}]),
                 ),
                 (
                     "columns",
@@ -624,8 +663,6 @@ mod tests {
         validate("table", &record, &mut errors, &mut warnings);
         assert!(errors.is_empty());
         assert_eq!(warnings.len(), 1);
-        assert_eq!(notes(&record, &[]).len(), 1);
-        assert_eq!(notes(&record, &["custom"]).len(), 0);
         assert_eq!(
             check(
                 "dataset",
@@ -634,6 +671,77 @@ mod tests {
             .len(),
             3
         );
+    }
+
+    #[test]
+    fn columns_have_one_role() {
+        let role = |column: Value| {
+            let mut table = json!({"columns":[column]});
+            let errors = roles(&mut table);
+            assert!(table["columns"][0].get("dimension").is_none());
+            (table["columns"][0]["role"].clone(), errors)
+        };
+        for (column, expected) in [
+            (json!({"name":"a"}), Value::Null),
+            (json!({"name":"a","entity":"x"}), json!("entity")),
+            (
+                json!({"name":"a","dimension":"categorical"}),
+                json!("category"),
+            ),
+            (
+                json!({"name":"a","dimension":"time","granularity":"year"}),
+                json!("time"),
+            ),
+            (json!({"name":"a","unit":"JPY"}), json!("measure")),
+            (json!({"name":"a","role":"category"}), json!("category")),
+            (
+                json!({"name":"a","role":"time","dimension":"time"}),
+                json!("time"),
+            ),
+            (
+                json!({"name":"a","entity":"x","dimension":"categorical"}),
+                json!("entity"),
+            ),
+        ] {
+            assert_eq!(role(column), (expected, vec![]));
+        }
+        for (column, at) in [
+            (
+                json!({"name":"a","role":"category","entity":"x"}),
+                "/columns/0/entity:",
+            ),
+            (
+                json!({"name":"a","role":"measure","dimension":"categorical"}),
+                "/columns/0/dimension:",
+            ),
+            (
+                json!({"name":"a","role":"category","granularity":"year"}),
+                "/columns/0/granularity:",
+            ),
+            (
+                json!({"name":"a","entity":"x","aggregate":"sum"}),
+                "/columns/0/aggregate:",
+            ),
+            (
+                json!({"name":"a","entity":"x","dimension":"time"}),
+                "/columns/0/dimension:",
+            ),
+            (json!({"name":"a","role":"entity"}), "/columns/0/entity:"),
+        ] {
+            let errors = role(column).1;
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            assert!(errors[0].starts_with(at), "{errors:?}");
+        }
+    }
+
+    #[test]
+    fn a_register_alone_does_not_describe_an_entity() {
+        let register = json!({"table":"s.t","column":"id"});
+        assert!(describes(&json!({"name":"a"})));
+        assert!(describes(
+            &json!({"name":"a","title":"A","register":register})
+        ));
+        assert!(!describes(&json!({"name":"a","register":register})));
     }
 
     #[test]

@@ -3437,7 +3437,7 @@ fn definitions_of_other_datasets_are_recorded() {
         });
     });
     let said = |args: &[&str]| String::from_utf8(run(&down, args).stderr).unwrap();
-    assert!(said(&["check"]).contains("unknown entity acme.customer"));
+    assert!(said(&["check"]).contains("info: unknown entity acme.customer (1 column)"));
     assert!(said(&["commit"]).contains("run `fdl lock`"));
     fdl(&down, &["lock"]);
     assert!(said(&["commit"]).contains("other and shop define the entity acme.customer"));
@@ -3485,6 +3485,59 @@ fn definitions_of_other_datasets_are_recorded() {
     set(&down, &|doc| doc["title"] = json!("Elsewhere"));
     let (_, kept) = release(&down, &["commit", "--meta-only"]);
     assert_eq!(kept["fdl:definitions"], meta["fdl:definitions"]);
+
+    // A register alone leaves the description to the other dataset.
+    set(
+        &down,
+        &|doc| {
+            doc["entities"] =
+                json!([{"name": "acme.customer", "register": {"table": "main.t", "column": "a"}}])
+        },
+    );
+    let (_, listed) = release(&down, &["commit", "--meta-only"]);
+    assert_eq!(listed["fdl:definitions"], meta["fdl:definitions"]);
+
+    // Nor does it define the identifier for others.
+    fs::create_dir(tmp.path().join("last")).unwrap();
+    let last = project(&tmp.path().join("last"));
+    let text = "table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n";
+    fs::write(last.join("t.fdl.yml"), text).unwrap();
+    set(&last, &|doc| {
+        doc["fdl:definitions"] = json!({
+            "shop": {"url": url("shop"), "version": "^1.0.0"},
+            "down": {"url": url("down"), "version": "^1.0.0"}
+        });
+    });
+    fdl(&last, &["lock"]);
+    let (_, from) = release(&last, &["commit"]);
+    let from = from["fdl:definitions"].as_array().unwrap();
+    assert_eq!(from.len(), 1);
+    assert_eq!(from[0]["name"], "shop");
+
+    // It goes with the column that it names.
+    fs::write(&csv, "a,b\n1,1\n").unwrap();
+    fdl(&down, &["table", "add", csv.to_str().unwrap()]);
+    let text = "table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n  - {name: b, entity: acme.customer}\n";
+    fs::write(down.join("t.fdl.yml"), text).unwrap();
+    set(
+        &down,
+        &|doc| {
+            doc["entities"] =
+                json!([{"name": "acme.customer", "register": {"table": "main.t", "column": "b"}}])
+        },
+    );
+    fs::write(down.join("fdl-lock.json"), &saved_lock).unwrap();
+    release(&down, &["commit"]);
+    let back = ["restore", "1.0.1", "--data-only", "-m", "Wrong column"];
+    let (_, back) = release(&down, &back);
+    assert!(back.get("fdl:entities").is_none());
+    assert_eq!(
+        back["fdl:definitions"][0]["entities"],
+        json!(["acme.customer"])
+    );
+    fs::write(&csv, "a\n1\n2\n").unwrap();
+    fdl(&down, &["table", "add", csv.to_str().unwrap()]);
+    column("acme.customer");
 
     // An own definition comes first, and unused ones are not recorded.
     set(&down, &|doc| {
