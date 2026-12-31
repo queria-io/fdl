@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -127,3 +128,30 @@ def test_rust_to_python_continuation(tmp_path: Path) -> None:
     assert "1.0.1" in _run(PY_FDL, work, "publish", c2)
     assert "2 to 1 rows" in _run(PY_FDL, work, "diff", "1.0.0", "1.0.1")
     assert "2 to 1 rows" in _run(RS_FDL, work, "diff", "1.0.0", "1.0.1")
+
+
+def test_both_commands_publish_the_same_manifest(tmp_path: Path) -> None:
+    published = []
+    for name, binary in [("python", PY_FDL), ("rust", RS_FDL)]:
+        base = tmp_path / name
+        work = base / "project"
+        if not published:
+            work.mkdir(parents=True)
+            _run(PY_FDL, work, "init", "--name", "same")
+            source = json.loads((work / "datapackage.json").read_text(encoding="utf-8"))
+            source.update(title="売上", licenses=["CC0-1.0"])
+            (work / "datapackage.json").write_text(json.dumps(source), encoding="utf-8")
+            (work / "sales.csv").write_text("id,price,large,whole\n1,0.5,1e21,2.0\n2,1e-7,-1e300,3.0\n", encoding="utf-8")
+            _run(PY_FDL, work, "table", "add", "sales.csv")
+            with duckdb.connect() as db:
+                db.execute(
+                    "COPY (SELECT unnest([0.1, 16777216, 3.4e38])::FLOAT AS f, 1.0::DOUBLE AS d,"
+                    f" '売'::VARCHAR AS s, 1.50::DECIMAL(5, 2) AS e) TO '{work}/kinds.parquet'"
+                )
+            _run(PY_FDL, work, "table", "add", "kinds.parquet")
+            _run(PY_FDL, work, "host", "add", "../site", "--url", "https://example.org/same/")
+            commit = _run(PY_FDL, work, "commit", "-m", "first")
+            shutil.copytree(base, tmp_path / "rust")
+        _run(binary, work, "push")
+        published.append((base / "site" / f"datapackage-{commit}.json").read_bytes())
+    assert published[0] == published[1]

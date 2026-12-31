@@ -197,10 +197,10 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
     valid_manifest = sample_manifest()
     assert manifest.is_valid(valid_manifest), list(manifest.iter_errors(valid_manifest))
 
-    # Table resources forbid `path`.
+    # A table may name the files that can be read directly.
     manifest_with_table_path = copy.deepcopy(valid_manifest)
     manifest_with_table_path["resources"][0]["path"] = ["tables/main.sales/a.parquet"]
-    assert not manifest.is_valid(manifest_with_table_path)
+    assert manifest.is_valid(manifest_with_table_path)
 
     bad_manifest = copy.deepcopy(valid_manifest)
     bad_manifest["resources"][0]["name"] = "sales"

@@ -381,9 +381,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     sales = next(r for r in resources if r["name"] == "main.sales")
     assert sales["title"] == "Sales"
     assert sales["description"] == "One row per sale"
-    # Table resource omits `path` and `fdl:files`.
-    assert "path" not in sales
-    assert "fdl:files" not in sales
+    assert sales["path"] == [f["path"] for f in sales["fdl:files"]]
     assert sales["schema"]["primaryKey"] == ["id"]
     amount = sales["schema"]["fields"][1]
     assert amount["title"] == "Price"

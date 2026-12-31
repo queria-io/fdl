@@ -22,6 +22,7 @@ from typing import Any
 import duckdb
 import fastavro
 import jsonschema
+from published import catalog_only
 import pytest
 
 from fdl.disk import from_file_url
@@ -342,9 +343,8 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     metadata = site / "catalog" / first / "main.sales" / "metadata" / "v1.metadata.json"
     pushed = read_json(site / f"datapackage-{first}.json")
     assert (site / first_key(site, first, "main.sales")).is_file()
-    # New publications omit fdl:files and table path
-    assert "path" not in resource(pushed, "main.sales")
-    assert "fdl:files" not in resource(pushed, "main.sales")
+    sales_table = resource(pushed, "main.sales")
+    assert sales_table["path"] == [f["path"] for f in sales_table["fdl:files"]]
     before = metadata.read_bytes()
     fdl(root, ["push"])
     assert metadata.read_bytes() == before, "pushing again must not rewrite a commit"
@@ -3986,7 +3986,9 @@ def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Pa
     catalog = commit_dir / "catalog"
     source = commit_dir / "datapackage.json"
     published = tmp_path / "site" / f"datapackage-{first}.json"
+    catalog_only(tmp_path / "site", first)
     original = published.read_bytes()
+    source.write_bytes(original)
 
     for args in (["commit", "--to", "h"], ["push", first], ["publish", first]):
         shutil.rmtree(catalog)

@@ -1,4 +1,4 @@
-"""Linked folders, other writers' JSON, and text encodings."""
+"""Linked folders and text encodings."""
 
 from __future__ import annotations
 
@@ -10,9 +10,7 @@ import sys
 
 import pytest
 
-from fdl import local, manifest
-from fdl.project import SOURCE, Project
-from fdl.uuidv7 import now_v7
+from fdl.project import SOURCE
 
 
 def _fdl(cwd: Path, *args: str, **env: str) -> bytes:
@@ -62,22 +60,3 @@ def test_names_and_redirected_output_are_utf8(shop: Path, tmp_path: Path) -> Non
     commit = next((shop / ".fdl" / "commits").iterdir())
     text = (commit / SOURCE).read_text(encoding="utf-8")
     assert json.loads(text)["fdl:author"]["name"] == "山田 花子"
-
-
-def test_another_writers_bytes_are_kept(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    (tmp_path / SOURCE).write_text('{"name": "shop"}', encoding="utf-8")
-    project = Project.open(tmp_path)
-    commit_id = str(now_v7())
-    descriptor = {"name": "shop", "fdl:commit": commit_id, "resources": []}
-    folder = project.commit_dir(commit_id)
-    folder.mkdir(parents=True)
-    (folder / SOURCE).write_text(json.dumps(descriptor), encoding="utf-8")
-    opened = manifest.Snapshot(manifest.normalize_manifest(dict(descriptor)), tables={})
-    monkeypatch.setattr(local, "open_commit", lambda *_: opened)
-    # No newline at the end, unlike the bytes this command writes.
-    published = json.dumps(descriptor, indent=2).encode()
-    assert local.distribution(project, commit_id, published) == published
-    changed = published.replace(b"shop", b"shoe")
-    assert local.distribution(project, commit_id, changed) != changed

@@ -5,6 +5,7 @@ plus Parquet footer statistics.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 import json
 import math
 from pathlib import Path
@@ -108,16 +109,26 @@ def _to_f32(v: float) -> float | None:
     return struct.unpack("<f", packed)[0]
 
 
-def _format_f32(v: float) -> str:
-    if v == 0.0:
-        return "0.0"
-    return repr(v)
+def format_f32(v: float) -> str:
+    # The shortest digits that give the same 32-bit number.
+    for digits in range(1, 9):
+        text = f"{v:.{digits}g}"
+        if _to_f32(float(text)) == v:
+            return _positional(text)
+    return _positional(f"{v:.9g}")
 
 
-def _format_f64(v: float) -> str:
-    if v == 0.0:
+def format_f64(v: float) -> str:
+    return _positional(repr(v))
+
+
+def _positional(text: str) -> str:
+    """Without an exponent or a needless fraction. Every writer must agree on the text."""
+    value = Decimal(text)
+    if value == 0:
         return "0.0"
-    return repr(v)
+    out = format(value, "f")
+    return out.rstrip("0").rstrip(".") if "." in out else out
 
 
 def _int_to_min_be_bytes(v: int) -> bytes:
@@ -347,12 +358,12 @@ def normalize(kind: str, raw: str, upper: bool) -> str | None:
         v32 = _to_f32(v)
         if v32 is None or not math.isfinite(v32):
             return None
-        return _format_f32(v32)
+        return format_f32(v32)
     if kind in ("double", "float64"):
         v = _parse_float(raw)
         if v is None or not math.isfinite(v):
             return None
-        return _format_f64(v)
+        return format_f64(v)
     if kind in ("string", "varchar"):
         return raw
     if kind == "date":
@@ -513,9 +524,9 @@ def bound_text(datum: Datum) -> str | None:
     if k in ("int", "long"):
         return str(v)
     if k == "float":
-        return _format_f32(v) if math.isfinite(v) else None
+        return format_f32(v) if math.isfinite(v) else None
     if k == "double":
-        return _format_f64(v) if math.isfinite(v) else None
+        return format_f64(v) if math.isfinite(v) else None
     if k == "string":
         return str(v)
     if k == "date":
@@ -603,6 +614,75 @@ class ParquetStats:
 def parquet_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
     """Read row count and per-column `lower`, `upper`, and `nulls` from a Parquet footer."""
     return _read_stats(path, fields, by_id=False)
+
+
+def matches_schema(path: Path, fields: list[dict[str, Any]]) -> bool:
+    """Whether a reader that knows only Parquet sees the table's current columns in a file.
+
+    The names, the field IDs that the file has and the types must match.
+    """
+    try:
+        meta = pq.read_metadata(path)
+        arrow = meta.schema.to_arrow_schema()
+    except Exception:
+        return False
+    # Arrow reads INT96 as a timestamp, but the format does not say what it is.
+    if any(meta.schema.column(i).physical_type == "INT96" for i in range(len(meta.schema))):
+        return False
+    by_name = {f.name: f for f in arrow}
+    if len(arrow) != len(fields) or len(by_name) != len(fields):
+        return False
+    ids = _arrow_field_ids(meta)
+    for f in fields:
+        name = f.get("name")
+        found = by_name.get(name) if isinstance(name, str) else None
+        if found is None or ids.get(found.name, f.get("fdl:id")) != f.get("fdl:id"):
+            return False
+        if not _type_matches(found.type, str(f.get("fdl:type"))):
+            return False
+    return True
+
+
+def _type_matches(kind: pa.DataType, expected: str) -> bool:
+    if isinstance(kind, pa.BaseExtensionType):
+        if expected == "uuid":
+            return kind.extension_name == "arrow.uuid"
+        kind = kind.storage_type
+    if pa.types.is_dictionary(kind):
+        kind = kind.value_type
+    text = pa.types.is_string(kind) or pa.types.is_large_string(kind)
+    match expected:
+        case "boolean":
+            return pa.types.is_boolean(kind)
+        case "int":
+            return pa.types.is_integer(kind) and (kind.bit_width < 32 or pa.types.is_int32(kind))
+        case "long":
+            return pa.types.is_int64(kind) or pa.types.is_uint32(kind)
+        case "float":
+            return pa.types.is_float32(kind)
+        case "double":
+            return pa.types.is_float64(kind)
+        case "string":
+            return text
+        case "date":
+            return pa.types.is_date(kind)
+        case "time":
+            return pa.types.is_time(kind)
+        case "timestamp":
+            return pa.types.is_timestamp(kind) and kind.tz is None
+        case "timestamptz":
+            return pa.types.is_timestamp(kind) and kind.tz is not None
+        case "uuid":
+            return pa.types.is_fixed_size_binary(kind) and kind.byte_width == 16
+        case "binary" | "geometry":
+            return text or pa.types.is_binary(kind) or pa.types.is_large_binary(kind)
+        case "list":
+            return pa.types.is_list(kind) or pa.types.is_large_list(kind)
+        case "map":
+            return pa.types.is_map(kind)
+        case "struct":
+            return pa.types.is_struct(kind)
+    return expected.startswith("decimal(") and pa.types.is_decimal(kind)
 
 
 def ducklake_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
@@ -877,9 +957,9 @@ def _format_stat(acc: tuple[str, Any, Any, int]) -> tuple[str, str] | None:
     if tag in ("int", "long"):
         return (str(lo), str(hi))
     if tag == "float":
-        return (_format_f32(lo), _format_f32(hi))
+        return (format_f32(lo), format_f32(hi))
     if tag == "double":
-        return (_format_f64(lo), _format_f64(hi))
+        return (format_f64(lo), format_f64(hi))
     if tag == "str":
         return (lo, hi)
     if tag == "date":
