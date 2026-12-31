@@ -4,6 +4,10 @@
 
 This page records what has been decided for FDL v2. The specification and the implementation build only on the entries here. To change a decision, keep the original entry and add a new one that says "replaces #N".
 
+## CLI versioning (2026-12-31)
+
+Release the Rust CLI as 0.51.0 after the Python CLI 0.50.2. Pin 0.50.2 for workflows that depend on the Python commands or modules. Keep the existing 2.0.0 previews and the `schemas/v2/` URLs. Dataset versions are independent of CLI releases.
+
 ## Decisions
 
 ### 1. Audience and hosting (2026-12-20)

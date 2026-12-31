@@ -73,7 +73,7 @@ df = pl.read_parquet(urls)
 print(df)
 ```
 
-`path` の無いテーブルは、Iceberg 経由でだけ読めます。`fdl:files` は読まないでください。`fdl` のコマンドが使う内部の記録で、2.x の中で出力をやめることがあります。
+`path` の無いテーブルは、Iceberg 経由でだけ読めます。`fdl:files` は読まないでください。`fdl` のコマンドが使う内部の記録で、今後のリリースで出力をやめることがあります。
 
 FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + Data Package 2.0）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
 
@@ -107,7 +107,7 @@ SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metada
 
 ## 説明を読む
 
-エントリの `path`（FDL 2.0 の公開先では `datapackage-<commit>.json`）をたどると、題名・説明・キーワード・`fdl:translations` を読めます。
+エントリの `path`（FDL 0.51 の公開先では `datapackage-<commit>.json`）をたどると、題名・説明・キーワード・`fdl:translations` を読めます。
 
 ```sql
 SELECT r.name, r.title

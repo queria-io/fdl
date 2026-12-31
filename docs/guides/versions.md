@@ -87,7 +87,7 @@ The first command only prints what would be deleted. Deletion cannot be undone.
 - Files that a remaining version or an unpublished pushed commit still reads are kept
 - The entry stays in `datapackage.json` with the expiration timestamp in `fdl:expired` (and `hash` and `fdl:catalog` removed), so retired version numbers are never reused. `fdl diff`, `fdl restore`, `fdl ducklake fetch`, `fdl url`, `fdl push`, and `fdl publish` treat expired versions as unreadable
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops halfway, confirm no other expire is running and pass `--resume --yes`
-- The command refuses a host that also has versions written by FDL 0.x (`versions/`), since they may read the same files
+- The command refuses a host that also has versions written by FDL 0.50.x (`versions/`), since they may read the same files
 - If you expired a version containing sensitive or mistakenly published data, also purge your CDN cache and remove any local copies in `.fdl/` or other storage
 
 ## Repair the version list

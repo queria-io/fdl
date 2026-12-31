@@ -1,10 +1,10 @@
-# FDL v2 design
+# FDL CLI 0.51 design
 
 [日本語](overview.ja.md) · [Design decisions](decisions.md)
 
 > See [the package design](package-core.md) for the target of decision #72 and the work remaining in the current CLI.
 
-FDL v2 is a CLI for distributing datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
+FDL CLI 0.51 distributes datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
 ## Goals
 
