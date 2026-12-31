@@ -345,7 +345,9 @@ enum DepAction {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    match run(Cli::parse()).await {
+    // The dispatch future includes the largest command, even for synchronous
+    // commands like check. Keep it off the main thread's stack while polling.
+    match Box::pin(run(Cli::parse())).await {
         Ok(0) => {}
         Ok(code) => std::process::exit(code),
         Err(e) => {

@@ -138,7 +138,8 @@ pub async fn freeze(
         let uuid = Uuid::new_v5(&ns, name.as_bytes());
         let files = manifest::scan(&tables, name)?;
 
-        table::write_table(
+        // Keep the Iceberg writer out of every caller's async state.
+        Box::pin(table::write_table(
             &host,
             sequence,
             obj,
@@ -147,7 +148,7 @@ pub async fn freeze(
             uuid,
             Some(&target),
             files,
-        )
+        ))
         .await
         .with_context(|| format!("freezing Iceberg table {name}"))?;
 
@@ -238,9 +239,11 @@ pub async fn load(
             manifest::catalog_dir(id),
             manifest::qualified(name)
         );
+        // The joins retain several potentially large storage futures at once.
+        // Box each read so their combined size does not propagate up to the CLI.
         let get = async |rel: &'static str| -> Result<(&'static str, Vec<u8>)> {
             let key = format!("{prefix}{rel}");
-            let bytes = fetch(&key)
+            let bytes = Box::pin(fetch(&key))
                 .await?
                 .with_context(|| format!("missing Iceberg metadata {key}"))?;
             Ok((rel, bytes))
@@ -252,7 +255,7 @@ pub async fn load(
             get("metadata/v1.metadata.json"),
             get("metadata/snap-1.avro"),
             get("metadata/data.avro"),
-            fetch(&response_key)
+            Box::pin(fetch(&response_key))
         )?;
         let doc: Value = serde_json::from_slice(&metadata.1)?;
         let response: Value =
