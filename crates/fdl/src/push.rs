@@ -150,7 +150,9 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             let uploaded = crate::local::remote(host, descriptor).await?;
             anyhow::ensure!(
                 uploaded.tables == manifest.tables
-                    || (!project.commit_dir(id).join("catalog").try_exists()?
+                    // Published inventories and old local commits lack the
+                    // in-memory Puffin vectors and geometry hints.
+                    || ((existing.is_some() || !project.commit_dir(id).join("catalog").try_exists()?)
                         && serde_json::to_value(&uploaded.tables)?
                             == serde_json::to_value(&manifest.tables)?),
                 "Iceberg tables on {} differ from local commit {id}",
