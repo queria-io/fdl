@@ -45,7 +45,6 @@ fn sample_manifest() -> Value {
                 "type": "table",
                 "format": "parquet",
                 "mediatype": "application/vnd.apache.parquet",
-                "path": ["tables/main/sales/abc.parquet"],
                 "title": "Sales",
                 "fdl:keywords": ["revenue"],
                 "schema": {
@@ -54,32 +53,13 @@ fn sample_manifest() -> Value {
                         { "name": "sold_at", "type": "date", "fdl:id": 2, "fdl:type": "date" }
                     ],
                     "primaryKey": ["id"]
-                },
-                "fdl:files": [
-                    {
-                        "path": "tables/main/sales/abc.parquet",
-                        "bytes": 1024,
-                        "rows": 10,
-                        "hash": format!("sha256:{sha}"),
-                        "lower": { "1": "1", "2": "2026-01-01" },
-                        "upper": { "1": "10", "2": "2026-12-26" },
-                        "nulls": { "1": 0, "2": 0 }
-                    }
-                ]
+                }
             },
             {
                 "name": "main.audited",
                 "type": "table",
                 "format": "parquet",
-                "schema": { "fields": [{ "name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long" }] },
-                "fdl:files": [
-                    {
-                        "path": "tables/main/audited/1.parquet",
-                        "bytes": 2048,
-                        "rows": 20,
-                        "deletes": { "path": "tables/main/audited/del.parquet", "bytes": 128, "rows": 2 }
-                    }
-                ]
+                "schema": { "fields": [{ "name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long" }] }
             },
             {
                 "name": "README.md",

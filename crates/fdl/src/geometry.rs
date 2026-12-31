@@ -77,10 +77,10 @@ fn crs_name(crs: Option<&str>) -> Result<String> {
 pub struct Geometry(Value);
 
 impl Geometry {
-    pub async fn resolve(
+    pub async fn resolve<'a>(
         schema: &iceberg::spec::Schema,
         resource: &Map<String, Value>,
-        store: &Store,
+        store: impl Fn(&str) -> &'a Store,
         files: &[DataFile],
     ) -> Result<Self> {
         let mut ids = Vec::new();
@@ -95,29 +95,45 @@ impl Geometry {
         let mut types = BTreeMap::new();
         for file in files.iter().filter(|_| !ids.is_empty()) {
             let key = file.file.path.as_str();
-            let bytes = footer(store, key, file.file.bytes()?)
-                .await
-                .with_context(|| format!("reading footer of {key}"))?;
-            let schema = ParquetMetaDataReader::decode_schema(&bytes)?;
-            for field in schema.root_schema().get_fields() {
-                let info = field.get_basic_info();
-                if !info.has_id() || !ids.contains(&i64::from(info.id())) {
-                    continue;
+            let input = store(key);
+            let mut found = BTreeMap::new();
+            if let Store::Local(root) = input
+                && !root.join(key).try_exists()?
+                && let Some(previous) = &file.geometry
+            {
+                found.extend(
+                    previous
+                        .iter()
+                        .filter(|(id, _)| ids.contains(id))
+                        .map(|(&id, kind)| (id, kind.clone())),
+                );
+            } else {
+                let bytes = footer(input, key, file.file.bytes()?)
+                    .await
+                    .with_context(|| format!("reading footer of {key}"))?;
+                let schema = ParquetMetaDataReader::decode_schema(&bytes)?;
+                for field in schema.root_schema().get_fields() {
+                    let info = field.get_basic_info();
+                    if !info.has_id() || !ids.contains(&i64::from(info.id())) {
+                        continue;
+                    }
+                    let Some(LogicalType::Geometry { crs }) = info.logical_type_ref() else {
+                        bail!(
+                            "{key}: {} lacks a Parquet GEOMETRY annotation",
+                            field.name()
+                        )
+                    };
+                    let crs = crs_name(crs.as_deref())
+                        .with_context(|| format!("{key}: {}", field.name()))?;
+                    let kind = format!("geometry({crs})");
+                    found.insert(i64::from(info.id()), kind);
                 }
-                let Some(LogicalType::Geometry { crs }) = info.logical_type_ref() else {
-                    bail!(
-                        "{key}: {} lacks a Parquet GEOMETRY annotation",
-                        field.name()
-                    )
-                };
-                let crs =
-                    crs_name(crs.as_deref()).with_context(|| format!("{key}: {}", field.name()))?;
-                let kind = format!("geometry({crs})");
-                if let Some(old) = types.insert(i64::from(info.id()), kind.clone()) {
+            }
+            for (id, kind) in found {
+                if let Some(old) = types.insert(id, kind.clone()) {
                     ensure!(
                         old == kind,
-                        "{key}: conflicting CRS for {}: {old} and {kind}",
-                        field.name()
+                        "{key}: conflicting CRS for field {id}: {old} and {kind}"
                     );
                 }
             }
@@ -163,24 +179,28 @@ impl Geometry {
     // sync marker, compressed blocks and all file entries intact.
     pub fn patch_manifest(&self, path: &str, length: &mut i64) -> Result<()> {
         let data = fs::read(path)?;
-        let mut rest = data
-            .strip_prefix(b"Obj\x01")
-            .context("invalid Avro manifest")?;
-        let map = Schema::parse_str(r#"{"type":"map","values":"bytes"}"#)?;
-        let Avro::Map(mut header) = from_avro_datum(&map, &mut rest, None)? else {
-            bail!("invalid Avro header")
-        };
-        let Some(Avro::Bytes(bytes)) = header.get_mut("schema") else {
-            bail!("missing Iceberg schema in manifest")
-        };
-        *bytes = serde_json::to_vec(&self.0)?;
-        let mut output = b"Obj\x01".to_vec();
-        output.extend(to_avro_datum(&map, Avro::Map(header))?);
-        output.extend_from_slice(rest);
+        let output = replace_schema(&data, &self.0)?;
         *length = i64::try_from(output.len())?;
         fs::write(path, output)?;
         Ok(())
     }
+}
+pub(crate) fn replace_schema(data: &[u8], schema: &Value) -> Result<Vec<u8>> {
+    let mut rest = data
+        .strip_prefix(b"Obj\x01")
+        .context("invalid Avro manifest")?;
+    let map = Schema::parse_str(r#"{"type":"map","values":"bytes"}"#)?;
+    let Avro::Map(mut header) = from_avro_datum(&map, &mut rest, None)? else {
+        bail!("invalid Avro header")
+    };
+    let Some(Avro::Bytes(bytes)) = header.get_mut("schema") else {
+        bail!("missing Iceberg schema in manifest")
+    };
+    *bytes = serde_json::to_vec(schema)?;
+    let mut output = b"Obj\x01".to_vec();
+    output.extend(to_avro_datum(&map, Avro::Map(header))?);
+    output.extend_from_slice(rest);
+    Ok(output)
 }
 
 #[cfg(test)]

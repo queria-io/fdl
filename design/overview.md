@@ -2,12 +2,14 @@
 
 [日本語](overview.ja.md) · [Design decisions](decisions.md)
 
-FDL CLI 1.0 is a CLI for distributing datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
+> See [the package design](package-core.md) for the target of decision #72 and the work remaining in the current CLI.
+
+FDL CLI 1.0 distributes datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
 ## Goals
 
 1. Distribute datasets as Apache Iceberg tables so that the many tools that read Iceberg can read them
-2. Replace FDL-specific formats (tables.json, version.json, metadata.db) with standards: Iceberg v3 for tables and Data Package 2.0 for manifests, used the way npm uses package.json
+2. Use Iceberg v3 for tables and reuse Data Package properties for descriptions where their meaning fits (#72)
 3. Keep FDL simple: no data production, no branches or merge, no notifications
 4. Follow a packaging lifecycle like npm: commit, push and publish, semver versions, and users choosing a fixed version, a compatible range or the latest. Users can record the versions they use in a lock file
 5. Let anyone distribute from any place that serves static files, starting with Queria's datasets
@@ -18,7 +20,7 @@ FDL CLI 1.0 is a CLI for distributing datasets from any place that serves static
 | Adopted | Used for |
 | --- | --- |
 | Apache Iceberg v3 (with Puffin deletion vectors) | Tables that readers query |
-| Data Package 2.0 | Commit manifests (`datapackage-<ID>.json`) |
+| Data Package properties | Descriptive fields in FDL commit manifests (#72) |
 | Data Package data catalog (`profile: data-package-catalog`) | Version lists and registry listings |
 | Parquet | Data files |
 | Semantic Versioning | Version numbers and ranges |
@@ -35,7 +37,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
 1. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add` (#3). Large files may be written directly to the host (#16)
-2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, checks the primary keys against the data, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18, #63)
+2. `fdl commit` checks descriptions and keys, computes profiles and saves the descriptor with its parent and local Iceberg snapshots. Use `fdl diff` to compare two unpushed commits (#73).
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
 
@@ -49,24 +51,24 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 ## Sources
 
-The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
+The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` does the same without committing (#29).
 
 Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
 
-A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` fixes the version of each before the build (#60).
+Declare inputs in `fdl:dependencies` and identifier definitions in `fdl:definitions`. Use `fdl lock` before building.
 
 ## Commit manifest
 
-A commit is described by `datapackage-<ID>.json` in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
+The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema`.
 
 - Each table is one resource
-- Readers get tables from the static Iceberg REST catalog, not from this file (#69). `fdl:files` is a record for the commands of `fdl`: the relative paths of the Parquet files with their sizes, row counts and SHA-256 hashes (#56). `schema` describes its columns
-- Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
-- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
+- Iceberg tracks table files both locally and on the host (#74).
+- Column IDs and the parent commit use extension properties prefixed with `fdl:`.
+- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:dependencies` (#60)
 
-Descriptions are only in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
+Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
-Files that already exist on the host are referenced, not uploaded. `fdl commit` reads only their size, Parquet footer and ETag with Range requests. Files on a different host cannot be referenced (#16). For datasets built with DuckLake, FDL reads the current file lists from the DuckLake catalog (#18).
+For DuckLake inputs, read the current files from its catalog at build time. Once committed, resolve files from the Iceberg snapshot.
 
 ## Layout on a host
 
@@ -126,8 +128,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
 | `fdl table add` | Import a single file as a table |
 | `fdl check` | Read and check descriptions without committing |
-| `fdl preview` | Show tables and descriptions before committing |
-| `fdl pin` | Look up the latest versions of upstream datasets before a build |
+| `fdl lock` | Resolve inputs for the build |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |

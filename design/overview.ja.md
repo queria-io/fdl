@@ -2,12 +2,14 @@
 
 [English](overview.md) · [設計判断の記録](decisions.ja.md)
 
+> [パッケージの再設計](package-core.ja.md)で、決定72の目標と現行実装の差を確認できます。
+
 FDL CLI 1.0 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
 ## 目的と目標
 
 1. データセットを Apache Iceberg の表として配り、Iceberg を読める多くのツールから読めるようにする
-2. FDL 独自の形式（tables.json、version.json、metadata.db）をやめ、標準に置き換える。表は Iceberg v3、目録は Data Package 2.0 で、npm の package.json のように使う
+2. 表には Iceberg v3 を採用し、説明には用途が合う Data Package の項目を利用する（決定72）
 3. FDL をシンプルに保つ。データを作る処理、ブランチと merge、通知を持たない
 4. npm のようなパッケージのライフサイクルにする。commit・push・publish、semver の番号、使う側が固定・互換の範囲・最新から選べること。使う側は、使っているバージョンをロックファイルに残せる
 5. 静的ファイルを置ける場所ならどこからでも、誰でも配れるようにする。最初の利用者は Queria のデータセット
@@ -18,7 +20,7 @@ FDL CLI 1.0 は、データセットを静的ファイルの置き場所から�
 | 採用するもの | 使い道 |
 | --- | --- |
 | Apache Iceberg v3（Puffin の削除ベクトルを含む） | 読み手が SQL を実行する表 |
-| Data Package 2.0 | commit の目録（`datapackage-<ID>.json`） |
+| Data Package の項目 | FDL のコミット目録の説明（決定72） |
 | Data Package の Data Catalog（`profile: data-package-catalog`） | バージョン一覧とレジストリの一覧 |
 | Parquet | データファイル |
 | Semantic Versioning | バージョンの番号と範囲の指定 |
@@ -35,7 +37,7 @@ FDL CLI 1.0 は、データセットを静的ファイルの置き場所から�
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
 1. 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込みます（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
-2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、主キーをデータと照合し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18、63）
+2. `fdl commit` は説明と主キーを検査し、プロファイルを計算し、親を記録した目録と各表の Iceberg スナップショットを手元に保存します。未 push の2コミットを `fdl diff` で比較できます（決定73）。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
 
@@ -49,24 +51,24 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 ## ソース
 
-データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
+データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` は commit せずに同じことをします（決定29）。
 
 置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に置き場所の URL は残りません（決定17）。
 
-ほかのデータセットから作るときは、上流を `fdl:upstreams` に書きます。`fdl pin` が、ビルドの前に上流のバージョンを固定します（決定60）。
+入力は `fdl:dependencies`、識別子の定義は `fdl:definitions` に宣言し、ビルド前に `fdl lock` で固定します。
 
 ## commit の目録
 
-commit の目録は、Data Package 2.0 の形をした `datapackage-<ID>.json` で、`$schema` には FDL のプロファイルを書きます（決定5、25）。
+CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。
 
 - 表ごとに resource を1つ立てる
-- 読み手は、テーブルをこの目録ではなく、静的な Iceberg REST カタログから読む（決定69）。`fdl:files` は `fdl` のコマンドが使う記録で、Parquet の相対パス・サイズ・行数・SHA-256 を並べる（決定56）。`schema` に列を書く
-- 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
-- 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
+- 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
+- 列 ID と親コミットは `fdl:` で始まる項目に記録します。
+- 置き場所の URL を書かない。上流は `fdl:dependencies` に URL とともに記録する（決定60）
 
-説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
-置き場所に既にあるファイルは、送らずに参照します。`fdl commit` は、そのファイルのサイズ、Parquet のフッター、ETag だけを Range で読みます。別の置き場所のファイルは参照できません（決定16）。DuckLake で作ったデータセットでは、FDL が DuckLake のカタログから今の状態のファイル一覧を読みます（決定18）。
+DuckLake を入力に使う場合は、作成時に現在のファイル一覧をカタログから読みます。コミットの確定後は Iceberg のスナップショットから参照先を解決します。
 
 ## 置き場所の配置
 
@@ -126,8 +128,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl init` | datapackage.json、README.md、.gitignore を作る |
 | `fdl table add` | 単一のファイルを表として取り込む |
 | `fdl check` | commit せずに説明を読んで検査する |
-| `fdl preview` | commit 前の表と説明を表示する |
-| `fdl pin` | ビルドの前に、上流のデータセットの最新のバージョンを調べる |
+| `fdl lock` | ビルドの入力を固定する |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl log` | 公開したバージョンを並べる |

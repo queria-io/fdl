@@ -316,11 +316,11 @@ mod tests {
     fn parent_child() -> Map<String, Value> {
         let field = |name: &str| json!({"name":name, "type":"integer", "fdl:type":"int"});
         let dataset = json!({"resources":[
-            {"name":"main.child", "type": "table", "fdl:files":[], "schema":{
+            {"name":"main.child", "type": "table", "schema":{
                 "fields":[field("parent")],
                 "foreignKeys":[{"fields":["parent"], "reference":{"resource":"main.parent","fields":["id"]}}]
             }},
-            {"name":"main.parent", "type": "table", "fdl:files":[], "schema":{
+            {"name":"main.parent", "type": "table", "schema":{
                 "fields":[field("id"),field("other")],
                 "uniqueKeys":[["id"]]
             }}

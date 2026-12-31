@@ -57,7 +57,7 @@ pub fn local(project: &Project, path: &str) -> PathBuf {
 pub async fn attach(
     project: &Project,
     resources: &mut [Value],
-    parent: Option<&Object>,
+    parent: Option<&crate::manifest::Snapshot>,
     sources: &mut Sources<'_>,
 ) -> Result<()> {
     let previous = parent
@@ -71,7 +71,13 @@ pub async fn attach(
         }
         let kept = previous
             .iter()
-            .find(|p| p["name"] == resource["name"] && data(p) == data(resource))
+            .find(|p| {
+                p["name"] == resource["name"]
+                    && data(p) == data(resource)
+                    && parent.is_some_and(|prev| {
+                        crate::manifest::unchanged(&prev.tables, &sources.tables, &name)
+                    })
+            })
             .and_then(|p| p.get(PROFILE));
         resource[PROFILE] = match kept {
             Some(profile) => profile.clone(),
@@ -89,30 +95,24 @@ pub async fn attach(
     Ok(())
 }
 
-/// What a table is read from: the data files, their deleted rows and the columns.
-pub fn data(resource: &Value) -> (Vec<[&Value; 2]>, Vec<[&Value; 7]>) {
-    let list = |v: &Value| v.as_array().map_or(0, Vec::len);
-    let files = &resource["fdl:files"];
+/// Physical columns relevant to reuse of a checked scan.
+pub fn data(resource: &Value) -> Vec<[&Value; 7]> {
     let fields = &resource["schema"]["fields"];
-    (
-        (0..list(files))
-            .map(|i| [&files[i]["path"], &files[i]["deletes"]["path"]])
-            .collect(),
-        (0..list(fields))
-            .map(|i| {
-                let f = &fields[i];
-                [
-                    &f["name"],
-                    &f["type"],
-                    &f["fdl:type"],
-                    &f["fdl:element"],
-                    &f["fdl:fields"],
-                    &f["fdl:key"],
-                    &f["fdl:value"],
-                ]
-            })
-            .collect(),
-    )
+    let list = |v: &Value| v.as_array().map_or(0, Vec::len);
+    (0..list(fields))
+        .map(|i| {
+            let f = &fields[i];
+            [
+                &f["name"],
+                &f["type"],
+                &f["fdl:type"],
+                &f["fdl:element"],
+                &f["fdl:fields"],
+                &f["fdl:key"],
+                &f["fdl:value"],
+            ]
+        })
+        .collect()
 }
 
 /// Write a profile under the hash of its content and return the reference to it.
@@ -174,6 +174,7 @@ fn directory(path: &Path) -> String {
 /// Where a commit reads its data. A build on a fetched catalog can write its
 /// files straight to the store of the host.
 pub struct Sources<'a> {
+    pub tables: std::sync::Arc<crate::manifest::Tables>,
     project: &'a Project,
     ducklake: Option<&'a Catalog>,
     store: Option<&'a Store>,
@@ -190,6 +191,7 @@ impl<'a> Sources<'a> {
         store: Option<&'a Store>,
     ) -> Self {
         Self {
+            tables: Default::default(),
             project,
             ducklake,
             store,
@@ -212,42 +214,51 @@ impl<'a> Sources<'a> {
         Ok(())
     }
 
+    pub fn set_tables(&mut self, tables: crate::manifest::Tables) {
+        self.tables = std::sync::Arc::new(tables);
+    }
     pub fn can_read(&self, resource: &Value) -> bool {
-        is_here(self.project, resource) || self.ducklake.is_some() && self.store.is_some()
+        is_here(&self.tables, self.project, resource)
+            || self.ducklake.is_some() && self.store.is_some()
     }
 
     /// The two DuckLake attachments use different data roots. Never read a
     /// local table under the store's data path or vice versa.
     pub fn same_location(&self, left: &Value, right: &Value) -> bool {
-        is_here(self.project, left) == is_here(self.project, right)
+        is_here(&self.tables, self.project, left) == is_here(&self.tables, self.project, right)
     }
 
     /// The files of the table have to be all here, or all in the store.
     pub async fn of(&mut self, resource: &Value) -> Result<&Source<'a>> {
         let (project, ducklake) = (self.project, self.ducklake);
-        if self.store.is_some() && !is_here(project, resource) {
+        if self.store.is_some() && !is_here(&self.tables, project, resource) {
             self.sign_in().await?;
         }
         let credential = self.credential.as_ref();
         let source = match (ducklake, self.store) {
-            (Some(ducklake), Some(store)) if !is_here(project, resource) => self
+            (Some(ducklake), Some(store)) if !is_here(&self.tables, project, resource) => self
                 .stored
                 .get_or_insert_with(|| Source::open_stored(project, ducklake, store, credential)),
             _ => { &mut self.here }.get_or_insert_with(|| Source::open(project, ducklake)),
         };
-        source.as_ref().map_err(|e| anyhow::anyhow!("{e:#}"))
+        let source = source.as_mut().map_err(|e| anyhow::anyhow!("{e:#}"))?;
+        source.tables = self.tables.clone();
+        Ok(source)
     }
 }
 
-fn is_here(project: &Project, resource: &Value) -> bool {
-    let files = resource["fdl:files"].as_array().into_iter().flatten();
-    { files.flat_map(|file| [Some(file), file.get("deletes")]) }
-        .flatten()
-        .filter_map(|file| file["path"].as_str())
-        .all(|path| project.root.join(path).is_file())
+fn is_here(scans: &crate::manifest::Tables, project: &Project, resource: &Value) -> bool {
+    let Some(files) = resource["name"].as_str().and_then(|n| scans.get(n)) else {
+        return false;
+    };
+    files
+        .iter()
+        .flat_map(|f| std::iter::once(f).chain(f.deletes.as_deref()))
+        .all(|f| project.root.join(&f.file.path).is_file())
 }
 
 pub struct Source<'a> {
+    pub tables: std::sync::Arc<crate::manifest::Tables>,
     pub db: Connection,
     project: &'a Project,
     ducklake: bool,
@@ -302,6 +313,7 @@ impl<'a> Source<'a> {
         }
         Ok(Self {
             db,
+            tables: Default::default(),
             project,
             ducklake: catalog.is_some(),
             spatial,
@@ -318,14 +330,14 @@ impl<'a> Source<'a> {
         {
             return Ok(format!("lake.{}.{}", sql_ident(schema), sql_ident(table)));
         }
-        let files = resource["fdl:files"].as_array().context("no data files")?;
+        let files = crate::manifest::scan(&self.tables, name)?;
         ensure!(!files.is_empty(), "the table has no data files");
         let mut paths = Vec::new();
         for file in files {
-            if file.get("deletes").is_some() {
+            if file.deletes.is_some() {
                 bail!("deleted rows can be read only through DuckLake");
             }
-            let path = file["path"].as_str().context("file without path")?;
+            let path = &file.file.path;
             let path = self.project.root.join(path);
             paths.push(sql_path(&path));
         }

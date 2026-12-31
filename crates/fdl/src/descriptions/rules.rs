@@ -29,6 +29,22 @@ fn compile(schema: &str) -> Validator {
 }
 
 static MANIFEST: LazyLock<Validator> = LazyLock::new(|| compile(MANIFEST_SRC));
+// Only writers enforce the reserved namespace. Readers may encounter
+// extensions from newer producers.
+pub(super) fn check_table_keys(table: &serde_json::Map<String, Value>) -> anyhow::Result<()> {
+    static PROPERTIES: LazyLock<Value> = LazyLock::new(|| {
+        let schema: Value = serde_json::from_str(MANIFEST_SRC).unwrap();
+        schema["$defs"]["tableResource"]["properties"].clone()
+    });
+    for key in table.keys().filter(|k| k.starts_with("fdl:")) {
+        anyhow::ensure!(
+            PROPERTIES.get(key).is_some(),
+            "unsupported FDL table property {key}"
+        );
+    }
+    Ok(())
+}
+
 static LOCK: LazyLock<Validator> = LazyLock::new(|| compile(LOCK_SRC));
 static RESOURCE: LazyLock<Validator> = LazyLock::new(|| {
     // Source table resource before normalization (accepts unqualified names,
@@ -492,7 +508,16 @@ mod tests {
     }
 
     #[test]
-    fn manifest_file_layout() {
+    fn manifest_tables_allow_legacy_file_paths() {
+        assert!(check_table_keys(json!({"fdl:unknown":[]}).as_object().unwrap()).is_err());
+        assert!(
+            check_table_keys(
+                json!({"fdl:profile":{},"custom:label":"test"})
+                    .as_object()
+                    .unwrap()
+            )
+            .is_ok()
+        );
         let mut v = json!({
             "$schema": crate::manifest::MANIFEST_SCHEMA,
             "id": uuid::Uuid::now_v7().to_string(),
@@ -503,8 +528,7 @@ mod tests {
                 "name": "main.t",
                 "type": "table",
                 "format": "parquet",
-                "schema": {"fields": [{"name": "id", "type": "integer"}]},
-                "fdl:files": [{"path": "tables/main/t/1.parquet", "rows": 1, "bytes": 123}]
+                "schema": {"fields": [{"name": "id", "type": "integer"}]}
             }]
         });
         assert!(
@@ -512,17 +536,15 @@ mod tests {
             "{:?}",
             check("manifest", &v)
         );
-        v["resources"][0]["path"] = json!(["tables/main/t/1.parquet"]);
-        assert!(
-            check("manifest", &v).is_empty(),
-            "{:?}",
-            check("manifest", &v)
-        );
-        for (key, valid) in [("fdl:files", true), ("type", false)] {
-            let mut v = v.clone();
-            v["resources"][0].as_object_mut().unwrap().remove(key);
-            assert_eq!(check("manifest", &v).is_empty(), valid, "{key}");
+        for key in ["type", "schema"] {
+            let mut missing = v.clone();
+            missing["resources"][0].as_object_mut().unwrap().remove(key);
+            assert!(!check("manifest", &missing).is_empty(), "{key}");
         }
+        v["resources"][0]["path"] = json!(["tables/main/t/1.parquet"]);
+        v["resources"][0]["fdl:files"] =
+            json!([{"path":"tables/main/t/1.parquet","bytes":12,"rows":1}]);
+        assert!(check("manifest", &v).is_empty());
         v["resources"][0]["fdl:files"][0]["rows"] = json!(-1);
         assert!(!check("manifest", &v).is_empty());
     }
