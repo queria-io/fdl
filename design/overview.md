@@ -11,14 +11,14 @@ FDL v2 is a CLI for distributing datasets from any place that serves static file
 3. Keep FDL simple: no data production, no branches or merge, no notifications
 4. Follow a packaging lifecycle like npm: commit, push and publish, semver versions, and users choosing a fixed version, a compatible range or the latest. Users can record the versions they use in a lock file
 5. Let anyone distribute from any place that serves static files, starting with Queria's datasets
-6. Stay ready for changes in the standards: readers follow `fdl:catalog`, so Iceberg metadata can be regenerated, for example for relative paths in Iceberg v4, without changing manifests or data
+6. Give readers a pinned static Iceberg REST catalog URL so they can read tables without fetching the Data Package manifest (#69, #71)
 
 ## Standards and tools
 
 | Adopted | Used for |
 | --- | --- |
 | Apache Iceberg v3 (with Puffin deletion vectors) | Tables that readers query |
-| Data Package 2.0 | Commit manifests (`datapackage.json`) |
+| Data Package 2.0 | Commit manifests (`datapackage-<ID>.json`) |
 | Data Package data catalog (`profile: data-package-catalog`) | Version lists and registry listings |
 | Parquet | Data files |
 | Semantic Versioning | Version numbers and ranges |
@@ -34,7 +34,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
-1. Update: data is produced with `fdl add` or an external tool such as dbt with DuckLake. FDL does not produce data (#3). Large data can be written to the host directly (#16)
+1. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add` (#3). Large files may be written directly to the host (#16)
 2. `fdl commit`: freezes the content locally. It reads and checks the descriptions, checks the primary keys against the data, reads the per-table file lists, computes profiles and writes a datapackage.json that refers to its parent commit (#12, #14, #18, #63)
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
@@ -57,7 +57,7 @@ A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` 
 
 ## Commit manifest
 
-A commit is described by one datapackage.json in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
+A commit is described by `datapackage-<ID>.json` in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
 - Readers get tables from the static Iceberg REST catalog, not from this file (#69). `fdl:files` is a record for the commands of `fdl`: the relative paths of the Parquet files with their sizes, row counts and SHA-256 hashes (#56). `schema` describes its columns
@@ -72,19 +72,19 @@ Files that already exist on the host are referenced, not uploaded. `fdl commit` 
 
 ```text
 datapackage.json                 version list
-commits/<ID>.json                commit manifest (the same bytes on every host)
+datapackage-<ID>.json            commit manifest (the same bytes on every host)
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
-rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog (object storage only)
+rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         shared documents and files that tables name, one resource per file (#59, #64)
 ```
 
-Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `commits/<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records where each version's Iceberg metadata is (`fdl:catalog`), so a host moves to a new URL by writing new metadata elsewhere and then rewriting the version list. When a copied folder is served from another place, FDL rewrites the URLs (#2, #21).
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the metadata directory in `fdl:catalog`. Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
 
 ## Versions
 
@@ -124,7 +124,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl add` | Import a single file as a table |
+| `fdl table add` | Import a single file as a table |
 | `fdl check` | Read and check descriptions without committing |
 | `fdl preview` | Show tables and descriptions before committing |
 | `fdl pin` | Look up the latest versions of upstream datasets before a build |

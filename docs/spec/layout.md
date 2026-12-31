@@ -5,6 +5,8 @@ description: The files that FDL 2.0 writes to a host, their Data Package 2.0 and
 
 A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root for FDL 2.0.
 
+Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
+
 | Path | Contents |
 | --- | --- |
 | `datapackage.json` | The version list (Data Package Catalog) |
@@ -27,7 +29,7 @@ FDL core does not generate a human-facing HTML page (such as a root `index.html`
 
 ## The version list
 
-`datapackage.json` at the host root is a [Data Package](https://datapackage.org/) following the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Readers start here.
+`datapackage.json` at the host root is a [Data Package](https://datapackage.org/) following the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Readers start here to resolve a version number or range.
 
 ```json
 {
@@ -98,7 +100,7 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` a
     | `boolean` | Lowercase `"false"` or `"true"` | `"true"` |
     | `int`, `long` | Base-10 signed integer without leading zeros or `+` | `"-42"`, `"1000"` |
     | `float`, `double` | Finite base-10 decimal string; files containing `NaN` or non-finite values omit `lower` and `upper` for that column | `"-1.5"`, `"0.0"`, `"1e-6"` |
-    | `decimal(p,s)` | Base-10 number with exactly `s` fractional digits, and no `.` if `s` is 0. For DuckLake columns that are or were decimals of more than 18 digits, the values come from the Parquet file if it is in the dataset directory, and are left out otherwise. DuckDB 1.5.0 to 1.5.4 recorded wrong ones in the catalog | `"-0.50"` |
+    | `decimal(p,s)` | Base-10 number with exactly `s` fractional digits, and no `.` if `s` is 0. For DuckLake columns that are or were decimals of more than 18 digits, the values come from the Parquet file if it is in the dataset directory, or from an earlier commit with the same file, and are left out otherwise. DuckDB 1.5.0 to 1.5.4 recorded wrong ones in the catalog | `"-0.50"` |
     | `string` | Raw UTF-8 string value (ordered by UTF-8 bytes) | `"Tokyo"` |
     | `date` | ISO 8601 calendar date `YYYY-MM-DD` (4-digit zero-padded year `0000`–`9999`) | `"2026-12-25"` |
     | `time` | ISO 8601 local time without timezone, `HH:MM:SS.ffffff` (exactly 6 fractional digits, microsecond precision) | `"09:30:00.000000"` |
@@ -166,6 +168,18 @@ FDL 2.0 writes **Apache Iceberg Format Version 3** for every table:
 - Top-level geometry columns are published as Iceberg v3 `geometry` with CRS preserved from the Parquet footer.
 - `fdl push` writes read-only static Iceberg REST catalog responses under both `rest/<commit>/v1/` (pinned commit) and `rest/v1/<commit>/` (latest alias). `fdl publish` updates `rest/v1/config` with `overrides.prefix = "<commit>"`.
 - On local filesystems (including static folders deployed to GitHub Pages), directory listings cannot share a path with a subdirectory, so listings are written as `index.html` inside each directory (for example `namespaces/index.html`). The HTTP server must serve `index.html` for directory paths.
+
+### Reading tables through the catalog
+
+An Iceberg v3 client can read a published table given the catalog URL and the table name. For example, to read `main.sales` at a fixed commit, connect to `<host>/rest/<commit>`. The client reads `v1/config` and loads `v1/namespaces/main/tables/sales` under that URL. Neither request requires a Data Package file.
+
+Readers pin the commit as follows.
+
+1. For a published version number or range, select a live entry in `datapackage.json` and use its `fdl:commit` for every table in the read. The entry's `fdl:catalog` points to the Iceberg metadata directory. The REST endpoint is `<host>/rest/<commit>`.
+2. Use the schema and current snapshot in the table response. Follow the snapshot's manifest list and manifests to locate data and deletes. Match columns by Iceberg field ID and apply deletion vectors before returning rows.
+3. Report missing or unsupported Iceberg metadata. Never fall back to a resource's `path` or `fdl:files`, or switch to a different commit.
+
+The commit manifest provides package information such as licenses, sources and descriptions. Fetch it when that information is needed. Its file list plays no part in the table read.
 
 ## Data files
 

@@ -271,6 +271,9 @@ async fn draft(
     let resources = manifest["resources"].as_array_mut().unwrap();
     // Emit Data Package 2.0 `path` on tables only when safe for direct Parquet readers.
     attach_safe_paths(project, resources, known.as_ref());
+    if let Some(known) = &known {
+        keep_decimal_bounds(resources, known);
+    }
     crate::assets::attach(project, resources, &earlier, part, sources).await?;
     let unknown = add_hashes(
         project,
@@ -363,6 +366,66 @@ fn attach_safe_paths(
 
 /// How many changes a commit prints.
 const SHOWN: usize = 20;
+
+/// The bounds of some DuckLake decimals come from the file, which may be on the
+/// host only by now. Data files never change, so an earlier commit has them.
+fn keep_decimal_bounds(resources: &mut [Value], known: &Map<String, Value>) {
+    let mut earlier: HashMap<&str, Vec<&Value>> = HashMap::new();
+    let resources_of = known.get("resources").and_then(Value::as_array);
+    for file in resources_of
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("fdl:files")?.as_array())
+        .flatten()
+    {
+        if let Some(path) = file["path"].as_str() {
+            earlier.entry(path).or_default().push(file);
+        }
+    }
+    for resource in resources.iter_mut() {
+        let decimals: Vec<(String, String)> = resource["schema"]["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| {
+                let kind = f["fdl:type"].as_str()?;
+                kind.starts_with("decimal(")
+                    .then(|| Some((f["fdl:id"].as_i64()?.to_string(), kind.to_owned())))?
+            })
+            .collect();
+        if decimals.is_empty() {
+            continue;
+        }
+        let files = resource.get_mut("fdl:files").and_then(Value::as_array_mut);
+        // `fdl table add` has just read the file, and gave it its hash.
+        for file in files
+            .into_iter()
+            .flatten()
+            .filter(|f| f.get("hash").is_none())
+        {
+            let same = file["path"].as_str().and_then(|path| earlier.get(path));
+            for before in same.into_iter().flatten() {
+                if before["bytes"] != file["bytes"] || before["rows"] != file["rows"] {
+                    continue;
+                }
+                for (id, kind) in &decimals {
+                    let bound = |side: &str| {
+                        let text = before.get(side)?.get(id)?.as_str()?;
+                        crate::bounds::normalize(kind, text, side == "upper")
+                    };
+                    let has = |side: &str| file.get(side).is_some_and(|b| b.get(id).is_some());
+                    if has("lower") || has("upper") {
+                        continue;
+                    }
+                    if let (Some(lower), Some(upper)) = (bound("lower"), bound("upper")) {
+                        file["lower"][id] = json!(lower);
+                        file["upper"][id] = json!(upper);
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// Data files never change, so a file of the previous commit keeps its hash.
 /// Returns how many files are neither there nor in the dataset directory.

@@ -589,7 +589,14 @@ Some tables have a file for each row, such as a photo, a source document or map 
 
 - `fdl` writes no `lower` and `upper` for geometry columns. With them, `iceberg_scan` of DuckDB 1.5.5 and 1.5.6 returns no rows for `g = ST_Point(100, 30)` where one matches. DuckDB 2.0.1 returns the row, and the bounds let it skip files for conditions such as `ST_Intersects`. [geometry_bounds.py](geometry_bounds.py) shows the difference with a table of one point
 - Start when FDL no longer supports readers with DuckDB 1.5, including DuckDB-Wasm. Run the script with the versions supported then, and compare conditions on several files with a full read
-- `uuid` and `binary` columns have none either. DuckDB and Icebird do not skip files by the bounds of a `uuid`. DuckDB does for `binary`: add them when a dataset needs it
+- `uuid` and `binary` columns have none either. DuckDB does not skip files by the bounds of a `uuid`, Icebird does. DuckDB does for `binary`. Add them when a dataset needs it
+
+### 71. Readers pin a commit (2026-12-31, partially replaces #21 and #41)
+
+- Decision #69 defines the table read path. This decision specifies how readers choose the endpoint
+- This replaces the instruction in #21 to follow `fdl:catalog`. That field identifies the Iceberg metadata directory. Resolve a version number or range once to a live entry. Use its `fdl:commit` to connect to `<host>/rest/<commit>` for every table. Readers with that URL can skip the version list
+- This replaces the exception in #41 that required readers to locate tables themselves on folder hosts. A static HTTP server serves each directory's `index.html` for listing requests. Report catalog errors without switching commits
+- Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI freezes, uploads and publishes the package
 
 ## Open questions
 

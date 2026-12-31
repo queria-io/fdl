@@ -2574,12 +2574,47 @@ fn wide_decimals_have_the_bounds_of_their_own_column() {
     // Another file at the same path says nothing about the one of the catalog.
     let path = root.join(file["path"].as_str().unwrap());
     fs::write(&path, [&fs::read(&path).unwrap()[..], b"\n"].concat()).unwrap();
-    let source = root.join("datapackage.json");
-    let mut doc = read_json(&source);
-    doc["title"] = json!("Changed");
-    fs::write(&source, doc.to_string()).unwrap();
+    fs::remove_dir_all(root.join(".fdl")).unwrap();
     let file = commit()["fdl:files"][0].clone();
     assert!(file.get("lower").is_none() && file.get("upper").is_none());
+}
+
+#[test]
+fn wide_decimals_keep_bounds_and_key_checks_without_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.a AS
+                   SELECT range AS id, range::DECIMAL(38, 2) AS x FROM range(10)";
+    let root = ducklake(tmp.path(), 0, sql);
+    let commit = |title: &str| {
+        let text = format!("table: main.a\ntitle: {title}\nprimary_key: [id]\n");
+        fs::write(root.join("a.fdl.yml"), text).unwrap();
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        let path = root.join(format!(".fdl/commits/{id}/datapackage.json"));
+        (resource(&read_json(&path), "main.a").clone(), path)
+    };
+    let (first, _) = commit("One");
+    let file = first["fdl:files"][0].clone();
+    assert_eq!(file["lower"], json!({"1": "0", "2": "0.00"}));
+    assert_eq!(file["upper"], json!({"1": "9", "2": "9.00"}));
+    assert!(first.get("fdl:unchecked").is_none());
+
+    fs::remove_file(root.join(file["path"].as_str().unwrap())).unwrap();
+    let (second, path) = commit("Two");
+    assert_eq!(second["fdl:files"], first["fdl:files"]);
+    assert!(second.get("fdl:unchecked").is_none());
+
+    // An earlier FDL left the bounds out. The files are the same, and so are the keys.
+    let mut doc = read_json(&path);
+    let resources = doc["resources"].as_array_mut().unwrap();
+    for file in resources.iter_mut().filter_map(|r| r.get_mut("fdl:files")) {
+        let file = file[0].as_object_mut().unwrap();
+        file.remove("lower");
+        file.remove("upper");
+    }
+    fs::write(&path, doc.to_string()).unwrap();
+    let (third, _) = commit("Three");
+    assert_eq!(third["fdl:files"][0]["lower"], json!({"1": "0"}));
+    assert!(third.get("fdl:unchecked").is_none());
 }
 
 #[test]
