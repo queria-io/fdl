@@ -36,12 +36,10 @@ The full documentation and FDL 0.51 specification are at [fdl.queria.io](https:/
 
 ## Quick start
 
-Install `fdl` with [uv](https://docs.astral.sh/uv/) or download a release binary from [GitHub Releases](https://github.com/queria-io/fdl/releases):
-
-FDL 0.51.0 ships the Rust binary only. Pin `fdl-cli==0.50.2` if you import the Python module or use the previous CLI commands.
+Install the 0.52.0 CLI in an isolated Python 3.11+ environment with [uv](https://docs.astral.sh/uv/). Finish any pending push with the original CLI before switching versions. Workflows that import the legacy 0.50 Python API should keep `fdl-cli==0.50.2`.
 
 ```sh
-uv tool install 'fdl-cli==0.51.0'
+uv tool install 'fdl-cli==0.52.0'
 fdl --version
 ```
 

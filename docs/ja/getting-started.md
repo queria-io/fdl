@@ -7,16 +7,16 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 ## インストール
 
-FDL 0.51 は Linux（glibc 2.35 以降）、macOS、Windows で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
+FDL 0.52.0 は Python 3.11 以上で動作します。[uv](https://docs.astral.sh/uv/) で専用環境にインストールします。
 
 ```sh
-uv tool install 'fdl-cli==0.51.0'
+uv tool install 'fdl-cli==0.52.0'
 fdl --version
 ```
 
-uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
+uv を使わない場合は専用の仮想環境で `python -m pip install fdl-cli==0.52.0` を実行します。
 
-0.51.0 から Rust 版に切り替わります。Python 版を使い続ける場合は `fdl-cli==0.50.2` を指定してください。以前のプレビュー版 `2.0.0rc1` が選ばれるのを避けるため、バージョンを指定しています。CLI のバージョンが変わっても、目録のスキーマ URL は `schemas/v2/` のままです。
+0.51.0 とコマンドや公開形式は共通です。進行中の push は開始時と同じ CLI で完了してから切り替えてください。旧 Python API を呼ぶ処理は `fdl-cli==0.50.2` に固定してください。目録のスキーマ URL は `schemas/v2/` のままです。
 
 このページでは、結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降を使います。
 

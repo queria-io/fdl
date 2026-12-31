@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v0.52.0
+
+- Install the CLI as a Python 3.11+ wheel. Commands and the published Iceberg layout follow 0.51.0. The previous standalone Rust executable remains available at `cli-v0.51.0`.
+- Defer imports until the selected command needs them. Read Parquet statistics and geometry annotations with DuckDB, removing the PyArrow dependency.
+- Finish any in-progress push with the CLI that started it before upgrading. The two writers can encode Avro files differently.
+
 
 ## v0.50.2 (2026-12-27)
 

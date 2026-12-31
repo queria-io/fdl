@@ -71,13 +71,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Install fdl
-        run: |
-          gh release download cli-v0.51.0 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
-          sha256sum --ignore-missing -c SHA256SUMS
-          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: astral-sh/setup-uv@v7
+      - run: uv tool install --python 3.13 'fdl-cli==0.52.0'
       - name: Verify locked upstream dataset and run build
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
