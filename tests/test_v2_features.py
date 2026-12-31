@@ -47,7 +47,7 @@ def run(
         [FDL_BIN, "-C", str(directory), *args],
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=60,
     )
 

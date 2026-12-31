@@ -57,7 +57,7 @@ def run(
         [FDL_BIN, "-C", str(directory), *args],
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         stdin=subprocess.DEVNULL if stdin_devnull else None,
         timeout=120,
     )
@@ -859,7 +859,7 @@ def test_17_commits_record_author_message_and_source_commit(tmp_path: Path) -> N
     write_json(source, doc)
 
     def git(args: list[str]) -> str:
-        out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True)
+        out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", check=True)
         return out.stdout.strip()
 
     def command(name: str | None, email: str | None, args: list[str]) -> subprocess.CompletedProcess[str]:
@@ -3227,7 +3227,7 @@ def test_55_serve_answers_at_the_url_of_the_host(tmp_path: Path) -> None:
         [FDL_BIN, "-C", str(root), "serve"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
     try:
         assert proc.stdout is not None

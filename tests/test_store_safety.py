@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import http.server
 import json
 from pathlib import Path
 import threading
@@ -131,3 +133,48 @@ def test_uploads_are_plain_puts(tmp_path: Path) -> None:
     assert [h["content-length"] for h in sent] == ["100", "2"]
     for headers in sent:
         assert not {"expect", "transfer-encoding", "content-encoding", "x-amz-trailer"} & set(headers)
+
+
+def test_a_connection_dropped_in_the_body_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(store_mod.time, "sleep", lambda _: None)
+    calls: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_HEAD(self) -> None:
+            self._headers()
+
+        def do_GET(self) -> None:
+            calls.append(self.path)
+            self._headers()
+            # The first response stops halfway through the object.
+            self.wfile.write(b"0123456789" if len(calls) % 2 == 0 else b"01234")
+            self.close_connection = True
+
+        def _headers(self) -> None:
+            self.send_response(200)
+            self.send_header("ETag", '"e"')
+            self.send_header("Content-Length", "10")
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        s3 = S3Store(
+            "bucket",
+            "prefix",
+            "auto",
+            endpoint=f"http://127.0.0.1:{server.server_port}",
+            access_key_id="id",
+            secret_access_key="secret",
+            retries=1,
+        )
+        obj = s3.read("a")
+        assert obj is not None and obj.bytes == b"0123456789"
+        assert s3.hash("a") == f"sha256:{hashlib.sha256(b'0123456789').hexdigest()}"
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(calls) == 4

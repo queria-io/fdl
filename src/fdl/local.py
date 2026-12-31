@@ -81,7 +81,7 @@ class Target:
 
     def data_url(self, path: str) -> str:
         check_key(path)
-        return disk.to_file_url(self.root / path)
+        return disk.to_file_url(self.root, path)
 
 
 def _key(path: str) -> str:
@@ -371,6 +371,9 @@ def distribution(project: Project, commit_id: str, existing: bytes | None = None
                 return existing
     if existing != data and not has_catalog:
         local_snap = open_commit(project, commit_id)
+        # Another writer may have serialized the same manifest differently.
+        if existing is not None and manifest.parse_manifest(existing) == local_snap.descriptor:
+            return existing
         return (json.dumps(local_snap.descriptor, indent=2, ensure_ascii=False) + "\n").encode(
             "utf-8"
         )

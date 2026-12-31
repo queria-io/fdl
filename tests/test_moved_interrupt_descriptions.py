@@ -27,7 +27,7 @@ def run(directory: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         [FDL_BIN, "-C", str(directory), *args],
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=60,
     )
 
@@ -244,7 +244,7 @@ def test_signals_release_the_writer_before_exit(tmp_path: Path) -> None:
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
         )
         try:
             deadline = time.monotonic() + 20.0

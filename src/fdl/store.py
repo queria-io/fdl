@@ -717,11 +717,13 @@ class S3Store(Store):
                 raise FdlError("store returned no ETag for conditional read")
 
             def _get():
-                return self.client.get_object(Bucket=self.bucket, Key=full, IfMatch=etag)
+                # Read the body here so that a dropped connection is retried too.
+                return self.client.get_object(Bucket=self.bucket, Key=full, IfMatch=etag)[
+                    "Body"
+                ].read()
 
             try:
-                resp = self.retry_s3(_get)
-                return Object(bytes=resp["Body"].read(), etag=etag)
+                return Object(bytes=self.retry_s3(_get), etag=etag)
             except ClientError as exc:
                 if self._is_precondition_failed(exc):
                     continue
@@ -920,10 +922,9 @@ class S3Store(Store):
             def _get():
                 return self.client.get_object(
                     Bucket=self.bucket, Key=full, IfMatch=etag, Range=byte_range
-                )
+                )["Body"].read()
 
-            resp = self.retry_s3(_get)
-            chunk = resp["Body"].read()
+            chunk = self.retry_s3(_get)
             if len(chunk) != end - start:
                 raise FdlError(f"incomplete range for {key}")
             sha.update(chunk)

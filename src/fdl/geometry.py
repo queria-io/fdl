@@ -52,14 +52,13 @@ def _footer(store: Store, key: str, size: int) -> bytes:
 
     if isinstance(store, S3Store):
         full = store.full_key(key)
-        tail_resp = store.retry_s3(
+        tail = store.retry_s3(
             lambda: store.client.get_object(
                 Bucket=store.bucket,
                 Key=full,
                 Range=f"bytes={end}-{size - 1}",
-            )
+            )["Body"].read()
         )
-        tail = tail_resp["Body"].read()
         if len(tail) != 8 or tail[4:8] != b"PAR1":
             raise FdlError("invalid Parquet footer magic")
         length = struct.unpack("<I", tail[:4])[0]
@@ -68,14 +67,13 @@ def _footer(store: Store, key: str, size: int) -> bytes:
             raise FdlError("invalid footer length")
         if length == 0:
             return b""
-        data_resp = store.retry_s3(
+        data = store.retry_s3(
             lambda: store.client.get_object(
                 Bucket=store.bucket,
                 Key=full,
                 Range=f"bytes={start}-{end - 1}",
-            )
+            )["Body"].read()
         )
-        data = data_resp["Body"].read()
         if len(data) != length:
             raise FdlError("truncated Parquet footer")
         return data

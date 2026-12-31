@@ -116,6 +116,8 @@ def validate_url(url: str, at: str) -> str:
         raise FdlError(
             f"{at}: the URL must not include a user, a query, a fragment or spaces"
         )
+    if http_auth.has_dot_segments(rest):
+        raise FdlError(f"{at}: the URL must not include '.' or '..' path segments")
     return f"{trimmed}/"
 
 

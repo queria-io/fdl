@@ -26,7 +26,7 @@ pytestmark = pytest.mark.skipif(
 def _run(binary: str, cwd: Path, *args: str) -> str:
     env = dict(os.environ, FDL_AUTHOR_NAME="Test")
     return subprocess.check_output(
-        [binary, *args], cwd=cwd, env=env, text=True, timeout=90
+        [binary, *args], cwd=cwd, env=env, encoding="utf-8", timeout=90
     ).strip()
 
 

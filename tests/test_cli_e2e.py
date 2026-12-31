@@ -23,7 +23,7 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
         cwd=cwd,
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         check=check,
         timeout=60,
     )

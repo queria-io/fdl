@@ -43,9 +43,13 @@ def from_file_url(url: str) -> Path | None:
     return Path(raw_path)
 
 
-def to_file_url(path: Path) -> str:
-    """Convert an absolute filesystem path to a file:// URI."""
-    return path.resolve().as_uri()
+def to_file_url(root: Path, path: str) -> str:
+    """The file:// URI of a path in a folder.
+
+    Only the folder is resolved: readers require every URI to stay under it, and a
+    subfolder may be a link to another disk.
+    """
+    return (root.resolve() / path).as_uri()
 
 
 def inside(path: str) -> bool:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -137,11 +138,22 @@ def same_origin(a: str, b: str) -> bool:
     )
 
 
+def has_dot_segments(path: str) -> bool:
+    """Whether a URL path has `.` or `..` segments, which the HTTP client or a server resolves."""
+    decoded = re.sub("%2e", ".", path, flags=re.IGNORECASE).replace("\\", "/")
+    return any(segment in (".", "..") for segment in decoded.split("/"))
+
+
 def match_prefix(target: str, prefix: str) -> int | None:
-    """Match target against prefix on exact origin and '/' path-segment boundary."""
+    """Match target against prefix on exact origin and '/' path-segment boundary.
+
+    A path with dot segments matches nothing: the request would go to another path.
+    """
     if not same_origin(target, prefix):
         return None
     pt, pp = urlparse(target), urlparse(prefix)
+    if has_dot_segments(pt.path) or has_dot_segments(pp.path):
+        return None
     norm = pp.path.rstrip("/")
     if not norm:
         return 1

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 from pathlib import Path
 import sys
 from typing import Any
@@ -708,6 +709,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> None:
+    # Redirected output is UTF-8 on every platform, not in the Windows code page.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     raw = sys.argv[1:] if argv is None else argv
     work_dir, cleaned = _extract_global_dir(raw)
 

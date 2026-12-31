@@ -46,7 +46,8 @@ def _git(project: Project, args: list[str]) -> str | None:
         out = subprocess.run(
             ["git", "-C", str(project.root), *args],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
     except OSError:
