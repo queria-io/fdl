@@ -636,6 +636,10 @@ The package writes Iceberg v3 metadata, manifests and Puffin deletion vectors it
 
 Costs accepted: a start-up time of about 0.4 seconds, and dependencies that are resolved at installation. Install the command in an environment of its own.
 
+### 78. Build a DuckLake catalog from Python
+
+Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a SQLite DuckLake catalog between processes. Keep published data and delete files on the host and write new files locally. Freeze to a separate DuckDB catalog with relative paths. The caller handles uploads, credentials and publication. The commit, host layout and reader contract are unchanged.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

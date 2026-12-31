@@ -64,6 +64,35 @@ fdl serve
 fdl url --sql
 ```
 
+## Incremental builds from Python
+
+Use `fdl.build` when multiple writers need a SQLite DuckLake catalog. Start in a fresh
+directory for each run. For an update, fetch the previous DuckDB catalog with
+`fdl ducklake fetch` and pass its path as `source`. Pass `None` on the first run.
+
+```python
+from pathlib import Path
+from fdl import build
+
+work, data = Path("work.sqlite"), Path("tables")
+host = "https://example.org/shop/tables/"
+previous = Path("metadata.db")
+build.start(work, data=data, published=host,
+            source=previous if previous.is_file() else None)
+# Attach work with META_TYPE 'sqlite', DATA_PATH set to the absolute data
+# directory and DATA_INLINING_ROW_LIMIT 0. Close the writers before freezing.
+files = build.freeze(work, previous, published=host)
+```
+
+The host prefix must end in `/`. Use a trusted catalog. New data and delete files
+stay local. Existing ones are read from the host. To detect rebuilds with identical
+rows, call `build.same_contents(work, snapshot_id, data=data)` before freezing.
+Pass trusted connection statements in `setup` for private files. The comparison
+may read changed tables in full. Freeze returns live paths relative to `tables/`
+by table name. For tables with both old and new files, stage the new files on
+the host before committing. Configure `fdl:ducklake` with `metadata.db` and
+`tables/`, then use the usual commit, push and publish commands.
+
 ## Commands
 
 | Command | What it does |
