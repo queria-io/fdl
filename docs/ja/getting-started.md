@@ -16,7 +16,7 @@ fdl --version
 
 uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
 
-このページの手順には `2.0.0-rc.1` 以降が必要です。
+このページの手順には `2.0.0-rc.2` 以降が必要です。
 
 このページでは、結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降を使います。
 
