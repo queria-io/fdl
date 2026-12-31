@@ -3,7 +3,7 @@ import { defineConfig } from "blume";
 export default defineConfig({
   title: "FDL",
   description:
-    "Publish versioned datasets as static files — Data Package 2.0 manifests paired with Apache Iceberg v3 metadata and Parquet data files.",
+    "Publish versioned datasets as static files — FDL descriptors paired with Apache Iceberg v3 metadata and Parquet data files.",
   logo: "/logo.svg",
   theme: {
     accent: "#673ab7",

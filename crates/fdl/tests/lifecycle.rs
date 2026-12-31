@@ -189,7 +189,7 @@ fn lifecycle() {
         .join("main.sales/metadata/v1.metadata.json");
     let pushed = read_json(&site.join(format!("datapackage-{first}.json")));
     assert!(site.join(first_key(&site, &first, "main.sales")).is_file());
-    assert!(resource(&pushed, "main.sales")["path"].is_array());
+    assert!(resource(&pushed, "main.sales").get("path").is_none());
     let before = fs::read(&metadata).unwrap();
     fdl(&root, &["push"]);
     assert_eq!(

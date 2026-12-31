@@ -128,7 +128,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
         .unwrap();
     assert_eq!(sales["title"], json!("Sales"));
     assert_eq!(sales["description"], json!("One row per sale"));
-    assert!(sales["path"].is_array());
+    assert!(sales.get("path").is_none());
     assert_eq!(sales["schema"]["primaryKey"], json!(["id"]));
     let amount = &sales["schema"]["fields"][1];
     assert_eq!(amount["title"], json!("Price"));

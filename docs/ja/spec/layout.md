@@ -1,18 +1,19 @@
 ---
 title: 配置
-description: FDL 2.0 が公開先に書くファイル、Data Package 2.0 と Iceberg v3 の形式、公開先に必要な条件。
+description: FDL 2.0 が公開先に書くファイル、FDL 目録と Iceberg v3 の形式、公開先に必要な条件。
 ---
 
 公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL 2.0 で公開先のルート以下に置くファイルを定義します。
 
-配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` で版を公開します。読み手は公開された版を変更できません。
+配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` でバージョンを公開します。読み手は公開されたバージョンを変更できません。
 
 | パス | 内容 |
 | --- | --- |
 | `datapackage.json` | バージョンの一覧（Data Package Catalog） |
-| `datapackage-<commit>.json` | 不変なコミットの目録（Data Package 2.0） |
+| `datapackage-<commit>.json` | 不変の FDL コミット目録 |
 | `releases/<version>.json` | 公開ごとの不変な記録 |
 | `releases/<version>.expired.json` | バージョンのデータを削除したときの記録 |
+| `expiration/<commit>.json` | 失効処理で共有ファイルの整理が完了したことを示す記録 |
 | `commits/<commit>.db` | DuckLake カタログのコピー（データセットにカタログがある場合） |
 | `commits/HEAD` | DuckLake カタログを最後に push したコミット |
 | `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg v3 メタデータ |
@@ -25,7 +26,7 @@ description: FDL 2.0 が公開先に書くファイル、Data Package 2.0 と Ic
 
 `<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付ける SemVer ラベルです。
 
-FDL コアは公開先のルートに人向けの HTML ページ（ルート直下の `index.html` など）を作りません。静的なカタログサイトや人向けのドキュメントは、正規化された Data Package 2.0 の目録から別ツールで生成します。
+FDL コアは公開先のルートに人向けの HTML ページ（ルート直下の `index.html` など）を作りません。静的なカタログサイトや人向けのドキュメントは、正規化された FDL 目録から別ツールで生成します。
 
 ## バージョンの一覧
 
@@ -58,9 +59,9 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 - `$schema` と `profile: "data-package-catalog"` の両方が必須です。
 - 最新のバージョンは、`resources` の中で SemVer の `fdl:version` が最も大きい項目です（`fdl:expired` や `fdl:withdrawn` が付いた項目は除きます）。
-- 読む人はディレクトリを決め打ちせず、必ず各項目の `path` をたどってコミットの目録を取得する必要があります。以前のプレビュー公開先に残る `commits/<commit>.json` も、公開済みファイルを動かさずに `path` 経由で互換性を保ちます。
+- バージョン一覧の各項目の `path` をたどってコミットの目録を取得します。
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
-- `fdl:expired` は `fdl expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上から Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json` または従来の `commits/<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
+- `fdl:expired` は `fdl expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上から Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
 - `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。読み手は `fdl:withdrawn` の付いた行を読めないバージョンとして扱います（バージョン解決から除外し、データ読み取りを拒否します）。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL 2.0 が新しく `fdl:withdrawn` を書き込むことはありません。
 
 ## キャッシュと不変性
@@ -83,36 +84,19 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 ## コミットの目録
 
-`datapackage-<commit>.json` を公開先のルートに置くことで、目録内のすべての相対 `path`（`tables/…` や `assets/…`）が、Data Package 2.0 仕様に従って上位ディレクトリ参照なしで直接解決できます。
+公開先のルートに `datapackage-<commit>.json` を置きます。目録は Data Package の項目を再利用しますが、表は Iceberg で解決するため、Data Package 2.0 の完全準拠を前提にできません。
 
-コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` と Data Package 2.0 に準拠します。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
+コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` に準拠します。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
 
 ### テーブルの resource
 
+旧形式の目録が `commits/<id>.json` にある場合も、FDL CLI はバージョン一覧のパスを使います。旧形式の表の `fdl:files` からファイル、統計、ハッシュと削除元を読み取ります。既存の目録は変更しません。
+
 - すべてのテーブルの resource は、`type: "table"`、`format: "parquet"`、`mediatype: "application/vnd.apache.parquet"`、`schema` を持ちます。`type: "table"` の無い resource はテーブルではありません。
 - `name` は `fdl table add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
-- `path`（相対 Parquet パスの配列）は、**標準の Data Package / Parquet リーダーが列名ベースで直接安全に読める場合だけ**出力します。
-  1. 削除ファイルを持たないこと（`fdl:files` のどの項目にも `deletes` がないこと）。
-  2. すべての Parquet ファイルの物理スキーマ（列名と型）が、テーブルの現在の論理スキーマと一致していること（書き換え前の列名変更・型変更・列削除後の同名再追加が残っていないこと）。
-  両方を確認できないテーブルでは `path` を省略します。`path` は Data Package のツールのための項目です。テーブルを読む正式な経路は、[静的な Iceberg REST カタログ](#iceberg-メタデータと静的-rest-カタログ)です。
-- `fdl:files` は、`fdl` のコマンドが使うデータファイルの記録です。この項目は任意で、2.x の中で出力をやめることがあります。読み手はこの項目に頼らず、ファイル・列・削除した行・統計を Iceberg から取得してください。
-- `fdl:files` の各項目は `path`・`bytes`・`rows` を持ち、利用可能な場合は `hash`・`lower`・`upper`・`nulls`・`deletes` も持ちます。
-  - `lower` と `upper` は、DuckLake テーブルと `fdl table add` で取り込んだテーブルの両方について、ファイル単位の最小値・最大値を `fdl:id` キーの JSON 文字列として列型ごとに次の形式で記録します。
-
-    | 列の型 | 文字列の形式 | 例 |
-    | --- | --- | --- |
-    | `boolean` | 小文字の `"false"` または `"true"` | `"true"` |
-    | `int`、`long` | 先頭ゼロや `+` なしの 10 進符号付き整数 | `"-42"`、`"1000"` |
-    | `float`、`double` | 有限な 10 進浮動小数文字列。`NaN` や非有限値を含むファイルではその列の `lower`・`upper` を省略 | `"-1.5"`、`"0.0"`、`"1e-6"` |
-    | `decimal(p,s)` | 小数点以下が必ず `s` 桁の 10 進数。`s` が 0 なら `.` は付きません。DuckLake の列のうち、18 桁を超える DECIMAL か、過去にそうだった列の値は、データセットのディレクトリにある Parquet ファイルから取ります。ファイルが無ければ、同じファイルを含む以前のコミットの値を使い、それも無ければ省略します。DuckDB 1.5.0〜1.5.4 がカタログに誤った値を記録するためです | `"-0.50"` |
-    | `string` | UTF-8 文字列そのまま（UTF-8 バイト順） | `"Tokyo"` |
-    | `date` | ISO 8601 の日付 `YYYY-MM-DD`（4 桁ゼロ埋めの年 `0000`–`9999`） | `"2026-12-25"` |
-    | `time` | タイムゾーンなしの ISO 8601 時刻 `HH:MM:SS.ffffff`（小数点以下 6 桁固定、マイクロ秒精度） | `"09:30:00.000000"` |
-    | `timestamp` | タイムゾーンなしの ISO 8601 日時 `YYYY-MM-DDTHH:MM:SS.ffffff`（区切りは `T`、小数点以下 6 桁固定、マイクロ秒精度） | `"2026-12-25T09:30:00.000000"` |
-    | `timestamptz` | UTC に正規化した末尾 `Z` の ISO 8601 / RFC 3339 瞬間時刻 `YYYY-MM-DDTHH:MM:SS.ffffffZ`（区切りは `T`、小数点以下 6 桁固定、マイクロ秒精度。`+09:00` や `+00:00` などのオフセットは書き込み前に `Z` へ変換） | `"2026-12-25T01:20:00.123456Z"` |
-
-    秒・ミリ秒などマイクロ秒より粗い精度は末尾をゼロ埋めして 6 桁にします。ナノ秒などマイクロ秒より細かい精度は、プルーニングが安全になる方向へ丸めます（`lower` は切り捨て、`upper` は切り上げ）。浮動小数のゼロ境界（`0`・`0.0`・`-0.0`）を Iceberg のように符号付きゼロを区別する形式へ変換するときは、`lower` を `-0.0`、`upper` を `+0.0` に広げます。4 桁年で表せない日付など上記形式で表現できない値がある場合は、その列の境界を省略し、読み手がファイルを走査するようにします。
-  - `nulls` はトップレベル列の NULL 件数を `fdl:id` キーで記録します。
+- 表には `path` やファイル一覧を持たせません。ローカルでも配信先でも、Iceberg のスナップショットからマニフェスト一覧とマニフェストをたどり、データファイル、行数、削除ベクタを確認します。
+- 列の下限・上限と NULL 件数は、Iceberg のフィールド ID に対応する統計です。統計が欠けた場合は値を推定せず、読み取り対象に含めます。時刻の精度をマイクロ秒に丸める場合は下限を切り下げ、上限を切り上げます。18 桁を超える DECIMAL の境界は Parquet または同一ファイルの既知の統計を使います。
+- FDL は Iceberg の表プロパティに `fdl.sha256.<key>` でデータのハッシュ、`fdl.delete-source.<key>` で作成用の削除元ファイルを記録します。`<key>` はデータファイルの相対パスの SHA-256 です。読み手は Iceberg の削除ベクタを適用します。
 - 要約がある場合は、`fdl:profile` が `profiles/<SHA-256>.json` の `path`・`bytes`・`hash` を指します。
 
 ### コミットの目録に記録するキー
@@ -181,9 +165,9 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 1. 公開済みのバージョン番号や範囲を指定した場合は、`datapackage.json` から有効なバージョンを選び、その `fdl:commit` をすべてのテーブルに使います。一覧の `fdl:catalog` は Iceberg メタデータのディレクトリを指します。REST の接続先は `<host>/rest/<commit>` です。
 2. テーブルの応答にあるスキーマと現在のスナップショットを使います。スナップショットのマニフェスト一覧と各マニフェストからデータと削除情報の場所を取得します。Iceberg のフィールド ID で列を照合し、削除ベクタを適用してから行を返します。
-3. Iceberg メタデータが欠けている場合や形式に対応していない場合はエラーを返します。resource の `path` や `fdl:files` を代わりに使ったり、別のコミットに切り替えたりしません。
+3. Iceberg メタデータが欠けている場合や形式に対応していない場合はエラーを返します。ほかのコミットに切り替えません。
 
-ライセンス、出典、説明など、パッケージの情報が必要なときはコミットの目録を取得します。テーブルの読み取りには、この目録のファイル一覧を使いません。
+ライセンス、出典、説明などが必要な場合にコミットの目録を取得します。
 
 ## データファイル
 
@@ -198,3 +182,9 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 ## 前方互換性
 
 公開される記述子（`datapackage.json`、`datapackage-<commit>.json`、`fdl-lock.json`）は未知のプロパティを許容します（`additionalProperties: true`）。読む側は未知のプロパティを無視する必要があります。これにより、将来の 2.x での拡張（Iceberg のパーティション定義や、古いバージョン一覧のアーカイブ分割など）を、FDL 2.0 のリーダーを壊さずに追加できます。
+
+## push 前のローカルコミット
+
+CLI は各表を `.fdl/commits/<commit>/catalog/<schema>.<table>/metadata/v1.metadata.json` に固定し、Iceberg v3 のマニフェスト一覧、マニフェスト、必要な削除ベクタを保存します。`fdl push` は配信先の URL に合わせて Iceberg メタデータと削除ベクタの参照先を生成します。
+
+ローカルのコミット ID を2つ指定すると、`fdl diff <old> <new>` はホストなしで動きます。削除位置を含む確定済みのスナップショットを使い、Parquet や作業中のデータを読みません。メタデータの欠損や不整合はエラーです。配信先を明示した場合や公開バージョンを指定した場合は配信先を参照します。

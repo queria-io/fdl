@@ -480,7 +480,7 @@ fn http_credentials_enforce_fdl_token_scoping_and_path_boundaries() {
 }
 
 #[test]
-fn direct_paths_require_compatible_files() {
+fn tables_have_no_path_even_without_deletes_or_renames() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let root = base.join("dl");
@@ -541,8 +541,8 @@ fn direct_paths_require_compatible_files() {
             .unwrap()
     };
     assert!(
-        table("main.clean")["path"].is_array(),
-        "clean tables retain direct paths"
+        table("main.clean").get("path").is_none(),
+        "clean tables use Iceberg"
     );
     assert!(
         table("main.deleted").get("path").is_none(),
@@ -764,40 +764,6 @@ fn a_fresh_checkout_can_commit_restore_and_export_from_iceberg() {
     assert_ne!(m_only, "nothing to commit");
 }
 
-// Exercise the catalog-only reader even while writers emit compatibility fields.
-fn catalog_only(site: &Path, id: &str) {
-    use sha2::{Digest, Sha256};
-    let path = site.join(format!("datapackage-{id}.json"));
-    let mut document = read_json(&path);
-    for r in document["resources"].as_array_mut().unwrap() {
-        if r["type"] == "table" {
-            let r = r.as_object_mut().unwrap();
-            r.remove("path");
-            r.remove("fdl:files");
-        }
-    }
-    let bytes = serde_json::to_vec_pretty(&document).unwrap();
-    let hash = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
-    fs::write(path, bytes).unwrap();
-    let index = site.join("datapackage.json");
-    let mut list = read_json(&index);
-    let entry = list["resources"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .find(|r| r["fdl:commit"] == id)
-        .unwrap();
-    let release = site.join(format!(
-        "releases/{}.json",
-        entry["fdl:version"].as_str().unwrap()
-    ));
-    let mut record = read_json(&release);
-    entry["hash"] = hash.clone();
-    record["hash"] = hash;
-    fs::write(index, list.to_string()).unwrap();
-    fs::write(release, record.to_string()).unwrap();
-}
-
 #[test]
 fn a_missing_iceberg_manifest_blocks_restore_and_diff() {
     let tmp = tempfile::tempdir().unwrap();
@@ -809,7 +775,6 @@ fn a_missing_iceberg_manifest_blocks_restore_and_diff() {
     publish_sample(&root, &site, "id\n1\n2\n", "v2");
     let head = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
 
-    catalog_only(&site, &first);
     let path = site.join(format!("catalog/{first}/main.sales/metadata/data.avro"));
     fs::remove_file(&path).unwrap();
     for args in [
@@ -919,7 +884,6 @@ fn expire_refuses_to_delete_when_kept_manifest_is_missing() {
     fdl(&root, &["publish"]);
     let (c3, _) = publish_sample(&root, &site, "id\n1\n2\n", "v3");
 
-    catalog_only(&site, &c3);
     let metadata = site.join(format!("catalog/{c3}/main.shared/metadata"));
     let avro = fs::read(metadata.join("data.avro")).unwrap();
     let shared = iceberg::spec::Manifest::parse_avro(&avro).unwrap();
@@ -1519,7 +1483,9 @@ fn publish_commits_pushes_and_follows_all_four_selection_rules() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|r| r["name"] == "main.sales" && r["fdl:files"].is_array())
+            .any(|r| r["name"] == "main.sales"
+                && r.get("fdl:files").is_none()
+                && r.get("path").is_none())
     );
     let avro =
         fs::read(site.join(format!("catalog/{c_restore}/main.sales/metadata/data.avro"))).unwrap();
@@ -1562,7 +1528,9 @@ fn publish_commits_pushes_and_follows_all_four_selection_rules() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|r| r["name"] == "main.sales" && r["fdl:files"].is_array())
+            .any(|r| r["name"] == "main.sales"
+                && r.get("fdl:files").is_none()
+                && r.get("path").is_none())
     );
     let avro =
         fs::read(site.join(format!("catalog/{c_meta}/main.sales/metadata/data.avro"))).unwrap();

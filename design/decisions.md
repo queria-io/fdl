@@ -594,11 +594,11 @@ Identify a table by `type: "table"`. Readers use the static Iceberg REST catalog
 
 FDL pins tables and inputs together and manages publication and retention. Readers obtain physical table information through the pinned Iceberg catalog in #71. The FDL descriptor reuses Data Package properties without requiring table paths or a separate file inventory. It makes no claim of full Data Package compliance. Derive the catalog URL once per commit. Vocabulary, analysis, visualization and search can be used independently.
 
-Follow the [verification criteria](package-core.md). The new format does not require a legacy reader.
+Follow the [verification criteria](package-core.md). For existing hosts see #74.
 
 ### 73. Freeze local Iceberg snapshots on commit (2026-12-31, implements part of #72)
 
-Write an Iceberg v3 snapshot per table. Omit table `path` and file lists from the local descriptor. Compare descriptions, schemas, manifests and deletion vectors for two unpushed commits. This is a file-level comparison. Local table properties retain hashes and the sources of deletes for resuming builds. Absolute file URIs assume the working directory stays in place.
+Write an Iceberg v3 snapshot per table. Omit table `path` and file lists from the local descriptor. Compare descriptions, schemas, manifests and deletion vectors for two unpushed commits. This is a file-level comparison. Local table properties retain hashes and the sources of deletes for resuming builds. Validate the saved URI prefix, then resolve local paths under the current project root.
 
 Push materializes Iceberg metadata with host-specific URIs.
 

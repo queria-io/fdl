@@ -508,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn manifest_tables_allow_legacy_file_paths() {
+    fn manifest_tables_require_a_schema_and_reject_file_paths() {
         assert!(check_table_keys(json!({"fdl:unknown":[]}).as_object().unwrap()).is_err());
         assert!(
             check_table_keys(
@@ -542,10 +542,6 @@ mod tests {
             assert!(!check("manifest", &missing).is_empty(), "{key}");
         }
         v["resources"][0]["path"] = json!(["tables/main/t/1.parquet"]);
-        v["resources"][0]["fdl:files"] =
-            json!([{"path":"tables/main/t/1.parquet","bytes":12,"rows":1}]);
-        assert!(check("manifest", &v).is_empty());
-        v["resources"][0]["fdl:files"][0]["rows"] = json!(-1);
         assert!(!check("manifest", &v).is_empty());
     }
 

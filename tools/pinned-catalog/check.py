@@ -87,12 +87,8 @@ def check(root, binary):
                             "main.filtered": [(1,), (3,)] if number == 1 else [(1,)]}
                 assert values.fetchall() == expected[table["name"]], table["name"]
         cli("publish")
-        published = json.loads((site / f"datapackage-{commit}.json").read_bytes())
-        for resource in published["resources"]:
-            if resource.get("type") == "table":
-                assert isinstance(resource.pop("fdl:files"), list)
-                resource.pop("path", None)
-        assert published == json.loads(package)
+        assert (site / f"datapackage-{commit}.json").read_bytes() == package
+        assert all("fdl:files" not in table for table in tables)
         assert list((site / "catalog" / commit / "main.filtered").rglob("*.puffin"))
         return commit
 

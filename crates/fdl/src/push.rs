@@ -18,8 +18,13 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
     host.store
         .exclusive(async {
             let sequence = manifest::commit_ms(id).context("invalid commit ID")?;
-            let bytes = crate::local::distribution(project, id)?;
             let target = manifest_name(id);
+            let existing = host.store.read(&target).await?;
+            let bytes = crate::local::distribution(
+                project,
+                id,
+                existing.as_ref().map(|o| o.bytes.as_slice()),
+            )?;
             let verify = |remote: &[u8]| -> Result<()> {
                 if Sha256::digest(remote) != Sha256::digest(&bytes) {
                     bail!(
@@ -29,7 +34,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
                 }
                 Ok(())
             };
-            let existing = host.store.read(&target).await?;
+
             if let Some(object) = &existing {
                 verify(&object.bytes)?;
             }
@@ -136,7 +141,10 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             }
             let uploaded = crate::local::remote(host, manifest.descriptor.clone()).await?;
             anyhow::ensure!(
-                uploaded.tables == manifest.tables,
+                uploaded.tables == manifest.tables
+                    || (!project.commit_dir(id).join("catalog").try_exists()?
+                        && serde_json::to_value(&uploaded.tables)?
+                            == serde_json::to_value(&manifest.tables)?),
                 "Iceberg tables on {} differ from local commit {id}",
                 host.name
             );

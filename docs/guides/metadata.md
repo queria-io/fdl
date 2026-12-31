@@ -1,9 +1,9 @@
 ---
 title: Metadata and catalog authoring
-description: Author dataset, schema, table, and column metadata, validate with fdl check, and export normalized Data Package 2.0 catalogs with fdl export.
+description: Author dataset, schema, table, and column metadata, validate with fdl check, and export normalized FDL catalogs with fdl export.
 ---
 
-FDL treats documentation and metadata as first-class source files inside the dataset repository. When you commit or export, FDL validates every file against the [v2 JSON Schemas](/reference/descriptions) and normalizes them into a standard [Data Package 2.0](https://datapackage.org/) manifest that any catalog UI or downstream tool can consume.
+FDL treats documentation and metadata as first-class source files inside the dataset repository. When you commit or export, FDL validates every file against the [v2 JSON Schemas](/reference/descriptions) and normalizes them into an FDL manifest that any catalog UI or downstream tool can consume.
 
 ## Source files
 
@@ -206,10 +206,10 @@ Errors fail the command and block `fdl commit` / `fdl publish`. Warnings (such a
 
 ## Standalone metadata export (`fdl export`)
 
-FDL does not embed a fixed HTML catalog generator. Instead, `fdl export` produces normalized Data Package 2.0 JSON (and optional asset bundles) that any static-site generator, documentation pipeline, or data portal can render.
+FDL does not embed a fixed HTML catalog generator. Instead, `fdl export` produces normalized FDL JSON (and optional asset bundles) that any static-site generator, documentation pipeline, or data portal can render.
 
 ```sh
-# Validate local project and print normalized Data Package 2.0 JSON
+# Validate local project and print normalized FDL JSON
 fdl export
 
 # Save normalized metadata to a file

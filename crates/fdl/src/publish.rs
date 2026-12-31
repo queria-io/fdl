@@ -33,7 +33,11 @@ pub async fn publish(
                     host.name
                 )
             })?;
-            let hash = hex::encode(Sha256::digest(crate::local::distribution(project, id)?));
+            let hash = hex::encode(Sha256::digest(crate::local::distribution(
+                project,
+                id,
+                Some(&remote.bytes),
+            )?));
             if hash != hex::encode(Sha256::digest(&remote.bytes)) {
                 bail!(
                     "commit {id} on host {} differs from the local commit (SHA-256 mismatch)",

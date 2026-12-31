@@ -154,17 +154,6 @@ pub async fn freeze(
         .await
         .with_context(|| format!("freezing Iceberg table {name}"))?;
 
-        // Freeze eligibility at commit time, before the data may move off disk.
-        if !files.is_empty()
-            && files.iter().all(|f| {
-                f.deletes.is_none()
-                    && obj["schema"]["fields"].as_array().is_some_and(|fields| {
-                        bounds::parquet_matches_schema(&project.root.join(&f.file.path), fields)
-                    })
-            })
-        {
-            fs::write(tmp.path().join("catalog").join(name).join("direct"), [])?;
-        }
         obj.shift_remove("path");
     }
     crate::fetch::settle(project, &mut m, id)?;
@@ -251,30 +240,37 @@ pub fn open(project: &Project, id: &str) -> Result<manifest::Snapshot> {
     Ok(manifest::Snapshot { descriptor, tables })
 }
 
-pub fn distribution(project: &Project, id: &str) -> Result<Vec<u8>> {
+/// A new publication has no compatibility fields. Preserve the exact bytes
+/// of an existing push only after matching it to the local snapshot.
+pub fn distribution(project: &Project, id: &str, existing: Option<&[u8]>) -> Result<Vec<u8>> {
     manifest::commit_ms(id)?;
     let dir = project.commit_dir(id);
-    if dir.join("published.json").try_exists()? {
-        return Ok(fs::read(dir.join("published.json"))?);
-    }
-    if !dir.join("catalog").try_exists()? {
-        return Ok(fs::read(dir.join(SOURCE))?);
-    }
-    let mut snapshot = open(project, id)?;
-    for table in snapshot.descriptor["resources"]
-        .as_array_mut()
-        .context("missing resources")?
-        .iter_mut()
-        .filter(|r| manifest::is_table(r))
+    let bytes = fs::read(dir.join(SOURCE))?;
+    if let Some(remote) = existing
+        && remote != bytes
     {
-        let name = table_name(table.as_object().unwrap())?;
-        let files = manifest::scan(&snapshot.tables, name)?;
-        if dir.join("catalog").join(name).join("direct").is_file() {
-            table["path"] = json!(files.iter().map(|f| &f.file.path).collect::<Vec<_>>());
+        if dir.join("published.json").try_exists()?
+            && fs::read(dir.join("published.json"))? == remote
+        {
+            return Ok(remote.to_vec());
         }
-        table["fdl:files"] = serde_json::to_value(files)?;
+        // A previous CLI may have published the same snapshot with legacy fields.
+        let mut descriptor = manifest::parse_manifest(remote)?;
+        let tables = unpack(&mut descriptor)?;
+        if !tables.is_empty() {
+            let local = open(project, id)?;
+            if descriptor == local.descriptor
+                && serde_json::to_value(tables)? == serde_json::to_value(local.tables)?
+            {
+                return Ok(remote.to_vec());
+            }
+        }
     }
-    Ok(serde_json::to_vec_pretty(&snapshot.descriptor)?)
+    if existing != Some(bytes.as_slice()) && !dir.join("catalog").try_exists()? {
+        let snapshot = open(project, id)?;
+        return Ok(serde_json::to_vec_pretty(&snapshot.descriptor)?);
+    }
+    Ok(bytes)
 }
 
 pub async fn remote(host: &Host, descriptor: Object) -> Result<manifest::Snapshot> {

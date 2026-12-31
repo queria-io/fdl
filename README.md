@@ -2,14 +2,14 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Publish versioned datasets as static files — [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files.
+Publish versioned datasets as static files with FDL descriptors, [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files.
 
 FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB or a JavaScript library.
 
 ```
 <host>/
   datapackage.json                  version list (Data Package 2.0 Data Catalog)
-  datapackage-<commit>.json         commit manifest (Data Package 2.0, tables, descriptions, bounds)
+  datapackage-<commit>.json         FDL commit manifest (tables, descriptions, dependencies)
   releases/<version>.json           durable release record
   catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json
                                     Apache Iceberg v3 metadata
@@ -28,9 +28,9 @@ The full documentation and FDL 2.0 specification are at [fdl.queria.io](https://
 
 ## Key concepts
 
-- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
+- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + FDL descriptors). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
 - **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl dep`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
-- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
+- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as FDL (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
 
@@ -72,12 +72,12 @@ fdl url --sql
 | `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
 | `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze descriptions and local Iceberg snapshots in `.fdl/commits/` |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
 | `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
-| `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |
+| `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized FDL metadata (with `--meta-only` for data-less catalogs) |
 | `fdl dep add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |
 | `fdl update [NAME...]` | Update locked dependency versions within their declared SemVer ranges |
@@ -85,7 +85,7 @@ fdl url --sql
 | `fdl run -- COMMAND [ARGS...]` | Run a build command with locked dependency variables injected |
 | `fdl log [--to HOST \| --from URL]` | List published versions |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print reader URL or DuckDB `ATTACH` SQL |
-| `fdl diff [--to HOST \| --from URL] OLD NEW` | Compare two versions or commits |
+| `fdl diff [--to HOST \| --from URL] OLD NEW` | Compare two versions or commits. Two local commit IDs work offline before push |
 | `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Republish an earlier version under a new version number |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
 | `fdl repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |
