@@ -1,18 +1,18 @@
 //! `fdl publish`: give a pushed commit a version and list it in the version list.
 
 use crate::diff::{Change, Level, compare, level};
-use crate::disk;
+
 use crate::host::Host;
 use crate::manifest::{
     self, BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id, manifest_name,
 };
-use crate::project::{Project, SOURCE};
+use crate::project::Project;
 use crate::push::missing;
 use crate::releases::{self, sync_latest};
 use crate::versions::{FIRST, Listed, bump, parse_list, retry_conflicts, version_list, write_list};
 use anyhow::{Context, Result, bail};
 use semver::Version;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 /// Publish commit `id` on `host`. `at_least` raises the level chosen from the
@@ -24,26 +24,36 @@ pub async fn publish(
     at_least: Option<Level>,
 ) -> Result<Version> {
     uuid::Uuid::parse_str(id).context("invalid commit ID")?;
-    let _guard = host.store.lock().await?;
-    let path = manifest_name(id);
-    let remote = host.store.read(&path).await?.with_context(|| {
-        format!(
-            "commit {id} is not on host {}; run `fdl push` first",
-            host.name
-        )
-    })?;
-    let hash = disk::sha256_file(&project.commit_dir(id).join(SOURCE))?;
-    if hash != hex::encode(Sha256::digest(&remote.bytes)) {
-        bail!(
-            "commit {id} on host {} differs from the local commit (SHA-256 mismatch)",
-            host.name
-        );
-    }
-    let manifest = manifest::parse_manifest(&remote.bytes)?;
-    let version = retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
-    releases::append(host).await?;
-    sync_latest(host).await?;
-    Ok(version)
+    host.store
+        .exclusive(async {
+            let path = manifest_name(id);
+            let remote = host.store.read(&path).await?.with_context(|| {
+                format!(
+                    "commit {id} is not on host {}; run `fdl push` first",
+                    host.name
+                )
+            })?;
+            let hash = hex::encode(Sha256::digest(crate::local::distribution(project, id)?));
+            if hash != hex::encode(Sha256::digest(&remote.bytes)) {
+                bail!(
+                    "commit {id} on host {} differs from the local commit (SHA-256 mismatch)",
+                    host.name
+                );
+            }
+            let manifest =
+                crate::local::remote(host, manifest::parse_manifest(&remote.bytes)?).await?;
+            anyhow::ensure!(
+                serde_json::to_value(&manifest.tables)?
+                    == serde_json::to_value(project.commit_manifest(id)?.tables)?,
+                "published Iceberg tables differ from local commit {id}"
+            );
+            let version =
+                retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
+            releases::append(host).await?;
+            sync_latest(host).await?;
+            Ok(version)
+        })
+        .await
 }
 
 /// What changed between two versions of a host. A commit ID that is not
@@ -61,7 +71,7 @@ pub async fn diff(project: &Project, host: &Host, from: &str, to: &str) -> Resul
 async fn publish_once(
     host: &Host,
     id: &str,
-    manifest: &Map<String, Value>,
+    manifest: &manifest::Snapshot,
     hash: &str,
     at_least: Option<Level>,
 ) -> Result<Option<Version>> {

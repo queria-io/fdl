@@ -4,7 +4,7 @@
 //! - HTTP authentication (`FDL_TOKEN` scoping, `FDL_DEP_<NAME>_TOKEN`, `credentials.toml`, `credential_process`)
 //! - `fdl expire` deleting commit manifests and removing `hash`/`fdl:catalog`
 //! - `fdl diff --from <URL>`
-//! - Safe `resources[].path` emission, nested/JSON `fdl table add`, and canonical temporal bounds
+//! - Path-free table descriptors, nested/JSON `fdl table add`, and canonical temporal bounds
 
 use serde_json::{Value, json};
 use std::fs;
@@ -467,7 +467,7 @@ fn http_credentials_enforce_fdl_token_scoping_and_path_boundaries() {
 }
 
 #[test]
-fn safe_path_omitted_for_deletes_and_renamed_columns() {
+fn direct_paths_require_compatible_files() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let root = base.join("dl");
@@ -506,7 +506,19 @@ fn safe_path_omitted_for_deletes_and_renamed_columns() {
     .unwrap();
 
     let commit = fdl(&root, &["commit", "-m", "check safe paths"]);
-    let manifest = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
+    let local = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
+    let tables: Vec<_> = local["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["type"] == "table")
+        .collect();
+    assert_eq!(tables.len(), 3);
+    for table in tables {
+        assert!(table.get("path").is_none());
+    }
+    fdl(&root, &["push"]);
+    let manifest = read_json(&site.join(format!("datapackage-{commit}.json")));
     let table = |name: &str| {
         manifest["resources"]
             .as_array()
@@ -516,8 +528,8 @@ fn safe_path_omitted_for_deletes_and_renamed_columns() {
             .unwrap()
     };
     assert!(
-        table("main.clean").get("path").is_some(),
-        "clean table should emit path"
+        table("main.clean")["path"].is_array(),
+        "clean tables retain direct paths"
     );
     assert!(
         table("main.deleted").get("path").is_none(),
@@ -585,16 +597,6 @@ fn add_temporal_bounds_and_nested_json_columns() {
         .unwrap();
     let fields = events["schema"]["fields"].as_array().unwrap();
     let fid = |name: &str| fields.iter().find(|f| f["name"] == name).unwrap()["fdl:id"].to_string();
-    let file = &events["fdl:files"][0];
-    assert_eq!(file["lower"][fid("d")], "2026-01-15");
-    assert_eq!(file["upper"][fid("d")], "2026-12-31");
-    assert_eq!(file["lower"][fid("t")], "09:30:00.123456");
-    assert_eq!(file["upper"][fid("t")], "23:59:59.500000");
-    assert_eq!(file["lower"][fid("ts")], "2026-01-15T09:30:00.123456");
-    assert_eq!(file["upper"][fid("ts")], "2026-12-31T23:59:59.500000");
-    assert_eq!(file["lower"][fid("tstz")], "2026-01-15T09:30:00.123456Z");
-    assert_eq!(file["upper"][fid("tstz")], "2026-12-31T23:59:59.500000Z");
-
     // Check nested & JSON field types.
     let f_of = |name: &str| fields.iter().find(|f| f["name"] == name).unwrap();
     assert_eq!(f_of("payload")["fdl:type"], "string");
@@ -606,23 +608,37 @@ fn add_temporal_bounds_and_nested_json_columns() {
         fs::read(site.join(format!("catalog/{commit}/main.events/metadata/data.avro"))).unwrap();
     let icb = Manifest::parse_avro(&avro).unwrap();
     let df = icb.entries()[0].data_file();
-    for col in ["d", "t", "ts", "tstz"] {
+    use iceberg::spec::Datum;
+    for (col, lower, upper) in [
+        (
+            "d",
+            Datum::date_from_str("2026-01-15"),
+            Datum::date_from_str("2026-12-31"),
+        ),
+        (
+            "t",
+            Datum::time_from_str("09:30:00.123456"),
+            Datum::time_from_str("23:59:59.500000"),
+        ),
+        (
+            "ts",
+            Datum::timestamp_from_str("2026-01-15T09:30:00.123456"),
+            Datum::timestamp_from_str("2026-12-31T23:59:59.500000"),
+        ),
+        (
+            "tstz",
+            Datum::timestamptz_from_str("2026-01-15T09:30:00.123456Z"),
+            Datum::timestamptz_from_str("2026-12-31T23:59:59.500000Z"),
+        ),
+    ] {
         let id: i32 = fid(col).parse().unwrap();
-        assert!(
-            df.lower_bounds().contains_key(&id),
-            "missing Iceberg lower bound for {col}"
-        );
-        assert!(
-            df.upper_bounds().contains_key(&id),
-            "missing Iceberg upper bound for {col}"
-        );
+        assert_eq!(df.lower_bounds()[&id], lower.unwrap(), "{col}");
+        assert_eq!(df.upper_bounds()[&id], upper.unwrap(), "{col}");
     }
 }
 
 #[test]
-fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export() {
-    use sha2::{Digest, Sha256};
-
+fn a_fresh_checkout_can_commit_restore_and_export_from_iceberg() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let root = base.join("legacy_shop");
@@ -630,10 +646,6 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&site).unwrap();
 
-    // Create a dataset and add a table + rich metadata, then fabricate an authentic
-    // alpha.8-format published host (`commits/<id>.json`, `fdl:id`, `language`,
-    // multilingual maps, `topics`, `primary_key`, `hidden`, `entities`, `relations`,
-    // `licenses`, `sources`, `contributors`, unqualified table name, boolean bounds "0"/"1").
     fdl(&root, &["init", "--name", "legacy_shop"]);
     let site_url = file_url(&site);
     fdl(
@@ -644,7 +656,6 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     fs::write(&csv, "id,flag,amount\n1,true,100\n").unwrap();
     fdl(&root, &["table", "add", csv.to_str().unwrap()]);
     let mut src = read_json(&root.join("datapackage.json"));
-    let ds_id = src["id"].as_str().unwrap().to_owned();
     src["language"] = json!("en");
     src["title"] = json!({"en": "Legacy Shop", "ja": "旧ショップ"});
     src["description"] = json!("Sales records");
@@ -665,98 +676,11 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     )
     .unwrap();
 
-    // Commit & push with v2 first so data/profile/assets/catalog exist on `site`,
-    // then rewrite the published manifest on `site` into exact alpha.8 legacy format!
-    let c1 = fdl(&root, &["commit", "-m", "v1"]);
+    fdl(&root, &["commit", "-m", "v1"]);
     fdl(&root, &["publish"]);
-    let v2_m = read_json(&site.join(format!("datapackage-{c1}.json")));
-    let table_v2 = v2_m["resources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "main.sales")
-        .unwrap();
-    let readme_v2 = v2_m["resources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "README.md")
-        .unwrap();
-    let mut legacy_file = table_v2["fdl:files"][0].clone();
-    // Simulate legacy DuckLake boolean lower/upper written as "1".
-    let flag_id = table_v2["schema"]["fields"][1]["fdl:id"].to_string();
-    legacy_file["lower"][&flag_id] = json!("1");
-    legacy_file["upper"][&flag_id] = json!("1");
-    // alpha.8 left out some statistics, such as the bounds of dates.
-    legacy_file.as_object_mut().unwrap().remove("nulls");
-    let amount_id = table_v2["schema"]["fields"][2]["fdl:id"].to_string();
-    for bound in ["lower", "upper"] {
-        let bounds = legacy_file[bound].as_object_mut().unwrap();
-        bounds.remove(&amount_id).unwrap();
-    }
-
-    let legacy_manifest = json!({
-        "$schema": "https://fdl.queria.io/profiles/2/datapackage.json",
-        "name": "legacy_shop",
-        "fdl:id": ds_id,
-        "fdl:commit": c1,
-        "created": v2_m["created"],
-        "fdl:author": v2_m["fdl:author"],
-        "fdl:message": "v1",
-        "language": "en",
-        "title": {"en": "Legacy Shop", "ja": "旧ショップ"},
-        "description": {"en": "Sales records"},
-        "topics": {"en": ["retail"], "ja": ["小売"]},
-        "synonyms": {"en": ["store"]},
-        "licenses": [{"id": "CC-BY-4.0", "title": "Creative Commons Attribution 4.0 International", "url": "https://creativecommons.org/licenses/by/4.0/", "commercial_use": true, "share_alike": false, "attribution_required": true}],
-        "sources": [{"id": "pos", "title": "POS", "url": "https://example.org/pos"}],
-        "contributors": [{"id": "alice", "title": "Alice", "url": "https://example.org/alice", "roles": ["author"]}],
-        "entities": [{"name": "acme.sale", "title": {"en": "Sale", "ja": "売上"}, "former_names": ["acme.order"], "register": {"table": "main.sales", "column": "id"}}],
-        "resources": [
-            {
-                "name": "sales",
-                "format": "parquet",
-                "mediatype": "application/vnd.apache.parquet",
-                "title": {"en": "Sales", "ja": "売上"},
-                "topics": {"en": ["orders"]},
-                "primary_key": ["id"],
-                "fdl:lastColumnId": table_v2["fdl:lastColumnId"],
-                "fdl:profile": table_v2["fdl:profile"],
-                "fdl:unchecked": [],
-                "schema": {
-                    "fields": [
-                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "entity": "acme.sale", "description": {"en": "Sale ID"}},
-                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "dimension": "categorical"},
-                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "granularity": "year"}
-                    ]
-                },
-                "fdl:files": [legacy_file]
-            },
-            readme_v2
-        ]
-    });
-    fs::create_dir_all(site.join("commits")).unwrap();
-    let legacy_bytes = serde_json::to_vec_pretty(&legacy_manifest).unwrap();
-    let legacy_hash = format!("sha256:{}", hex::encode(Sha256::digest(&legacy_bytes)));
-    fs::remove_file(site.join(format!("datapackage-{c1}.json"))).unwrap();
-    fs::write(site.join(format!("commits/{c1}.json")), &legacy_bytes).unwrap();
-    let mut cat = read_json(&site.join("datapackage.json"));
-    cat["resources"][0]["path"] = json!(format!("commits/{c1}.json"));
-    cat["resources"][0]["hash"] = json!(legacy_hash);
-    fs::write(
-        site.join("datapackage.json"),
-        serde_json::to_vec_pretty(&cat).unwrap(),
-    )
-    .unwrap();
-    fs::write(
-        site.join("releases/1.0.0.json"),
-        serde_json::to_vec_pretty(&cat["resources"][0]).unwrap(),
-    )
-    .unwrap();
-    // Clear local `.fdl` to simulate continuing from the legacy host.
+    let cat = read_json(&site.join("datapackage.json"));
     fs::remove_dir_all(root.join(".fdl")).unwrap();
 
-    // 1. `fdl export --from` normalizes the legacy manifest so it passes v2/manifest.json!
     let exported_text = fdl(&base, &["export", "--from", &site_url]);
     let exported: Value = serde_json::from_str(&exported_text).unwrap();
     let schema_doc: Value =
@@ -774,7 +698,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
         .collect();
     assert!(
         errs.is_empty(),
-        "normalized legacy manifest failed v2/manifest.json: {errs:?}"
+        "exported manifest failed v2/manifest.json: {errs:?}"
     );
 
     // 2. Identical source produces `nothing to commit` (zero phantom diff!).
@@ -795,20 +719,14 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     );
 
     // 4. `restore 1.0.0`, `restore 1.0.0 --data-only`, `commit --data-only`, `commit --meta-only` all succeed!
-    let r_full = fdl(&root, &["restore", "1.0.0", "-m", "Restore legacy 1.0.0"]);
+    let r_full = fdl(&root, &["restore", "1.0.0", "-m", "Restore 1.0.0"]);
     assert!(!r_full.is_empty());
     let r_data = fdl(
         &root,
-        &[
-            "restore",
-            "1.0.0",
-            "--data-only",
-            "-m",
-            "Restore legacy data",
-        ],
+        &["restore", "1.0.0", "--data-only", "-m", "Restore data"],
     );
     assert!(!r_data.is_empty());
-    // Reset site back to only 1.0.0 (legacy) so `--data-only` and `--meta-only` run directly against legacy latest!
+    // Reset to the original publication before testing partial commits.
     fs::write(
         site.join("datapackage.json"),
         serde_json::to_vec_pretty(&cat).unwrap(),
@@ -833,9 +751,42 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     assert_ne!(m_only, "nothing to commit");
 }
 
-#[test]
-fn a_version_without_the_list_of_its_files_is_not_restored() {
+// Exercise the catalog-only reader even while writers emit compatibility fields.
+fn catalog_only(site: &Path, id: &str) {
     use sha2::{Digest, Sha256};
+    let path = site.join(format!("datapackage-{id}.json"));
+    let mut document = read_json(&path);
+    for r in document["resources"].as_array_mut().unwrap() {
+        if r["type"] == "table" {
+            let r = r.as_object_mut().unwrap();
+            r.remove("path");
+            r.remove("fdl:files");
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(&document).unwrap();
+    let hash = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
+    fs::write(path, bytes).unwrap();
+    let index = site.join("datapackage.json");
+    let mut list = read_json(&index);
+    let entry = list["resources"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|r| r["fdl:commit"] == id)
+        .unwrap();
+    let release = site.join(format!(
+        "releases/{}.json",
+        entry["fdl:version"].as_str().unwrap()
+    ));
+    let mut record = read_json(&release);
+    entry["hash"] = hash.clone();
+    record["hash"] = hash;
+    fs::write(index, list.to_string()).unwrap();
+    fs::write(release, record.to_string()).unwrap();
+}
+
+#[test]
+fn a_missing_iceberg_manifest_blocks_restore_and_diff() {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().canonicalize().unwrap();
     let (root, site) = (base.join("shop"), base.join("site"));
@@ -845,23 +796,9 @@ fn a_version_without_the_list_of_its_files_is_not_restored() {
     publish_sample(&root, &site, "id\n1\n2\n", "v2");
     let head = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
 
-    let path = site.join(format!("datapackage-{first}.json"));
-    let mut manifest = read_json(&path);
-    for resource in manifest["resources"].as_array_mut().unwrap() {
-        resource.as_object_mut().unwrap().remove("fdl:files");
-    }
-    let bytes = serde_json::to_vec(&manifest).unwrap();
-    fs::write(&path, &bytes).unwrap();
-    let hash = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
-    let mut list = read_json(&site.join("datapackage.json"));
-    for entry in list["resources"].as_array_mut().unwrap() {
-        if entry["path"] == format!("datapackage-{first}.json") {
-            entry["hash"] = hash.clone();
-            fs::write(site.join("releases/1.0.0.json"), entry.to_string()).unwrap();
-        }
-    }
-    fs::write(site.join("datapackage.json"), list.to_string()).unwrap();
-
+    catalog_only(&site, &first);
+    let path = site.join(format!("catalog/{first}/main.sales/metadata/data.avro"));
+    fs::remove_file(&path).unwrap();
     for args in [
         &["restore", "1.0.0", "-m", "Back"][..],
         &["restore", "1.0.0", "--data-only", "-m", "Back"],
@@ -870,7 +807,10 @@ fn a_version_without_the_list_of_its_files_is_not_restored() {
         let out = run(&root, args, &[]);
         let err = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(!out.status.success(), "{args:?}");
-        assert!(err.contains("has no fdl:files"), "{args:?}: {err}");
+        assert!(
+            !err.is_empty() && !err.contains("panicked"),
+            "{args:?}: {err}"
+        );
     }
     assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), head);
 }
@@ -966,20 +906,59 @@ fn expire_refuses_to_delete_when_kept_manifest_is_missing() {
     fdl(&root, &["publish"]);
     let (c3, _) = publish_sample(&root, &site, "id\n1\n2\n", "v3");
 
-    // Find the shared file path from c3's manifest, then delete c3's manifest!
-    let m3 = read_json(&site.join(format!("datapackage-{c3}.json")));
-    let shared_path = m3["resources"]
-        .as_array()
+    catalog_only(&site, &c3);
+    let metadata = site.join(format!("catalog/{c3}/main.shared/metadata"));
+    let avro = fs::read(metadata.join("data.avro")).unwrap();
+    let shared = iceberg::spec::Manifest::parse_avro(&avro).unwrap();
+    let shared_path = url::Url::parse(shared.entries()[0].data_file().file_path())
         .unwrap()
-        .iter()
-        .find(|r| r["name"] == "main.shared")
-        .unwrap()["fdl:files"][0]["path"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let m2_path = site.join(format!("datapackage-{c2}.json"));
-    assert!(site.join(&shared_path).is_file());
-    fs::remove_file(site.join(format!("datapackage-{c3}.json"))).unwrap();
+        .to_file_path()
+        .unwrap();
+    // Keep a catalog-only release while retiring a commits/<id>.json release.
+    let legacy_path = format!("commits/{c2}.json");
+    let m2_path = site.join(&legacy_path);
+    fs::create_dir_all(site.join("commits")).unwrap();
+    fs::rename(site.join(format!("datapackage-{c2}.json")), &m2_path).unwrap();
+    let record = site.join("releases/1.1.0.json");
+    let mut entry = read_json(&record);
+    entry["path"] = json!(legacy_path);
+    fs::write(record, entry.to_string()).unwrap();
+    let index_path = site.join("datapackage.json");
+    let mut list = read_json(&index_path);
+    list["resources"][1]["path"] = json!(legacy_path);
+    fs::write(index_path, list.to_string()).unwrap();
+    assert!(shared_path.is_file());
+    let index = site.join("datapackage.json");
+    let before = fs::read(&index).unwrap();
+    for name in ["v1.metadata.json", "snap-1.avro", "data.avro"] {
+        let path = metadata.join(name);
+        let bytes = fs::read(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        let out = run(&root, &["expire", "1.1.0", "--yes"], &[]);
+        assert!(!out.status.success(), "expired with missing {name}");
+        assert_eq!(
+            fs::read(&index).unwrap(),
+            before,
+            "changed index with missing {name}"
+        );
+        assert!(shared_path.is_file() && m2_path.is_file());
+        fs::write(path, bytes).unwrap();
+    }
+    // A valid JSON table pointing at a different snapshot must stop deletion
+    // even if all metadata objects are present and have plausible sizes.
+    let rest = site.join(format!("rest/{c3}/v1/namespaces/main/tables/shared"));
+    let original = fs::read(&rest).unwrap();
+    let mut wrong = read_json(&rest);
+    wrong["metadata"]["current-snapshot-id"] = json!(1);
+    fs::write(&rest, wrong.to_string()).unwrap();
+    let out = run(&root, &["expire", "1.1.0", "--yes"], &[]);
+    assert!(!out.status.success());
+    assert_eq!(fs::read(&index).unwrap(), before);
+    assert!(shared_path.is_file() && m2_path.is_file());
+    fs::write(rest, original).unwrap();
+    let retained = site.join(format!("datapackage-{c3}.json"));
+    let saved = fs::read(&retained).unwrap();
+    fs::remove_file(&retained).unwrap();
 
     // Expiring 1.1.0 MUST FAIL and delete nothing because kept latest (1.1.1) manifest is missing!
     let dry = run(&root, &["expire", "1.1.0"], &[]);
@@ -993,13 +972,17 @@ fn expire_refuses_to_delete_when_kept_manifest_is_missing() {
         "expire --yes must fail on missing kept manifest"
     );
     assert!(
-        site.join(&shared_path).is_file(),
+        shared_path.is_file(),
         "shared file of kept version was deleted!"
     );
     assert!(
         m2_path.is_file(),
         "target manifest should remain untouched on abort"
     );
+    fs::write(retained, saved).unwrap();
+    fdl(&root, &["expire", "1.1.0", "--yes"]);
+    assert!(!m2_path.exists());
+    assert!(shared_path.is_file());
 }
 
 #[test]
@@ -1518,13 +1501,18 @@ fn publish_commits_pushes_and_follows_all_four_selection_rules() {
         "expected uncommitted changes warning: {stderr_restore}"
     );
     let m_restore = read_json(&site.join(format!("datapackage-{c_restore}.json")));
-    let sales_restore = m_restore["resources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "main.sales")
-        .unwrap();
-    assert_eq!(sales_restore["fdl:files"][0]["rows"], 1);
+    assert!(
+        m_restore["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["name"] == "main.sales" && r["fdl:files"].is_array())
+    );
+    let avro =
+        fs::read(site.join(format!("catalog/{c_restore}/main.sales/metadata/data.avro"))).unwrap();
+    let sales = iceberg::spec::Manifest::parse_avro(&avro).unwrap();
+    assert_eq!(sales.entries().len(), 1);
+    assert_eq!(sales.entries()[0].data_file().record_count(), 1);
 
     // 6. Rule 3 (`commit --meta-only` -> `publish`): change both data (3 rows) and metadata (title),
     // commit only metadata, then `publish` publishes metadata without the 3-row data and warns on stderr.
@@ -1556,13 +1544,18 @@ fn publish_commits_pushes_and_follows_all_four_selection_rules() {
     );
     let m_meta = read_json(&site.join(format!("datapackage-{c_meta}.json")));
     assert_eq!(m_meta["title"], "Shop Updated");
-    let sales_meta = m_meta["resources"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "main.sales")
-        .unwrap();
-    assert_eq!(sales_meta["fdl:files"][0]["rows"], 1);
+    assert!(
+        m_meta["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["name"] == "main.sales" && r["fdl:files"].is_array())
+    );
+    let avro =
+        fs::read(site.join(format!("catalog/{c_meta}/main.sales/metadata/data.avro"))).unwrap();
+    let sales = iceberg::spec::Manifest::parse_avro(&avro).unwrap();
+    assert_eq!(sales.entries().len(), 1);
+    assert_eq!(sales.entries()[0].data_file().record_count(), 1);
 
     // 7. Rule 2 (`publish --data-only`): now publish the 3-row data directly.
     let pub_data = fdl(&root, &["publish", "--data-only", "-m", "Three rows"]);

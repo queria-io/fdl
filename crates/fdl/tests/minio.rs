@@ -182,12 +182,11 @@ fn minio_push_publish_and_read() -> Result<()> {
             .join(&first)
             .join("datapackage.json"),
     )?)?;
-    ensure!(
-        frozen["resources"][0]["fdl:files"][0]["bytes"]
-            .as_u64()
-            .unwrap()
-            > 16 * 1024 * 1024
-    );
+    let samples = root.join(format!(
+        ".fdl/commits/{first}/catalog/main.samples/metadata/data.avro"
+    ));
+    let samples = iceberg::spec::Manifest::parse_avro(&fs::read(samples)?)?;
+    ensure!(samples.entries()[0].data_file().file_size_in_bytes() > 16 * 1024 * 1024);
     let mut documents = frozen["resources"].as_array().unwrap().iter();
     let readme = documents.find(|r| r["name"] == "README.md");
     let readme = format!("{url}{}", readme.unwrap()["path"].as_str().unwrap());
@@ -379,14 +378,16 @@ fn minio_push_publish_and_read() -> Result<()> {
     let entries: Value = serde_json::from_str(&output(curl(&list).arg("-f"))?)?;
     let commit = |i: usize| entries["resources"][i]["fdl:commit"].as_str().unwrap();
     let file = |i: usize| -> Result<String> {
-        let manifest = output(curl(&format!("{url}datapackage-{}.json", commit(i))).arg("-f"))?;
-        let manifest: Value = serde_json::from_str(&manifest)?;
-        let resources = manifest["resources"].as_array().unwrap();
-        let sales = resources
-            .iter()
-            .find(|r| r["name"] == "main.sales")
-            .unwrap();
-        Ok(sales["fdl:files"][0]["path"].as_str().unwrap().to_owned())
+        let path = format!("{url}catalog/{}/main.sales/metadata/data.avro", commit(i));
+        let data = curl(&path).arg("-f").output()?;
+        ensure!(data.status.success(), "missing {path}");
+        let data = iceberg::spec::Manifest::parse_avro(&data.stdout)?;
+        Ok(data.entries()[0]
+            .data_file()
+            .file_path()
+            .strip_prefix(&url)
+            .context("foreign URI")?
+            .to_owned())
     };
     let keys = |i: usize, data: String| {
         let id = commit(i);
@@ -477,7 +478,19 @@ fn minio_push_publish_and_read() -> Result<()> {
         assert!(manifest.contains(&format!("assets/{hash}")), "{manifest}");
     }
     // DuckLake encodes the place in the name of the file.
-    assert!(manifest.contains("%20"), "{manifest}");
+    assert!(!manifest.contains("%20"), "{manifest}");
+    let avro = root.join(format!(
+        ".fdl/commits/{}/catalog/main.photos/metadata/data.avro",
+        head.trim()
+    ));
+    let data = iceberg::spec::Manifest::parse_avro(&fs::read(avro)?)?;
+    assert_eq!(data.entries().len(), 2);
+    for entry in data.entries() {
+        let path = url::Url::parse(entry.data_file().file_path())?
+            .to_file_path()
+            .map_err(|_| anyhow::anyhow!("expected a local data URL"))?;
+        assert!(path.to_string_lossy().contains("%20"), "{path:?}");
+    }
     // It is made from data that only the store has.
     assert!(manifest.contains("fdl:profile"), "{manifest}");
 
