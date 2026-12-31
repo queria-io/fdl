@@ -8,12 +8,14 @@ import io
 import json
 from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import fastavro
 
 from fdl.errors import FdlError
 from fdl.manifest import DataFile
+from fdl.parquet import top_level_leaves
 from fdl.store import LocalStore, S3Store, Store, check_key
 
 _AVRO_MAP_SCHEMA = fastavro.parse_schema({"type": "map", "values": "bytes"})
@@ -124,47 +126,34 @@ def _decode_geometry_fields(
     ids: set[int],
 ) -> dict[int, str]:
     """Decode Parquet schema from footer bytes and extract geometry CRS by field ID."""
-    import pyarrow.parquet as pq
+    import duckdb
 
-    fake_parquet = (
-        b"PAR1" + footer_bytes + struct.pack("<I", len(footer_bytes)) + b"PAR1"
-    )
+    # Materialize only the range-read footer. Close before reopening on Windows.
     try:
-        meta = pq.read_metadata(io.BytesIO(fake_parquet))
+        with TemporaryDirectory() as folder, duckdb.connect(config={"threads": 1}) as db:
+            path = Path(folder) / "footer.parquet"
+            path.write_bytes(b"PAR1" + footer_bytes + struct.pack("<I", len(footer_bytes)) + b"PAR1")
+            schema = db.execute("SELECT list(s) FROM parquet_schema(?) s", [str(path)]).fetchone()[0]
     except Exception as exc:
         raise FdlError(f"cannot decode Parquet schema of {key}: {exc}") from exc
 
-    arrow_schema = meta.schema.to_arrow_schema()
-    top_columns = {}
-    for i in range(len(meta.schema)):
-        col = meta.schema.column(i)
-        if "." not in col.path:
-            top_columns[col.path] = col
-
     found: dict[int, str] = {}
-    for afield in arrow_schema:
-        raw_id = (afield.metadata or {}).get(b"PARQUET:field_id")
-        if raw_id is None:
-            continue
-        try:
-            fid = int(raw_id.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
-            continue
+    for _, field in top_level_leaves(schema):
+        fid = field["field_id"]
         if fid not in ids:
             continue
-        col = top_columns.get(afield.name)
-        if col is None or col.logical_type.type != "GEOMETRY":
-            raise FdlError(f"{key}: {afield.name} lacks a Parquet GEOMETRY annotation")
+        name = field["name"]
+        # duckdb_type also accepts GeoParquet key/value metadata. Require
+        # the actual Parquet logical annotation for an Iceberg geometry.
+        logical = field["logical_type"] or ""
+        prefix = "GeometryType(crs="
+        if not logical.startswith(prefix) or not logical.endswith(")"):
+            raise FdlError(f"{key}: {name} lacks a Parquet GEOMETRY annotation")
+        crs = logical[len(prefix):-1]
         try:
-            lt_info = json.loads(col.logical_type.to_json())
-        except json.JSONDecodeError as exc:
-            raise FdlError(f"{key}: {afield.name}: invalid logical type JSON: {exc}") from exc
-        raw_crs = lt_info.get("crs")
-        crs_arg = raw_crs if isinstance(raw_crs, str) and raw_crs else None
-        try:
-            resolved_crs = crs_name(crs_arg)
+            resolved_crs = crs_name(None if crs in ("<null>", "") else crs)
         except FdlError as exc:
-            raise FdlError(f"{key}: {afield.name}: {exc}") from exc
+            raise FdlError(f"{key}: {name}: {exc}") from exc
         found[fid] = f"geometry({resolved_crs})"
     return found
 
