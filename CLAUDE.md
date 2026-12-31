@@ -2,6 +2,8 @@
 
 @AGENTS.md
 
+For FDL v2, start with [the package design](design/package-core.md) ([日本語](design/package-core.ja.md)) and its acceptance checks.
+
 ## Development
 
 ```bash
