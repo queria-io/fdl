@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from dataclasses import dataclass
 import os
 
-import boto3
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError
 
 from fdl.errors import FdlError
 from fdl.sql import sql_string
+
+
+if TYPE_CHECKING:
+    import boto3
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,8 @@ def environment(name: str) -> str:
 
 def create_s3_session() -> boto3.Session:
     """Create a boto3 Session with IMDS disabled and 120s refresh buffer matching reqsign."""
+    import boto3
+
     key = os.environ.get("AWS_ACCESS_KEY_ID", "")
     if key:
         secret = environment("AWS_SECRET_ACCESS_KEY")

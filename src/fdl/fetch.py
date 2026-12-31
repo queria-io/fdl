@@ -8,8 +8,6 @@ from pathlib import Path
 import sys
 from typing import Any
 
-import duckdb
-
 from fdl import disk, ducklake, host as host_mod, local as local_mod, manifest, versions as versions_mod
 from fdl.disk import sha256_bytes, sha256_file, write_json
 from fdl.errors import FdlError
@@ -108,6 +106,8 @@ def settle(project: Project, desc: dict[str, Any], commit_id: str) -> None:
 
 
 def _copy_latest(src: Path, dst: Path, data_path: str) -> str | None:
+    import duckdb
+
     con = duckdb.connect(":memory:")
     try:
         con.execute(f"ATTACH {sql_path(src)} AS m (READ_ONLY)")
@@ -325,6 +325,8 @@ def _unpublished(
 
 def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str | None:
     """`fdl ducklake fetch`: download the DuckLake catalog of a version or pushed commit."""
+    import duckdb
+
     source = project.source()
     dl_val = source.get("fdl:ducklake")
     if dl_val is None:

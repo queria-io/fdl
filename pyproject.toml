@@ -12,7 +12,6 @@ dependencies = [
     "fastavro>=1.9",
     "httpx>=0.28",
     "jsonschema>=4.23",
-    "pyarrow>=18.0",
     "pyroaring>=1.0",
     "pyyaml>=6.0",
 ]
