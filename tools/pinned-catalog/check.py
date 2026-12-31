@@ -115,6 +115,17 @@ def check(root, binary, previous):
         cli("publish", first)
         assert original.read_bytes() == before
 
+    # A fresh build can start with HEAD and only the published descriptor.
+    restored = work / ".fdl" / "commits" / first
+    shutil.rmtree(restored / "catalog")
+    (restored / "datapackage.json").write_bytes(before)
+    assert cli("commit", "--to", "default") == "nothing to commit"
+    assert (restored / "catalog").is_dir() == (previous is None)
+    cli("push", first)
+    cli("publish", first)
+    assert original.read_bytes() == before
+    assert (restored / "datapackage.json").read_bytes() == before
+
     def resolve(commit):
         url = host + "rest/" + commit
         if "FDL_JS" in env:

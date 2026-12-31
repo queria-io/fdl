@@ -286,6 +286,9 @@ async fn draft(
     let mut parent = project.head()?;
     let mut head = match &parent {
         Some(id) if latest.is_none() || project.commit_dir(id).exists() => {
+            if let Some(host) = host {
+                Box::pin(crate::local::recover_catalog(project, host, id)).await?;
+            }
             Some(project.commit_manifest(id)?)
         }
         _ => None,

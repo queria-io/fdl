@@ -190,3 +190,5 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 CLI は各表を `.fdl/commits/<commit>/catalog/<schema>.<table>/metadata/v1.metadata.json` に固定し、Iceberg v3 のマニフェスト一覧、マニフェスト、必要な削除ベクタを保存します。`fdl push` は配信先の URL に合わせて Iceberg メタデータと削除ベクタの参照先を生成します。
 
 ローカルのコミット ID を2つ指定すると、`fdl diff <old> <new>` はホストなしで動きます。削除位置を含む確定済みのスナップショットを使い、Parquet や作業中のデータを読みません。メタデータの欠損や不整合はエラーです。配信先を明示した場合や公開バージョンを指定した場合は配信先を参照します。
+
+ビルド時に `.fdl/HEAD` と公開時のままの `.fdl/commits/<commit>/datapackage.json` だけを復元した場合は、`fdl commit --to <host>` を実行します。CLI は同じコミットの公開情報から、欠けている `catalog/` を復元します。同じ公開先に `fdl push <commit>` や `fdl publish <commit>` を再実行した場合も復元します。データセット ID、コミット ID、バージョンの有効性、目録のハッシュと元のバイト列を照合します。既存のフォルダはそのまま残し、メタデータの一部が欠けている場合はエラーを返します。ファイル一覧がある旧目録はオフラインでも読めます。

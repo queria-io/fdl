@@ -43,6 +43,7 @@ pub async fn publish(
                     host.name
                 );
             }
+            Box::pin(crate::local::recover_catalog(project, host, id)).await?;
             let manifest =
                 crate::local::remote(host, manifest::parse_manifest(&remote.bytes)?).await?;
             anyhow::ensure!(

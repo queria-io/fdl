@@ -190,3 +190,5 @@ Published descriptors (`datapackage.json`, `datapackage-<commit>.json`, `fdl-loc
 The CLI freezes each table in `.fdl/commits/<commit>/catalog/<schema>.<table>/metadata/v1.metadata.json` with its Iceberg v3 manifest list, manifests and any deletion vectors. Push generates Iceberg metadata and deletion vector references using the destination URL.
 
 With two local commit IDs, `fdl diff <old> <new>` works without a host. It uses the frozen snapshots, including deletion positions, without reading Parquet or the working dataset. Missing or inconsistent metadata is an error. Explicit host selectors and published version numbers use the distribution path.
+
+If a build restores only `.fdl/HEAD` and the exact published `.fdl/commits/<commit>/datapackage.json`, run `fdl commit --to <host>` to reconstruct a missing `catalog/` from that commit. Retrying `fdl push <commit>` or `fdl publish <commit>` on the same host also recovers it. The CLI checks the dataset ID, commit ID, active version, manifest hash and original bytes. It leaves existing directories in place and rejects incomplete metadata. Legacy manifests containing file lists can still be read offline.

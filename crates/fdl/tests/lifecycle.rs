@@ -4575,3 +4575,84 @@ fn local_diff_checks_deletion_vectors_offline() {
         "{out:?}"
     );
 }
+
+#[test]
+fn restored_descriptor_recovers_only_its_published_catalog() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let site = tmp.path().join("site");
+    let first = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["publish", &first]);
+    let dir = root.join(".fdl/commits").join(&first);
+    let catalog = dir.join("catalog");
+    let source = dir.join("datapackage.json");
+    let remote = site.join(format!("datapackage-{first}.json"));
+    let bytes = fs::read(&remote).unwrap();
+
+    for args in [
+        &["commit", "--to", "h"][..],
+        &["push", &first],
+        &["publish", &first],
+    ] {
+        fs::remove_dir_all(&catalog).unwrap();
+        let out = fdl(&root, args);
+        if args[0] == "commit" {
+            assert_eq!(out.trim(), "nothing to commit");
+        }
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+        assert_eq!(fs::read(&remote).unwrap(), bytes);
+        assert_eq!(local_data(&root, &first, "main.t").entries().len(), 1);
+        assert_eq!(fdl(&root, &["commit"]).trim(), "nothing to commit");
+    }
+
+    // Restore an earlier commit after publishing a different set of rows.
+    let csv = tmp.path().join("t.csv");
+    fs::write(&csv, "a\n1\n2\n").unwrap();
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
+    let next = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["publish", &next]);
+    fs::remove_dir_all(&catalog).unwrap();
+    fdl(&root, &["push", &first]);
+    assert_eq!(
+        local_data(&root, &first, "main.t").entries()[0]
+            .data_file()
+            .record_count(),
+        1
+    );
+    assert_eq!(
+        fs::read_to_string(root.join(".fdl/HEAD")).unwrap().trim(),
+        next
+    );
+}
+
+#[test]
+fn recovery_rejects_unverified_descriptors_and_partial_catalogs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = project(tmp.path());
+    let id = fdl(&root, &["commit"]).trim().to_owned();
+    fdl(&root, &["publish", &id]);
+    let dir = root.join(".fdl/commits").join(&id);
+    let catalog = dir.join("catalog");
+    let source = dir.join("datapackage.json");
+    let bytes = fs::read(&source).unwrap();
+    let commit = || run(&root, &["commit", "--to", "h"]);
+    let data = catalog.join("main.t/metadata/data.avro");
+    fs::remove_file(&data).unwrap();
+    assert!(!commit().status.success());
+    assert!(!data.exists());
+    fs::remove_dir_all(&catalog).unwrap();
+    assert!(!run(&root, &["commit"]).status.success());
+    fs::write(&source, [bytes.as_slice(), b" "].concat()).unwrap();
+    let failed = commit();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("SHA-256 mismatch"));
+    assert!(!catalog.exists());
+    fs::write(&source, &bytes).unwrap();
+    let remote = tmp
+        .path()
+        .join(format!("site/catalog/{id}/main.t/metadata/data.avro"));
+    fs::remove_file(remote).unwrap();
+    assert!(!commit().status.success());
+    assert!(!catalog.exists());
+    assert_eq!(fs::read(&source).unwrap(), bytes);
+}

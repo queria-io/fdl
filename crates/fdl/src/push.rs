@@ -43,6 +43,7 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
                 let listed = Listed::read(&crate::versions::parse_list(&current.bytes)?)?;
                 crate::versions::check_expired(&listed, Some(&serde_json::json!(id)))?;
             }
+            Box::pin(crate::local::recover_catalog(project, host, id)).await?;
             let manifest = project.commit_manifest(id)?;
             let namespace = dataset_id(&manifest)
                 .context("missing dataset id")

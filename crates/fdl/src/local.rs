@@ -111,13 +111,32 @@ pub async fn freeze(
         descriptor: mut m,
         tables,
     } = snapshot;
+    let tmp = stage_catalog(project, id, &mut m, &tables, inputs).await?;
+    crate::fetch::settle(project, &mut m, id)?;
+    crate::descriptions::check_manifest(&Value::Object(m.clone()))?;
+    disk::write_json(&tmp.path().join(SOURCE), &Value::Object(m))?;
+    // Adoption must preserve the exact bytes already addressed by the host's hash.
+    if let Some(bytes) = adopted {
+        fs::write(tmp.path().join("published.json"), bytes)?;
+    }
+    fs::rename(tmp.path(), project.commit_dir(id))?;
+    Ok(())
+}
+
+async fn stage_catalog(
+    project: &Project,
+    id: &str,
+    m: &mut Object,
+    tables: &manifest::Tables,
+    inputs: Inputs<'_>,
+) -> Result<tempfile::TempDir> {
     let sequence = manifest::commit_ms(id)?;
     ensure!(
         m.get("fdl:commit").and_then(Value::as_str) == Some(id),
         "commit ID mismatch"
     );
-    let ns = namespace(&m)?;
-    let language = manifest::default_language(&m).to_owned();
+    let ns = namespace(m)?;
+    let language = manifest::default_language(m).to_owned();
     let root = project.root.canonicalize()?;
     let commits = root.join(STATE_DIR).join("commits");
     fs::create_dir_all(&commits)?;
@@ -143,7 +162,7 @@ pub async fn freeze(
         let obj = r.as_object_mut().unwrap();
         let name = table_name(obj)?;
         let uuid = Uuid::new_v5(&ns, name.as_bytes());
-        let files = manifest::scan(&tables, name)?;
+        let files = manifest::scan(tables, name)?;
 
         // Keep the Iceberg writer out of every caller's async state.
         Box::pin(table::write_table(
@@ -161,14 +180,53 @@ pub async fn freeze(
 
         obj.shift_remove("path");
     }
-    crate::fetch::settle(project, &mut m, id)?;
-    crate::descriptions::check_manifest(&Value::Object(m.clone()))?;
-    disk::write_json(&tmp.path().join(SOURCE), &Value::Object(m))?;
-    // Adoption must preserve the exact bytes already addressed by the host's hash.
-    if let Some(bytes) = adopted {
-        fs::write(tmp.path().join("published.json"), bytes)?;
+    Ok(tmp)
+}
+
+/// A build may restore only the published descriptor and HEAD. Rebuild the
+/// missing directory from that exact publication, never from a newer version.
+/// Leave an existing catalog alone so partial or corrupt snapshots fail closed.
+pub async fn recover_catalog(project: &Project, host: &Host, id: &str) -> Result<()> {
+    manifest::commit_ms(id)?;
+    let dir = project.commit_dir(id);
+    let catalog = dir.join("catalog");
+    if catalog.try_exists()? {
+        return Ok(());
     }
-    fs::rename(tmp.path(), dir)?;
+    let bytes = fs::read(dir.join(SOURCE))?;
+    let descriptor = manifest::parse_manifest(&bytes)?;
+    if manifest::tables(&descriptor)?
+        .iter()
+        .all(|table| table.contains_key("fdl:files"))
+    {
+        return Ok(());
+    }
+    let versions = crate::versions::version_list(host).await?;
+    let listed = crate::versions::Listed::find(&versions, id)?;
+    ensure!(!listed.expiring, "commit {id} is expiring");
+    let verified = listed.verified(&bytes)?;
+    ensure!(
+        manifest::dataset_id(&verified).is_some()
+            && manifest::dataset_id(&verified) == manifest::dataset_id(&project.source()?),
+        "commit {id} has another dataset id"
+    );
+    let (path, published) = crate::versions::stored_object(&host.store, id)
+        .await?
+        .with_context(|| format!("missing published manifest for {id}"))?;
+    ensure!(
+        listed.path == path && published.bytes == bytes,
+        "published manifest differs from local commit {id}"
+    );
+    let mut snapshot = remote(host, verified).await?;
+    let tmp = stage_catalog(
+        project,
+        id,
+        &mut snapshot.descriptor,
+        &snapshot.tables,
+        Inputs::Published(host),
+    )
+    .await?;
+    fs::rename(tmp.path().join("catalog"), catalog)?;
     Ok(())
 }
 

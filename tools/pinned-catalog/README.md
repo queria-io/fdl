@@ -29,3 +29,5 @@ uv run --no-project --python 3.13 --with fdl-cli==0.51.0 --with duckdb==2.0.1 py
 The first writer publishes the three tables with legacy file inventories. The candidate repeats the push and publication of that commit, then publishes a second snapshot without table paths or inventories. The original descriptor must stay byte-for-byte identical throughout. The same catalog checks apply to both snapshots. Without `--previous-cli`, the candidate publishes both snapshots.
 
 Icebird 0.10.10 can report `No data manifest files found for current snapshot` when `icebergRead` opens the empty table. The check reports this specific limitation separately and requires SQL to return zero rows. Other read errors fail the test.
+
+Both runs also restore the first publication from its descriptor alone. They check an unchanged commit with `--to default`, repeat the push and publication, and verify that the original bytes survive. Only a descriptor without file lists requires a rebuilt local Iceberg catalog.

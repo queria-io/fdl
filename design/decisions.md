@@ -612,6 +612,8 @@ Push materializes Iceberg metadata with host-specific URIs.
 
 Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
 
+A build may restore a published descriptor alone. When the local catalog directory is absent, commands with a host can rebuild it from the same active publication after verifying the dataset ID, commit, hash and original descriptor bytes. Stage all tables before installing the directory. Preserve the descriptor and never replace an existing catalog.
+
 ### 75. Recover S3 writer locks
 
 Writers record owner, acquisition time and origin and update the lock periodically. Never take over a lock because of its age. An operator must confirm that the writer has stopped and supply its UUID. Recovery uses a conditional PUT against the ETag observed before checking for activity. A partition or pause can mask a live writer, so external verification is necessary. Recovery requires neither list nor delete permissions.
