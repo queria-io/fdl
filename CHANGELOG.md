@@ -1,6 +1,11 @@
 # CHANGELOG
 
 
+## cli-v0.53.0 (2027-01-01)
+
+Python writers can now use `fdl.build.start`, `same_contents` and `freeze` to prepare a SQLite DuckLake workspace, compare snapshots and produce a DuckDB catalog for the next commit. New files stay local while the build reads previously published files from the host.
+
+
 ## cli-v0.52.0 (2027-01-01)
 
 The command is a Python package again. It needs Python 3.11 or later and runs on Linux, macOS and Windows from one wheel. The commands and the published files stay compatible with 0.51.0.
