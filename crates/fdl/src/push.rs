@@ -145,7 +145,12 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             };
             let uploaded = crate::local::remote(host, descriptor).await?;
             anyhow::ensure!(
-                uploaded.tables == manifest.tables,
+                uploaded.tables == manifest.tables
+                    // A published inventory omits in-memory Puffin vectors and
+                    // geometry hints. Compare its persisted fields, as publish does.
+                    || (existing.is_some()
+                        && serde_json::to_value(&uploaded.tables)?
+                            == serde_json::to_value(&manifest.tables)?),
                 "Iceberg tables on {} differ from local commit {id}",
                 host.name
             );
