@@ -22,7 +22,7 @@ def test_disk_inside_and_file_urls(tmp_path: Path) -> None:
         assert not disk.inside(bad)
     d = tmp_path / "my dataset"
     d.mkdir()
-    url = disk.to_file_url(d)
+    url = disk.to_file_url(tmp_path, "my dataset")
     resolved = disk.from_file_url(url)
     assert resolved is not None
     assert resolved.resolve() == d.resolve()
