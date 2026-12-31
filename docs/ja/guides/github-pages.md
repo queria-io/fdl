@@ -56,7 +56,7 @@ jobs:
         with: { path: site, ref: site }
       - name: Install fdl
         run: |
-          gh release download cli-v2.0.0-rc.2 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
+          gh release download cli-v0.51.0 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
           sha256sum --ignore-missing -c SHA256SUMS
           sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
         env:
@@ -96,4 +96,4 @@ DuckDB で `INSTALL iceberg; LOAD iceberg;` を実行し、出力された文を
 
 - [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) のサイトは 1 GB までで、転送量の目安は月 100 GB です。GitHub の Git に入れられるファイルは 100 MB までです。`fdl expire` で古いバージョンのデータを削除するか、大きいデータセットは [S3 互換ストレージ](/ja/guides/publishing#s3-互換ストレージ)に公開してください
 - バージョンは FDL が管理するので、ブランチのコミットは 1 つだけにします。`fdl expire` で削除したファイルは、ブランチからも消えます。ただし GitHub は、古いコミットの ID を知っている人には、そのコミットを返すことがあります。公開したままにできないデータは、GitHub Support に削除を依頼してください
-- FDL 2.0 は公開先のルートに人向けの `index.html` を生成しません。以前のプレビュー版が作った `index.html` が `site` ブランチに残っている場合は、古いバージョンが表示され続けないよう手動で削除してください（`site` ブランチで `git rm index.html` を実行して push します）
+- FDL 0.51 は公開先のルートに人向けの `index.html` を生成しません。以前のプレビュー版が作った `index.html` が `site` ブランチに残っている場合は、古いバージョンが表示され続けないよう手動で削除してください（`site` ブランチで `git rm index.html` を実行して push します）

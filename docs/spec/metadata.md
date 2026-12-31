@@ -3,11 +3,11 @@ title: Metadata and export
 description: JSON Schema URLs, normalization from source descriptions to Data Package 2.0, and standalone metadata export.
 ---
 
-FDL 2.0 integrates dataset metadata directly into the package workflow and normalizes authored descriptions into standard Data Package 2.0 JSON.
+FDL 0.51 integrates dataset metadata directly into the package workflow and normalizes authored descriptions into standard Data Package 2.0 JSON.
 
 ## JSON Schemas
 
-All six FDL 2.0 JSON Schemas (Draft 2020-12) are published under `https://fdl.queria.io/schemas/v2/`:
+All six FDL JSON Schemas (Draft 2020-12) are published under `https://fdl.queria.io/schemas/v2/`:
 
 | File | `$schema` URL | Unknown properties |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ All six FDL 2.0 JSON Schemas (Draft 2020-12) are published under `https://fdl.qu
 
 - Source `datapackage.json` also accepts the official Data Package 2.0 `$schema` URL (`https://datapackage.org/profiles/2.0/datapackage.json`).
 - Unknown `fdl:*` keys in source files are always errors so typos are caught by `fdl check`.
-- Non-breaking additions in 2.x update the `/schemas/v2/` definitions in place. Only breaking format changes introduce a new major schema path.
+- Non-breaking additions to schema v2 update the `/schemas/v2/` definitions in place. Only breaking format changes introduce a new major schema path.
 
 ## Source-to-manifest normalization
 
