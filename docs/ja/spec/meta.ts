@@ -2,6 +2,6 @@ import { defineMeta } from "blume";
 
 export default defineMeta({
   title: "仕様",
-  order: 5,
-  pages: ["layout", "versions", "refs", "data-files", "gc-cases", "expire-cases", "reading", "writing", "http"],
+  order: 4,
+  pages: ["layout", "metadata", "dependencies", "credentials"],
 });

@@ -4,6 +4,10 @@
 
 This page records what has been decided for FDL v2. The specification and the implementation build only on the entries here. To change a decision, keep the original entry and add a new one that says "replaces #N".
 
+## CLI versioning (2026-12-31)
+
+Release the Rust CLI as 0.51.0 after the Python CLI 0.50.2. Pin 0.50.2 for workflows that depend on the Python commands or modules. Keep the existing 2.0.0 previews and the `schemas/v2/` URLs. Dataset versions are independent of CLI releases.
+
 ## Decisions
 
 ### 1. Audience and hosting (2026-12-20)
@@ -158,7 +162,6 @@ FDL v2 is written in Rust. Iceberg metadata, manifests and Puffin files are writ
 | --- | --- | --- |
 | `fdl:commit` | package | Commit ID |
 | `fdl:parent` | package | Parent commit ID |
-| `fdl:files` | resource | Each data file with `path`, `bytes`, `hash` and `rows` |
 | `fdl:lastColumnId` | resource | Highest column ID issued, so IDs are never reused |
 | `fdl:id` | field | Iceberg field ID |
 | `fdl:type` | field | Iceberg type |
@@ -167,13 +170,11 @@ FDL v2 is written in Rust. Iceberg metadata, manifests and Puffin files are writ
 
 Rows deleted in a DuckLake table stay in its data files and become Iceberg deletion vectors, written by `fdl push` in one Puffin file per table. The table's content is what Iceberg readers return. A tool that reads the files listed in a resource's `path` directly also sees deleted rows. Authors who want files without deleted rows rewrite them in DuckLake before committing.
 
-Files that DuckLake wrote are referenced where they are. Their entries in `fdl:files` have `bytes` and `rows` but no `hash`, and `fdl push` checks their size. A partitioned DuckLake table is written as an unpartitioned Iceberg table.
+Reference DuckLake files in place. Write a partitioned DuckLake table as an unpartitioned Iceberg table.
 
-### 25. Data files only in `fdl:files` (2026-12-20)
+### 25. Avoid duplicate table paths (2026-12-20, updated by #74)
 
-A resource in a commit manifest has no `path`. Its data files are listed once, in `fdl:files`, and the manifest's `$schema` names FDL's profile (`https://fdl.queria.io/profiles/2/datapackage.json`) instead of Data Package 2.0. Names, descriptions and `schema.fields` keep the Data Package form. Manifests do not pass Data Package validation. Readers get a table's content through Iceberg.
-
-A dataset has up to hundreds of files per table, and listing them in both `path` and `fdl:files` doubled the manifest. Files listed in `path` also showed deleted rows to tools that read them directly (#24).
+Tables can have hundreds of files. Duplicate paths made descriptors large, and opening Parquet files directly exposed deleted rows (#24). Names, descriptions and `schema.fields` use the Data Package conventions.
 
 - Rejected: a placeholder string in `path`. Standard tools would try to fetch it as a file
 
@@ -313,7 +314,7 @@ rest/<ID>/v1/…                   static REST catalog of one commit
 tables/…  assets/…               shared data files and attachments
 ```
 
-- Commit manifests move to `commits/<ID>.json`. #21 put them at the root so that `tables/…` resolved as Data Package relative paths, but since #25 a manifest has no resource `path` and does not validate as a standard Data Package. Paths in `fdl:files` are relative to the dataset root. The root then holds one `datapackage.json`, the version list
+- Commit manifests move to `commits/<ID>.json`. #21 put them at the root so that `tables/…` resolved as Data Package relative paths, but since #25 a manifest has no resource `path` and does not validate as a standard Data Package. The root then holds one `datapackage.json`, the version list
 - Publish does not read `history/`. A published version stays in the list for good; a withdrawn one gets `fdl:withdrawn`, and the default moves with `fdl:default`. The next number is chosen from the live list alone. `history/` is a backup for repairs by hand, and a list is never restored by copying an old one over it
 - The latest entry point `rest/v1/config` has `overrides.uri` set to `<url>/rest/<default ID>` and no `prefix`. Clients then read the pinned catalog of the default commit, so each commit has one REST tree. Publish rewrites this file with a conditional write after the version list, as before
 - `fdl init` writes a dataset ID (`fdl:id`, UUIDv7) to the source datapackage.json. Each table UUID is UUIDv5(dataset ID, `<schema>.<table>`). Two datasets with the same name get different UUIDs, and renaming a dataset keeps them
@@ -492,7 +493,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 
 - READMEs, guides, images, PDFs and other documents are distributed in the same version as the data. FDL collects, checks and carries them. Showing and searching them, and telling them from posts by users, is up to the site
 - They are the dataset's `README.md` and `image`, the bodies of `.fdl.md` files, the files listed in `documents`, and what these Markdown files link to. A file that Git ignores is distributed only if `documents` lists it. `fdl check` prints every file that would be distributed
-- Each file is one resource of the manifest, stored at `assets/<SHA-256>`. Versions share files with the same content. A resource with a `path` is a document, and one with `fdl:files` is a table
+- Each file is one resource of the manifest, stored at `assets/<SHA-256>`. Versions share files with the same content. A resource with a `path` is a document, and one with `type: "table"` is a table
 - `name` is the path in the dataset directory, so relative links in Markdown resolve against it without being rewritten
 - `fdl:about` says what a document is about: names of schemas and tables, with an empty string for the dataset. One document can be about several tables. A file that is only linked has no `fdl:about`. `fdl:role` marks guides (`guide`) and the cover (`image`)
 - Documents are part of the descriptions. A change is minor, `--meta-only` commits it, and `--data-only` keeps the documents of the latest version
@@ -576,14 +577,15 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - `form: name` marks a column with the names of an entity. Readers must not join on it
 - Calculations over several columns stay in `metrics`
 
-### 69. Tables are read through Iceberg, and `fdl:files` is optional (2026-12-31, changes #25 and #59)
+### 69. Read tables through Iceberg (2026-12-31, revises #25 and #59)
 
-- The static Iceberg REST catalog is the one supported way to read tables. The commit manifest is for descriptions, versions and dependencies. Reading the Parquet files that a manifest lists is no longer a second way: each reader would have to handle deleted rows, renamed columns and types by itself
-- A table that is safe to read directly still has `path`, for Data Package tools
-- `fdl:files` is a record for the commands of `fdl`. Readers must not depend on it, and a later 2.x release may leave it out
-- A resource is a table if it has `type: "table"`. Whether it has `fdl:files` no longer decides that. Every manifest of 2.0 has `type` on its tables. `fdl` adds it when it reads an earlier manifest, where a table imported with `fdl add` may lack it
-- `fdl:files` is not required in a manifest. `fdl commit` still writes it, and `fdl diff`, `restore`, `push` and `expire` still read it. They fail if a table has none
-- Reason: the Iceberg metadata of the version lists the same files. Readers that already allow for a table without `fdl:files` make it possible to leave it out later without a new major version of the format
+Identify a table by `type: "table"`. Readers use the static Iceberg REST catalog to account for renamed columns and deleted rows. The descriptor records descriptions and dependencies.
+
+### 70. No bounds for geometry, `uuid` and `binary` columns yet (2026-12-31)
+
+- `fdl` writes no `lower` and `upper` for geometry columns. With them, `iceberg_scan` of DuckDB 1.5.5 and 1.5.6 returns no rows for `g = ST_Point(100, 30)` where one matches. DuckDB 2.0.1 returns the row, and the bounds let it skip files for conditions such as `ST_Intersects`. [geometry_bounds.py](geometry_bounds.py) shows the difference with a table of one point
+- Start when FDL no longer supports readers with DuckDB 1.5, including DuckDB-Wasm. Run the script with the versions supported then, and compare conditions on several files with a full read
+- `uuid` and `binary` columns have none either. DuckDB does not skip files by the bounds of a `uuid`, Icebird does. DuckDB does for `binary`. Add them when a dataset needs it
 
 ### 71. Readers pin a commit (2026-12-31, partially replaces #21 and #41)
 
@@ -596,7 +598,33 @@ Some tables have a file for each row, such as a photo, a source document or map 
 
 FDL pins tables and inputs together and manages publication and retention. Readers obtain physical table information through the pinned Iceberg catalog in #71. The FDL descriptor reuses Data Package properties without requiring table paths or a separate file inventory. It makes no claim of full Data Package compliance. Derive the catalog URL once per commit. Vocabulary, analysis, visualization and search can be used independently.
 
-Keep the existing CLI inventory until the [migration checks](package-core.md) pass. The new format does not require a legacy reader.
+Follow the [verification criteria](package-core.md). The new format does not require a legacy reader.
+
+### 73. Freeze local Iceberg snapshots on commit (2026-12-31, implements part of #72)
+
+Write an Iceberg v3 snapshot per table. Omit table `path` and file lists from the local descriptor. Compare descriptions, schemas, manifests and deletion vectors for two unpushed commits. This is a file-level comparison. Local table properties retain hashes and the sources of deletes for resuming builds. Absolute file URIs assume the working directory stays in place.
+
+Push materializes Iceberg metadata with host-specific URIs.
+
+### 74. Resolve table files through Iceberg throughout the lifecycle (2026-12-31, revises #23, #25, #59, #69 and #73)
+
+`fdl repackage` records the latest version with a legacy descriptor as a new local commit. This lets publishers migrate unchanged datasets while keeping the original manifest and files. The commit records its source in `fdl:base` so publication fails if the latest version changes.
+
+Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
+
+### 75. Recover S3 writer locks
+
+Writers record owner, acquisition time and origin and update the lock periodically. Never take over a lock because of its age. An operator must confirm that the writer has stopped and supply its UUID. Recovery uses a conditional PUT against the ETag observed before checking for activity. A partition or pause can mask a live writer, so external verification is necessary. Recovery requires neither list nor delete permissions.
+
+On SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows), wait for pending writes, including a pending claim, before releasing the lock. Cancel reads and do not start new writes. Keep the ownership and ETag checks during shutdown.
+
+### 76. Stabilize the public API before 1.0.0
+
+Release FDL CLI 1.0.0 after one calendar month without a breaking change to the public API. Start the observation period on the publication date of 0.51.0 (2026-12-31). The earliest release date is 2027-01-31. If a breaking change ships, restart the month on its publication date. Compatible additions and fixes do not restart it.
+
+The public API includes documented commands, options, exit codes and machine-readable output, package and lock files, version resolution, publication and recovery behavior, and the published Iceberg catalog endpoints. A change breaks compatibility if a supported invocation, reader or workflow must change to keep working. Check the documented reader contract in #72 separately from the compatibility fields still written under #74.
+
+Before tagging 1.0.0, review changes since the start of the period and verify existing clients against published datasets. Resolve any known incompatibility and include planned breaking changes in a 0.x release before starting the final month. The date does not trigger publication. Dataset versions and schema URLs have independent lifecycles.
 
 ## Open questions
 

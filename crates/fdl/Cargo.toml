@@ -1,0 +1,50 @@
+[package]
+name = "fdl"
+version = "0.51.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Distribute datasets from static file hosts as Apache Iceberg tables"
+
+[[bin]]
+name = "fdl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+duckdb = { version = "=1.20001.0", features = ["bundled"] }
+iceberg = "=0.11.0"
+apache-avro = "0.21"
+parquet = { version = "58", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.10"
+hex = "0.4"
+roaring = "0.11"
+crc32fast = "1"
+tokio = { version = "1", features = ["fs", "macros", "net", "rt", "signal", "sync", "time"] }
+uuid = { version = "1", features = ["v5", "v7"] }
+semver = "1"
+chrono = "0.4"
+tempfile = "3"
+futures = "0.3"
+base64 = "0.22"
+http = "1"
+reqsign-aws-v4 = "3"
+reqsign-core = "3"
+reqsign-command-execute-tokio = "3"
+reqsign-file-read-tokio = "3"
+reqsign-http-send-reqwest = "4"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+opendal = { version = "0.58", default-features = false, features = ["layers-retry", "services-http", "services-s3", "reqwest-rustls-tls"] }
+
+serde_yaml = "0.9"
+regex = "1"
+encoding_rs = "0.8"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+language-tags = "0.3"
+jsonschema = { version = "0.33", default-features = false }
+url = "2"

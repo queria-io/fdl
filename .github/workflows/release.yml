@@ -1,10 +1,8 @@
-name: Release
+name: Release (v1 Python legacy)
 
-# Every push to main releases when it holds a feat or fix commit; other
-# commits (docs, chore, test, ...) leave the version as it is.
+# Legacy Python v1 (0.x) release workflow. Manual-only so pushes to main do not
+# publish 0.x Python wheels over FDL 2.0 Rust CLI releases (cli-release.yml).
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

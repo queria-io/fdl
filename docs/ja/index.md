@@ -2,77 +2,85 @@
 title: FDL
 sidebar:
   label: はじめに
-description: DuckLake のメタデータのバージョンを、Git がコミットを残すのと同じ形でオブジェクトストレージに残します。
+description: 分析用データセットを Data Package 2.0 と Apache Iceberg v3 の静的ファイルとして公開し、DuckDB などの Iceberg リーダーから HTTP 経由で読み取れるようにします。
 ---
 
-FDL は、[DuckLake](https://ducklake.select/) のメタデータの履歴をバケットやフォルダに残します。バージョンはそれぞれ、メタデータを固めたファイルと、親・作者・メッセージの記録でできています。読み手がどのバージョンを読むかは、`refs/heads/main` のような ref が決めます。Parquet ファイルはバージョンの間で共有し、書き換えません。
+FDL は、バージョン付きの分析用データセットを静的ファイルとして公開するためのレイアウト仕様と CLI です。CDN 配下の S3 互換バケット、Cloudflare R2、GitHub Pages、手元の Web フォルダのどこにでも配置できます。読み手はカタログサーバーやデータベースプロセスを動かさずに、[Apache Iceberg](https://iceberg.apache.org/) リーダー（DuckDB や、ブラウザで動く JavaScript のライブラリ）でテーブルを読めます。説明・バージョン・依存は [Data Package 2.0](https://datapackage.org/) の目録から取得します。
+
+## FDL の特徴
+
+- **サーバーレスな Static Database**: 公開したバージョンは不変の静的ファイル（Parquet・Apache Iceberg v3・静的 REST エンドポイント・Data Package 2.0）で構成されます。読み手は HTTP の `GET` リクエストと `Range` リクエストでデータへアクセスでき、CDN キャッシュも長期間維持できます。
+- **テーブルの読み方は 1 つ**: どのバージョンにも静的な Iceberg REST カタログがあります。DuckDB から接続するほか、ブラウザや Cloudflare Workers では Iceberg のライブラリで読めます。
+- **データのパッケージ管理ワークフロー**: `fdl publish` がスキーマとデータの差分を判定し、SemVer 番号（`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`）を自動で付けます。下流のデータセットは `datapackage.json` に上流データセットの SemVer 範囲を宣言し、`fdl-lock.json` に正確なコミットと SHA-256 ハッシュを固定して再現可能なビルドを行えます。
+- **自己記述のメタデータカタログ**: テーブルと列の説明、多言語翻訳、ライセンス、識別子（`entities`）、リレーション、メトリクス、Markdown ガイドをビルドコードと同じリポジトリで管理できます。`fdl check` で検証し、`fdl export` で標準の Data Package 2.0 JSON として単体出力できます。
+- **公開配信と非公開配信の両対応**: オープンデータの公開配信に加えて、Cloudflare Access・OAuth 2.0 / OIDC・API キーなどの認証プロキシを通して配信すれば非公開データセットもそのまま運用できます。認証情報は目録やロックファイルに一切書き込みません。
+
+## 公開先のファイル構成
 
 ```
-s3://my-bucket/towns/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    親・作者・メッセージ・sha256
-    metadata.db                     固めたメタデータ
-  tables/main/towns/ducklake-….parquet
+https://data.example.org/shop/
+  datapackage.json                  バージョン一覧（Data Package 2.0 Data Catalog）
+  datapackage-<commit>.json         コミット目録（テーブル・ファイル・統計境界・説明）
+  releases/<version>.json           公開履歴レコード
+  catalog/<commit>/main.sales/metadata/v1.metadata.json
+                                    テーブルごとの Apache Iceberg v3 メタデータ
+  rest/                             静的な Iceberg REST カタログ
+  tables/…                          不変の Parquet データファイル（バージョン間で共有）
+  assets/<SHA-256>                  README.md・テーブルガイド・行から参照されるアセット
+  profiles/<SHA-256>.json           テーブルのプレビューと列統計
 ```
 
-読み手に要るのは DuckDB だけです。`refs/heads/main` を読み、そのバージョンのメタデータを HTTP か S3 で読み取り専用に ATTACH します。書き手に要るのは、読む・書く・条件付きで書くの 3 つができる置き場です。サーバーは要りません。
+## 5 コマンドで公開して読む
 
-## FDL を使う場面
-
-DuckLake は、変更をすべてスナップショットとして残します。スナップショットは書き込みのたびにできるので、データベースの単位としては合っていますが、人が扱う単位としては細かすぎます。FDL は、データを公開するときに人が使う単位を足します。「これは 2025 年のリリースで、Alice が作り、2024 年のリリースの上に積んだもの」という単位です。この単位に、変わらない ID と、履歴の中の位置と、読み手がたどれる名前を付けます。
-
-FDL は、公開して多くの人が読み、少ない人が書くデータに向いています。
-
-- バージョンごとにリリースするオープンデータや統計
-- チームで整備し、読み手に見せる前に変更を確認するデータセット
-- 同じデータセットを複数のホストに置くコピー（ミラー）
-
-FDL はトランザクションのためのデータベースではありません。2 人が同時に push したときは置き場が決めます。先に push したほうが通り、後のほうは断られます。後の書き手は新しいバージョンの上に作り直すか、自分のブランチで作業してマージします。マージではテーブルの主キーで行を照合します。
-
-## FDL と Git
-
-FDL は、Git がプロジェクトのコミットを残すのと同じ形で、メタデータのバージョンを残します。Git を知っていれば、FDL のほとんどは次のように対応します。
-
-| Git | FDL |
-| --- | --- |
-| サーバー上の bare リポジトリ | データセット（バケットのプレフィックス、またはフォルダ） |
-| コミット | バージョン（`versions/<ID>/version.json`） |
-| ツリー | 固めたメタデータ（`metadata.db`） |
-| ブロブ | データファイル（Parquet）、アセット |
-| ブランチ・タグ・`HEAD` | `refs/heads/`・`refs/tags/`・`HEAD` |
-| 作業ツリー | 作業メタデータ（手元の SQLite） |
-| `git init --bare` | `fdl init` |
-| `git commit`、`git push` | `fdl commit`、`fdl push` |
-| `git log`・`git tag` | `fdl log`・`fdl tag` |
-| `git branch`・`git merge` | `fdl branch`・`fdl merge` |
-
-バージョンの親は 1 つです。別のブランチをマージしたバージョンは親を 2 つ持ちます。[書いてから読まれるまで](/ja/internals/from-write-to-read)で、コミットのときにファイルがどう動くかを順に追えます。
-
-## FDL v1 と v2
-
-形式は 2 つあり、片方のためのツールではもう片方を読めません。このサイトは、いま使う v1 の説明です。v2 はアルファです。
-
-| | v1 | v2（アルファ） |
-| --- | --- | --- |
-| データセットのルートにあるファイル | `fdl.json` | `datapackage.json` |
-| テーブルの形式 | DuckLake | Iceberg |
-| `fdl` コマンド | PyPI の [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x | [GitHub Releases](https://github.com/queria-io/fdl/releases) の `cli-v2.0.0-alpha.*` |
-| 読むための JavaScript ライブラリ | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 以降 |
-
-## ドキュメントの構成
-
-- [はじめかた](/ja/getting-started): データセットを作り、最初のバージョンを書いて読み返します
-- [概念](/ja/concepts/datasets): データセット、バージョン、ref、作業メタデータを説明します。DuckLake 単体、Iceberg、lakeFS などとの違いは[ほかのツールとの比較](/ja/concepts/compared-with-other-tools)にあります
-- [仕組み](/ja/internals/inside-a-dataset): コミットを何回かしたときに、データセットのファイルがどう増えるかを追います
-- [ガイド](/ja/guides/stores): 置き場、HTTP での配信、ミラー、ホストの作り方を扱います
-- [仕様](/ja/spec): 形式の規範となる説明です。ツールは仕様に合わせて作ります
-- [リファレンス](/ja/reference/cli): コマンドと Python API の一覧です
-
-`fdl` コマンドと `fdl` Python パッケージが参照実装です。PyPI に `fdl-cli` として MIT ライセンスで公開しています。
-
-```bash
-pip install 'fdl-cli[s3]'
+```sh
+mkdir shop && cd shop
+fdl init
+fdl table add ../sales.csv
+fdl host add
+fdl publish -m "First sales"
 ```
+
+手元のフォルダをローカルサーバーで配信し、DuckDB の接続 SQL を取得します。
+
+```sh
+fdl serve
+# 別のターミナルで実行:
+fdl url --sql
+```
+
+## 向いている用途
+
+FDL は、少数の公開者がスナップショットを作成し、多数の利用者が読み取るデータセットに向いています。
+
+- バージョン番号で引用できるオープンデータ・統計・マスタデータ
+- 他のバージョン管理されたデータセットに依存し、`fdl-lock.json` で再現可能にビルドする派生データセット
+- 定期実行の ETL や dbt の出力を、データウェアハウスやカタログサーバーを運用せずに HTTPS 配信する用途
+- 認証ゲートウェイ越しに社内チーム間で共有する分析用データセット
+
+FDL は複数クライアントからの同時トランザクション更新は扱いません。2 人の公開者が同じバージョン番号で同時に公開しようとした場合は、条件付き書き込みにより一方だけが成功し、もう一方はバージョン一覧を読み直して次の番号で再試行します。
+
+## ドキュメント案内
+
+### コンセプト
+- [Static Database の設計](/ja/concepts/architecture) — Iceberg v3・Data Package 2.0・Parquet・SemVer ロックファイルの組み合わせ方
+
+### まず試す
+- [はじめての公開](/ja/getting-started) — 空のフォルダから CSV ファイルを公開し、DuckDB で読み取る
+- [国勢調査チュートリアル](/ja/tutorials/census) — 2 つのテーブルを 5 バージョンにわたって更新し、差分確認と復元を行う
+
+### ガイド
+- [公開する](/ja/guides/publishing) — `fdl init` から `fdl publish` まで、S3 / R2 公開先、DuckLake を使った差分ビルド
+- [メタデータとカタログの作成](/ja/guides/metadata) — `datapackage.json`・`*.fdl.yml` / `*.fdl.md`・多言語・ライセンス・エンティティ・メトリクス・`fdl export`
+- [プライベート公開と認証](/ja/guides/authentication) — 認証プロキシ構成・`credentials.toml`・CI トークン・認証付き DuckDB クエリ
+- [読む](/ja/guides/reading) — DuckDB・JavaScript・Data Package のツール・テーブルプロファイル
+- [依存関係](/ja/guides/upstreams) — SemVer 範囲・`fdl-lock.json`・`fdl lock --verify`・`fdl run`
+- [バージョン](/ja/guides/versions) — 自動 SemVer・`fdl diff`・`fdl restore`・`fdl expire`・`fdl repair`
+- [ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets) — Iceberg v3 ジオメトリ列と行参照アセット
+- [dbt のモデルを公開する](/ja/guides/dbt) — dbt モデルと説明の取り込み
+- [GitHub Pages で公開する](/ja/guides/github-pages) — GitHub Actions による日次自動公開
+- [FDL 0.50.x からの移行](/ja/guides/migrating-from-v1) — Python 版のデータファイルをコピーせずに FDL 0.51 レイアウトへ移行する
+
+### 仕様・リファレンス
+- [仕様](/ja/spec/layout) — ファイルレイアウト・メタデータ正規化・依存関係・認証情報の仕様
+- [コマンド](/ja/reference/cli) — 全 CLI コマンド・オプション・環境変数一覧
+- [説明ファイルの JSON Schema](/ja/reference/descriptions) — 6 種類の v2 JSON Schema と検証手順

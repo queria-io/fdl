@@ -1,10 +1,12 @@
-# FDL v2 の設計
+# FDL CLI 0.51 の設計
 
 [English](overview.md) · [設計判断の記録](decisions.ja.md)
 
 > [パッケージの再設計](package-core.ja.md)で、決定72の目標と現行実装の差を確認できます。
 
-FDL v2 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
+FDL CLI 0.51 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
+
+CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がなければ 1.0.0 に上げます。破壊的変更を公開した場合は、その公開日から改めて1か月を数えます（#76）。
 
 ## 目的と目標
 
@@ -37,7 +39,7 @@ FDL v2 は、データセットを静的ファイルの置き場所から配布�
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
 1. 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込みます（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
-2. `fdl commit`: 手元で内容を確定させます。説明を読んで検査し、主キーをデータと照合し、表ごとのファイル一覧を読み、profile を計算し、親 commit への参照を持つ datapackage.json を書きます（決定12、14、18、63）
+2. `fdl commit` は説明と主キーを検査し、プロファイルを計算し、親を記録した目録と各表の Iceberg スナップショットを手元に保存します。未 push の2コミットを `fdl diff` で比較できます（決定73）。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
 
@@ -59,16 +61,16 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 ## commit の目録
 
-現在の CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。以下は決定72の移行前の出力です。
+CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。
 
 - 表ごとに resource を1つ立てる
-- 読み手は、テーブルをこの目録ではなく、静的な Iceberg REST カタログから読む（決定69）。`fdl:files` は `fdl` のコマンドが使う記録で、Parquet の相対パス・サイズ・行数・SHA-256 を並べる（決定56）。`schema` に列を書く
-- 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
+- 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
+- 列 ID と親コミットは `fdl:` で始まる項目に記録します。
 - 置き場所の URL を書かない。上流は `fdl:dependencies` に URL とともに記録する（決定60）
 
-説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
-置き場所に既にあるファイルは、送らずに参照します。`fdl commit` は、そのファイルのサイズ、Parquet のフッター、ETag だけを Range で読みます。別の置き場所のファイルは参照できません（決定16）。DuckLake で作ったデータセットでは、FDL が DuckLake のカタログから今の状態のファイル一覧を読みます（決定18）。
+DuckLake を入力に使う場合は、作成時に現在のファイル一覧をカタログから読みます。コミットの確定後は Iceberg のスナップショットから参照先を解決します。
 
 ## 置き場所の配置
 
@@ -136,9 +138,11 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
-| `fdl ducklake fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
+| `fdl fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
 | `fdl repair` | 記録からバージョン一覧を作り直す |
 | `fdl expire` | 古いバージョンのデータを消す |
+| `fdl unlock` | S3 のロックを表示し、実行元の停止を確認してから解放する（決定75） |
+| `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
 
 名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
 
