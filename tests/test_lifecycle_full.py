@@ -18,13 +18,13 @@ import sys
 import threading
 import time
 from typing import Any
-from urllib.parse import unquote, urlparse
 
 import duckdb
 import fastavro
 import jsonschema
 import pytest
 
+from fdl.disk import from_file_url
 from fdl.uuidv7 import now_v7
 
 FDL_BIN = str(Path(sys.executable).with_name("fdl"))
@@ -88,9 +88,9 @@ def file_url(path: Path) -> str:
 
 
 def uri_to_path(uri: str) -> Path:
-    parsed = urlparse(uri)
-    assert parsed.scheme == "file", f"expected file:// URI, got {uri!r}"
-    return Path(unquote(parsed.path))
+    path = from_file_url(uri)
+    assert path is not None, f"expected file:// URI, got {uri!r}"
+    return path
 
 
 def resource(manifest: dict[str, Any], name: str) -> dict[str, Any]:
@@ -595,7 +595,8 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     try:
         commit_val("four")
         fdl(root, ["publish"])
-        assert run(root, ["repair"]).returncode != 0
+        if os.name == "posix":
+            assert run(root, ["repair"]).returncode != 0
     finally:
         os.chmod(releases_dir, 0o700)
 
@@ -2993,6 +2994,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     assert "SHA-256 mismatch" in out.stderr
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the credential helper is a shell script")
 def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
     root = tmp_path / "ds"
     fdl(root, ["init"])
@@ -3629,7 +3631,8 @@ def _continue_release(tmp_path: Path, version: str) -> None:
     descriptor = read_json(old_path)
     ds_id = descriptor.get("id") or descriptor["fdl:id"]
     root.mkdir(parents=True, exist_ok=True)
-    (root / "README.md").write_text("# shop\n", encoding="utf-8")
+    # The bytes of the published guide, without Windows line ends.
+    (root / "README.md").write_bytes(b"# shop\n")
     source = root / "datapackage.json"
     doc: dict[str, Any] = {
         "$schema": "https://fdl.queria.io/schemas/v2/dataset.json",

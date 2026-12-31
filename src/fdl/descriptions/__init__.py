@@ -575,7 +575,7 @@ def _description_files(root: Path) -> list[Path]:
     seen: set[Path] = set()
     _walk(root, Path(), files, links, seen)
     while links:
-        link = min(links)
+        link = min(links, key=Path.as_posix)
         links.remove(link)
         try:
             target = (root / link).resolve(strict=True)
@@ -592,7 +592,7 @@ def _description_files(root: Path) -> list[Path]:
         elif _described_file(link) and _described_file(target) and target not in seen:
             seen.add(target)
             files.append(link)
-    files.sort()
+    files.sort(key=Path.as_posix)
     return files
 
 

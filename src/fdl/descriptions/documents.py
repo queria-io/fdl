@@ -177,8 +177,9 @@ class Documents:
         found: dict[Path, Document] = {}
         # The files beside a guide that are named as its translations.
         translations: dict[Path, tuple[Path, str]] = {}
+        # Path compares without case on Windows; the order has to be the same everywhere.
         guide_paths = sorted(
-            path for path, n in self.named.items() if n.role == "guide"
+            (path for path, n in self.named.items() if n.role == "guide"), key=Path.as_posix
         )
         for guide in guide_paths:
             parent = guide.parent
@@ -341,7 +342,7 @@ class Documents:
                 reached.add(p)
                 pending_reach.extend(found[p].links)
 
-        return [found[p] for p in sorted(found) if p in reached]
+        return [found[p] for p in sorted(found, key=Path.as_posix) if p in reached]
 
 
 def _ignored(root: Path, paths: list[Path]) -> list[Path]:
@@ -378,7 +379,7 @@ def _ignored(root: Path, paths: list[Path]) -> list[Path]:
     for repository, repo_asked in asked.items():
         for ignored_rel in _check_ignore(repository, list(repo_asked.keys())):
             found.update(repo_asked.get(ignored_rel, ()))
-    return sorted(found)
+    return sorted(found, key=Path.as_posix)
 
 
 def _check_ignore(repository: Path, paths: list[Path]) -> list[Path]:

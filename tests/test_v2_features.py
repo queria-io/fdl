@@ -16,7 +16,6 @@ import subprocess
 import sys
 import threading
 from typing import Any
-from urllib.parse import unquote, urlparse
 
 import duckdb
 import fastavro
@@ -25,6 +24,7 @@ import pytest
 from referencing import Registry
 
 from fdl.descriptions.rules import _build_format_checker
+from fdl.disk import from_file_url
 
 FDL_BIN = str(Path(sys.executable).with_name("fdl"))
 MANIFEST_SCHEMA_PATH = (
@@ -770,7 +770,7 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
     metadata = site / "catalog" / c3 / "main.shared" / "metadata"
     entries = read_avro_entries(metadata / "data.avro")
     shared_uri = entries[0]["data_file"]["file_path"]
-    shared_path = Path(unquote(urlparse(shared_uri).path))
+    shared_path = from_file_url(shared_uri)
 
     # Keep a catalog-only release while retiring a commits/<id>.json release.
     legacy_path = f"commits/{c2}.json"
