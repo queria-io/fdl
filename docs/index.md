@@ -2,77 +2,85 @@
 title: FDL
 sidebar:
   label: Introduction
-description: Versions of a DuckLake metadata file on object storage, kept the way Git keeps commits.
+description: Publish versioned analytical datasets as static Data Package 2.0 and Apache Iceberg v3 files — queryable over HTTP with DuckDB and other Iceberg readers.
 ---
 
-FDL keeps the history of [DuckLake](https://ducklake.select/) metadata in a bucket or a folder. Each version is a frozen copy of the metadata with a record of its parent, its author and a message. Refs such as `refs/heads/main` say which version readers get. The Parquet files are shared between versions and never rewritten.
+FDL publishes versioned analytical datasets as static files on any HTTP host: an S3-compatible bucket behind a CDN, Cloudflare R2, GitHub Pages, or a local web folder. Readers query tables directly over HTTP with an [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB or a JavaScript library in the browser, and get descriptions, versions, and dependencies from [Data Package 2.0](https://datapackage.org/) manifests. There is no catalog server or database process to operate.
+
+## Why FDL
+
+- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Apache Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests, and CDNs cache versioned files indefinitely.
+- **One way to read tables**: Every version has a static Iceberg REST catalog. Attach it in DuckDB, or read it with an Iceberg library in a browser or Cloudflare Worker.
+- **Package manager workflow for data**: `fdl publish` diffs schema and data changes to bump SemVer versions automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Downstream datasets declare upstream dependencies with SemVer ranges in `datapackage.json` and pin exact commits and SHA-256 hashes in `fdl-lock.json`.
+- **Self-describing metadata catalog**: Author table and column descriptions, multilingual translations, licenses, entities, relations, metrics, and Markdown guides next to your build code. Validate with `fdl check` and export normalized Data Package 2.0 JSON standalone with `fdl export`.
+- **Public or private hosts**: Serve open data publicly or put private datasets behind any HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) without writing credentials into manifests or lockfiles.
+
+## Published host layout
 
 ```
-s3://my-bucket/towns/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    parents, author, message, sha256
-    metadata.db                     the frozen metadata
-  tables/main/towns/ducklake-….parquet
+https://data.example.org/shop/
+  datapackage.json                  Version list (Data Package 2.0 Data Catalog)
+  datapackage-<commit>.json         Commit manifest (tables, files, bounds, descriptions)
+  releases/<version>.json           Durable release record
+  catalog/<commit>/main.sales/metadata/v1.metadata.json
+                                    Apache Iceberg v3 table metadata
+  rest/                             Static Iceberg REST Catalog endpoints
+  tables/…                          Immutable Parquet data files (shared across versions)
+  assets/<SHA-256>                  README.md, table guides, and row-referenced assets
+  profiles/<SHA-256>.json           Table previews and column statistics
 ```
 
-A reader needs nothing but DuckDB: it reads `refs/heads/main`, then attaches the metadata of that version read-only, over HTTP or S3. A writer needs a store that can read, write and write on condition. There is no server.
+## Five commands to publish and query
 
-## What FDL is for
-
-DuckLake already keeps every change as a snapshot. Snapshots are made on every write, so they are the right unit for a database and the wrong one for people. FDL adds the unit people use when they publish data: "this is the 2025 release, made by Alice, built on the 2024 one". It gives that unit a stable ID, a place in a history, and a name that a reader can follow.
-
-FDL is meant for data that is published, read by many and written by few:
-
-- open data and statistics that are released in versions
-- a dataset maintained by a team, where a change has to be reviewed before readers see it
-- copies of the same dataset on several hosts (mirrors)
-
-It is not a transactional database. Two people who push at once are settled by the store: the first push wins and the second is refused. The second builds again on the new version, or works on a branch of its own and merges it, rows matched by the table's primary key.
-
-## FDL and Git
-
-FDL keeps a metadata file's versions the way Git keeps a project's commits. If you know Git, most of FDL maps onto it:
-
-| Git | FDL |
-| --- | --- |
-| A bare repository on a server | A dataset: a prefix of a bucket, or a folder |
-| Commit | Version (`versions/<ID>/version.json`) |
-| Tree | The frozen metadata (`metadata.db`) |
-| Blob | Data file (Parquet), asset |
-| Branch, tag, `HEAD` | `refs/heads/`, `refs/tags/`, `HEAD` |
-| Working tree | Working metadata (SQLite on your disk) |
-| `git init --bare` | `fdl init` |
-| `git commit`, `git push` | `fdl commit`, `fdl push` |
-| `git log`, `git tag` | `fdl log`, `fdl tag` |
-| `git branch`, `git merge` | `fdl branch`, `fdl merge` |
-
-A version has one parent, or two when it merges another branch. [From write to read](/internals/from-write-to-read) follows the files through a commit, step by step.
-
-## FDL v1 and v2
-
-There are two formats, and a tool for one does not read the other. This site describes v1, the one to use now. v2 is an alpha.
-
-| | v1 | v2 (alpha) |
-| --- | --- | --- |
-| File at the root of a dataset | `fdl.json` | `datapackage.json` |
-| Table format | DuckLake | Iceberg |
-| `fdl` command | [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x on PyPI | `cli-v2.0.0-alpha.*` on [GitHub Releases](https://github.com/queria-io/fdl/releases) |
-| JavaScript reader | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 or later |
-
-## How the documentation is organized
-
-- [Getting started](/getting-started) makes a dataset, writes a first version and reads it back
-- [Concepts](/concepts/datasets) explains datasets, versions, refs and working metadata files, and [how FDL compares](/concepts/compared-with-other-tools) with DuckLake on its own, Iceberg, lakeFS and others
-- [How it works](/internals/inside-a-dataset) follows the files in a dataset through a few commits
-- [Guides](/guides/stores) cover stores, serving over HTTP, mirrors and building a host
-- The [specification](/spec) is the normative description of the format. Tools are written against it
-- The [reference](/reference/cli) lists the commands and the Python API
-
-The `fdl` command and the `fdl` Python package are the reference implementation. They are published on PyPI as `fdl-cli` under the MIT license.
-
-```bash
-pip install 'fdl-cli[s3]'
+```sh
+mkdir shop && cd shop
+fdl init
+fdl table add ../sales.csv
+fdl host add
+fdl publish -m "First sales"
 ```
+
+Serve the folder locally and get the DuckDB `ATTACH` SQL:
+
+```sh
+fdl serve
+# In another terminal:
+fdl url --sql
+```
+
+## Who FDL is for
+
+FDL is designed for datasets that are published as snapshots, read by many consumers, and updated by a single publisher or scheduled pipeline:
+
+- Open data portals, government statistics, and reference tables published in citable versions
+- Derived datasets built reproducibly from versioned upstream datasets via `fdl-lock.json`
+- Scheduled ETL or dbt outputs served over HTTPS without running a warehouse or catalog server
+- Private analytical datasets shared across teams behind an HTTP auth gateway
+
+FDL does not process concurrent OLTP transactions. When two publishers race to publish the same version number, conditional writes ensure one succeeds and the other retries with the next number.
+
+## Explore the documentation
+
+### Concepts
+- [Static Database architecture](/concepts/architecture) — how Iceberg v3, Data Package 2.0, Parquet, and SemVer lockfiles fit together
+
+### Hands-on
+- [Getting started](/getting-started) — publish a CSV from an empty folder and query it in DuckDB
+- [Census tutorial](/tutorials/census) — publish two tables across five versions, inspect diffs, and restore an earlier version
+
+### Guides
+- [Publishing](/guides/publishing) — `fdl init` through `fdl publish`, S3/R2 hosts, and incremental DuckLake builds
+- [Metadata and catalog authoring](/guides/metadata) — `datapackage.json`, `*.fdl.yml` / `*.fdl.md`, multilingual docs, licenses, entities, metrics, and `fdl export`
+- [Private hosts and authentication](/guides/authentication) — auth proxies, `credentials.toml`, CI tokens, and authenticated DuckDB queries
+- [Reading](/guides/reading) — DuckDB, JavaScript, Data Package tools, and table profiles
+- [Dependencies](/guides/upstreams) — SemVer ranges, `fdl-lock.json`, `fdl lock --verify`, and `fdl run`
+- [Versions](/guides/versions) — automatic SemVer, `fdl diff`, `fdl restore`, `fdl expire`, and `fdl repair`
+- [Geometry and asset columns](/guides/geometry-and-assets) — Iceberg v3 geometry and row-referenced files
+- [Publish a dbt model](/guides/dbt) — import dbt models and descriptions
+- [Publish on GitHub Pages](/guides/github-pages) — automated daily publishing with GitHub Actions
+- [Moving from FDL 0.50.x](/guides/migrating-from-v1) — adopt FDL 0.51 on an existing Python CLI host without copying data files
+
+### Specification and reference
+- [Specification](/spec/layout) — normative host layout, metadata normalization, dependencies, and credentials rules
+- [Commands](/reference/cli) — every CLI command, flag, and environment variable
+- [JSON Schemas for descriptions](/reference/descriptions) — all six v2 JSON Schemas and validation examples

@@ -1,132 +1,102 @@
-# fdl
+# FDL
 
-[![PyPI](https://img.shields.io/pypi/v/fdl-cli)](https://pypi.org/project/fdl-cli/)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://pypi.org/project/fdl-cli/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Versions of [DuckLake](https://ducklake.select/) metadata on object storage, kept the way Git keeps commits.
+Publish versioned datasets as static files — [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files.
 
-FDL is a storage layout and a tool for it. Each version is a frozen metadata file with a record of its parent, author and message; refs such as `refs/heads/main` say which version readers get. Data files are shared between versions and never rewritten. All it needs is a store that can read, write and write on condition: a folder, S3, R2 or anything S3-compatible. There is no server.
+FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB or a JavaScript library.
 
 ```
-<root>/
-  fdl.json
-  HEAD                              ref: refs/heads/main
-  refs/heads/main                   019a3c4e-…
-  versions/019a3c4e-…/
-    version.json                    parents, author, message, sha256
-    metadata.db                     the frozen metadata
-  tables/main/towns/ducklake-….parquet
+<host>/
+  datapackage.json                  version list (Data Package 2.0 Data Catalog)
+  datapackage-<commit>.json         commit manifest (Data Package 2.0, tables, descriptions, bounds)
+  releases/<version>.json           durable release record
+  catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json
+                                    Apache Iceberg v3 metadata
+  rest/                             static Iceberg REST catalog endpoints
+  tables/…                          Parquet data files (shared across versions)
+  assets/<sha256>                   documents and row-referenced asset files
+  profiles/<sha256>.json            table summary profiles
 ```
 
-The documentation and the specification are at [fdl.queria.io](https://fdl.queria.io).
+The full documentation and FDL 0.51 specification are at [fdl.queria.io](https://fdl.queria.io).
 
-## FDL v1 and v2
+- [Static Database architecture](https://fdl.queria.io/concepts/architecture)
+- [Getting started](https://fdl.queria.io/getting-started) & [Publishing guide](https://fdl.queria.io/guides/publishing)
+- [Metadata and catalog authoring](https://fdl.queria.io/guides/metadata) & [Private hosts and authentication](https://fdl.queria.io/guides/authentication)
+- [Reading (DuckDB, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
 
-There are two formats, and a tool for one does not read the other. This page describes v1, the one to use now. v2 is an alpha.
+## Key concepts
 
-| | v1 | v2 (alpha) |
-| --- | --- | --- |
-| File at the root of a dataset | `fdl.json` | `datapackage.json` |
-| Table format | DuckLake | Iceberg |
-| `fdl` command | [`fdl-cli`](https://pypi.org/project/fdl-cli/) 0.x on PyPI | `cli-v2.0.0-alpha.*` on [GitHub Releases](https://github.com/queria-io/fdl/releases) |
-| JavaScript reader | `@queria-io/fdl@0.32` | `@queria-io/fdl` 0.33 or later |
+- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
+- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl dep`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
+- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
+- **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
+- **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
 
 ## Quick start
 
-```bash
-pip install 'fdl-cli[s3]'
+Install `fdl` with [uv](https://docs.astral.sh/uv/) or download a release binary from [GitHub Releases](https://github.com/queria-io/fdl/releases):
 
-fdl init s3://my-bucket/towns/
-fdl clone s3://my-bucket/towns/ work/lake.sqlite
+FDL 0.51.0 ships the Rust binary only. Pin `fdl-cli==0.50.2` if you import the Python module or use the previous CLI commands.
+
+```sh
+uv tool install 'fdl-cli==0.51.0'
+fdl --version
 ```
 
-The package is `fdl-cli` on PyPI. It installs the `fdl` command and the `fdl` Python package (`import fdl`).
+Create a dataset, add a table, and publish to a local folder:
 
-`fdl init` makes the dataset in the store itself, as `git init --bare` does on a server. Your own copy to write to is the working metadata that `clone` makes, a SQLite file.
-
-Write to the working metadata with DuckDB, attached the way `clone` prints:
-
-```sql
-ATTACH 'ducklake:work/lake.sqlite' AS lake (
-  DATA_PATH 's3://my-bucket/towns/tables/', OVERRIDE_DATA_PATH true,
-  META_TYPE 'sqlite', DATA_INLINING_ROW_LIMIT 0, META_JOURNAL_MODE 'WAL', BUSY_TIMEOUT 5000
-);
-CREATE TABLE lake.main.towns AS SELECT * FROM 'towns.csv';
+```sh
+mkdir shop && cd shop
+fdl init
+fdl table add ../sales.csv
+fdl host add
+export FDL_AUTHOR_NAME=Alice
+fdl publish -m "First sales"
 ```
 
-Rows have to go to Parquet, not into the metadata (`DATA_INLINING_ROW_LIMIT 0`): a version is read over HTTP, and inlined rows would not be in it.
+Serve the folder locally and query it with DuckDB:
 
-Declare which columns identify a row, so that a merge can match rows by them:
-
-```bash
-fdl table work/lake.sqlite main.towns --primary-key town_code
+```sh
+fdl serve
+# In another terminal:
+fdl url --sql
 ```
-
-Then make a version and move `main` to it:
-
-```bash
-fdl commit work/lake.sqlite -m "First towns" --author alice
-fdl push work/lake.sqlite
-fdl log s3://my-bucket/towns/
-```
-
-Anyone who can read the bucket can attach it:
-
-```bash
-fdl url s3://my-bucket/towns/
-```
-
-```sql
-ATTACH 'ducklake:s3://my-bucket/towns/versions/019a3c4e-…/metadata.db' AS towns (
-  DATA_PATH 's3://my-bucket/towns/tables/', OVERRIDE_DATA_PATH true, READ_ONLY
-);
-```
-
-Credentials and the endpoint come from boto3's usual places (`AWS_*` environment variables, `AWS_ENDPOINT_URL` for R2 and other S3-compatible stores). A folder works as a dataset too: pass its path instead of an `s3://` URL.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `fdl init <remote>` | Start a dataset (`fdl.json` and `HEAD`) |
-| `fdl clone <remote> <working>` | Make a working metadata file from the version the default branch (`main` unless `HEAD` names another) holds |
-| `fdl table <working> [<schema.name>] …` | Show or set a table's primary key, asset columns and profile |
-| `fdl dependency add\|remove\|list <working> …` | Manage the other datasets the views read |
-| `fdl commit <working> -m … --author …` | Freeze the working metadata into a version |
-| `fdl push <working>` | Upload the committed version and move the cloned branch to it |
-| `fdl log <remote>` | List versions from the default branch back to the first |
-| `fdl status <working>` | What the working metadata changed since the clone |
-| `fdl diff <remote> [version]` | What a version changed since its parent: tables, rows, columns, data files, declarations |
-| `fdl show <remote> [version]` | A version's record, its tables and its changes |
-| `fdl url <remote> [--attach]` | Print the metadata URL of the version the default branch holds, or a read-only `ATTACH` statement with the data path |
-| `fdl mirror <origin> <destination>` | Copy the version the default branch holds, with its files, to your own store |
-| `fdl tag <remote> [name] [version]` | List tags, tag a version, or delete a tag (`-d`) |
-| `fdl branch <remote> [name] [version]` | List branches, start a branch at a version, or delete a branch (`-d`) |
-| `fdl merge <ref> <working> --author …` | Merge another branch into the working metadata's branch, cells matched by primary key |
-| `fdl expire <remote> --keep N` | Mark older versions as past retention and delete their metadata files |
-| `fdl gc <remote> --yes` | Delete data files no live version reaches, after the grace period |
-| `fdl withdraw <remote> <version>…` | Remove versions that hold data that must not be published |
-| `fdl assets <folder>` | List files for an asset column (path, sha256, bytes, media type) |
+| `fdl init [--name NAME]` | Initialize `datapackage.json`, `README.md`, and `.gitignore` |
+| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
+| `fdl table remove TABLE` | Remove a table from the next commit |
+| `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
+| `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
+| `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
+| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
+| `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
+| `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
+| `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
+| `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
+| `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |
+| `fdl dep add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
+| `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |
+| `fdl update [NAME...]` | Update locked dependency versions within their declared SemVer ranges |
+| `fdl env` | Print `FDL_DEP_<NAME>*` environment variables from `fdl-lock.json` |
+| `fdl run -- COMMAND [ARGS...]` | Run a build command with locked dependency variables injected |
+| `fdl log [--to HOST \| --from URL]` | List published versions |
+| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print reader URL or DuckDB `ATTACH` SQL |
+| `fdl diff [--to HOST \| --from URL] OLD NEW` | Compare two versions or commits |
+| `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Republish an earlier version under a new version number |
+| `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
+| `fdl repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |
 
-A push that is not built on what its branch holds now is refused: clone again and redo the work, or work on a branch and merge it.
-
-## Python
-
-```python
-from fdl import repo
-from fdl.stores import open_store
-
-store = open_store("s3://my-bucket/towns/")
-for version in repo.log(store):
-    print(version.seq, version.id, version.message)
-```
-
-`fdl.repo` has the operations without a terminal (`init`, `clone`, `commit`, `push`, `log`, `expire`, `prune`), for tools and services that build on FDL.
+On S3-compatible storage, `fdl push` and `fdl publish` require read and write permissions on the dataset prefix (and list permission on Amazon S3, which answers 403 instead of 404 for a missing file without it); `fdl repair` also requires list permission, and `fdl expire` list and delete permission.
 
 ## Earlier releases
 
-Releases up to 0.11 were a different tool for managing a single frozen metadata file, published as `frozen-ducklake`. Their code is at the [`legacy`](https://github.com/queria-io/fdl/tree/legacy) branch.
+FDL 0.50.x (Python CLI for DuckLake metadata snapshots) is preserved under the [`v0.50.2`](https://github.com/queria-io/fdl/releases/tag/v0.50.2) release. See [Moving from FDL 0.50.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing Python CLI dataset in the FDL 0.51 layout.
 
 ## License
 

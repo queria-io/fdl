@@ -1,0 +1,22 @@
+{
+  "name": "shop",
+  "profile": "data-package-catalog",
+  "resources": [
+    {
+      "name": "1.0.0",
+      "profile": "data-package",
+      "format": "json",
+      "path": "commits/01a2ca06-4485-75cc-abb7-ba50cafa2322.json",
+      "hash": "sha256:559e74e2c0568234ece9b144d1480ffe62abf415c9fa6249388e71ac7345f41d",
+      "fdl:version": "1.0.0",
+      "fdl:commit": "01a2ca06-4485-75cc-abb7-ba50cafa2322",
+      "fdl:catalog": "catalog/01a2ca06-4485-75cc-abb7-ba50cafa2322/",
+      "fdl:published": "2026-12-31T02:55:38Z",
+      "created": "2026-12-31T02:55:38Z",
+      "fdl:author": {
+        "name": "Tester"
+      },
+      "fdl:message": "First"
+    }
+  ]
+}

@@ -2,7 +2,8 @@
 
 ## Prerequisites
 
-- Python 3.10 or later
+- Rust via rustup using `rust-toolchain.toml`
+- Python 3.10 or later for the legacy suite
 - [uv](https://docs.astral.sh/uv/) for dependency management
 - Node 22.19 or later, for the documentation
 
@@ -11,12 +12,22 @@
 ```bash
 git clone https://github.com/queria-io/fdl.git
 cd fdl
+cargo run --locked -p fdl -- --help
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+```
+
+The root Python project contains the legacy CLI. To test it separately, run
+
+```bash
 uv sync
-uv run fdl --help
 uv run pytest
 ```
 
 ## Project structure
+
+The current CLI, its tests and schemas live in `crates/fdl/`. See [the design overview](design/overview.md) for the architecture. The root also contains the documentation and legacy Python implementation.
 
 ```
 docs/                 — the documentation site (Blume); docs/spec/ is the specification, docs/ja/ the Japanese mirror
@@ -44,30 +55,11 @@ Change the specification first, then the code. Every page in `docs/` has a Japan
 
 Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
-## Commit conventions
+## Commits and releases
 
-Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). [python-semantic-release](https://python-semantic-release.readthedocs.io/) reads the commit messages to choose the next version and write CHANGELOG.md:
+Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Review the public API stability policy in [decision #76](design/decisions.md) before releasing 1.0.0.
 
-- `fix:` releases a patch (0.5.0 → 0.5.1)
-- `feat:` releases a minor version (0.5.0 → 0.6.0)
-- A breaking change, marked with `!` (`feat!:`, `refactor!:`) or a `BREAKING CHANGE:` footer, also releases a minor version while the version is below 1.0 (`major_on_zero = false`)
-- `docs:`, `refactor:`, `test:`, `chore:`, `ci:` and the rest release nothing
-
-Mark every breaking change: a removed command or option, a changed API, or a changed file or settings format.
-
-## Releases
-
-There is no manual step. The Release workflow runs on every push to `main`. When the commits since the last release hold a `feat:` or `fix:` (breaking or not), python-semantic-release:
-
-1. Chooses the next version from the commit types
-2. Updates the version in pyproject.toml
-3. Writes the entries in CHANGELOG.md
-4. Commits that, and creates the tag and the GitHub release
-5. Starts the Publish workflow, which builds the tag and publishes it to PyPI, and the Docs workflow
-
-So merging a `feat:` or `fix:` publishes it. Merge a breaking change only when its readers are ready for it. If the upload to PyPI fails, run the Publish workflow again with the tag.
-
-Do not edit the version in pyproject.toml or CHANGELOG.md by hand.
+Update `crates/fdl/Cargo.toml` and `Cargo.lock` together. After review and approval, a `cli-v<version>` tag starts the Rust CLI build, GitHub release and PyPI publication. Merging to `main` can deploy the documentation. The legacy Python release workflow is manual and is not used for Rust releases.
 
 ## Documentation
 
@@ -82,7 +74,7 @@ npm run dev
 
 `npm run check` builds and validates it strictly, as CI does on every pull request.
 
-The site deploys on a push to `main` that changes `docs/`, `public/`, `blume.config.ts` or the npm files, and after every release.
+The site deploys on a push to `main` that changes `docs/`, `public/`, `blume.config.ts`, the CLI schemas or the npm files.
 
 ## Code style
 

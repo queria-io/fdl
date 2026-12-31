@@ -1,141 +1,259 @@
 ---
-title: はじめかた
-description: データセットを作り、DuckDB で最初のバージョンを書いて、読み返します。
+title: はじめての公開
+description: 空のフォルダから CSV ファイルを公開し、DuckDB で読みます。
 ---
 
-このページでは、フォルダにデータセットを作り、表を 1 つ書き込み、読み手と同じ方法で結果を読みます。同じコマンドは S3 や R2 でも動きます。フォルダの代わりに `s3://bucket/prefix/` を渡してください。
+このページでは、CSV ファイルからデータセットを作り、ローカルのフォルダに公開し、読む人と同じように HTTP で読みます。同じコマンドで S3 互換ストレージにも公開できます。[公開する](/ja/guides/publishing#公開先)を見てください。
 
 ## インストール
 
-```bash
-pip install 'fdl-cli[s3]'
+FDL 0.51 は Linux（glibc 2.35 以降）、macOS、Windows で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。
+
+```sh
+uv tool install 'fdl-cli==0.51.0'
+fdl --version
 ```
 
-`fdl` コマンドと `fdl` Python パッケージが入ります。Python 3.10 以上が必要です。フォルダしか使わない場合は `[s3]` を外してください。
+uv を使わないときは、タグが `cli-v` で始まる[リリース](https://github.com/queria-io/fdl/releases)から自分のマシン用のアーカイブをダウンロードして展開し、`fdl` を `PATH` に置きます。
+
+0.51.0 から Rust 版に切り替わります。Python 版を使い続ける場合は `fdl-cli==0.50.2` を指定してください。以前のプレビュー版 `2.0.0rc1` が選ばれるのを避けるため、バージョンを指定しています。CLI のバージョンが変わっても、目録のスキーマ URL は `schemas/v2/` のままです。
+
+このページでは、結果を読むために [DuckDB CLI](https://duckdb.org/) 1.5 以降を使います。
 
 ## データセットを作る
 
-```bash
-fdl init ./towns/
+空のフォルダに次の内容を `sales.csv` として保存します。最後の行の末尾にも改行を入れます。
+
+```csv
+date,store,amount
+2026-12-01,Shibuya,1200
+2026-12-01,Ueno,800
+2026-12-02,Shibuya,1500
 ```
 
-`init` が書くのは次の 2 つのファイルだけです。
+その隣に、データセットのディレクトリを作ります。
 
-```
-towns/
-  fdl.json      {"fdl": "0.1"}
-  HEAD          ref: refs/heads/main
-```
-
-`HEAD` は既定のブランチ `main` を指します。ブランチそのものはまだありません。指す先のバージョンがないためです。
-
-`fdl init` は、サーバーで `git init --bare` を打つのと同じく、読み手が読む場所にデータセットを作ります。手元で書く場所は、次に作る作業メタデータです。
-
-## 作業メタデータをクローンする
-
-データセットには直接書き込みません。自分のディスクにある SQLite ファイルの DuckLake メタデータ（作業メタデータ）に書き、書き終えたらそれをバージョンにします。
-
-```bash
-mkdir work && cd work
-fdl clone ../towns/ lake.sqlite
+```sh
+mkdir shop && cd shop
+fdl init
 ```
 
-最初のバージョンができる前は、`clone` は空のメタデータを作ります。その後は、`main` が指すバージョンのメタデータをコピーします。作業メタデータを ATTACH する文を表示します。
+```
+created ./datapackage.json
+```
+
+`fdl init` は 3 つのファイルを書きます。`datapackage.json` はデータセットのソースで、名前と変わらない ID を持ちます。`README.md` は、読む人がデータと一緒に受け取るガイドです。`.gitignore` は `.fdl/` と `tables/` をバージョン管理の対象から外します。
+
+## テーブルを追加する
+
+```sh
+fdl table add ../sales.csv
+```
+
+```
+added table main.sales
+  date    date
+  store   string
+  amount  integer
+```
+
+FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テーブルとその列を `datapackage.json` に書きます。テーブルは `main.sales` です。名前はファイルの名前から決まり、スキーマは `main` になります。名前、スキーマ、列の型を自分で決めるときは、[テーブル](/ja/guides/publishing#テーブル)を読んでください。
+
+## 公開先を登録する
+
+公開先は、データセットを公開する場所です。まず、自分のコンピューターのフォルダを登録します。引数を省くと、データセットのディレクトリの中の `site` になります。
+
+```sh
+fdl host add
+```
+
+```
+added host default: files in site, read at http://localhost:8000/
+```
+
+FDL は公開先を `datapackage.json` に書き、フォルダを `.gitignore` に足します。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
+
+## 公開する
+
+公開には作者名が必要です。FDL は `FDL_AUTHOR_NAME`、次に Git の `user.name` を使います。ここでは例として Alice を指定します。
+
+```sh
+export FDL_AUTHOR_NAME=Alice
+fdl publish -m "First sales"
+```
+
+```
+warning: datapackage.json/licenses: the dataset has no license
+first commit: 1 table
+pushed 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 to http://localhost:8000/
+published 01a2ab74-24a2-7329-a29c-a9b8f54c74f8 as 1.0.0
+```
+
+`fdl publish` はテーブルを変更できないコミットとして固定し、`site` にコピーして Iceberg v3 メタデータを書き、バージョン `1.0.0` を付けてバージョンの一覧に追加します。コミット ID は実行ごとに異なります。
+
+`site` には、読む人に必要なものがすべて入っています。
+
+```
+site/
+  datapackage.json                              バージョンの一覧
+  datapackage-01a2ab74-….json                   コミットの目録
+  releases/1.0.0.json
+  catalog/01a2ab74-…/main.sales/metadata/
+    v1.metadata.json                            Iceberg v3 メタデータ
+    snap-1.avro
+    data.avro
+  rest/                                         Iceberg REST カタログ
+  tables/main/sales/341a3399….parquet           行
+  assets/eb881200…                              README.md
+  profiles/2386f23f….json                       テーブルの要約
+```
+
+## フォルダを配信する
+
+読む人は公開先の URL から HTTP でファイルを取得します。別のターミナルで同じ `shop` ディレクトリに移動します。次のコマンドを実行したままにして、ファイルを HTTP で配信します。
+
+```sh
+fdl serve
+```
+
+以降のコマンドは元のターミナルの `shop` で実行します。
+
+## DuckDB で読む
+
+`fdl log` は、公開したバージョンとそのコミットを一覧にします。
+
+```sh
+fdl log
+```
+
+```
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
+    First sales
+```
+
+`fdl url --sql` は、最新のバージョンを DuckDB で読む文を出力します。
+
+```sh
+fdl url --sql
+```
+
+```
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```
+
+`duckdb` を起動し、次のように iceberg 拡張を読み込んで、出力された文を実行します。DuckDB 2 では `endpoint` が非推奨だという警告が出ます。クエリは 3 行を返します。
 
 ```sql
-ATTACH 'ducklake:lake.sqlite' AS lake (
-  DATA_PATH '/abs/path/towns/tables/', OVERRIDE_DATA_PATH true,
-  META_TYPE 'sqlite', DATA_INLINING_ROW_LIMIT 0,
-  META_JOURNAL_MODE 'WAL', BUSY_TIMEOUT 5000
-);
-```
+INSTALL iceberg; LOAD iceberg;
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
-作業メタデータの隣のフォルダ `lake.sqlite.fdl/` に、データセット、ブランチ、クローン元のバージョンが記録されます。
-
-## 書く
-
-DuckDB のクライアントなら何でも使えます。Parquet ファイルはデータセットの `tables/` フォルダに直接書かれます。
-
-```sql
-CREATE TABLE lake.main.towns AS
-SELECT * FROM '../towns.csv';
-```
-
-`DATA_INLINING_ROW_LIMIT 0` を付けると、DuckLake はすべての行を Parquet に書きます。既定のままだと小さな表をメタデータの中に持ちますが、バージョンは行を、読み手が取得できるデータファイルとして持つ必要があります。
-
-## 宣言する
-
-行を識別する列を FDL に伝えます。マージは主キーで行を照合し、読み手は主キーで行を引けます。
-
-```bash
-fdl table lake.sqlite main.towns --primary-key code
-```
-
-宣言はコミットまで作業メタデータと一緒に保存され、コミットがテーブルと照らし合わせて確認します（[宣言](/ja/spec/versions#宣言)）。宣言は省略できます。宣言の無いバージョンはテーブルだけを持ちます。
-
-## コミットして push する
-
-```bash
-fdl commit lake.sqlite -m "First towns" --author alice
-fdl push lake.sqlite
-```
-
-`commit` は作業メタデータを固めて手元でバージョンにします。`push` はテーブルごとに、データを読まずに表示できる小さな要約（profile）を測り、バージョンと一緒にアップロードして `main` をそこへ動かし、`refs/heads/main -> 019a3c4e-… (version 1)` と表示します。データセットは次のようになります。
-
-```
-towns/
-  fdl.json
-  HEAD
-  refs/heads/main                       019a3c4e-…
-  versions/019a3c4e-…/
-    metadata.db
-    tables.json
-    profiles/main/towns.json
-    version.json
-  tables/main/towns/ducklake-….parquet
-```
-
-```bash
-fdl log ../towns/
+SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
 
 ```
-   1  019a3c4e-…  2026-11-01T09:00:00Z  alice
-      First towns
+┌────────────┬─────────┬────────┐
+│    date    │  store  │ amount │
+│    date    │ varchar │ int64  │
+├────────────┼─────────┼────────┤
+│ 2026-12-01 │ Shibuya │   1200 │
+│ 2026-12-01 │ Ueno    │    800 │
+│ 2026-12-02 │ Shibuya │   1500 │
+└────────────┴─────────┴────────┘
 ```
 
-## 読む
+## テーブルを説明する
 
-```bash
-fdl url ../towns/
+テーブルの説明で、列の意味を読む人に伝えます。`.quit` で DuckDB を終了します。データセットのディレクトリに `docs` を作り、次の内容を `docs/sales.fdl.md` に保存します。
+
+```markdown
+---
+$schema: https://fdl.queria.io/schemas/v2/table.json
+table: main.sales
+title: Sales
+columns:
+  - name: amount
+    description: Total price including tax
+---
+Each row represents the sales of one store on one day.
 ```
 
-`main` が指すバージョンのメタデータを表示します。読み取り専用で ATTACH し、データファイルの場所を DuckDB に渡してください。
-
-```sql
-ATTACH 'ducklake:../towns/versions/019a3c4e-…/metadata.db' AS towns (
-  DATA_PATH '../towns/tables/', OVERRIDE_DATA_PATH true, READ_ONLY
-);
-SELECT count(*) FROM towns.main.towns;
+```sh
+fdl check
 ```
 
-バージョンのメタデータは変わらないので、読み手はいつまでもキャッシュしてかまいません。変わるのは `HEAD` と `refs/` の下のファイルだけです。
-
-## 2 つめのバージョンを作る
-
-```bash
-fdl clone ../towns/ lake.sqlite
+```
+warning: datapackage.json/licenses: the dataset has no license
+document README.md
+document docs/sales.fdl.md
+table	title	columns	described	guide
+main.sales	Sales	3	1	yes
+descriptions checked
 ```
 
-```sql
-INSERT INTO lake.main.towns SELECT * FROM '../towns-2026.csv';
+公開で何が変わるかを事前に確認します。コミット ID を `id` に保存します。どちらのコマンドも同じ変更を表示します。下の出力例は `fdl diff` のものです。
+
+```sh
+id=$(fdl commit -m "Describe the sales table")
+fdl diff latest "$id"
 ```
 
-```bash
-fdl commit lake.sqlite -m "Add 2026" --author alice
-fdl push lake.sqlite
+```
+minor  document docs/sales.fdl.md: added
+minor  main.sales.amount: description changed
+minor  main.sales: title changed
 ```
 
-新しいバージョンは、最初のバージョンを親として記録します。最初の Parquet ファイルは両方のメタデータが参照し、新しいファイルは 2 つめのメタデータだけが参照します。
+`fdl diff` には、`fdl commit` が出力した ID を渡します。前のコミットから変わったところは、`fdl commit` も出力します。説明の変更はマイナーバージョンになります。
 
-途中でほかの人が push していたら、この push は断られます。新しいバージョンが、いまの `main` の上に積まれていないためです。クローンし直して、変更をやり直してください。理由は[バージョンと ref](/ja/concepts/versions-and-refs) で説明しています。
+```sh
+fdl publish
+```
+
+```
+pushed 01a2ab74-b108-76e0-8eb6-9311025c0484 to http://localhost:8000/
+published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
+```
+
+## データを更新する
+
+`sales.csv` に 1 行追加し、ファイルをもう一度取り込みます。`fdl table add` はテーブルを置き換えます。
+
+```sh
+echo "2026-12-02,Ueno,950" >> ../sales.csv
+fdl table add ../sales.csv
+fdl publish -m "Add Ueno on December 2"
+```
+
+```
+replaced table main.sales
+  date    date
+  store   string
+  amount  integer
+warning: datapackage.json/licenses: the dataset has no license
+patch  main.sales: data changed, 3 to 4 rows
+pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/
+published 01a2ab74-b478-7769-9ffd-311d87e296d5 as 1.1.1
+```
+
+変わったのはデータだけなので、パッチバージョンになります。バージョン `1.0.0` は、3 行のまま、それ自身の URL で読めます。
+
+```sh
+fdl diff 1.0.0 latest
+```
+
+```
+minor  document docs/sales.fdl.md: added
+minor  main.sales.amount: description changed
+minor  main.sales: title changed
+patch  main.sales: data changed, 3 to 4 rows
+```
+
+別のデータセットでポート 8000 を使う前に、Ctrl+C で `fdl serve` を停止します。
+
+## 次に読むページ
+
+- [チュートリアル](/ja/tutorials/census)では、2 つのテーブルを公開し、5 つのバージョンにわたって更新し、間違いを元に戻します
+- [公開する](/ja/guides/publishing)は、S3 互換ストレージ、DuckLake で作ったデータセット、定期実行のジョブを扱います
+- [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
+- [バージョン](/ja/guides/versions)は、以前のバージョンへの戻し方とデータの削除を扱います
+- [読む](/ja/guides/reading)は、バージョンの固定、説明の読み方、ジオメトリの列を扱います

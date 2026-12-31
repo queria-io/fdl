@@ -1,0 +1,25 @@
+{
+  "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
+  "profile": "data-package-catalog",
+  "id": "01a2ca06-095b-749a-b7a9-d20bbcd8fa42",
+  "name": "shop",
+  "resources": [
+    {
+      "name": "1.0.0",
+      "profile": "data-package",
+      "format": "json",
+      "mediatype": "application/json",
+      "path": "datapackage-01a2ca06-4c87-7144-b7d0-7fb70e2b8e52.json",
+      "hash": "sha256:2c136d9caacd6349a43820a4fe64faa727e76df10ba87f86c4994674994179ed",
+      "fdl:version": "1.0.0",
+      "fdl:commit": "01a2ca06-4c87-7144-b7d0-7fb70e2b8e52",
+      "fdl:catalog": "catalog/01a2ca06-4c87-7144-b7d0-7fb70e2b8e52/",
+      "fdl:published": "2026-12-31T02:55:41Z",
+      "created": "2026-12-31T02:55:40Z",
+      "fdl:author": {
+        "name": "Tester"
+      },
+      "fdl:message": "First"
+    }
+  ]
+}
