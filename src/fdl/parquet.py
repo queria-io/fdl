@@ -22,6 +22,15 @@ def top_level_leaves(schema: list[dict[str, Any]]) -> Iterator[tuple[int, dict[s
         remaining = max(remaining - 1, 0) + children
 
 
+def top_level(schema: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """The columns of the file, nested ones as a whole."""
+    remaining = 0
+    for field in schema[1:]:
+        if not remaining:
+            yield field
+        remaining = max(remaining - 1, 0) + (field["num_children"] or 0)
+
+
 def metadata(path: Path) -> tuple[int, int, list[dict[str, Any]], list[tuple]]:
     import duckdb
 

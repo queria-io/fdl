@@ -1,3 +1,5 @@
 """FDL CLI: distribute datasets from static file hosts as Apache Iceberg tables."""
 
-__version__ = "0.51.0"
+from importlib.metadata import version
+
+__version__ = version("fdl-cli")

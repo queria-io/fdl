@@ -27,13 +27,15 @@ import zlib
 import fastavro
 import pyroaring
 
-from fdl import disk, manifest
+from fdl import bounds, disk, manifest
 from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
+# Marks a table whose Parquet files can be read without Iceberg.
+DIRECT = "direct"
 _EPOCH_DATE = date(1970, 1, 1)
 _DECIMAL_RE = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
 
@@ -214,6 +216,16 @@ def _stage_catalog(
 
             r.pop("path", None)
             r.pop("fdl:files", None)
+            # Decide this now, because the data may move off this disk before a push.
+            if (
+                isinstance(inputs, ProjectInputs)
+                and files
+                and all(
+                    f.deletes is None and bounds.matches_schema(root / f.file.path, _fields(r))
+                    for f in files
+                )
+            ):
+                (tmp_path / "catalog" / name / DIRECT).touch()
     except BaseException:
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
@@ -255,6 +267,9 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
         project, commit_id, snapshot.descriptor, snapshot.tables, PublishedInputs(host)
     )
     try:
+        # A push must compare the host with these bytes, not with a manifest made here.
+        (tmp_path / "published.json").write_bytes(data)
+        os.replace(tmp_path / "published.json", commit_dir / "published.json")
         (tmp_path / "catalog").rename(catalog)
     finally:
         shutil.rmtree(tmp_path, ignore_errors=True)
@@ -351,33 +366,29 @@ def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     return manifest.Snapshot(descriptor=descriptor, tables=tables)
 
 
-def distribution(project: Project, commit_id: str, existing: bytes | None = None) -> bytes:
-    """Return the serialized manifest bytes to distribute for a local commit."""
+def _fields(resource: dict[str, Any]) -> list[dict[str, Any]]:
+    schema = resource.get("schema")
+    fields = schema.get("fields") if isinstance(schema, dict) else None
+    return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
+
+
+def distribution(project: Project, commit_id: str) -> bytes:
+    """The manifest to distribute for a local commit, with the compatibility fields of #74."""
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
-    data = (commit_dir / SOURCE).read_bytes()
-    has_catalog = (commit_dir / "catalog").exists()
-    if existing is not None and existing != data and has_catalog:
-        published = commit_dir / "published.json"
-        if published.exists() and published.read_bytes() == existing:
-            return existing
-        desc = manifest.parse_manifest(existing)
-        legacy_tables = _unpack(desc)
-        if legacy_tables:
-            local_snap = open_commit(project, commit_id)
-            if desc == local_snap.descriptor and _tables_to_json(legacy_tables) == _tables_to_json(
-                local_snap.tables
-            ):
-                return existing
-    if existing != data and not has_catalog:
-        local_snap = open_commit(project, commit_id)
-        # Another writer may have serialized the same manifest differently.
-        if existing is not None and manifest.parse_manifest(existing) == local_snap.descriptor:
-            return existing
-        return (json.dumps(local_snap.descriptor, indent=2, ensure_ascii=False) + "\n").encode(
-            "utf-8"
-        )
-    return data
+    published = commit_dir / "published.json"
+    if published.exists():
+        return published.read_bytes()
+    if not (commit_dir / "catalog").exists():
+        return (commit_dir / SOURCE).read_bytes()
+    snapshot = open_commit(project, commit_id)
+    for table in manifest.tables(snapshot.descriptor):
+        name = _table_name(table)
+        files = manifest.scan(snapshot.tables, name)
+        if (commit_dir / "catalog" / name / DIRECT).is_file():
+            table["path"] = [f.file.path for f in files]
+        table["fdl:files"] = [f.to_dict() for f in files]
+    return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
 
 
 def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
@@ -851,14 +862,14 @@ def _decode_bound(iceberg_type: Any, raw: bytes) -> str | None:
         val = struct.unpack("<f", b)[0]
         if not math.isfinite(val):
             return None
-        return "0.0" if val == 0.0 else f"{val:.9g}"
+        return bounds.format_f32(val)
     if iceberg_type == "double":
         if len(b) != 8:
             return None
         val = struct.unpack("<d", b)[0]
         if not math.isfinite(val):
             return None
-        return "0.0" if val == 0.0 else repr(val)
+        return bounds.format_f64(val)
     if iceberg_type == "string":
         try:
             return b.decode("utf-8")

@@ -3,7 +3,7 @@ title: Metadata and export
 description: JSON Schema URLs, normalization from source descriptions to Data Package 2.0, and standalone metadata export.
 ---
 
-FDL 0.51 integrates dataset metadata directly into the package workflow and normalizes authored descriptions into standard Data Package 2.0 JSON.
+FDL integrates dataset metadata directly into the package workflow and normalizes authored descriptions into standard Data Package 2.0 JSON.
 
 ## JSON Schemas
 

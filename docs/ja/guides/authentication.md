@@ -72,12 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install fdl
-        run: |
-          gh release download cli-v0.51.0 -R queria-io/fdl -p fdl-x86_64-unknown-linux-gnu.tar.gz -p SHA256SUMS
-          sha256sum --ignore-missing -c SHA256SUMS
-          sudo tar -xzf fdl-x86_64-unknown-linux-gnu.tar.gz -C /usr/local/bin
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: pipx install 'fdl-cli==0.52.0'
       - name: 依存データセットのロックを検証してビルドする
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}

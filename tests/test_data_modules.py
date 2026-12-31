@@ -26,9 +26,33 @@ from fdl.store import LocalStore
 # ---------------------------------------------------------------------------
 
 
-def test_bounds_omits_pr239_removed_helpers() -> None:
-    assert not hasattr(bounds, "parquet_matches_schema")
-    assert not hasattr(bounds, "parquet_type_matches")
+def test_direct_reading_needs_the_current_columns(tmp_path: Path) -> None:
+    path = tmp_path / "t.parquet"
+    with duckdb.connect() as db:
+        db.execute(
+            f"""COPY (SELECT 1::INTEGER AS i, 2::BIGINT AS l, 1.5::DECIMAL(4, 1) AS d, 'x' AS s,
+            TIMESTAMP '2026-01-01' AS t, TIMESTAMPTZ '2026-01-01' AS z, uuid() AS u, [1] AS a,
+            {{'k': 1}} AS o, MAP {{'k': 1}} AS m, true AS b, DATE '2026-01-01' AS y, 1.0::FLOAT AS f,
+            1.0::DOUBLE AS g, TIME '01:00' AS c, '\x01'::BLOB AS n) TO '{path}' (FORMAT parquet)"""
+        )
+    kinds = {
+        "i": "int", "l": "long", "d": "decimal(4, 1)", "s": "string", "t": "timestamp",
+        "z": "timestamptz", "u": "uuid", "a": "list", "o": "struct", "m": "map", "b": "boolean",
+        "y": "date", "f": "float", "g": "double", "c": "time", "n": "binary",
+    }
+    fields = [{"name": n, "fdl:id": i, "fdl:type": k} for i, (n, k) in enumerate(kinds.items(), 1)]
+    assert bounds.matches_schema(path, fields)
+    assert not bounds.matches_schema(path, fields[:-1])
+    for index, field in enumerate(fields):
+        other = "string" if field["fdl:type"] != "string" else "long"
+        assert not bounds.matches_schema(
+            path, [*fields[:index], {**field, "fdl:type": other}, *fields[index + 1 :]]
+        ), field
+        assert not bounds.matches_schema(
+            path, [*fields[:index], {**field, "name": "renamed"}, *fields[index + 1 :]]
+        )
+    assert not bounds.matches_schema(path, [{**fields[0], "fdl:type": "long"}, *fields[1:]])
+    assert not bounds.matches_schema(tmp_path / "missing.parquet", fields)
 
 
 def test_bounds_normalizes_temporal_and_scalar() -> None:

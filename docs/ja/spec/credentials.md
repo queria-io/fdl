@@ -11,7 +11,7 @@ FDL の公開先は、公開データでも非公開データでもまったく�
 
 ## 対応する認証方式
 
-FDL 0.51 は、リモートデータセットを読み取るコマンド（`fdl lock`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`）で標準の HTTP 認証に対応します。
+FDL は、リモートデータセットを読み取るコマンド（`fdl lock`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`）で標準の HTTP 認証に対応します。
 
 1. **Bearer トークン**：`Authorization: Bearer <token>` を送信します。Iceberg REST カタログクライアント（DuckDB の `TYPE http` シークレットなど）や OAuth 2.0 / OIDC アクセストークンとそのまま連携できます。
 2. **カスタム HTTP ヘッダ**：`CF-Access-Client-Id` / `CF-Access-Client-Secret` や `X-API-Key` など、任意のヘッダを送信します。

@@ -104,7 +104,7 @@ def test_converted_input_types(tmp_path):
             255::UTINYINT AS c, 65535::USMALLINT AS d, 4294967295::UINTEGER AS e,
             TIMESTAMP_S '1970-01-01 00:00:01' AS s,
             TIMESTAMP_MS '1970-01-01 00:00:01.123' AS ms,
-            CAST('{"a":1}'::JSON AS VARCHAR) AS j)
+            '{"a":1}'::JSON AS j)
             TO ? (FORMAT PARQUET)""", [str(path)])
     kinds = ["int", "int", "int", "int", "long", "timestamp", "timestamp", "string"]
     fields = [{"name": n, "fdl:id": i, "fdl:type": k}

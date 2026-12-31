@@ -4,7 +4,9 @@ plus Parquet footer statistics.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import ROUND_DOWN, ROUND_HALF_UP, ROUND_UP, Context, Decimal
 import math
 from pathlib import Path
 import re
@@ -12,8 +14,7 @@ import struct
 from typing import Any
 
 from fdl.errors import FdlError
-from fdl.parquet import metadata, top_level_leaves
-
+from fdl.parquet import metadata, top_level, top_level_leaves
 
 _I32_MIN = -(1 << 31)
 _I32_MAX = (1 << 31) - 1
@@ -106,16 +107,32 @@ def _to_f32(v: float) -> float | None:
     return struct.unpack("<f", packed)[0]
 
 
-def _format_f32(v: float) -> str:
-    if v == 0.0:
-        return "0.0"
-    return repr(v)
+def format_f32(v: float) -> str:
+    return _shortest(v, 9, _to_f32)
 
 
-def _format_f64(v: float) -> str:
-    if v == 0.0:
+def format_f64(v: float) -> str:
+    return _shortest(v, 17, lambda x: x)
+
+
+def _shortest(v: float, most: int, read: Callable[[float], float | None]) -> str:
+    """The fewest digits that read back as `v`. A tie rounds away from zero, as in 0.51."""
+    exact = Decimal(v)
+    for digits in range(1, most + 1):
+        for rounding in (ROUND_HALF_UP, ROUND_UP, ROUND_DOWN):
+            text = str(Context(prec=digits, rounding=rounding).plus(exact))
+            if read(float(text)) == v:
+                return _positional(text)
+    return _positional(repr(v))
+
+
+def _positional(text: str) -> str:
+    """Without an exponent or a needless fraction. Every writer must agree on the text."""
+    value = Decimal(text)
+    if value == 0:
         return "0.0"
-    return repr(v)
+    out = format(value, "f")
+    return out.rstrip("0").rstrip(".") if "." in out else out
 
 
 def _int_to_min_be_bytes(v: int) -> bytes:
@@ -345,12 +362,12 @@ def normalize(kind: str, raw: str, upper: bool) -> str | None:
         v32 = _to_f32(v)
         if v32 is None or not math.isfinite(v32):
             return None
-        return _format_f32(v32)
+        return format_f32(v32)
     if kind in ("double", "float64"):
         v = _parse_float(raw)
         if v is None or not math.isfinite(v):
             return None
-        return _format_f64(v)
+        return format_f64(v)
     if kind in ("string", "varchar"):
         return raw
     if kind == "date":
@@ -511,9 +528,9 @@ def bound_text(datum: Datum) -> str | None:
     if k in ("int", "long"):
         return str(v)
     if k == "float":
-        return _format_f32(v) if math.isfinite(v) else None
+        return format_f32(v) if math.isfinite(v) else None
     if k == "double":
-        return _format_f64(v) if math.isfinite(v) else None
+        return format_f64(v) if math.isfinite(v) else None
     if k == "string":
         return str(v)
     if k == "date":
@@ -603,6 +620,49 @@ def parquet_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
     return _read_stats(path, fields, by_id=False)
 
 
+def matches_schema(path: Path, fields: list[dict[str, Any]]) -> bool:
+    """Whether a reader that knows only Parquet sees the table's current columns in a file.
+
+    The names, the field IDs that the file has and the types must match.
+    """
+    try:
+        columns = list(top_level(metadata(path)[2]))
+    except Exception:
+        return False
+    by_name = {c["name"]: c for c in columns}
+    if len(columns) != len(fields) or len(by_name) != len(fields):
+        return False
+    for f in fields:
+        found = by_name.get(f.get("name"))
+        if found is None or found["field_id"] not in (None, f.get("fdl:id")):
+            return False
+        if not _type_matches(found, str(f.get("fdl:type"))):
+            return False
+    return True
+
+
+def _type_matches(column: dict[str, Any], expected: str) -> bool:
+    kind = column["duckdb_type"] or ""
+    # A timestamp of 96 bits has no annotation that says what it is.
+    if column["type"] == "INT96":
+        return False
+    if expected in ("binary", "geometry"):
+        return column["type"] == "BYTE_ARRAY"
+    if expected == "uuid":
+        return column["type"] == "FIXED_LEN_BYTE_ARRAY" and kind in ("UUID", "BLOB")
+    if expected == "long" and kind == "INTEGER":  # the column was widened after this file
+        return False
+    if expected == "list":
+        return kind.endswith("[]")
+    if expected in ("map", "struct"):
+        return kind.startswith(f"{expected.upper()}(") and not kind.endswith("[]")
+    if expected.startswith("decimal("):
+        return kind.startswith("DECIMAL(") and not kind.endswith("[]")
+    if expected in ("time", "timestamp", "timestamptz") and kind.endswith("_NS"):
+        return kind == {"time": "TIME", "timestamp": "TIMESTAMP", "timestamptz": "TIMESTAMPTZ"}[expected] + "_NS"
+    return kind in _BOUND_TYPES.get(expected, ())
+
+
 def ducklake_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
     """Read footer statistics for a DuckLake file, matching columns by `fdl:id`."""
     return _read_stats(path, fields, by_id=True)
@@ -614,7 +674,7 @@ _BOUND_TYPES = {
     "long": ("INTEGER", "UINTEGER", "BIGINT"),
     "float": ("FLOAT",),
     "double": ("DOUBLE",),
-    "string": ("VARCHAR",),
+    "string": ("VARCHAR", "JSON"),
     "date": ("DATE",),
     "time": ("TIME",),
     "timestamp": ("TIMESTAMP", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS"),

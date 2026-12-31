@@ -78,7 +78,7 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 - [Geometry and asset columns](/guides/geometry-and-assets) — Iceberg v3 geometry and row-referenced files
 - [Publish a dbt model](/guides/dbt) — import dbt models and descriptions
 - [Publish on GitHub Pages](/guides/github-pages) — automated daily publishing with GitHub Actions
-- [Moving from FDL 0.50.x](/guides/migrating-from-v1) — adopt FDL 0.51 on an existing Python CLI host without copying data files
+- [Moving from FDL 0.50.x](/guides/migrating-from-v1) — adopt the current layout on an existing host without copying data files
 
 ### Specification and reference
 - [Specification](/spec/layout) — normative host layout, metadata normalization, dependencies, and credentials rules
