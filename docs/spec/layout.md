@@ -100,6 +100,7 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` a
     | `boolean` | Lowercase `"false"` or `"true"` | `"true"` |
     | `int`, `long` | Base-10 signed integer without leading zeros or `+` | `"-42"`, `"1000"` |
     | `float`, `double` | Finite base-10 decimal string; files containing `NaN` or non-finite values omit `lower` and `upper` for that column | `"-1.5"`, `"0.0"`, `"1e-6"` |
+    | `decimal(p,s)` | Base-10 number with exactly `s` fractional digits, and no `.` if `s` is 0. For DuckLake columns that are or were decimals of more than 18 digits, the values come from the Parquet file if it is in the dataset directory, or from an earlier commit with the same file, and are left out otherwise. DuckDB 1.5.0 to 1.5.4 recorded wrong ones in the catalog | `"-0.50"` |
     | `string` | Raw UTF-8 string value (ordered by UTF-8 bytes) | `"Tokyo"` |
     | `date` | ISO 8601 calendar date `YYYY-MM-DD` (4-digit zero-padded year `0000`–`9999`) | `"2026-12-25"` |
     | `time` | ISO 8601 local time without timezone, `HH:MM:SS.ffffff` (exactly 6 fractional digits, microsecond precision) | `"09:30:00.000000"` |

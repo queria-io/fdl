@@ -585,6 +585,12 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - `fdl:files` is not required in a manifest. `fdl commit` still writes it, and `fdl diff`, `restore`, `push` and `expire` still read it. They fail if a table has none
 - Reason: the Iceberg metadata of the version lists the same files. Readers that already allow for a table without `fdl:files` make it possible to leave it out later without a new major version of the format
 
+### 70. No bounds for geometry, `uuid` and `binary` columns yet (2026-12-31)
+
+- `fdl` writes no `lower` and `upper` for geometry columns. With them, `iceberg_scan` of DuckDB 1.5.5 and 1.5.6 returns no rows for `g = ST_Point(100, 30)` where one matches. DuckDB 2.0.1 returns the row, and the bounds let it skip files for conditions such as `ST_Intersects`. [geometry_bounds.py](geometry_bounds.py) shows the difference with a table of one point
+- Start when FDL no longer supports readers with DuckDB 1.5, including DuckDB-Wasm. Run the script with the versions supported then, and compare conditions on several files with a full read
+- `uuid` and `binary` columns have none either. DuckDB does not skip files by the bounds of a `uuid`, Icebird does. DuckDB does for `binary`. Add them when a dataset needs it
+
 ### 71. Readers pin a commit (2026-12-31, partially replaces #21 and #41)
 
 - Decision #69 defines the table read path. This decision specifies how readers choose the endpoint

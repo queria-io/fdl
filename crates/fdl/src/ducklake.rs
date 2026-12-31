@@ -231,7 +231,8 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
         // floats with NaN or out-of-range values. Null counts are kept for top-level columns.
         let mut bounded: std::collections::HashMap<i64, &str> = rows
             .iter()
-            .filter(|r| r.3.is_none() && BOUNDED.contains(&r.2.as_str()))
+            .filter(|r| r.3.is_none())
+            .filter(|r| BOUNDED.contains(&r.2.as_str()) || r.2.starts_with("decimal("))
             .map(|r| (r.0, r.2.as_str()))
             .collect();
         let counted: std::collections::HashSet<i64> = rows
@@ -239,12 +240,26 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             .filter(|r| r.3.is_none() && !NESTED.contains(&r.2.as_str()))
             .map(|r| r.0)
             .collect();
+        let mut wide = std::collections::HashSet::new();
         let mut misjudged = db.prepare(&format!(
             "SELECT DISTINCT column_id FROM ({MISJUDGED}) WHERE table_id = ?"
         ))?;
         for column in misjudged.query_map([table_id], |r| r.get(0))? {
-            bounded.remove(&column?);
+            let column = column?;
+            if bounded
+                .remove(&column)
+                .is_some_and(|kind| kind.starts_with("decimal("))
+            {
+                wide.insert(column);
+            }
         }
+        // The files themselves have the right ones. A file that is not here,
+        // or is another one than the catalog says, gets none.
+        let wide: Vec<Value> = fields
+            .iter()
+            .filter(|f| f["fdl:id"].as_i64().is_some_and(|id| wide.contains(&id)))
+            .cloned()
+            .collect();
         let mut stats = db.prepare(
             "SELECT s.data_file_id, s.column_id, s.min_value, s.max_value,
                     s.contains_nan IS NOT TRUE,
@@ -273,16 +288,12 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             if let Some(&col_type) = bounded.get(&column_id)
                 && no_nan
             {
-                if let Some(min) = min
-                    .as_deref()
-                    .and_then(|v| crate::bounds::normalize(col_type, v, false))
-                {
+                let bound = |raw: Option<String>, is_upper| {
+                    crate::bounds::normalize(col_type, raw.as_deref()?, is_upper)
+                };
+                // Both or neither: one is missing if the file has an infinity.
+                if let (Some(min), Some(max)) = (bound(min, false), bound(max, true)) {
                     lower.insert(key.clone(), json!(min));
-                }
-                if let Some(max) = max
-                    .as_deref()
-                    .and_then(|v| crate::bounds::normalize(col_type, v, true))
-                {
                     upper.insert(key.clone(), json!(max));
                 }
             }
@@ -311,11 +322,21 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
             let (file_id, path, relative, rows, bytes) = row?;
             let path = host_path(path, relative)?;
             let mut entry = json!({ "path": path, "bytes": bytes, "rows": rows });
-            if let Some(found) = statistics.remove(&file_id) {
-                for (key, values) in ["lower", "upper", "nulls"].into_iter().zip(found) {
-                    if !values.is_empty() {
-                        entry[key] = Value::Object(values);
-                    }
+            let mut found = statistics.remove(&file_id).unwrap_or_default();
+            let file = root.join(&path);
+            if !wide.is_empty()
+                && file
+                    .metadata()
+                    .is_ok_and(|m| i64::try_from(m.len()) == Ok(bytes))
+                && let Ok(stats) = crate::bounds::ducklake_stats(&file, &wide)
+                && i64::try_from(stats.rows) == Ok(rows)
+            {
+                found[0].extend(stats.lower);
+                found[1].extend(stats.upper);
+            }
+            for (key, values) in ["lower", "upper", "nulls"].into_iter().zip(found) {
+                if !values.is_empty() {
+                    entry[key] = Value::Object(values);
                 }
             }
             if let Some(d) = delete_files.remove(&file_id) {
@@ -352,7 +373,8 @@ pub fn merge(root: &Path, value: &Value, manifest: &mut Map<String, Value>) -> R
     Ok(())
 }
 
-/// DuckLake column types whose file statistics become normalized FDL/Iceberg bounds.
+/// DuckLake column types, besides decimals, whose file statistics become normalized
+/// FDL/Iceberg bounds.
 const BOUNDED: [&str; 19] = [
     "boolean",
     "int8",
@@ -379,6 +401,7 @@ const BOUNDED: [&str; 19] = [
 /// readers skip files that hold what they look for: those that ever were decimals
 /// of more than 18 digits. DuckDB 1.5.0 to 1.5.4 wrote wrong ones, nothing in the
 /// catalog tells which version wrote a file, and they stay when the type changes.
+/// The statistics in the Parquet files are right.
 pub const MISJUDGED: &str = r"SELECT table_id, column_id FROM m.ducklake_column
      WHERE TRY_CAST(regexp_extract(column_type, '^decimal\((\d+),', 1) AS INTEGER) > 18";
 

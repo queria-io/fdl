@@ -1949,6 +1949,79 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     }
 }
 
+/// The bounds of `fdl:files` and of the Iceberg manifest are the same values.
+#[test]
+fn decimals_and_infinities_have_the_same_bounds_in_the_manifest_and_iceberg() {
+    use iceberg::spec::Manifest;
+    let rows = "SELECT i::INTEGER AS i, ((i - 150000) * 0.01)::DECIMAL(9, 2) AS small,
+                    CASE WHEN i % 7 > 0 THEN (i - 299999)::DECIMAL(18, 4) END AS negative,
+                    (i::DECIMAL(38, 0) - 150000) * 100000000000000000000 AS wide,
+                    NULL::DECIMAL(18, 2) AS empty,
+                    CASE i WHEN 3 THEN 'inf'::DOUBLE ELSE i END AS up,
+                    CASE i WHEN 3 THEN '-inf'::DOUBLE ELSE i END AS down
+                FROM range(300000) r(i)";
+    // More rows than a row group holds.
+    let expected = |name: &str| match name {
+        "i" => Some(("0", "299999", 0)),
+        "small" => Some(("-1500.00", "1499.99", -150_000)),
+        "negative" => Some(("-299998.0000", "-1.0000", -2_999_980_000)),
+        _ => None,
+    };
+    let wide = "15000000000000000000000000";
+    let tmp = tempfile::tempdir().unwrap();
+    let lake = ducklake(tmp.path(), 0, &format!("CREATE TABLE l.main.t AS {rows}"));
+    let other = tmp.path().join("added");
+    fs::create_dir(&other).unwrap();
+    let added = project(&other);
+    let file = other.join("t.parquet");
+    duckdb::Connection::open_in_memory()
+        .unwrap()
+        .execute_batch(&format!("COPY ({rows}) TO '{}'", file.display()))
+        .unwrap();
+    fdl(&added, &["table", "add", file.to_str().unwrap()]);
+    for (root, imported) in [(lake, false), (added, true)] {
+        let site = root.parent().unwrap().join("site");
+        let commit = fdl(&root, &["commit", "-m", "Bounds"]).trim().to_owned();
+        fdl(&root, &["push"]);
+        let manifest = read_json(&site.join(format!("datapackage-{commit}.json")));
+        let table = resource(&manifest, "main.t");
+        let file = &table["fdl:files"][0];
+        let avro = site.join(format!("catalog/{commit}/main.t/metadata/data.avro"));
+        let avro = Manifest::parse_avro(&fs::read(avro).unwrap()).unwrap();
+        let data = avro.entries()[0].data_file();
+        for field in table["schema"]["fields"].as_array().unwrap() {
+            let name = field["name"].as_str().unwrap();
+            let id = i32::try_from(field["fdl:id"].as_i64().unwrap()).unwrap();
+            let read = |side: &str| file[side].get(id.to_string()).and_then(Value::as_str);
+            let found = (read("lower"), read("upper"));
+            let in_iceberg = (data.lower_bounds().get(&id), data.upper_bounds().get(&id));
+            if name == "wide" {
+                assert_eq!(found.0, Some(format!("-{wide}").as_str()));
+                let bytes = in_iceberg.0.unwrap().to_bytes().unwrap();
+                let value: i128 = format!("-{wide}").parse().unwrap();
+                let full = value.to_be_bytes();
+                assert_eq!(bytes.as_slice(), &full[16 - bytes.len()..]);
+                assert!(bytes.len() < 16);
+                continue;
+            }
+            let Some((lower, upper, unscaled)) = expected(name) else {
+                assert_eq!(found, (None, None), "{name}, imported: {imported}");
+                assert_eq!(in_iceberg, (None, None), "{name}, imported: {imported}");
+                continue;
+            };
+            assert_eq!(found, (Some(lower), Some(upper)), "{name}");
+            let bytes = in_iceberg.0.unwrap().to_bytes().unwrap();
+            if name != "i" {
+                let sign = if bytes[0] >= 0x80 { 0xff } else { 0 };
+                let mut value = [sign; 16];
+                value[16 - bytes.len()..].copy_from_slice(&bytes);
+                assert_eq!(i128::from_be_bytes(value), unscaled, "{name}");
+            }
+            assert!(in_iceberg.1.is_some(), "{name}");
+        }
+    }
+}
+
 #[test]
 fn publish_needs_every_file_and_push_brings_them_back() {
     let tmp = tempfile::tempdir().unwrap();
@@ -2461,7 +2534,9 @@ fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
     assert_eq!(found(attached), [1, 1, 1, 1]);
     let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
     let file = &resource(&manifest, "main.a")["fdl:files"][0];
-    assert!(file.get("lower").is_none() && file.get("upper").is_none());
+    // The wide one comes from the Parquet file.
+    assert_eq!(file["lower"], json!({"1": "0.00", "2": "0.00"}));
+    assert_eq!(file["upper"], json!({"1": "9.00", "2": "9.00"}));
     let db = duckdb::Connection::open(root.join(copy)).unwrap();
     let kept: String = db
         .query_row(
@@ -2472,6 +2547,74 @@ fn the_kept_ducklake_catalog_has_no_statistics_that_may_be_wrong() {
         )
         .unwrap();
     assert_eq!(kept, "decimal(18,2):9.00");
+}
+
+#[test]
+fn wide_decimals_have_the_bounds_of_their_own_column() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.a AS SELECT range::DECIMAL(38, 2) AS x,
+                   (-range)::DECIMAL(38, 2) AS y FROM range(10);
+               ALTER TABLE l.main.a RENAME x TO z;
+               ALTER TABLE l.main.a RENAME y TO x;
+               ALTER TABLE l.main.a RENAME z TO y";
+    let root = ducklake(tmp.path(), 0, sql);
+    let commit = || {
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        let manifest = read_json(&root.join(format!(".fdl/commits/{id}/datapackage.json")));
+        resource(&manifest, "main.a").clone()
+    };
+    let table = commit();
+    let names = table["schema"]["fields"].as_array().unwrap();
+    let names = names.iter().map(|f| f["name"].as_str().unwrap());
+    assert_eq!(names.collect::<Vec<_>>(), ["y", "x"]);
+    let file = &table["fdl:files"][0];
+    assert_eq!(file["lower"], json!({"1": "0.00", "2": "-9.00"}));
+    assert_eq!(file["upper"], json!({"1": "9.00", "2": "0.00"}));
+
+    // Another file at the same path says nothing about the one of the catalog.
+    let path = root.join(file["path"].as_str().unwrap());
+    fs::write(&path, [&fs::read(&path).unwrap()[..], b"\n"].concat()).unwrap();
+    fs::remove_dir_all(root.join(".fdl")).unwrap();
+    let file = commit()["fdl:files"][0].clone();
+    assert!(file.get("lower").is_none() && file.get("upper").is_none());
+}
+
+#[test]
+fn wide_decimals_keep_bounds_and_key_checks_without_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let sql = "CREATE TABLE l.main.a AS
+                   SELECT range AS id, range::DECIMAL(38, 2) AS x FROM range(10)";
+    let root = ducklake(tmp.path(), 0, sql);
+    let commit = |title: &str| {
+        let text = format!("table: main.a\ntitle: {title}\nprimary_key: [id]\n");
+        fs::write(root.join("a.fdl.yml"), text).unwrap();
+        let id = fdl(&root, &["commit"]).trim().to_owned();
+        let path = root.join(format!(".fdl/commits/{id}/datapackage.json"));
+        (resource(&read_json(&path), "main.a").clone(), path)
+    };
+    let (first, _) = commit("One");
+    let file = first["fdl:files"][0].clone();
+    assert_eq!(file["lower"], json!({"1": "0", "2": "0.00"}));
+    assert_eq!(file["upper"], json!({"1": "9", "2": "9.00"}));
+    assert!(first.get("fdl:unchecked").is_none());
+
+    fs::remove_file(root.join(file["path"].as_str().unwrap())).unwrap();
+    let (second, path) = commit("Two");
+    assert_eq!(second["fdl:files"], first["fdl:files"]);
+    assert!(second.get("fdl:unchecked").is_none());
+
+    // An earlier FDL left the bounds out. The files are the same, and so are the keys.
+    let mut doc = read_json(&path);
+    let resources = doc["resources"].as_array_mut().unwrap();
+    for file in resources.iter_mut().filter_map(|r| r.get_mut("fdl:files")) {
+        let file = file[0].as_object_mut().unwrap();
+        file.remove("lower");
+        file.remove("upper");
+    }
+    fs::write(&path, doc.to_string()).unwrap();
+    let (third, _) = commit("Three");
+    assert_eq!(third["fdl:files"][0]["lower"], json!({"1": "0"}));
+    assert!(third.get("fdl:unchecked").is_none());
 }
 
 #[test]
