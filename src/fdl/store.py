@@ -38,6 +38,7 @@ CHUNK = 16 * 1024 * 1024
 MANIFEST_HEAD = "commits/HEAD"
 
 _RETRYABLE_STATUSES = {408, 409, 429, 499, 500, 502, 503, 504}
+_RETRYABLE_CODES = {"InternalError", "RequestTimeout", "ServiceUnavailable", "SlowDown"}
 
 
 def note_retry(wait_secs: float, reason: object) -> None:
@@ -186,13 +187,6 @@ class _WriteGate:
                 raise _WriterInterrupted(f"interrupted by {sig}")
 
 
-_GATE_LOCAL = threading.local()
-
-
-def _current_gate() -> _WriteGate | None:
-    return getattr(_GATE_LOCAL, "gate", None)
-
-
 def _make_writer() -> dict[str, Any]:
     origin = (
         os.environ.get("FDL_WRITER_ID")
@@ -251,6 +245,8 @@ class Store:
 
     def __init__(self, retries: int = RETRIES) -> None:
         self.retries = retries
+        # Shared by every thread that writes while the lock is held.
+        self._gate: _WriteGate | None = None
 
     @staticmethod
     def open(root: Path, value: str, retries: int = RETRIES) -> Store:
@@ -277,7 +273,7 @@ class Store:
 
     @contextmanager
     def writing(self):
-        gate = _current_gate()
+        gate = self._gate
         if gate is None:
             yield
             return
@@ -381,13 +377,13 @@ class LocalStore(Store):
         if not acquired:
             raise FdlError(f"timed out waiting for {lock_path}")
 
-        prev_gate = _current_gate()
-        _GATE_LOCAL.gate = gate
+        prev_gate = self._gate
+        self._gate = gate
         try:
             return work()
         finally:
             gate.wait_drained()
-            _GATE_LOCAL.gate = prev_gate
+            self._gate = prev_gate
             try:
                 lock_path.unlink()
             except FileNotFoundError:
@@ -470,6 +466,12 @@ class LocalStore(Store):
             return _atomic_write_file(self.root / key, False, _copy)
 
 
+def _without_expect(params: dict[str, Any], **_: Any) -> None:
+    """Send the body at once instead of asking first (``Expect: 100-continue``),
+    which not every proxy answers."""
+    params["headers"].pop("Expect", None)
+
+
 class S3Store(Store):
     """S3-compatible object store with conditional writes and writer locks."""
 
@@ -494,6 +496,9 @@ class S3Store(Store):
             signature_version="s3v4",
             s3={"addressing_style": "path"},
             retries={"max_attempts": 1},
+            # A plain PUT, with its length and no trailing checksum: a proxy in
+            # front of the bucket may never answer the chunked form boto3 sends.
+            request_checksum_calculation="when_required",
         )
         if session is not None:
             self.client = session.client(
@@ -512,6 +517,8 @@ class S3Store(Store):
                 aws_session_token=session_token,
                 config=cfg,
             )
+
+        self.client.meta.events.register_last("before-call.s3", _without_expect)
 
     def full_key(self, key: str) -> str:
         if not self.prefix:
@@ -634,8 +641,8 @@ class S3Store(Store):
         hb_thread = threading.Thread(target=_hb_loop, daemon=True)
         hb_thread.start()
 
-        prev_gate = _current_gate()
-        _GATE_LOCAL.gate = gate
+        prev_gate = self._gate
+        self._gate = gate
         work_error: BaseException | None = None
         result: T | None = None
         try:
@@ -646,7 +653,7 @@ class S3Store(Store):
             work_error = exc
         finally:
             gate.wait_drained()
-            _GATE_LOCAL.gate = prev_gate
+            self._gate = prev_gate
             stop_hb.set()
             hb_thread.join(timeout=5.0)
             release_error: Exception | None = None
@@ -806,14 +813,34 @@ class S3Store(Store):
                 contents = resp.get("Contents", [])
                 if contents:
                     objects = [{"Key": item["Key"]} for item in contents]
-                    self.retry_s3(
-                        lambda: self.client.delete_objects(
-                            Bucket=self.bucket, Delete={"Objects": objects}
-                        )
-                    )
+                    self._delete_objects(objects)
                 if not resp.get("IsTruncated"):
                     break
                 token = resp.get("NextContinuationToken")
+
+    def _delete_objects(self, objects: list[dict[str, str]]) -> None:
+        """Delete a page of objects. A 200 response still lists the keys it could not delete."""
+        tries = 0
+        while True:
+            resp = self.retry_s3(
+                lambda: self.client.delete_objects(
+                    Bucket=self.bucket, Delete={"Objects": objects, "Quiet": True}
+                )
+            )
+            errors = resp.get("Errors") or []
+            if not errors:
+                return
+            first = errors[0]
+            reason = f"{first.get('Code')} for {first.get('Key')}"
+            if tries >= self.retries or any(
+                e.get("Code") not in _RETRYABLE_CODES for e in errors
+            ):
+                raise FdlError(f"{len(errors)} objects were not deleted: {reason}")
+            wait = float(1 << tries)
+            note_retry(wait, reason)
+            time.sleep(wait)
+            tries += 1
+            objects = [{"Key": e["Key"]} for e in errors]
 
     def list(self, dir_key: str) -> list[str]:
         if dir_key:
