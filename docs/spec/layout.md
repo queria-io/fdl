@@ -77,6 +77,10 @@ Every other published object — including `datapackage-<commit>.json`, `release
 
 `releases/<version>.json` holds the version list entry as originally published (metadata entry only, without row data or column bounds). A record never changes. `fdl expire` adds `releases/<version>.expired.json`. `fdl repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
 
+`fdl expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion.
+
+`fdl push`, `fdl publish`, `fdl repair` and `fdl expire --yes` use `.fdl-publish.lock` to serialize host writes. Local hosts use a temporary file. S3 hosts record a UUID (`owner`), acquisition time (`acquiredAt`) and origin (`source`) in JSON. Writers update `heartbeat` about every 10 seconds and set `owner` to `null` with a conditional PUT on release. See [Publishing](/guides/publishing) for crash recovery.
+
 ## Commit manifests
 
 `datapackage-<commit>.json` sits at the host root so that every relative `path` (`tables/…`, `assets/…`) resolves directly from the manifest's directory under the Data Package 2.0 specification without parent-directory traversal.

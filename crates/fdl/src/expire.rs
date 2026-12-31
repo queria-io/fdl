@@ -19,6 +19,8 @@ pub struct Plan {
     pub delete: BTreeSet<String>,
     /// How many files of these versions others still read.
     pub kept: usize,
+    /// A durable checkpoint per target. No file inventory survives the operation.
+    checkpoints: Vec<(String, Vec<u8>)>,
 }
 
 /// Delete the Iceberg and static REST catalog files of a commit.
@@ -44,7 +46,20 @@ async fn delete_catalog(store: &Store, id: &str, manifest_path: &str) -> Result<
 /// still be deleting the files of versions that are marked, and nothing tells
 /// whether it is alive, so finishing them takes `resume`.
 pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool) -> Result<Plan> {
-    let _guard = host.store.lock().await?;
+    let run = expire_locked(host, targets, delete, resume);
+    if delete {
+        host.store.exclusive(run).await
+    } else {
+        run.await
+    }
+}
+
+async fn expire_locked(
+    host: &Host,
+    targets: &[Version],
+    delete: bool,
+    resume: bool,
+) -> Result<Plan> {
     let store = &host.store;
     let plan = retry_conflicts(|| async move {
         let recorded = Recorded::read(store).await?;
@@ -110,6 +125,17 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
         .buffered(16)
         .try_collect::<()>()
         .await?;
+    // Only after this barrier may catalog deletion start. A retry before
+    // it can rediscover the full set in Iceberg even if some shared objects
+    // have already gone. A retry after it needs no partial catalog.
+    for (key, bytes) in &plan.checkpoints {
+        if !store.create(key, bytes.clone()).await? {
+            ensure!(
+                store.read(key).await?.is_some_and(|o| o.bytes == *bytes),
+                "conflicting expiration checkpoint {key}"
+            );
+        }
+    }
     for (_, id, path) in &plan.versions {
         delete_catalog(store, id, path).await?;
     }
@@ -191,6 +217,8 @@ async fn plan(
         if target && version.number == *latest {
             bail!("version {latest} is the latest: its data stays");
         }
+        // A damaged list must not hide the references of a live version.
+        // Even a completed expiration must have a durable checkpoint.
         if target && (version.expired.is_none() || version.expiring) {
             plan.versions
                 .push((version.number.clone(), id.to_owned(), version.path.clone()));
@@ -223,14 +251,45 @@ async fn plan(
     let read = commits
         .into_iter()
         .map(async |(id, path, version, target)| {
+            let marker = format!("expiration/{id}.json");
             if target {
+                check_local_path(store, &marker)?;
                 check_local_path(store, &format!("catalog/{id}"))?;
                 check_local_path(store, &format!("rest/{id}"))?;
                 check_local_path(store, &format!("rest/v1/{id}"))?;
             }
+            let done = store.read(&marker).await?;
             let object = store.read(&path).await?;
-            if version.is_some_and(|v| v.expired.is_some()) && object.is_none() {
-                return anyhow::Ok((target, BTreeSet::new()));
+            if let Some(done) = done {
+                let checkpoint: Value = serde_json::from_slice(&done.bytes)?;
+                ensure!(
+                    version.is_some_and(|v| v.expired.is_some())
+                        && checkpoint["commit"] == id
+                        && checkpoint["version"].as_str()
+                            == version.map(|v| v.number.to_string()).as_deref()
+                        && checkpoint["hash"].is_string(),
+                    "invalid checkpoint {marker}"
+                );
+                if let Some(o) = object {
+                    ensure!(
+                        checkpoint["hash"] == hash(&o.bytes),
+                        "changed descriptor {path}"
+                    );
+                }
+                return anyhow::Ok((target, BTreeSet::new(), None));
+            }
+            // Older writers finalized expired versions without a checkpoint.
+            // A missing descriptor is safe only after a recorded expiration.
+            if let Some(v) = version.filter(|v| v.expired.is_some() && !v.expiring) {
+                ensure!(
+                    object.is_none()
+                        && store
+                            .read(&format!("releases/{}.expired.json", v.number))
+                            .await?
+                            .is_some(),
+                    "missing expiration checkpoint {marker}"
+                );
+                return Ok((target, BTreeSet::new(), None));
             }
             let object = object.with_context(|| format!("missing manifest {path}"))?;
             let digest = hash(&object.bytes);
@@ -243,10 +302,7 @@ async fn plan(
                     ensure!(
                         record["fdl:commit"] == id
                             && record["path"] == path
-                            && (record["hash"] == digest
-                                || (v.expiring
-                                    && v.hash.is_none()
-                                    && record.get("hash").is_none())),
+                            && record["hash"] == digest,
                         "descriptor disagrees with {release}"
                     );
                 } else {
@@ -269,14 +325,21 @@ async fn plan(
             for key in &paths {
                 check_shared(store, key)?;
             }
-            Ok((target, paths))
+            let checkpoint = if let Some(v) = version.filter(|_| target) {
+                let record = json!({"commit":id, "version":v.number.to_string(), "hash":digest});
+                Some((marker, serde_json::to_vec(&record)?))
+            } else {
+                None
+            };
+            Ok((target, paths, checkpoint))
         });
     let mut read = futures::stream::iter(read).buffered(8);
     let mut old = BTreeSet::new();
     let mut needed = BTreeSet::new();
-    while let Some((target, paths)) = read.try_next().await? {
+    while let Some((target, paths, checkpoint)) = read.try_next().await? {
         if target {
             old.extend(paths);
+            plan.checkpoints.extend(checkpoint);
         } else {
             needed.extend(paths);
         }
