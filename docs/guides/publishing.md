@@ -170,7 +170,7 @@ Both need a published version, so make the first commit without them. `fdl publi
 
 ## Describe the dataset
 
-See [JSON Schemas for descriptions](/reference/descriptions) for the fields each file accepts.
+See [Metadata and catalog authoring](/guides/metadata) for a full guide (including keys, metrics, built-in licenses, and standalone `fdl export`) and [JSON Schemas for descriptions](/reference/descriptions) for the schema URLs.
 
 Add titles and descriptions to `datapackage.json`:
 
@@ -251,7 +251,34 @@ fdl table add companies.csv
 
 Only `name` is required. Start it with a name of your own, such as that of your organization. `register` is the table that lists the identifiers, and `label` is its column with the name of each. The register's column must have this `entity`. `pattern` is a regular expression that a whole value matches. FDL does not check the data against it.
 
-FDL already describes some identifiers, such as `jp.city`. For these, give only `name` and `register`.
+To use identifiers that another dataset defines, such as a shared list of municipality codes, [refer to its definitions](/guides/upstreams#entity-definitions-from-another-dataset). If your dataset has the table that lists such an identifier, give only its `name` and `register` here. The other dataset still describes it.
+
+`fdl check` lists the identifiers that neither your dataset nor a dataset under `fdl:definitions` defines. This does not stop a commit.
+
+### Column roles
+
+`role` says what the values of a column are. A column has one role at most. Leave it out for free text, URLs and other columns that fit none.
+
+| `role` | Values | Properties to add |
+| --- | --- | --- |
+| `entity` | Identifiers, or their names | `entity` (required). `form: name` if the values are names |
+| `time` | Years, dates, times | `granularity`, such as `year`, `month` or `day` |
+| `category` | A limited set of values, such as an industry | |
+| `measure` | Quantities | `unit`, and `aggregate`: `sum`, `average`, `min`, `max`, or `none` if rows cannot be combined |
+
+```yaml
+table: main.sales
+columns:
+  - { name: city_code, role: entity, entity: example.city }
+  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: year, role: time, granularity: year }
+  - { name: industry, role: category }
+  - { name: sales, role: measure, unit: JPY, aggregate: sum }
+```
+
+You can leave out `role` if one of the properties above tells it, as in `entity: example.city`. `fdl check` reports a column whose properties belong to different roles. Columns with `form: name` do not hold identifiers, so do not join on them.
+
+A `unit` can have a text for each language, such as `{ en: people, ja: 人 }`. Write calculations over several columns, such as ratios, in `metrics`.
 
 ### Relations
 

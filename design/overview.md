@@ -49,7 +49,7 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 ## Sources
 
-The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, column semantics (`entity`, `dimension`, `granularity`), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
+The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` and `fdl preview` do the same without committing (#29).
 
 Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
 
@@ -60,7 +60,7 @@ A dataset built from others lists these upstreams in `fdl:upstreams`. `fdl pin` 
 A commit is described by `datapackage-<ID>.json` in the form of Data Package 2.0, with FDL's profile as `$schema` (#5, #25):
 
 - Each table is one resource
-- `fdl:files` lists the relative paths of its Parquet files with their sizes, row counts and SHA-256 hashes (#56), and `schema` describes its columns. Resources have no `path`
+- Readers get tables from the static Iceberg REST catalog, not from this file (#69). `fdl:files` is a record for the commands of `fdl`: the relative paths of the Parquet files with their sizes, row counts and SHA-256 hashes (#56). `schema` describes its columns
 - Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:upstreams` (#60)
 

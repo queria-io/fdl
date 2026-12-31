@@ -58,7 +58,8 @@ pub const TRANSLATIONS: &str = "fdl:translations";
 /// On a schema, table or column, keywords in the default language.
 pub const KEYWORDS: &str = "fdl:keywords";
 
-/// `guide` or `image`, and `asset` for a file that a table names.
+/// On a column, `entity`, `time`, `category` or `measure`. On a document, `guide` or
+/// `image`, and `asset` for a file that a table names.
 pub const ROLE: &str = "fdl:role";
 /// The schemas and tables that a document is about, and "" for the dataset.
 pub const ABOUT: &str = "fdl:about";
@@ -131,14 +132,40 @@ pub fn parse_manifest(bytes: &[u8]) -> Result<Map<String, Value>> {
     Ok(normalize_manifest(obj))
 }
 
+/// Give a column written before `fdl:role` the role that its other properties imply.
+fn assign_role(field: &mut Map<String, Value>) {
+    let dimension = field.shift_remove("fdl:dimension");
+    if field.contains_key(ROLE) {
+        return;
+    }
+    let role = match dimension.as_ref().and_then(Value::as_str) {
+        _ if field.contains_key(ENTITY) => "entity",
+        Some("categorical") => "category",
+        Some("time") => "time",
+        _ if field.contains_key("fdl:granularity") => "time",
+        _ => return,
+    };
+    field.insert(ROLE.into(), role.into());
+}
+
 /// Normalize a parsed commit manifest object into canonical FDL 2.0 form.
-/// Already-v2 manifests (`$schema == MANIFEST_SCHEMA`) and legacy withdrawal
-/// tombstones (`fdl:withdrawn` without `resources`) are returned unchanged.
+/// Already-v2 manifests (`$schema == MANIFEST_SCHEMA`) only get the roles of their
+/// columns, and legacy withdrawal tombstones (`fdl:withdrawn` without `resources`)
+/// are returned unchanged.
 pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
     if obj.contains_key(WITHDRAWN) && !obj.contains_key("resources") {
         return obj;
     }
     if obj.get("$schema").and_then(Value::as_str) == Some(MANIFEST_SCHEMA) {
+        // Release candidates wrote `fdl:dimension` under the same `$schema`.
+        let resources = obj.get_mut("resources").and_then(Value::as_array_mut);
+        for resource in resources.into_iter().flatten() {
+            let fields = resource.pointer_mut("/schema/fields");
+            let fields = fields.and_then(Value::as_array_mut).into_iter().flatten();
+            fields
+                .filter_map(Value::as_object_mut)
+                .for_each(assign_role);
+        }
         return obj;
     }
     obj.insert("$schema".into(), Value::String(MANIFEST_SCHEMA.into()));
@@ -148,6 +175,16 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
         obj.insert("id".into(), id);
     } else {
         obj.shift_remove("fdl:id");
+    }
+
+    // Tables that do not say so are told by what only tables have.
+    let resources = obj.get_mut("resources").and_then(Value::as_array_mut);
+    for resource in resources.into_iter().flatten() {
+        if let Some(resource) = resource.as_object_mut()
+            && (resource.contains_key("fdl:files") || resource.contains_key("schema"))
+        {
+            resource.insert("type".into(), "table".into());
+        }
     }
 
     // Determine default language and `languages` array matching `Checked::manifest()`.
@@ -346,7 +383,6 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
             if let Some(name) = resource.get("name").and_then(Value::as_str).map(qualified) {
                 resource.insert("name".into(), Value::String(name));
             }
-            resource.insert("type".into(), Value::String("table".into()));
             resource.insert("format".into(), Value::String("parquet".into()));
             resource.insert(
                 "mediatype".into(),
@@ -435,6 +471,7 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
                         rename_key(f, "entity", ENTITY);
                         rename_key(f, "dimension", "fdl:dimension");
                         rename_key(f, "granularity", "fdl:granularity");
+                        assign_role(f);
                         rename_key(f, "asset", ASSET_FIELD);
                         rename_key(f, "annotations", "fdl:annotations");
                         if let (Some(fid), Some(ftype)) = (
@@ -623,10 +660,13 @@ pub fn documents(manifest: &Map<String, Value>) -> Result<Vec<Map<String, Value>
     Ok(resources)
 }
 
-/// Documents and assets never carry `fdl:files` or `schema`.
-/// Tables always carry `schema` (and `fdl:files` in commits), and may also carry `path`.
+/// Every table has `type: "table"`. The other resources are documents and assets.
 pub fn is_document(resource: &Map<String, Value>) -> bool {
-    !resource.contains_key("fdl:files") && !resource.contains_key("schema")
+    resource.get("type").is_none_or(|kind| kind != "table")
+}
+
+pub fn is_table(resource: &Value) -> bool {
+    resource["type"] == "table"
 }
 
 pub fn is_asset(resource: &Map<String, Value>) -> bool {
@@ -704,7 +744,7 @@ impl DataFile {
 pub fn files(resource: &Map<String, Value>) -> Result<Vec<DataFile>> {
     let files = resource
         .get("fdl:files")
-        .context("resource has no fdl:files; was it committed?")?;
+        .with_context(|| format!("table {} has no fdl:files", resource["name"]))?;
     Vec::deserialize(files).context("invalid fdl:files")
 }
 
@@ -811,9 +851,38 @@ mod tests {
     }
 
     #[test]
+    fn columns_of_release_candidates_get_roles() {
+        let fields = |fields: Value| {
+            let manifest = json!({"$schema": MANIFEST_SCHEMA,
+                "resources": [{"name": "main.t", "schema": {"fields": fields}}]});
+            let mut manifest = normalize_manifest(manifest.as_object().unwrap().clone());
+            manifest["resources"][0]["schema"]["fields"].take()
+        };
+        let current = json!([
+            {"name": "a", "fdl:entity": "x", "fdl:role": "entity"},
+            {"name": "b", "fdl:role": "category"},
+            {"name": "c", "fdl:granularity": "year", "fdl:role": "time"},
+            {"name": "d", "fdl:role": "time"},
+            {"name": "e"},
+            {"name": "f", "fdl:unit": "JPY", "fdl:role": "measure"}
+        ]);
+        let earlier = json!([
+            {"name": "a", "fdl:entity": "x", "fdl:dimension": "categorical"},
+            {"name": "b", "fdl:dimension": "categorical"},
+            {"name": "c", "fdl:granularity": "year"},
+            {"name": "d", "fdl:dimension": "time"},
+            {"name": "e"},
+            {"name": "f", "fdl:unit": "JPY", "fdl:role": "measure"}
+        ]);
+        assert_eq!(fields(earlier), current);
+        assert_eq!(fields(current.clone()), current);
+    }
+
+    #[test]
     fn distinguishes_tables_with_path_from_documents() {
-        let table_with_path = json!({
+        let mut table = json!({
             "name": "main.sales",
+            "type": "table",
             "path": ["tables/main/sales/a.parquet"],
             "schema": {"fields": []},
             "fdl:files": []
@@ -822,7 +891,13 @@ mod tests {
             "name": "README.md",
             "path": "assets/0000"
         });
-        assert!(!is_document(table_with_path.as_object().unwrap()));
         assert!(is_document(doc.as_object().unwrap()));
+        let table = table.as_object_mut().unwrap();
+        assert!(!is_document(table));
+        assert!(table_files(table).unwrap().is_empty());
+        // Such a table must not look like one with no data, whose files could be deleted.
+        table.remove("fdl:files");
+        assert!(!is_document(table));
+        assert!(table_files(table).is_err());
     }
 }

@@ -38,7 +38,8 @@ FDL 2.0 の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://f
 | 作成者・貢献者 | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
 | テーブル名 | ソースファイル（`table.json`）では常に `<schema>.<table>`（例：`main.sales`）。`main.` を省略できるのは CLI の引数だけ | 常に `<schema>.<table>`（例：`main.sales`） |
 | キー | `primary_key`、`unique_keys`、`foreign_keys` | `schema.primaryKey`、`schema.uniqueKeys`、`schema.foreignKeys` |
-| その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`entities`、`hidden`、`relations`、`metrics`、`entity`、`dimension`、`granularity`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:entities`、`fdl:hidden`、`fdl:relations`、`fdl:metrics`、`fdl:entity`、`fdl:dimension`、`fdl:granularity`、`fdl:asset`、`fdl:annotations` |
+| 列の役割 | `role`。旧形式の `dimension: categorical`・`time` も使えます | `fdl:role`（`entity`・`time`・`category`・`measure`）。`fdl:dimension` は出力しません |
+| その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`entities`、`hidden`、`relations`、`metrics`、`entity`、`form`、`granularity`、`unit`、`aggregate`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:entities`、`fdl:hidden`、`fdl:relations`、`fdl:metrics`、`fdl:entity`、`fdl:form`、`fdl:granularity`、`fdl:unit`、`fdl:aggregate`、`fdl:asset`、`fdl:annotations` |
 
 ## 単体メタデータ出力（`fdl export`）
 

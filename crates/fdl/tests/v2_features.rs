@@ -419,7 +419,7 @@ fn http_credentials_enforce_fdl_token_scoping_and_path_boundaries() {
         &[("FDL_CREDENTIALS_FILE", creds.to_str().unwrap())],
     );
     assert!(!sql.contains("secret-a"), "raw token leaked in SQL: {sql}");
-    assert!(sql.contains("TOKEN '<FDL_TOKEN>'"), "{sql}");
+    assert!(sql.contains("BEARER_TOKEN '<FDL_TOKEN>'"), "{sql}");
 
     // 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl dep add`), whereas `FDL_DEP_PRIV_TOKEN` IS sent!
     let consumer = base.join("consumer");
@@ -661,7 +661,7 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
     .unwrap();
     fs::write(
         root.join("sales.fdl.yml"),
-        "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\ncolumns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n",
+        "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\ncolumns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n  - name: flag\n    dimension: categorical\n  - name: amount\n    granularity: year\n",
     )
     .unwrap();
 
@@ -726,8 +726,8 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
                 "schema": {
                     "fields": [
                         {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "entity": "acme.sale", "description": {"en": "Sale ID"}},
-                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean"},
-                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long"}
+                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "dimension": "categorical"},
+                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "granularity": "year"}
                     ]
                 },
                 "fdl:files": [legacy_file]
@@ -831,6 +831,120 @@ fn legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(
         &["commit", "--to", "default", "--meta-only", "-m", "meta"],
     );
     assert_ne!(m_only, "nothing to commit");
+}
+
+#[test]
+fn a_version_without_the_list_of_its_files_is_not_restored() {
+    use sha2::{Digest, Sha256};
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (root, site) = (base.join("shop"), base.join("site"));
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&site).unwrap();
+    let (first, _) = publish_sample(&root, &site, "id\n1\n", "v1");
+    publish_sample(&root, &site, "id\n1\n2\n", "v2");
+    let head = fs::read_to_string(root.join(".fdl/HEAD")).unwrap();
+
+    let path = site.join(format!("datapackage-{first}.json"));
+    let mut manifest = read_json(&path);
+    for resource in manifest["resources"].as_array_mut().unwrap() {
+        resource.as_object_mut().unwrap().remove("fdl:files");
+    }
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    let hash = json!(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))));
+    let mut list = read_json(&site.join("datapackage.json"));
+    for entry in list["resources"].as_array_mut().unwrap() {
+        if entry["path"] == format!("datapackage-{first}.json") {
+            entry["hash"] = hash.clone();
+            fs::write(site.join("releases/1.0.0.json"), entry.to_string()).unwrap();
+        }
+    }
+    fs::write(site.join("datapackage.json"), list.to_string()).unwrap();
+
+    for args in [
+        &["restore", "1.0.0", "-m", "Back"][..],
+        &["restore", "1.0.0", "--data-only", "-m", "Back"],
+        &["diff", "1.0.0", "latest"],
+    ] {
+        let out = run(&root, args, &[]);
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(!out.status.success(), "{args:?}");
+        assert!(err.contains("has no fdl:files"), "{args:?}: {err}");
+    }
+    assert_eq!(fs::read_to_string(root.join(".fdl/HEAD")).unwrap(), head);
+}
+
+#[test]
+fn columns_are_published_with_one_role() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("roles");
+    fs::create_dir_all(&root).unwrap();
+    fdl(&root, &["init"]);
+    let mut src = read_json(&root.join("datapackage.json"));
+    src["language"] = json!("en");
+    fs::write(root.join("datapackage.json"), src.to_string()).unwrap();
+    let csv = root.join("sales.csv");
+    fs::write(&csv, "city,city_name,year,kind,amount\n13101,x,2026,a,1\n").unwrap();
+    fdl(&root, &["table", "add", csv.to_str().unwrap()]);
+    let describe = |kind: &str| {
+        let text = format!(
+            "table: main.sales
+columns:
+  - {{name: city, entity: jp.city}}
+  - {{name: city_name, role: entity, entity: jp.city, form: name}}
+  - {{name: year, role: time, granularity: year}}
+  - {{name: kind, {kind}}}
+  - {{name: amount, role: measure, unit: {{en: people, ja: 人}}, aggregate: sum}}
+"
+        );
+        fs::write(root.join("sales.fdl.yml"), text).unwrap();
+    };
+    describe("role: category, unit: kg");
+    let out = run(&root, &["check"], &[]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(err.contains("main.sales/columns/3/unit"), "{err}");
+
+    describe("dimension: categorical");
+    let manifest: Value = serde_json::from_str(&fdl(&root, &["export"])).unwrap();
+    let resources = manifest["resources"].as_array().unwrap();
+    let table = resources
+        .iter()
+        .find(|r| r["name"] == "main.sales")
+        .unwrap();
+    let marks: Vec<Value> = table["schema"]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let keep = [
+                "entity",
+                "form",
+                "granularity",
+                "unit",
+                "aggregate",
+                "dimension",
+                "role",
+            ];
+            let keep = keep.iter().map(|k| format!("fdl:{k}"));
+            keep.filter_map(|k| Some((k.clone(), f.get(&k)?.clone())))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        })
+        .collect();
+    assert_eq!(
+        json!(marks),
+        json!([
+            {"fdl:role": "entity", "fdl:entity": "jp.city"},
+            {"fdl:role": "entity", "fdl:entity": "jp.city", "fdl:form": "name"},
+            {"fdl:role": "time", "fdl:granularity": "year"},
+            {"fdl:role": "category"},
+            {"fdl:role": "measure", "fdl:unit": "people", "fdl:aggregate": "sum"}
+        ])
+    );
+    let amount = &table["schema"]["fields"][4];
+    assert_eq!(amount["fdl:translations"]["ja"]["unit"], "人");
 }
 
 #[test]

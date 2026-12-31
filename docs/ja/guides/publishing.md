@@ -171,7 +171,7 @@ fdl commit --to local --meta-only
 
 ## データセットを説明する
 
-各ファイルに書ける項目は[説明ファイルの JSON Schema](/ja/reference/descriptions)を参照してください。
+キー・メトリクス・内蔵ライセンス・単体エクスポート（`fdl export`）を含む詳しい手順は[メタデータとカタログの作成](/ja/guides/metadata)を、各ファイルに書ける項目のスキーマ URL は[説明ファイルの JSON Schema](/ja/reference/descriptions)を参照してください。
 
 `datapackage.json` に題名と説明を追加します。
 
@@ -252,7 +252,34 @@ fdl table add companies.csv
 
 必須の項目は `name` だけです。組織の名前など、自分の名前で始めてください。`register` は識別子の一覧を持つテーブルで、`label` はそれぞれの名前が入った列です。`register` の `column` に書く列には、この `entity` が必要です。`pattern` は、値の全体が一致する正規表現です。FDL はデータと照合しません。
 
-`jp.city` など、FDL がすでに説明を持つ識別子もあります。その場合は `name` と `register` だけを書きます。
+市区町村コードの共通の一覧など、ほかのデータセットで定義した識別子を使うときは、[そのデータセットの定義を参照します](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う)。その識別子の一覧を持つテーブルが自分のデータセットにある場合は、ここに `name` と `register` だけを書きます。説明は参照先のデータセットのものを使います。
+
+自分のデータセットにも `fdl:definitions` のデータセットにも定義が無い識別子は、`fdl check` が一覧で表示します。定義が無くてもコミットできます。
+
+### 列の役割
+
+`role` は、列の値が何かを表します。役割は 1 列に 1 つです。自由記述や URL のように、どれにも当てはまらない列には書きません。
+
+| `role` | 値 | 一緒に書く項目 |
+| --- | --- | --- |
+| `entity` | 識別子、またはその名前 | `entity`（必須）。値が名前なら `form: name` |
+| `time` | 年、日付、時刻 | `granularity`。`year`・`month`・`day` など |
+| `category` | 業種など、限られた種類の値 | |
+| `measure` | 数量 | `unit` と `aggregate`。`aggregate` は `sum`・`average`・`min`・`max` のどれかで、行をまとめられない値は `none` |
+
+```yaml
+table: main.sales
+columns:
+  - { name: city_code, role: entity, entity: example.city }
+  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: year, role: time, granularity: year }
+  - { name: industry, role: category }
+  - { name: sales, role: measure, unit: JPY, aggregate: sum }
+```
+
+`entity: example.city` のように、上の項目から役割が決まる場合は `role` を省略できます。1 つの列に別々の役割の項目があると、`fdl check` がエラーにします。`form: name` の列の値は識別子ではないので、結合には使わないでください。
+
+`unit` は `{ en: people, ja: 人 }` のように、言語ごとに書けます。比率など、複数の列を使う計算は `metrics` に書きます。
 
 ### 列どうしの関係
 

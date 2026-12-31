@@ -85,12 +85,13 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` a
 
 ### Table resources
 
-- Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, `schema`, and `fdl:files`.
+- Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, and `schema`. A resource without `type: "table"` is not a table.
 - `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl table add`.
 - `path` (an array of relative Parquet paths) is included **only when it is safe for a standard Data Package / Parquet reader to read the files directly by column name**:
   1. The table has no delete files (`deletes` is absent on every entry of `fdl:files`).
   2. Every Parquet file's physical schema (column names and types) matches the table's current logical schema (no unrewritten column renames, type changes, or drop-and-readd collisions).
-  Tables that do not satisfy both conditions omit `path` and are read through `fdl:files` or Iceberg.
+  Tables that do not satisfy both conditions omit `path`. `path` is for Data Package tools: the way to read a table is the [static Iceberg REST catalog](#iceberg-metadata-and-static-rest-catalog).
+- `fdl:files` is a record of the data files that `fdl` keeps for its own commands. It is optional, and a later 2.x release may leave it out. Readers must not depend on it: they get the files, columns, deleted rows and statistics from Iceberg.
 - Each entry in `fdl:files` has `path`, `bytes`, `rows` and, when available, `hash`, `lower`, `upper`, `nulls`, and `deletes`.
   - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl table add`, normalized by column type:
 
@@ -121,7 +122,7 @@ Table constraints follow Table Schema 2.0 under `schema`:
 
 ### Document and asset resources
 
-A resource without `fdl:files` is a document or asset under `assets/<SHA-256>`:
+A resource without `type: "table"` is a document or asset under `assets/<SHA-256>`:
 
 ```json
 {
@@ -156,6 +157,8 @@ A resource without `fdl:files` is a document or asset under `assets/<SHA-256>`:
 
 ## Iceberg metadata and static REST catalog
 
+The static Iceberg REST catalog is the one supported way to read tables. The commit manifest describes them and lists versions and dependencies.
+
 FDL 2.0 writes **Apache Iceberg Format Version 3** for every table:
 
 - Table metadata lives at `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`.
@@ -183,7 +186,7 @@ Data files are immutable and shared across versions. Tables imported with `fdl t
 
 ## What the host must do
 
-- **Reading**: Serve files under the reader URL over HTTP(S) with `GET` and byte-range (`Range`) requests. For browser-based readers (such as `hyparquet` or DuckDB-Wasm), the host must also send CORS headers allowing `GET`, `HEAD`, `Range`, and exposing `Content-Length` / `Content-Range` / `Accept-Ranges`.
+- **Reading**: Serve files under the reader URL over HTTP(S) with `GET` and byte-range (`Range`) requests. For browser-based readers (such as Icebird or DuckDB-Wasm), the host must also send CORS headers allowing `GET`, `HEAD`, `Range`, and exposing `Content-Length` / `Content-Range` / `Accept-Ranges`.
 - **Authentication (optional)**: Private or enterprise hosts may place an authentication proxy or gateway in front of the same static file layout (see [Credentials](/spec/credentials)).
 - **Writing**: Read, write and conditional PUT (`If-None-Match` / `If-Match`). `fdl push` and `fdl publish` do not list files, but Amazon S3 answers 403 instead of 404 for a missing file without list access. `fdl repair` and `fdl expire` need list access; delete access is required for `fdl expire`.
 

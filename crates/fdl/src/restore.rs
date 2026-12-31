@@ -29,6 +29,8 @@ pub async fn restore(
         bail!("{} is already the latest version", version.number);
     }
     let mut manifest = version.manifest(host).await?;
+    // A commit without the list of its files could be neither pushed nor continued.
+    crate::manifest::all_files(&manifest)?;
     let now = latest.manifest(host).await?;
     if dataset_id(&manifest) != dataset_id(&now) {
         bail!("version {} has another dataset id", version.number);

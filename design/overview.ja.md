@@ -49,7 +49,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 ## ソース
 
-データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の意味（`entity`・`dimension`・`granularity`）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
+データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` と `fdl preview` は commit せずに同じことをします（決定29）。
 
 置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に置き場所の URL は残りません（決定17）。
 
@@ -60,7 +60,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 commit の目録は、Data Package 2.0 の形をした `datapackage-<ID>.json` で、`$schema` には FDL のプロファイルを書きます（決定5、25）。
 
 - 表ごとに resource を1つ立てる
-- `fdl:files` に Parquet の相対パス・サイズ・行数・SHA-256 を並べ（決定56）、`schema` に列を書く。resource は `path` を持たない
+- 読み手は、テーブルをこの目録ではなく、静的な Iceberg REST カタログから読む（決定69）。`fdl:files` は `fdl` のコマンドが使う記録で、Parquet の相対パス・サイズ・行数・SHA-256 を並べる（決定56）。`schema` に列を書く
 - 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
 - 置き場所の URL を書かない。上流は `fdl:upstreams` に URL とともに記録する（決定60）
 

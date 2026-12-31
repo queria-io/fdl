@@ -1,6 +1,6 @@
 ---
 title: 読む
-description: 公開されたデータセットを HTTP 経由で DuckDB、軽量な Parquet / Data Package ライブラリ、認証付き公開先から読む方法。
+description: 公開されたデータセットを HTTP 経由で DuckDB、JavaScript、Data Package のツール、認証付き公開先から読む方法。
 ---
 
 公開されたデータセットは HTTP で読みます。このページでは、公開先の読み取り用 URL（`https://data.example.org/shop` など）を `<url>` と書きます。末尾のスラッシュを除いた URL に置き換えてください。[はじめての公開](/ja/getting-started)の `shop` を使う場合は、`shop` で `fdl serve` を実行し、別のターミナルで `<url>` に `http://localhost:8000` を指定します。
@@ -34,15 +34,29 @@ SELECT * FROM shop_pinned.main.sales;
 - `/rest` は、`ATTACH` した時点の最新のバージョンを指します。リーダーはその応答を 60 秒キャッシュすることがあります。新しいバージョンを読むには、もう一度 ATTACH します
 - DuckDB 2.0 より前では、スキーマ `main` のテーブルを見つけるために `DEFAULT_SCHEMA 'main'` が必要です。`fdl url --sql` は、`main` にテーブルのあるバージョンならこれを追加します。`main` スキーマの無いデータセットでは追加しないでください。DuckDB 2.0 は、既定のスキーマが存在しないと ATTACH を拒否します
 
-## DuckDB を使わずに読む（軽量な Static Database）
+## DuckDB を使わずに読む
 
-FDL 2.0 の公開先は、ルート直下に標準の Data Package 2.0 の目録（`datapackage.json` と `datapackage-<commit>.json`）と Parquet ファイルを置きます。HTTP GET と Range リクエストを送れる環境であれば、DuckDB や Iceberg リーダーが無くてもデータセットを読めます。
+テーブルは、公開先の Iceberg REST カタログから読みます。最新のバージョンは `<url>/rest`、特定のバージョンは `<url>/rest/<commit>` です。カタログは静的なファイルなので、形式バージョン 3 に対応した Iceberg の読み手なら、HTTP の GET と Range リクエストだけで読めます。削除した行・列名の変更・型の変更は読み手が反映し、条件に合わないファイルは読み飛ばします。`datapackage.json` を取得する必要はありません。
 
-1. `<url>/datapackage.json` を取得し、有効なエントリ（`fdl:expired`・`fdl:withdrawn` が無いもの）を選びます
-2. そのエントリの `path`（`datapackage-<commit>.json` など）をたどってコミット目録を取得します
-3. `resources[].path`（存在する場合）または `resources[].fdl:files[].path` から Parquet ファイルを読みます。`lower`/`upper` の統計境界を使えば、条件に合わないファイルをスキップできます
+### JavaScript / ブラウザ（Icebird）
 
-### Python（Polars / PyArrow / Frictionless）
+ブラウザ、Cloudflare Workers、Node.js では、[Icebird](https://github.com/hyparam/icebird) のような Iceberg のライブラリを使います。
+
+```js
+import { collect, icebergQuery, restCatalogConnect } from "icebird";
+
+const catalog = await restCatalogConnect({ url: "http://localhost:8000/rest" });
+const rows = await collect(
+  await icebergQuery({ catalog, query: 'SELECT * FROM "main.sales" LIMIT 10' }),
+);
+console.log(rows);
+```
+
+Icebird は DECIMAL を JavaScript の数値で返すため、正確に表せるのは 15 桁程度までです。
+
+### Data Package のツール
+
+目録 `<url>/datapackage-<commit>.json` は、バージョンの説明です。タイトル・説明・ライセンス・列・関係・依存・文書を記録した、標準の Data Package 2.0 です。削除した行や列の変更が無く、Parquet ファイルをそのまま読めるテーブルには `path` もあるため、[Frictionless](https://framework.frictionlessdata.io/) などのツールで開けます。
 
 ```python
 import urllib.request, json, polars as pl
@@ -59,38 +73,18 @@ df = pl.read_parquet(urls)
 print(df)
 ```
 
-削除行が無く物理 Parquet の列構成が `schema.fields` と一致するテーブルでは `resources[].path` が出力されるため、[Frictionless](https://framework.frictionlessdata.io/) のような標準の Data Package 2.0 ツールでも `<url>/datapackage-<commit>.json` をそのまま開けます。
+`path` の無いテーブルは、Iceberg 経由でだけ読めます。`fdl:files` は読まないでください。`fdl` のコマンドが使う内部の記録で、2.x の中で出力をやめることがあります。
 
-### JavaScript / ブラウザ（hyparquet）
-
-ブラウザ、Cloudflare Workers、Node.js では、`<url>/datapackage-<commit>.json` を取得し、`fdl:files[].lower` / `upper` でファイルを絞り込んでから、[hyparquet](https://github.com/hyparam/hyparquet) のような純 JS リーダーで HTTP Range リクエスト経由で必要な行グループだけを読み込めます。
-
-```js
-import { asyncBufferFromUrl, parquetReadObjects } from "hyparquet";
-
-const base = "http://localhost:8000/";
-const catalog = await (await fetch(base + "datapackage.json")).json();
-const latest = catalog.resources.filter((r) => !r["fdl:expired"] && !r["fdl:withdrawn"]).at(-1);
-const manifest = await (await fetch(base + latest.path)).json();
-const sales = manifest.resources.find((r) => r.name === "main.sales");
-
-const file = await asyncBufferFromUrl({ url: base + sales["fdl:files"][0].path });
-const rows = await parquetReadObjects({ file });
-console.log(rows);
-```
-
-削除ファイル（`fdl:files[].deletes`）があるテーブルや列名変更前のファイルが残るテーブル（`resources[].path` が省略されるテーブル）は、位置削除とフィールド ID 解決を正しく適用するため Apache Iceberg（`catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`）経由で読んでください。
-
-FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + Data Package 2.0）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/queria-io/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
+FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + Data Package 2.0）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
 
 ## 認証が必要な公開先から読む
 
-HTTP Bearer トークンやカスタムヘッダーが必要な非公開の公開先では、次の方法で認証情報を渡します（[認証情報の仕様](/ja/spec/credentials)）。
+HTTP Bearer トークンやカスタムヘッダーが必要な非公開の公開先では、次の方法で認証情報を渡します（[プライベート公開と認証](/ja/guides/authentication)・[認証情報の仕様](/ja/spec/credentials)）。
 
 - `fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from <url>` と一緒に `FDL_TOKEN=<token>` を渡します
 - または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に公開先 URL ごとの認証情報を設定します
 
-認証が必要な公開先に対して `fdl url --sql --from <url>` を実行すると、生のトークンを標準出力に出さず、プレースホルダー（`<FDL_TOKEN>`）を使った DuckDB の `CREATE SECRET` テンプレートを出力します。
+認証が必要な公開先に対して `fdl url --sql --from <url>` を実行すると、その公開先のカタログ・メタデータ・データファイルのすべてに効く DuckDB の `CREATE SECRET` 文も出力します。生のトークンは出力せず、プレースホルダー（`<FDL_TOKEN>`、独自ヘッダーでは `<ヘッダー名>`）を書きます。DuckDB で実行するときに、実際の値へ置き換えてください。公開先が別のホストへリダイレクトすると、DuckDB は独自ヘッダーをリダイレクト先にも送ります。独自ヘッダーは、ファイルを自分で配信するホストにだけ使ってください。
 
 ## バージョンを確認する
 
@@ -118,7 +112,7 @@ SELECT * FROM iceberg_scan('<url>/catalog/<commit>/main.sales/metadata/v1.metada
 ```sql
 SELECT r.name, r.title
 FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.json'))
-WHERE r."fdl:files" IS NOT NULL;
+WHERE r.type = 'table';
 ```
 
 正規化された Data Package 2.0 の目録は `fdl export --from <url>` でも取得できます。

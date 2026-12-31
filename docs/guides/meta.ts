@@ -2,9 +2,11 @@ import { defineMeta } from "blume";
 
 export default defineMeta({
   title: "Guides",
-  order: 2,
+  order: 3,
   pages: [
     "publishing",
+    "metadata",
+    "authentication",
     "geometry-and-assets",
     "dbt",
     "github-pages",
