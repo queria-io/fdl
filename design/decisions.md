@@ -606,6 +606,8 @@ Push materializes Iceberg metadata with host-specific URIs.
 
 Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
 
+`fdl repackage` records the latest version with a legacy descriptor as a new local commit. This lets publishers migrate unchanged datasets while keeping the original manifest and files. The commit records its source in `fdl:base` so publication fails if the latest version changes.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

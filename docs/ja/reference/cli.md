@@ -64,9 +64,14 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl log [--to HOST \| --from URL]` | 公開済みのバージョンを新しい順に一覧にします |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | バージョンを読む URL か、DuckDB で読む `ATTACH` SQL を出力します |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | 2 つのバージョンまたはコミットの間の変更を表示します |
+| `fdl repackage --to HOST (-m REASON \| --message REASON)...` | 公開中の最新版のデータと説明で、新しい形式のローカルコミットを作ります |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | 以前のバージョンの内容をもう一度コミットします。`--data-only` で最新の説明を引き継ぎます |
 | `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | 期限切れにするバージョンのデータ、Iceberg メタデータ、プロファイル、参照されなくなったアセット、コミット目録を削除します |
 | `fdl repair [--to HOST]` | 失われたか壊れたバージョンの一覧（`datapackage.json`）を `releases/` の記録から作り直します |
+
+`fdl repackage --to HOST -m "目録の更新"` は公開先から最新版を読み、手元の変更を含めずにコミットを作ります。公開先と手元のデータセット ID が一致する必要があります。最新版の目録が `datapackage-<ID>.json` にあり、`$schema` が `https://fdl.queria.io/schemas/v2/manifest.json` なら、`fdl:files` の有無にかかわらず `nothing to repackage` と表示して終了します。
+
+新しいコミット ID が表示されたら、`fdl diff --to HOST latest ID` で内容を確認できます。公開先に書き込むのは、別途 `fdl push --to HOST ID` と `fdl publish --to HOST ID` を実行するときです。その間に別のバージョンが公開された場合は、最新版からコミットを作り直してください。
 
 `ducklake fetch`・`url`・`export`・`restore` にはバージョン番号かコミット ID を指定します。最初の 3 つでは省くと `latest` になります。`diff` の比較元と比較先にも `latest` を指定できます。`commit`・`publish`・`restore` では `-m` を繰り返すと段落を分けられます。
 

@@ -173,9 +173,15 @@ pub async fn commit(
     for line in draft.changes()? {
         eprintln!("{line}");
     }
-    record(project, draft.manifest, draft.parent, authorship, host)
-        .await
-        .map(Some)
+    record(
+        project,
+        draft.manifest,
+        draft.parent,
+        authorship,
+        crate::local::Inputs::Project(host),
+    )
+    .await
+    .map(Some)
 }
 
 async fn draft(
@@ -505,7 +511,7 @@ pub async fn record(
     mut manifest: Snapshot,
     parent: Option<String>,
     authorship: Authorship,
-    host: Option<&Host>,
+    inputs: crate::local::Inputs<'_>,
 ) -> Result<String> {
     if let Some(parent) = &parent {
         manifest.insert("fdl:parent".into(), json!(parent));
@@ -524,7 +530,7 @@ pub async fn record(
     let id = next_commit(parent.as_deref(), uuid::Uuid::now_v7())?;
     manifest.insert("fdl:commit".into(), json!(id));
     manifest.insert("created".into(), json!(now_rfc3339()));
-    crate::local::freeze(project, &id, manifest, host, None).await?;
+    crate::local::freeze(project, &id, manifest, inputs, None).await?;
     crate::local::advance(project, &id)?;
     Ok(id)
 }

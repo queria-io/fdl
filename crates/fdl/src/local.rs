@@ -29,18 +29,23 @@ pub fn present(project: &Project, id: &str) -> Result<bool> {
     Ok(manifest::commit_ms(id).is_ok() && project.commit_dir(id).try_exists()?)
 }
 
+pub enum Inputs<'a> {
+    Project(Option<&'a Host>),
+    Published(&'a Host),
+}
+
 pub struct Target<'a> {
     root: PathBuf,
     store: Store,
-    remote: Option<&'a Store>,
+    inputs: Inputs<'a>,
 }
 
 impl Target<'_> {
     pub fn input(&self, path: &str) -> &Store {
-        if self.root.join(path).is_file() {
-            &self.store
-        } else {
-            self.remote.unwrap_or(&self.store)
+        match self.inputs {
+            Inputs::Published(host) => &host.store,
+            Inputs::Project(Some(host)) if !self.root.join(path).is_file() => &host.store,
+            Inputs::Project(_) => &self.store,
         }
     }
     pub fn data_url(&self, path: &str) -> Result<String> {
@@ -99,7 +104,7 @@ pub async fn freeze(
     project: &Project,
     id: &str,
     snapshot: manifest::Snapshot,
-    remote: Option<&Host>,
+    inputs: Inputs<'_>,
     adopted: Option<&[u8]>,
 ) -> Result<()> {
     let manifest::Snapshot {
@@ -128,7 +133,7 @@ pub async fn freeze(
     let target = Target {
         store: Store::Local(root.clone()),
         root,
-        remote: remote.map(|h| &h.store),
+        inputs,
     };
     let resources = m
         .get_mut("resources")
@@ -155,7 +160,8 @@ pub async fn freeze(
         .with_context(|| format!("freezing Iceberg table {name}"))?;
 
         // Freeze eligibility at commit time, before the data may move off disk.
-        if !files.is_empty()
+        if matches!(target.inputs, Inputs::Project(_))
+            && !files.is_empty()
             && files.iter().all(|f| {
                 f.deletes.is_none()
                     && obj["schema"]["fields"].as_array().is_some_and(|fields| {

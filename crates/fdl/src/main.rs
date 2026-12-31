@@ -232,6 +232,15 @@ enum Command {
         #[arg(value_name = "NEW")]
         after: String,
     },
+    /// Create a local commit from the latest legacy version without rebuilding its data.
+    Repackage {
+        /// Host whose latest version to use.
+        #[arg(long)]
+        to: String,
+        /// Why the version is repackaged. Repeat for further paragraphs.
+        #[arg(short, long, required = true)]
+        message: Vec<String>,
+    },
     /// Commit the content of an earlier version again.
     Restore {
         #[arg(long)]
@@ -747,6 +756,14 @@ async fn run(cli: Cli) -> Result<i32> {
             }
             for change in changes {
                 println!("{change}");
+            }
+        }
+        Command::Repackage { to, message } => {
+            let project = Project::open(&cli.dir)?;
+            let host = host::host(&project, Some(&to)).await?;
+            match Box::pin(restore::repackage(&project, &host, &message)).await? {
+                Some(id) => println!("{id}"),
+                None => println!("nothing to repackage"),
             }
         }
         Command::Restore {
