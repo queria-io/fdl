@@ -10,6 +10,8 @@ Enforces strict credential scoping:
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from dataclasses import dataclass, field
 import os
 import re
@@ -21,11 +23,13 @@ import time
 import tomllib
 from urllib.parse import urljoin, urlparse, urlunparse
 
-import httpx
-
 from fdl.disk import from_file_url
 from fdl.errors import FdlError, HttpStatusError
 from fdl.store import RETRIES, check_key, note_retry
+
+if TYPE_CHECKING:
+    import httpx
+
 
 MAX_REDIRECTS = 10
 
@@ -338,6 +342,8 @@ def get_with_auth(
     origin_url: str, auth: ResolvedAuth, allowed_prefix: str | None
 ) -> bytes | None:
     """GET origin_url with scoped auth, manual redirect handling, and retries."""
+    import httpx
+
     attempt = 0
     with httpx.Client(follow_redirects=False, timeout=60.0) as client:
         while True:
@@ -364,6 +370,8 @@ def _get_once(
     auth: ResolvedAuth,
     allowed_prefix: str | None,
 ) -> bytes | None:
+    import httpx
+
     current = origin_url
     for _ in range(MAX_REDIRECTS + 1):
         headers: dict[str, str] = {}

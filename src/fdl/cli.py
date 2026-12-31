@@ -9,22 +9,7 @@ import sys
 from typing import Any
 import uuid
 
-from fdl import (
-    __version__,
-    authorship as authorship_mod,
-    commit as commit_mod,
-    diff as diff_mod,
-    expire as expire_mod,
-    fetch as fetch_mod,
-    host as host_mod,
-    local,
-    manifest,
-    project as project_mod,
-    publish as publish_mod,
-    push as push_mod,
-    restore as restore_mod,
-    status as status_mod,
-)
+from fdl import __version__
 from fdl.errors import FdlError
 from fdl.project import SOURCE, Project
 from fdl.semver import Version
@@ -352,24 +337,17 @@ def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespac
 
 
 def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
-    from fdl import (
-        add as add_mod,
-        descriptions,
-        export as export_mod,
-        read as read_mod,
-        releases,
-        serve as serve_mod,
-        upstream,
-        versions as versions_mod,
-    )
-
     cmd = args.command
     if cmd == "init":
+        from fdl import project as project_mod
+
         project_mod.init_project(work_dir, args.name)
         print(f"created {work_dir / SOURCE}")
         return 0
 
     if cmd == "table":
+        from fdl import add as add_mod
+
         proj = Project.open(work_dir)
         if args.table_action == "add":
             for line in add_mod.add(proj, args.file, args.name, args.encoding, args.types):
@@ -381,6 +359,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             return 0
 
     if cmd == "host":
+        from fdl import host as host_mod
+
         proj = Project.open(work_dir)
         if args.host_action == "add":
             url = host_mod.add_host(proj, args.name, args.url, args.store)
@@ -392,6 +372,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             return 0
 
     if cmd == "dep":
+        from fdl import upstream
+
         proj = Project.open(work_dir)
         if args.dep_action == "add":
             req, resolved = upstream.dep_add(proj, args.name, args.url, args.version, args.definitions)
@@ -407,6 +389,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             return 0
 
     if cmd == "lock":
+        from fdl import upstream
+
         proj = Project.open(work_dir)
         lines = upstream.lock(proj, args.verify)
         if not lines:
@@ -417,6 +401,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "update":
+        from fdl import upstream
+
         proj = Project.open(work_dir)
         lines = upstream.update(proj, args.names)
         if not lines:
@@ -427,16 +413,22 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "env":
+        from fdl import upstream
+
         proj = Project.open(work_dir)
         for k, v in upstream.env_vars(proj):
             print(f"{k}={v}")
         return 0
 
     if cmd == "run":
+        from fdl import upstream
+
         proj = Project.open(work_dir)
         return upstream.run_command(proj, list(args.command_args))
 
     if cmd == "export":
+        from fdl import export as export_mod
+
         opts = export_mod.Options(
             output=args.output,
             out_dir=args.out_dir,
@@ -451,6 +443,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "check":
+        from fdl import descriptions
+
         proj = Project.open(work_dir)
         checked = descriptions.load(proj, None, True)
         if checked.missing:
@@ -469,12 +463,23 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "status":
+        from fdl import status as status_mod
+
         proj = Project.open(work_dir)
         for line in status_mod.status(proj, args.to):
             print(line)
         return 0
 
     if cmd == "commit":
+        from fdl import (
+            add as add_mod,
+            authorship as authorship_mod,
+            commit as commit_mod,
+            host as host_mod,
+            manifest,
+            versions as versions_mod,
+        )
+
         proj = Project.open(work_dir)
         part = (
             manifest.Part.DATA
@@ -497,6 +502,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "ducklake":
+        from fdl import fetch as fetch_mod, host as host_mod
+
         proj = Project.open(work_dir)
         if args.ducklake_action == "fetch":
             target_host = host_mod.open_host(proj, args.to)
@@ -509,6 +516,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             return 0
 
     if cmd == "push":
+        from fdl import host as host_mod, push as push_mod
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         cid = _resolve_commit(proj, args.commit)
@@ -517,6 +526,19 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "publish":
+        from fdl import (
+            add as add_mod,
+            authorship as authorship_mod,
+            commit as commit_mod,
+            diff as diff_mod,
+            host as host_mod,
+            manifest,
+            publish as publish_mod,
+            push as push_mod,
+            releases,
+            versions as versions_mod,
+        )
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         lvl = (
@@ -609,6 +631,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "serve":
+        from fdl import host as host_mod, serve as serve_mod
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         serve_mod.serve(
@@ -618,18 +642,24 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "log":
+        from fdl import read as read_mod
+
         ds = read_mod.Dataset.open(work_dir, args.to, args.from_url)
         for line in ds.log():
             print(line)
         return 0
 
     if cmd == "url":
+        from fdl import read as read_mod
+
         ds = read_mod.Dataset.open(work_dir, args.to, args.from_url)
         for line in ds.urls(args.version, args.sql):
             print(line)
         return 0
 
     if cmd == "diff":
+        from fdl import host as host_mod, local, publish as publish_mod, read as read_mod
+
         if args.from_url is not None:
             ds = read_mod.Dataset.open(work_dir, None, args.from_url)
             changes = ds.diff(args.before, args.after)
@@ -649,6 +679,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "repackage":
+        from fdl import host as host_mod, restore as restore_mod
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         cid = restore_mod.repackage(proj, target_host, args.message)
@@ -656,6 +688,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "restore":
+        from fdl import authorship as authorship_mod, host as host_mod, restore as restore_mod
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         author = authorship_mod.read_authorship(proj, args.message)
@@ -666,12 +700,16 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "unlock":
+        from fdl import host as host_mod
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         print(target_host.store.unlock(args.stopped_owner))
         return 0
 
     if cmd == "repair":
+        from fdl import host as host_mod, releases
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         listed, changed = releases.repair(target_host)
@@ -688,6 +726,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "expire":
+        from fdl import expire as expire_mod, host as host_mod
+
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         plan = expire_mod.expire(target_host, args.versions, args.yes, args.resume)

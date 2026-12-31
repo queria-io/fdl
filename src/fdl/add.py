@@ -8,15 +8,17 @@ from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import tempfile
-from typing import Any
-
-import duckdb
+from typing import TYPE_CHECKING, Any
 
 from fdl import bounds, disk, project as project_mod
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import Project
 from fdl.sql import sql_ident, sql_path, sql_string
+
+if TYPE_CHECKING:
+    import duckdb
+
 
 Typed = tuple[str, str]
 
@@ -208,6 +210,8 @@ def add(
 
     Returns human-readable lines to print.
     """
+    import duckdb
+
     from fdl import profile
 
     if not file.is_file():

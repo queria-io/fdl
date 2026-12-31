@@ -10,12 +10,13 @@ import math
 from pathlib import Path
 import re
 import struct
-from typing import Any
-
-import pyarrow as pa
-import pyarrow.parquet as pq
+from typing import TYPE_CHECKING, Any
 
 from fdl.errors import FdlError
+
+if TYPE_CHECKING:
+    import pyarrow.parquet as pq
+
 
 _I32_MIN = -(1 << 31)
 _I32_MAX = (1 << 31) - 1
@@ -646,6 +647,8 @@ def _arrow_field_ids(meta: pq.FileMetaData) -> dict[str, int]:
 
 
 def _read_stats(path: Path, fields: list[dict[str, Any]], by_id: bool) -> ParquetStats:
+    import pyarrow.parquet as pq
+
     try:
         meta = pq.read_metadata(path)
     except Exception as exc:

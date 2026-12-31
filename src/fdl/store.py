@@ -17,17 +17,19 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 import uuid
 
-import boto3
-from botocore.config import Config as BotoConfig
 from botocore.exceptions import BotoCoreError, ClientError
 
 from fdl.credentials import create_s3_session, current_credentials, environment
 from fdl.disk import inside, sha256_file
 from fdl.errors import FdlError
 from fdl.uuidv7 import now_v7
+
+if TYPE_CHECKING:
+    import boto3
+
 
 T = TypeVar("T")
 
@@ -487,6 +489,9 @@ class S3Store(Store):
         session: boto3.Session | None = None,
         retries: int = RETRIES,
     ) -> None:
+        import boto3
+        from botocore.config import Config as BotoConfig
+
         super().__init__(retries=retries)
         self.bucket = bucket
         self.prefix = prefix.strip("/")

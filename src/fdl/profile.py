@@ -14,9 +14,7 @@ import json
 import math
 from pathlib import Path
 import sys
-from typing import Any
-
-import duckdb
+from typing import TYPE_CHECKING, Any
 
 from fdl import manifest
 from fdl.credentials import AwsCredential, current_credentials, duckdb_secret
@@ -27,6 +25,10 @@ from fdl.manifest import PROFILE, Snapshot, Tables
 from fdl.project import STATE_DIR, Project
 from fdl.sql import sql_ident, sql_path, sql_string
 from fdl.store import LocalStore, S3Store, Store
+
+if TYPE_CHECKING:
+    import duckdb
+
 
 HEAD_ROWS = 10
 GEOMETRY_SAMPLE = 500
@@ -277,6 +279,8 @@ class Source:
 
     @classmethod
     def open(cls, project: Project, catalog: Catalog | None) -> Source:
+        import duckdb
+
         cat_path = catalog.path if catalog is not None else None
         cat_data: Path | str | None = catalog.data if catalog is not None else None
         return cls._attach(project, duckdb.connect(), cat_path, cat_data)
@@ -289,6 +293,8 @@ class Source:
         store: Store,
         credential: AwsCredential | None,
     ) -> Source:
+        import duckdb
+
         rel = slashed(catalog.data.relative_to(project.root)).strip("/")
         if isinstance(store, LocalStore):
             db = duckdb.connect()
@@ -542,6 +548,8 @@ class Source:
 
 def connect_s3(secret: str) -> duckdb.DuckDBPyConnection:
     """Open an in-memory DuckDB connection configured for S3 reads."""
+    import duckdb
+
     db = duckdb.connect()
     load(db, "httpfs")
     bundles = ", ".join(sql_string(p) for p in CA_BUNDLES)

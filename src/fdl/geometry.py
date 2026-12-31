@@ -11,7 +11,6 @@ import struct
 from typing import Any
 
 import fastavro
-import pyarrow.parquet as pq
 
 from fdl.errors import FdlError
 from fdl.manifest import DataFile
@@ -125,6 +124,8 @@ def _decode_geometry_fields(
     ids: set[int],
 ) -> dict[int, str]:
     """Decode Parquet schema from footer bytes and extract geometry CRS by field ID."""
+    import pyarrow.parquet as pq
+
     fake_parquet = (
         b"PAR1" + footer_bytes + struct.pack("<I", len(footer_bytes)) + b"PAR1"
     )

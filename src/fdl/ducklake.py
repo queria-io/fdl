@@ -10,9 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-import duckdb
+from typing import TYPE_CHECKING, Any
 
 from fdl import bounds
 from fdl.disk import inside
@@ -20,6 +18,10 @@ from fdl.errors import FdlError
 from fdl.manifest import DataFile, Tables
 from fdl.project import Project
 from fdl.sql import sql_ident, sql_path
+
+if TYPE_CHECKING:
+    import duckdb
+
 
 BOUNDED: frozenset[str] = frozenset(
     {
@@ -108,6 +110,8 @@ def merge(
 
     Properties that the source gives for a table of the same name are kept.
     """
+    import duckdb
+
     cfg = config(value)
     catalog_file = root / cfg.catalog
     if not catalog_file.is_file():
@@ -470,6 +474,8 @@ def _types(kind: str) -> tuple[str, str]:
 
 def positions(file: Path) -> list[int]:
     """Return sorted distinct deleted row positions in a DuckLake delete file."""
+    import duckdb
+
     from fdl import profile
 
     db = duckdb.connect()
