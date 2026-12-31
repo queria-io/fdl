@@ -90,7 +90,7 @@ For private hosts requiring HTTP Bearer tokens or custom headers (see [Credentia
 - Pass `FDL_TOKEN=<token>` with `--from <url>` on `fdl log`, `fdl url`, `fdl diff`, and `fdl export`
 - Or store host-scoped credentials in `~/.config/fdl/credentials.toml` (permissions `0600`)
 
-When `fdl url --sql --from <url>` runs against an authenticated host, it prints a DuckDB `CREATE SECRET` template using a placeholder (`<FDL_TOKEN>`) rather than printing the raw secret token to stdout.
+When `fdl url --sql --from <url>` runs against an authenticated host, it also prints a DuckDB `CREATE SECRET` statement that covers the catalog, metadata, and data files of that host. The statement has a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) instead of the raw secret. Replace the placeholder in your DuckDB session. DuckDB forwards custom headers when a host redirects to another host, so use them only with hosts that serve the files themselves.
 
 ## Find the versions
 
