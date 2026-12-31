@@ -585,6 +585,13 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - `fdl:files` is not required in a manifest. `fdl commit` still writes it, and `fdl diff`, `restore`, `push` and `expire` still read it. They fail if a table has none
 - Reason: the Iceberg metadata of the version lists the same files. Readers that already allow for a table without `fdl:files` make it possible to leave it out later without a new major version of the format
 
+### 71. Readers pin a commit (2026-12-31, partially replaces #21 and #41)
+
+- Decision #69 defines the table read path. This decision specifies how readers choose the endpoint
+- This replaces the instruction in #21 to follow `fdl:catalog`. That field identifies the Iceberg metadata directory. Resolve a version number or range once to a live entry. Use its `fdl:commit` to connect to `<host>/rest/<commit>` for every table. Readers with that URL can skip the version list
+- This replaces the exception in #41 that required readers to locate tables themselves on folder hosts. A static HTTP server serves each directory's `index.html` for listing requests. Report catalog errors without switching commits
+- Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI freezes, uploads and publishes the package
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
