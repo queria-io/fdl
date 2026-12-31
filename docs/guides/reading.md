@@ -34,6 +34,27 @@ SELECT * FROM shop_pinned.main.sales;
 - `/rest` names the latest version at the time of `ATTACH`. Readers may cache that answer for 60 seconds. Attach again to pick up a new version
 - DuckDB versions before 2.0 need `DEFAULT_SCHEMA 'main'` to find the tables in `main`. `fdl url --sql` adds it if the version has a table in `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist
 
+## Read offline
+
+To query one release repeatedly, use an empty directory on the first run. If you already have a copy from another tool, choose a new folder and switch readers after checking the result.
+
+```sh
+fdl mirror https://data.example.org/shop shop-copy --version 1.1.0
+```
+
+Use a published version, a listed commit ID, or omit `--version` for the latest active release. The command prints JSON such as `{"commit":"<commit>","files":6}`. Install the Iceberg extension before going offline. Replace `<commit>` with that ID.
+
+```sql
+LOAD iceberg;
+SELECT * FROM iceberg_scan('shop-copy/.fdl-mirror/<commit>/main.sales/metadata/v1.metadata.json');
+```
+
+The local Iceberg metadata uses absolute paths. Keep the folder in place, or run the command again for that commit after moving it. Keep `.fdl-mirror/` private. The copied REST responses still refer to the original host.
+
+FDL accepts HTTP(S) or file URLs. Use the final URL because redirects fail. Private hosts use [reader credentials](/spec/credentials). HTTP requests start at least 250 ms apart by default. Adjust `--interval-ms` to the host's limit.
+
+Repeat the command in the same folder to resume after a failure or to select another release. FDL reuses complete files with matching sizes and SHA-256 hashes. It restarts an incomplete file. Only after all downloads and local table creation succeed does `datapackage.json` switch to the selected release. Prior files remain on disk, even when the host expires a release. Keep the folder private and remove it when access ends.
+
 ## Read without DuckDB
 
 Tables are read through the Iceberg REST catalog of the host, `<url>/rest` for the latest version or `<url>/rest/<commit>` for a specific one. It consists of static files, so any Iceberg reader that supports format version 3 can use it with HTTP GET and Range requests. The reader applies deleted rows, renamed columns and type changes, and skips files that cannot match a condition. It does not need `datapackage.json`.

@@ -62,6 +62,7 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | Command | What it does |
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | Lists the published versions, newest first |
+| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [Mirror one release](/guides/reading#read-offline) for local queries. Prints JSON with the commit ID and the number of distinct data, delete, asset and profile files |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Prints where to read a version, or the DuckDB `ATTACH` SQL |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Shows what changed between two versions or commits |
 | `fdl repackage --to HOST (-m REASON \| --message REASON)...` | Creates a local commit in the current format using the latest published data and descriptions |
@@ -87,6 +88,6 @@ Use version numbers for `expire`. `fdl expire` prints what it would delete until
 | `AWS_REGION` | Region of the store (`auto` for Cloudflare R2) |
 | `AWS_ENDPOINT_URL` | S3 API endpoint of a provider other than Amazon S3, without the bucket or prefix |
 | `FDL_AUTHOR_NAME`, `FDL_AUTHOR_EMAIL` | Author recorded in a commit. The name falls back to Git's `user.name`; the email is recorded only when set |
-| `FDL_TOKEN` | Bearer token sent only to the host named by `--from` (never to dependencies) |
+| `FDL_TOKEN` | Bearer token sent only to the host named by `--from` or `fdl mirror` (never to dependencies) |
 | `FDL_DEP_<NAME>_TOKEN` | Bearer token for a specific dependency or definition named `<name>` (uppercase) |
 | `FDL_CREDENTIALS_FILE` | Path to the HTTP credentials file (default `~/.config/fdl/credentials.toml`, permissions `0600` on Unix) |

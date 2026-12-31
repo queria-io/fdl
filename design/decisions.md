@@ -640,6 +640,10 @@ Costs accepted: a start-up time of about 0.4 seconds, and dependencies that are 
 
 Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a SQLite DuckLake catalog between processes. Keep published data and delete files on the host and write new files locally. Freeze to a separate DuckDB catalog with relative paths. The caller handles uploads, credentials and publication. The commit, host layout and reader contract are unchanged.
 
+### 79. Mirror one published release for offline reads
+
+`fdl mirror` selects one listed release and reuses verified objects across runs. Preserve the published descriptor and table objects. Generate separate local Iceberg metadata with local paths for offline readers, including empty tables and deleted rows. Keep the version list as the last write. The mirror is a reader cache. Moving a publishing host, updating a writer catalog and deleting old files remain outside its scope.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

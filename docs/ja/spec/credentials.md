@@ -11,7 +11,7 @@ FDL の公開先は、公開データでも非公開データでもまったく�
 
 ## 対応する認証方式
 
-FDL は、リモートデータセットを読み取るコマンド（`fdl lock`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`）で標準の HTTP 認証に対応します。
+FDL は、リモートデータセットを読み取るコマンド（`fdl lock`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`、`fdl mirror`）で標準の HTTP 認証に対応します。
 
 1. **Bearer トークン**：`Authorization: Bearer <token>` を送信します。Iceberg REST カタログクライアント（DuckDB の `TYPE http` シークレットなど）や OAuth 2.0 / OIDC アクセストークンとそのまま連携できます。
 2. **カスタム HTTP ヘッダ**：`CF-Access-Client-Id` / `CF-Access-Client-Secret` や `X-API-Key` など、任意のヘッダを送信します。
@@ -23,8 +23,8 @@ FDL は対象 URL に対する認証情報を、次の順序で解決します�
 
 1. **依存名ごとの環境変数**（名前付き依存 `<name>` を扱う場合）：
    - `FDL_DEP_<NAME>_TOKEN`：その依存用の Bearer トークン
-2. **共通の環境変数**（`--from <URL>` 専用）：
-   - `FDL_TOKEN`：`--from` で指定した公開先だけに送る Bearer トークン。依存先（`fdl:dependencies`・`fdl:definitions`）には送りません。
+2. **共通の環境変数**（`--from <URL>` または `fdl mirror` 専用）：
+   - `FDL_TOKEN`：`--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン。依存先（`fdl:dependencies`・`fdl:definitions`）には送りません。
 3. **ローカル認証設定ファイル**：
    - 既定のパス：`~/.config/fdl/credentials.toml`（`FDL_CREDENTIALS_FILE` で変更できます）。
    - Unix 環境では、グループまたは他ユーザーに読み取り権限がある場合、読み込みを拒否します（推奨パーミッションは `0600` です）。
@@ -48,7 +48,7 @@ credential_process = ["acme-auth", "print-token"]
 - **オリジン完全一致と `/` 区切りのパス一致（`credentials.toml`）**：**スキーム**・**ホスト**（大文字小文字を区別しない）・**実効ポート**（`https` は `443`、`http` は `80`、または明示ポート）がすべて一致し、かつパスが `/` の区切りで一致したときだけ認証情報を送ります（設定パスの末尾 `/` を除いた文字列と完全一致するか、`<prefix>/` で始まる場合。ルート `/` は同じオリジンの全パスに一致します）。たとえば `https://data.example.org/a` の設定は `https://data.example.org/a/datapackage.json` には送りますが、`https://data.example.org/ab/datapackage.json` には送りません。複数一致する場合は、パスが最も長い設定を採用します。
 - **別ホストへのリダイレクトには送らない**：HTTP リダイレクト先が別のホスト（または別のスキーム・ポート）である場合、Bearer トークンやカスタムヘッダは絶対に引き継ぎません。
 - **`http://` には送らない（`localhost` を除く）**：平文の `http://` には認証情報を送りません。ローカル開発・検証用の `localhost`（ループバックの `127.0.0.1`・`[::1]` を含む）だけを例外とします。
-- **`FDL_TOKEN` の適用範囲**：`FDL_TOKEN` は `--from <URL>` で指定した公開先だけに送り、依存先（`fdl:dependencies`・`fdl:definitions`）には送りません。依存先への認証には `FDL_DEP_<NAME>_TOKEN` または `credentials.toml` の一致エントリを使います。
+- **`FDL_TOKEN` の適用範囲**：`FDL_TOKEN` は `--from <URL>` または `fdl mirror` で指定した公開先だけに送り、依存先（`fdl:dependencies`・`fdl:definitions`）には送りません。依存先への認証には `FDL_DEP_<NAME>_TOKEN` または `credentials.toml` の一致エントリを使います。
 
 ## 安全な CLI 出力
 

@@ -62,6 +62,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | コマンド | すること |
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | 公開済みのバージョンを新しい順に一覧にします |
+| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [選択した版を手元に保存](/ja/guides/reading#オフラインで読む)します。コミット ID とデータ・削除元・添付資料・プロファイルの重複を除いたファイル数を JSON で表示します |
 | `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | バージョンを読む URL か、DuckDB で読む `ATTACH` SQL を出力します |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | 2 つのバージョンまたはコミットの間の変更を表示します |
 | `fdl repackage --to HOST (-m REASON \| --message REASON)...` | 公開中の最新版のデータと説明で、新しい形式のローカルコミットを作ります |
@@ -87,6 +88,6 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `AWS_REGION` | ストアのリージョン。Cloudflare R2 では `auto` |
 | `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
-| `FDL_TOKEN` | `--from` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
+| `FDL_TOKEN` | `--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
 | `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字） |
 | `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |
