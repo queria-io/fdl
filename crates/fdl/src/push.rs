@@ -29,7 +29,9 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
                 }
                 Ok(())
             };
-            let existing = host.store.read(&target).await?;
+            let existing = crate::versions::stored_object(&host.store, id)
+                .await?
+                .map(|(_, object)| object);
             if let Some(object) = &existing {
                 verify(&object.bytes)?;
             }
@@ -134,7 +136,14 @@ pub async fn push(project: &Project, host: &Host, id: &str) -> Result<()> {
             if write_catalog {
                 catalog.write(&host.store, id).await?;
             }
-            let uploaded = crate::local::remote(host, manifest.descriptor.clone()).await?;
+            // A byte-identical earlier push can predate Iceberg hash and
+            // delete-source properties. Keep its inventory for those tables.
+            // For a new push, verify what we just wrote through Iceberg.
+            let descriptor = match &existing {
+                Some(object) => manifest::parse_manifest(&object.bytes)?,
+                None => manifest.descriptor.clone(),
+            };
+            let uploaded = crate::local::remote(host, descriptor).await?;
             anyhow::ensure!(
                 uploaded.tables == manifest.tables,
                 "Iceberg tables on {} differ from local commit {id}",

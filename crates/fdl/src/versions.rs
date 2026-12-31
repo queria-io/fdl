@@ -184,13 +184,24 @@ pub async fn stored_manifest_at(store: &Store, path: &str) -> Result<Option<Map<
         .transpose()
 }
 
-/// Read a commit manifest from the store, checking root `datapackage-<id>.json`
-/// first and falling back to legacy `commits/<id>.json`.
-pub async fn stored_manifest_opt(store: &Store, id: &str) -> Result<Option<Map<String, Value>>> {
-    match stored_manifest_at(store, &manifest_name(id)).await? {
-        Some(manifest) => Ok(Some(manifest)),
-        None => stored_manifest_at(store, &legacy_manifest_name(id)).await,
+/// Keep the original path and bytes when an older CLI already pushed this commit.
+pub async fn stored_object(store: &Store, id: &str) -> Result<Option<(String, Object)>> {
+    for path in [manifest_name(id), legacy_manifest_name(id)] {
+        if let Some(object) = store.read(&path).await? {
+            return Ok(Some((path, object)));
+        }
     }
+    Ok(None)
+}
+
+pub async fn stored_manifest_opt(store: &Store, id: &str) -> Result<Option<Map<String, Value>>> {
+    stored_object(store, id)
+        .await?
+        .map(|(path, object)| {
+            crate::manifest::parse_manifest(&object.bytes)
+                .with_context(|| format!("invalid {path}"))
+        })
+        .transpose()
 }
 
 pub async fn stored_manifest(store: &Store, id: &str) -> Result<Map<String, Value>> {

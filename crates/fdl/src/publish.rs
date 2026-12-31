@@ -3,9 +3,7 @@
 use crate::diff::{Change, Level, compare, level};
 
 use crate::host::Host;
-use crate::manifest::{
-    self, BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id, manifest_name,
-};
+use crate::manifest::{self, BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id};
 use crate::project::Project;
 use crate::push::missing;
 use crate::releases::{self, sync_latest};
@@ -26,13 +24,14 @@ pub async fn publish(
     uuid::Uuid::parse_str(id).context("invalid commit ID")?;
     host.store
         .exclusive(async {
-            let path = manifest_name(id);
-            let remote = host.store.read(&path).await?.with_context(|| {
-                format!(
-                    "commit {id} is not on host {}; run `fdl push` first",
-                    host.name
-                )
-            })?;
+            let (path, remote) = crate::versions::stored_object(&host.store, id)
+                .await?
+                .with_context(|| {
+                    format!(
+                        "commit {id} is not on host {}; run `fdl push` first",
+                        host.name
+                    )
+                })?;
             let hash = hex::encode(Sha256::digest(crate::local::distribution(project, id)?));
             if hash != hex::encode(Sha256::digest(&remote.bytes)) {
                 bail!(
@@ -48,7 +47,8 @@ pub async fn publish(
                 "published Iceberg tables differ from local commit {id}"
             );
             let version =
-                retry_conflicts(|| publish_once(host, id, &manifest, &hash, at_least)).await?;
+                retry_conflicts(|| publish_once(host, id, &path, &manifest, &hash, at_least))
+                    .await?;
             releases::append(host).await?;
             sync_latest(host).await?;
             Ok(version)
@@ -71,6 +71,7 @@ pub async fn diff(project: &Project, host: &Host, from: &str, to: &str) -> Resul
 async fn publish_once(
     host: &Host,
     id: &str,
+    path: &str,
     manifest: &manifest::Snapshot,
     hash: &str,
     at_least: Option<Level>,
@@ -96,7 +97,6 @@ async fn publish_once(
             "resources": [],
         }),
     };
-    let path = manifest_name(id);
     let versions = Listed::read(&list)?;
     // Files can only be deleted after the list changed, so what is there now
     // stays if this list is replaced.
