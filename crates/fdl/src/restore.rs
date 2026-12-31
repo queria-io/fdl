@@ -29,7 +29,7 @@ pub async fn restore(
         bail!("{} is already the latest version", version.number);
     }
     let mut manifest = version.manifest(host).await?;
-    // A commit without the list of its files could be neither pushed nor continued.
+    // Validate all references before recording the restored snapshot.
     crate::manifest::all_files(&manifest)?;
     let now = latest.manifest(host).await?;
     if dataset_id(&manifest) != dataset_id(&now) {
@@ -37,7 +37,7 @@ pub async fn restore(
     }
     let kept = manifest.get(KEPT).cloned();
     if data_only {
-        manifest = with_descriptions(manifest, &now)?;
+        manifest.descriptor = with_descriptions(manifest.descriptor, &now)?;
     }
     for key in CIRCUMSTANCES {
         manifest.shift_remove(key);

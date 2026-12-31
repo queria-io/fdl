@@ -1,5 +1,4 @@
-//! Relative object keys shared by push and publish. Only a local store needs
-//! a lock: object stores compare the version list's ETag on the server.
+//! Relative object keys and writer exclusion shared by push, publish, repair and expire.
 
 use crate::credentials::Current;
 use crate::disk::inside;
@@ -27,7 +26,7 @@ pub enum Store {
 
 fn json_cache_control(key: &str) -> &'static str {
     match key {
-        "datapackage.json" | crate::manifest::HEAD => "no-cache",
+        "datapackage.json" | crate::manifest::HEAD | WRITER => "no-cache",
         "rest/v1/config" => "max-age=60",
         // Every other published object is immutable once written.
         _ => "max-age=31536000, immutable",
@@ -39,7 +38,9 @@ pub struct Object {
     pub etag: Option<String>,
 }
 
-pub struct Lock(PathBuf);
+const WRITER: &str = ".fdl-publish.lock";
+
+struct Lock(PathBuf);
 impl Drop for Lock {
     fn drop(&mut self) {
         if let Err(e) = fs::remove_file(&self.0) {
@@ -216,22 +217,109 @@ impl Store {
         Ok(Self::S3(retrying(Operator::new(builder)?, retries)))
     }
 
-    pub async fn lock(&self) -> Result<Option<Lock>> {
-        let Self::Local(root) = self else {
-            return Ok(None);
-        };
-        fs::create_dir_all(root)?;
-        let path = root.join(".fdl-publish.lock");
-        for _ in 0..100 {
-            match fs::File::create_new(&path) {
-                Ok(_) => return Ok(Some(Lock(path))),
-                Err(e) if e.kind() == IoKind::AlreadyExists => {
-                    tokio::time::sleep(Duration::from_millis(50)).await
+    /// Updating the version list with If-Match alone cannot protect a pushed
+    /// commit that has no entry yet. Serialize all writers on the host.
+    pub async fn exclusive<T>(&self, work: impl Future<Output = Result<T>>) -> Result<T> {
+        match self {
+            Self::Local(root) => {
+                fs::create_dir_all(root)?;
+                let path = root.join(WRITER);
+                for _ in 0..100 {
+                    match fs::File::create_new(&path) {
+                        Ok(_) => {
+                            let _guard = Lock(path);
+                            return work.await;
+                        }
+                        Err(e) if e.kind() == IoKind::AlreadyExists => {
+                            tokio::time::sleep(Duration::from_millis(50)).await
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
                 }
-                Err(e) => return Err(e.into()),
+                bail!("timed out waiting for {}", path.display())
+            }
+            Self::S3(op) => {
+                // The independent task owns acquisition and release. Dropping
+                // the caller at *any* await closes the channel, even during PUT.
+                let store = Self::S3(op.clone());
+                let (ready, acquired) = tokio::sync::oneshot::channel();
+                let (guard, finished) = tokio::sync::oneshot::channel::<()>();
+                let task = tokio::spawn(async move {
+                    let owner = uuid::Uuid::now_v7().to_string();
+                    let mut delay = Duration::from_millis(50);
+                    for attempt in 0..12 {
+                        match store.claim(&owner).await {
+                            Ok(true) => break,
+                            Ok(false) if attempt < 11 => {
+                                if ready.is_closed() {
+                                    return Ok(());
+                                }
+                                tokio::time::sleep(delay).await;
+                                delay = (delay * 2).min(Duration::from_secs(1));
+                            }
+                            Ok(false) => {
+                                bail!("another writer holds {WRITER}; retry once it has finished")
+                            }
+                            Err(e) => {
+                                // A PUT can succeed while its response is lost.
+                                // release checks both the owner and the ETag.
+                                let _ = store.release(&owner).await;
+                                return Err(e);
+                            }
+                        }
+                    }
+                    let _ = ready.send(());
+                    let _ = finished.await;
+                    store
+                        .release(&owner)
+                        .await
+                        .context("failed to release the host writer lock")
+                });
+                if acquired.await.is_err() {
+                    task.await??;
+                    bail!("writer stopped before acquiring {WRITER}");
+                }
+                let result = work.await;
+                drop(guard);
+                let released = task.await?;
+                if let Err(e) = released {
+                    return match result {
+                        Err(cause) => Err(cause.context(format!("{e:#}"))),
+                        Ok(_) => Err(e),
+                    };
+                }
+                result
             }
         }
-        bail!("timed out waiting for {}", path.display())
+    }
+
+    // A unique owner lets a retried PUT recognize its own lost response.
+    // Never steal by timeout: another writer might still be deleting data.
+    async fn claim(&self, owner: &str) -> Result<bool> {
+        let claim = serde_json::to_vec(&serde_json::json!({"owner": owner}))?;
+        if self.create(WRITER, claim.clone()).await? {
+            return Ok(true);
+        }
+        let object = self
+            .read(WRITER)
+            .await?
+            .context("writer lock disappeared")?;
+        let value: serde_json::Value = serde_json::from_slice(&object.bytes)?;
+        Ok(value.get("owner").is_some_and(serde_json::Value::is_null)
+            && self.replace(WRITER, claim, object.etag.as_deref()).await?)
+    }
+
+    async fn release(&self, owner: &str) -> Result<()> {
+        let object = self.read(WRITER).await?.context("missing writer lock")?;
+        let value: serde_json::Value = serde_json::from_slice(&object.bytes)?;
+        // Each released state has its own ETag. An old request cannot
+        // claim a later free state or release another writer's lock.
+        let free = serde_json::to_vec(&serde_json::json!({"owner": null, "released": owner}))?;
+        ensure!(
+            value["owner"] == owner && self.replace(WRITER, free, object.etag.as_deref()).await?,
+            "writer lock changed"
+        );
+        Ok(())
     }
 
     pub async fn read(&self, key: &str) -> Result<Option<Object>> {
@@ -508,6 +596,87 @@ mod tests {
         ] {
             assert!(check_key(invalid).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn s3_writer_exclusion_survives_failure_and_cancellation() -> Result<()> {
+        use axum::body::Bytes;
+        use axum::http::{HeaderMap, Method, StatusCode, header};
+        use axum::response::IntoResponse;
+        use std::sync::{Arc, Mutex};
+
+        // A single object on loopback. Reject writes without a matching precondition.
+        let state = Arc::new(Mutex::new((0usize, Bytes::new())));
+        let object = state.clone();
+        let handler = move |method: Method, headers: HeaderMap, body: Bytes| async move {
+            let (generation, bytes) = &mut *object.lock().unwrap();
+            let etag = format!("\"{generation}\"");
+            if method == Method::PUT {
+                let ok = if *generation == 0 {
+                    headers.get(header::IF_NONE_MATCH).is_some_and(|h| h == "*")
+                } else {
+                    headers
+                        .get(header::IF_MATCH)
+                        .is_some_and(|h| h == etag.as_str())
+                };
+                if !ok {
+                    return StatusCode::PRECONDITION_FAILED.into_response();
+                }
+                *generation += 1;
+                *bytes = body;
+                return StatusCode::OK.into_response();
+            }
+            if *generation == 0 {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+            ([(header::ETAG, etag)], bytes.clone()).into_response()
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let endpoint = format!("http://{}", listener.local_addr()?);
+        let app = axum::Router::new().fallback(handler);
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        opendal::install_default();
+        let store = Store::S3(Operator::new(
+            S3::default()
+                .bucket("test-bucket")
+                .endpoint(&endpoint)
+                .disable_config_load()
+                .disable_ec2_metadata()
+                .region("us-east-1")
+                .access_key_id("fixture")
+                .secret_access_key("fixture"),
+        )?);
+        let err = store
+            .exclusive::<()>(async {
+                ensure!(!store.claim("second-writer").await?);
+                bail!("operation failed")
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "operation failed");
+        assert_eq!(state.lock().unwrap().0, 2);
+
+        let (ready, held) = tokio::sync::oneshot::channel();
+        {
+            let work = store.exclusive::<()>(async {
+                ready.send(()).unwrap();
+                std::future::pending().await
+            });
+            tokio::select! {
+                r = work => panic!("writer finished early: {r:?}"),
+                r = held => r?,
+            }
+        } // Drop the pending writer. Its task must still release the lock.
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while state.lock().unwrap().0 != 4 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        store.exclusive(async { Ok(()) }).await?;
+        assert_eq!(state.lock().unwrap().0, 6);
+        server.abort();
+        Ok(())
     }
 
     /// Reads one request and returns its first line.

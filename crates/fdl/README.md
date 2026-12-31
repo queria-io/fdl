@@ -1,6 +1,6 @@
 # fdl (v2)
 
-A Rust implementation of FDL 2.0. It publishes versioned datasets as static [Data Package 2.0](https://datapackage.org/) manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files from any static host: a folder, GitHub Pages, or S3-compatible object storage.
+A Rust implementation of FDL 2.0. It publishes versioned datasets as static FDL manifests paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files from any static host: a folder, GitHub Pages, or S3-compatible object storage.
 
 ## Install
 
@@ -26,7 +26,7 @@ To make a release, set the version in `Cargo.toml`, merge the change, then push 
 | `fdl host list` | List the hosts with their URLs and stores |
 | `fdl check` | Validate identifiers, descriptions, and table references, and show documents, titles, column counts, guides, and keys |
 | `fdl status [--to HOST]` | Show what is not committed, pushed, or published yet |
-| `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (or a `datapackage.json` + `assets/<sha256>` bundle) standalone |
+| `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Export normalized FDL metadata (or a `datapackage.json` + `assets/<sha256>` bundle) standalone |
 | `fdl dep add NAME URL [--version RANGE] [--definitions]` | Declare a SemVer dataset dependency (or `--definitions` entry) in `datapackage.json` and lock it in `fdl-lock.json` |
 | `fdl dep remove NAME [--definitions]` | Remove a dependency or definition from `datapackage.json` and `fdl-lock.json` |
 | `fdl dep list` | List declared dependencies and definitions with ranges and locked versions |
@@ -89,7 +89,7 @@ ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHO
 
 The reader URL must serve the same files and support HTTP GET, Range requests, and CORS (for browser readers). It is embedded in the Iceberg metadata. Give each dataset its own prefix. Use `--to` to select a host. With no selection, FDL uses the only host or the one named `default`.
 
-FDL core does not generate a human-facing `index.html` page at the host root. Use `fdl export --out-dir DIR` to export normalized Data Package 2.0 metadata and documents for separate static catalog or documentation site generators.
+FDL core does not generate a human-facing `index.html` page at the host root. Use `fdl export --out-dir DIR` to export normalized FDL metadata and documents for separate static catalog or documentation site generators.
 
 ### S3-compatible storage
 
@@ -185,9 +185,9 @@ jobs:
 
 ### Integrity and concurrent publishing
 
-`fdl commit` records the SHA-256 hash of every data file and delete file as `hash` in `fdl:files`. A file of the previous commit keeps its hash. A DuckLake data file that is new and only on the host is read there by `fdl commit --to HOST`.
+`fdl commit` records available SHA-256 hashes in Iceberg table properties. A file of the previous commit keeps its hash. A new DuckLake data file that exists only on the host is read there by `fdl commit --to HOST`.
 
-Push checks existing data against these hashes. It writes data first, then Iceberg v3 metadata, the static REST catalog, and finally the immutable commit manifest at `datapackage-<ID>.json` at the host root (`Cache-Control: max-age=31536000, immutable`). Because the manifest sits at the host root, Data Package 2.0 relative paths (`tables/...`, `assets/...`) resolve directly without parent traversal. Readers locate manifests by following `path` in `datapackage.json`, preserving compatibility with earlier preview hosts whose manifests sit at `commits/<ID>.json`.
+Push checks existing data against these hashes. It writes data first, then Iceberg v3 metadata, the static REST catalog and the immutable commit manifest at `datapackage-<ID>.json` at the host root. After publication, the version entry in `datapackage.json` points to this manifest.
 
 Publish verifies the hosted manifest's SHA-256 against the local commit, checks that every referenced file, profile, document, DuckLake catalog, Iceberg file, and REST file exists at its recorded size, and conditionally updates `datapackage.json` (`Cache-Control: no-cache`) using `If-Match` / `.fdl-publish.lock`.
 
@@ -210,13 +210,13 @@ fdl expire 1.2.0 1.2.1
 fdl expire 1.2.0 1.2.1 --yes
 ```
 
-`fdl expire` prints what it would delete until you add `--yes`. It deletes the version's Iceberg/REST metadata, its commit manifest (`datapackage-<ID>.json` or legacy `commits/<ID>.json`, deleted last so `--resume` is crash-safe), and any data files, profiles, assets, and DuckLake catalog not referenced by any remaining active version or unpublished pushed commit. It removes `hash` and `fdl:catalog` from the entry in `datapackage.json` and records `fdl:expired`, keeping the version number retired so it is never reused. Legacy entries marked `fdl:withdrawn` on older hosts remain unreadable and are skipped by version resolution.
+`fdl expire` prints what it would delete until you add `--yes`. It deletes the version's Iceberg/REST metadata, its commit manifest (`datapackage-<ID>.json`, deleted last so `--resume` is crash-safe), and any data files, profiles, assets, and DuckLake catalog not referenced by any remaining active version or unpublished pushed commit. It removes `hash` and `fdl:catalog` from the entry in `datapackage.json` and records `fdl:expired`, keeping the version number retired so it is never reused. Legacy entries marked `fdl:withdrawn` on older hosts remain unreadable and are skipped by version resolution.
 
 ### Read with Iceberg readers
 
 `fdl url --sql` prints the DuckDB `ATTACH` statement for a dataset (using `--from URL` for any remote host, authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml`). For authenticated hosts, `fdl url --sql` also prints a `CREATE SECRET` statement for the whole host, with a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) rather than exposing raw secrets on stdout.
 
-Other Iceberg readers use the static REST catalog at `<url>/rest`, or `<url>/rest/<commit>` for one version. The manifest `datapackage-<commit>.json` describes the version. A table has `resources[].path` when it has no delete files and every Parquet file matches `schema.fields`, for Data Package tools such as Frictionless. `fdl:files` is a record for the commands of `fdl`: readers must not depend on it.
+Use the static Iceberg REST catalog at `<url>/rest` or pin a commit at `<url>/rest/<commit>`. The manifest `datapackage-<commit>.json` describes the tables and their relationships. The catalog resolves all table data and deletions.
 
 ### Dependencies, lockfile, and HTTP credentials
 
@@ -250,7 +250,7 @@ FDL validates source descriptions, manifests, catalogs, and lockfiles against bu
 - `https://fdl.queria.io/schemas/v2/catalog.json` (`datapackage.json`)
 - `https://fdl.queria.io/schemas/v2/lock.json` (`fdl-lock.json`)
 
-Use `fdl export` to output normalized Data Package 2.0 JSON standalone:
+Use `fdl export` to output normalized FDL JSON standalone:
 
 ```sh
 fdl export --meta-only                  # stdout without local data files

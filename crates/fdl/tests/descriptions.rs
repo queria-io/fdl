@@ -128,7 +128,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
         .unwrap();
     assert_eq!(sales["title"], json!("Sales"));
     assert_eq!(sales["description"], json!("One row per sale"));
-    assert!(sales.get("path").is_some());
+    assert!(sales.get("path").is_none());
     assert_eq!(sales["schema"]["primaryKey"], json!(["id"]));
     let amount = &sales["schema"]["fields"][1];
     assert_eq!(amount["title"], json!("Price"));
@@ -136,7 +136,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
 
     let tables: Vec<_> = resources
         .iter()
-        .filter(|r| r.get("fdl:files").is_some())
+        .filter(|r| r["type"] == "table")
         .map(|r| (r["name"].as_str().unwrap(), r.get("fdl:hidden")))
         .collect();
     assert_eq!(
@@ -150,7 +150,7 @@ fn commit_and_query_descriptions() -> anyhow::Result<()> {
     );
     let documents: Vec<_> = resources
         .iter()
-        .filter(|r| r.get("fdl:files").is_none())
+        .filter(|r| r["type"] != "table")
         .map(|r| (r["name"].as_str().unwrap(), &r["fdl:about"]))
         .collect();
     assert_eq!(

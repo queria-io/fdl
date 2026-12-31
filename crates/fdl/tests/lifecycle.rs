@@ -39,10 +39,30 @@ fn local_data(root: &Path, commit: &str, table: &str) -> iceberg::spec::Manifest
     let dir = root.join(".fdl/commits").join(commit);
     let package = read_json(&dir.join("datapackage.json"));
     let description = resource(&package, table);
-    assert!(description.get("fdl:files").is_none());
     assert!(description.get("path").is_none());
     let data = dir.join("catalog").join(table).join("metadata/data.avro");
     iceberg::spec::Manifest::parse_avro(&fs::read(data).unwrap()).unwrap()
+}
+
+fn data_manifest(site: &Path, commit: &str, table: &str) -> iceberg::spec::Manifest {
+    let path = site.join(format!("catalog/{commit}/{table}/metadata/data.avro"));
+    iceberg::spec::Manifest::parse_avro(&fs::read(path).unwrap()).unwrap()
+}
+
+fn first_key(site: &Path, commit: &str, table: &str) -> String {
+    let dir = format!("catalog/{commit}/{table}");
+    let doc = read_json(&site.join(&dir).join("metadata/v1.metadata.json"));
+    let base = doc["location"]
+        .as_str()
+        .unwrap()
+        .strip_suffix(&dir)
+        .unwrap();
+    data_manifest(site, commit, table).entries()[0]
+        .data_file()
+        .file_path()
+        .strip_prefix(base)
+        .unwrap()
+        .to_owned()
 }
 
 fn rows(site: &Path, commit: &str, table: &str) -> usize {
@@ -167,13 +187,9 @@ fn lifecycle() {
         .join("catalog")
         .join(&first)
         .join("main.sales/metadata/v1.metadata.json");
-    // The manifest sits at the dataset root; its data paths are relative to it.
     let pushed = read_json(&site.join(format!("datapackage-{first}.json")));
-    let data = pushed["resources"][0]["fdl:files"][0]["path"]
-        .as_str()
-        .unwrap();
-    assert!(site.join(data).is_file());
-    assert_eq!(pushed["resources"][0]["path"], json!([data]));
+    assert!(site.join(first_key(&site, &first, "main.sales")).is_file());
+    assert!(resource(&pushed, "main.sales").get("path").is_none());
     let before = fs::read(&metadata).unwrap();
     fdl(&root, &["push"]);
     assert_eq!(
@@ -247,6 +263,16 @@ fn lifecycle() {
         "mirror/catalog/{first}/main.sales/metadata/v1.metadata.json"
     )));
     assert_ne!(mirror["location"], v1["location"]);
+    let mirror_site = tmp.path().join("mirror");
+    assert_eq!(
+        first_key(&site, &first, "main.sales"),
+        first_key(&mirror_site, &first, "main.sales")
+    );
+    assert_eq!(
+        pushed,
+        read_json(&mirror_site.join(format!("datapackage-{first}.json")))
+    );
+    assert_eq!(mirror["properties"], v1["properties"]);
     for key in ["table-uuid", "current-snapshot-id", "last-sequence-number"] {
         assert_eq!(mirror[key], v1[key]);
     }
@@ -531,9 +557,7 @@ fn the_version_list_is_made_again_from_the_records() {
         .to_owned();
     let manifest_path = site.join(format!("datapackage-{id}.json"));
     let manifest_bytes = fs::read(&manifest_path).unwrap();
-    let manifest = read_json(&manifest_path);
-    let data = &resource(&manifest, "main.daily")["fdl:files"][0]["path"];
-    let data = site.join(data.as_str().unwrap());
+    let data = site.join(first_key(&site, &id, "main.daily"));
     fdl(&root, &["expire", "1.0.0", "1.0.1", "1.0.2", "--yes"]);
     let mut whole = list();
     whole["title"] = json!("Written by hand");
@@ -621,10 +645,10 @@ fn the_version_list_is_made_again_from_the_records() {
             Some(text) => fs::write(&path, text).unwrap(),
         }
         refused(&["publish"]);
-        fs::write(&data, "left").unwrap();
+        assert!(!data.exists());
         fs::write(&manifest_path, &manifest_bytes).unwrap();
         assert!(repair().contains("4 versions"));
-        assert!(data.exists());
+        assert!(manifest_path.exists());
         // Saying so again until it is done.
         assert!(repair().contains("--resume"));
         fdl(
@@ -670,24 +694,11 @@ fn check_reports_all_invalid_identifiers_and_blocks_commit() {
 fn data_and_delete_files_follow_the_commit_sequence() {
     use iceberg::spec::{FormatVersion, Manifest, ManifestList};
     let tmp = tempfile::tempdir().unwrap();
-    let root = project(tmp.path());
-    let source = root.join("datapackage.json");
-    let mut doc = read_json(&source);
-    let table = &mut doc["resources"][0];
-    let path = table["path"][0].as_str().unwrap();
-    let deletes = root.join("positions.parquet");
-    duckdb::Connection::open_in_memory()
-        .unwrap()
-        .execute_batch(&format!(
-            "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
-            deletes.display()
-        ))
-        .unwrap();
-    table["fdl:files"] = json!([{
-        "path":path,"rows":1,"bytes":fs::metadata(root.join(path)).unwrap().len(),
-        "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
-    }]);
-    fs::write(source, doc.to_string()).unwrap();
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.main.t AS SELECT range AS a FROM range(10); DELETE FROM l.main.t WHERE a = 0",
+    );
     let id = fdl(&root, &["commit", "-m", "Update"]);
     fdl(&root, &["push"]);
     let dir = tmp
@@ -762,33 +773,11 @@ fn commit_requires_a_dataset_id() {
 #[test]
 fn geometry_preserves_field_ids_and_manifest_schema() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = project(tmp.path());
-    let db = duckdb::Connection::open_in_memory().unwrap();
-    let file = tmp.path().join("t.parquet");
-    // Replace column a (ID 1) with a geometry and an unrelated binary column.
-    db.execute_batch(&format!(
-        "COPY (SELECT 'POINT (1 2)'::GEOMETRY AS shape, 'abc'::BLOB AS payload)
-         TO '{}' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH')",
-        file.display()
-    ))
-    .unwrap();
-    fdl(&root, &["table", "add", file.to_str().unwrap()]);
-    // Model the file references supplied by DuckLake, including a row deletion.
-    let source = root.join("datapackage.json");
-    let mut doc = read_json(&source);
-    let table = &mut doc["resources"][0];
-    let path = table["path"][0].as_str().unwrap();
-    let deletes = root.join("positions.parquet");
-    db.execute_batch(&format!(
-        "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
-        deletes.display()
-    ))
-    .unwrap();
-    table["fdl:files"] = json!([{
-        "path":path,"rows":1,"bytes":fs::metadata(root.join(path)).unwrap().len(),
-        "deletes":{"path":"positions.parquet","rows":1,"bytes":fs::metadata(deletes).unwrap().len()}
-    }]);
-    fs::write(source, doc.to_string()).unwrap();
+    let root = ducklake(tmp.path(),0,
+        "CREATE TABLE l.main.t(a INTEGER, shape GEOMETRY, payload BLOB);
+         ALTER TABLE l.main.t DROP a;
+         INSERT INTO l.main.t VALUES ('POINT (1 2)'::GEOMETRY, 'abc'::BLOB), ('POINT (3 4)'::GEOMETRY, 'def'::BLOB);
+         DELETE FROM l.main.t WHERE payload = 'abc'::BLOB");
     let id = fdl(&root, &["commit", "-m", "Update"]);
     fdl(&root, &["push"]);
     let dir = tmp
@@ -1577,9 +1566,13 @@ fn versions_are_compared_and_restored() {
     assert_eq!(table["description"], json!("Values"));
     assert_eq!(table["schema"]["fields"][0]["title"], json!("Values"));
     assert_eq!(
-        table["fdl:files"],
-        resource(&original, "main.v")["fdl:files"]
+        data_manifest(&site, &id, "main.v").entries()[0].data_file(),
+        data_manifest(&site, &good, "main.v").entries()[0].data_file()
     );
+    // Retiring the source must leave the restored snapshot independently readable.
+    fdl(&root, &["expire", "1.0.0", "--yes"]);
+    assert!(!site.join(format!("catalog/{good}")).exists());
+    assert_eq!(rows(&site, &id, "main.v"), 1);
 }
 
 #[test]
@@ -1677,7 +1670,13 @@ fn data_and_descriptions_are_committed_apart() {
     // A description that the source no longer has is gone.
     assert!(new.get("description").is_none());
     assert_eq!(new["schema"]["fields"][1]["title"], json!("Second"));
-    for key in ["fdl:files", "fdl:profile", "fdl:lastColumnId"] {
+    assert_eq!(
+        data_manifest(&site, first["fdl:commit"].as_str().unwrap(), "main.v").entries()[0]
+            .data_file(),
+        data_manifest(&site, second["fdl:commit"].as_str().unwrap(), "main.v").entries()[0]
+            .data_file()
+    );
+    for key in ["fdl:profile", "fdl:lastColumnId"] {
         assert_eq!(old[key], new[key], "{key}");
     }
     assert_eq!(fdl(&editor, &descriptions).trim(), "nothing to commit");
@@ -1759,72 +1758,60 @@ fn file_bounds_let_readers_skip_files() {
     use iceberg::expr::Reference;
     use iceberg::spec::{Datum, Manifest};
     let tmp = tempfile::tempdir().unwrap();
-    let root = project(tmp.path());
+    let root = ducklake(
+        tmp.path(),
+        0,
+        "CREATE TABLE l.main.t AS SELECT range AS a FROM range(1,4);
+         INSERT INTO l.main.t SELECT range FROM range(10,13);
+         DELETE FROM l.main.t WHERE a=10",
+    );
+    // A non-integral bound invalidates the pair. Pruning must remain conservative.
+    duckdb::Connection::open(root.join("metadata.db"))
+        .unwrap()
+        .execute_batch("UPDATE ducklake_file_column_stats SET max_value='nan' WHERE min_value='1'")
+        .unwrap();
     let site = tmp.path().join("site");
     fs::create_dir_all(&site).unwrap();
     let site = site.canonicalize().unwrap();
     let source = root.join("datapackage.json");
     let mut doc = read_json(&source);
     doc["fdl:publish"] = json!({"h": {"url": file_url(&site), "store": site}});
-    let table = &mut doc["resources"][0];
-    let field = &table["schema"]["fields"][0];
-    let id = field["fdl:id"].as_i64().unwrap();
-    assert_eq!(field["fdl:type"], "long");
-    let db = duckdb::Connection::open_in_memory().unwrap();
-    let mut files = Vec::new();
-    for (name, first) in [("low.parquet", 1), ("high.parquet", 10)] {
-        db.execute_batch(&format!(
-            "COPY (SELECT range::BIGINT AS a FROM range({first}, {first} + 3)) TO '{}'
-             (FORMAT PARQUET, FIELD_IDS {{a: {id}}})",
-            root.join(name).display()
-        ))
-        .unwrap();
-        files.push(json!({
-            "path": name, "rows": 3, "bytes": fs::metadata(root.join(name)).unwrap().len(),
-            "lower": {id.to_string(): first.to_string()},
-            "upper": {id.to_string(): (first + 2).to_string()},
-            "nulls": {id.to_string(): 0},
-        }));
-    }
-    db.execute_batch(&format!(
-        "COPY (SELECT 0::BIGINT AS pos) TO '{}' (FORMAT PARQUET)",
-        root.join("positions.parquet").display()
-    ))
-    .unwrap();
-    files[1]["deletes"] = json!({"path": "positions.parquet", "rows": 1,
-        "bytes": fs::metadata(root.join("positions.parquet")).unwrap().len()});
-    // A bound that is not an exact value of the column type is left out.
-    files[0]["upper"][id.to_string()] = json!("nan");
-    table["fdl:files"] = Value::Array(files);
-    table.as_object_mut().unwrap().remove("path");
     fs::write(&source, doc.to_string()).unwrap();
     let commit = fdl(&root, &["commit", "-m", "Update"]).trim().to_string();
     fdl(&root, &["push"]);
 
     let dir = site.join(format!("catalog/{commit}/main.t/metadata"));
     let manifest = Manifest::parse_avro(&fs::read(dir.join("data.avro")).unwrap()).unwrap();
+    let id = manifest.metadata().schema().field_by_name("a").unwrap().id;
+    let filename = |i: usize| {
+        manifest.entries()[i]
+            .data_file()
+            .file_path()
+            .rsplit('/')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let (low, high) = (filename(0), filename(1));
     let bounds: Vec<_> = manifest
         .entries()
         .iter()
         .map(|e| {
             let file = e.data_file();
             (
-                file.lower_bounds().get(&(id as i32)).cloned(),
-                file.upper_bounds().get(&(id as i32)).cloned(),
+                file.lower_bounds().get(&id).cloned(),
+                file.upper_bounds().get(&id).cloned(),
             )
         })
         .collect();
     assert_eq!(
         bounds,
-        [
-            (Some(Datum::long(1)), None),
-            (Some(Datum::long(10)), Some(Datum::long(12))),
-        ]
+        [(None, None), (Some(Datum::long(10)), Some(Datum::long(12))),]
     );
     for entry in manifest.entries() {
         let file = entry.data_file();
-        assert_eq!(file.null_value_counts().get(&(id as i32)), Some(&0));
-        assert_eq!(file.value_counts().get(&(id as i32)), Some(&3));
+        assert_eq!(file.null_value_counts().get(&id), Some(&0));
+        assert_eq!(file.value_counts().get(&id), Some(&3));
     }
 
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1875,20 +1862,16 @@ fn file_bounds_let_readers_skip_files() {
     assert_eq!(planned(Some(a().is_not_null())).len(), 2);
     assert_eq!(
         planned(Some(a().less_than(Datum::long(5)))),
-        [("low.parquet".to_string(), 0)]
+        [(low.clone(), 0)]
     );
     // The low file has no upper bound, so it cannot be ruled out.
     assert_eq!(
         planned(Some(a().greater_than(Datum::long(20)))),
-        [("low.parquet".to_string(), 0)]
+        [(low.clone(), 0)]
     );
-    assert_eq!(
-        planned(Some(a().equal_to(Datum::long(11)))),
-        [
-            ("high.parquet".to_string(), 1),
-            ("low.parquet".to_string(), 0)
-        ]
-    );
+    let mut both = [(high, 1), (low, 0)];
+    both.sort();
+    assert_eq!(planned(Some(a().equal_to(Datum::long(11)))), both);
 }
 
 #[test]
@@ -1953,9 +1936,9 @@ fn ducklake_commit_keeps_only_safe_bounds() {
     }
 }
 
-/// The bounds of `fdl:files` and of the Iceberg manifest are the same values.
+/// Local and published Avro bounds preserve the same exact values.
 #[test]
-fn decimals_and_infinities_have_the_same_bounds_in_the_manifest_and_iceberg() {
+fn decimals_and_infinities_have_the_same_bounds_locally_and_after_push() {
     use iceberg::spec::Manifest;
     let rows = "SELECT i::INTEGER AS i, ((i - 150000) * 0.01)::DECIMAL(9, 2) AS small,
                     CASE WHEN i % 7 > 0 THEN (i - 299999)::DECIMAL(18, 4) END AS negative,
@@ -1989,18 +1972,20 @@ fn decimals_and_infinities_have_the_same_bounds_in_the_manifest_and_iceberg() {
         fdl(&root, &["push"]);
         let manifest = read_json(&site.join(format!("datapackage-{commit}.json")));
         let table = resource(&manifest, "main.t");
-        let file = &table["fdl:files"][0];
+        let local = local_data(&root, &commit, "main.t");
         let avro = site.join(format!("catalog/{commit}/main.t/metadata/data.avro"));
         let avro = Manifest::parse_avro(&fs::read(avro).unwrap()).unwrap();
         let data = avro.entries()[0].data_file();
         for field in table["schema"]["fields"].as_array().unwrap() {
             let name = field["name"].as_str().unwrap();
             let id = i32::try_from(field["fdl:id"].as_i64().unwrap()).unwrap();
-            let read = |side: &str| file[side].get(id.to_string()).and_then(Value::as_str);
-            let found = (read("lower"), read("upper"));
             let in_iceberg = (data.lower_bounds().get(&id), data.upper_bounds().get(&id));
+            let file = local.entries()[0].data_file();
+            assert_eq!(
+                in_iceberg,
+                (file.lower_bounds().get(&id), file.upper_bounds().get(&id))
+            );
             if name == "wide" {
-                assert_eq!(found.0, Some(format!("-{wide}").as_str()));
                 let bytes = in_iceberg.0.unwrap().to_bytes().unwrap();
                 let value: i128 = format!("-{wide}").parse().unwrap();
                 let full = value.to_be_bytes();
@@ -2009,11 +1994,11 @@ fn decimals_and_infinities_have_the_same_bounds_in_the_manifest_and_iceberg() {
                 continue;
             }
             let Some((lower, upper, unscaled)) = expected(name) else {
-                assert_eq!(found, (None, None), "{name}, imported: {imported}");
                 assert_eq!(in_iceberg, (None, None), "{name}, imported: {imported}");
                 continue;
             };
-            assert_eq!(found, (Some(lower), Some(upper)), "{name}");
+            assert_eq!(in_iceberg.0.unwrap().to_string(), lower, "{name}");
+            assert_eq!(in_iceberg.1.unwrap().to_string(), upper, "{name}");
             let bytes = in_iceberg.0.unwrap().to_bytes().unwrap();
             if name != "i" {
                 let sign = if bytes[0] >= 0x80 { 0xff } else { 0 };
@@ -2037,7 +2022,7 @@ fn publish_needs_every_file_and_push_brings_them_back() {
     let table = &manifest["resources"][0];
     let metadata = |name: &str| json!(format!("catalog/{id}/main.t/metadata/{name}"));
     for path in [
-        &table["fdl:files"][0]["path"],
+        &json!(first_key(&site, &id, "main.t")),
         &table["fdl:profile"]["path"],
         &metadata("data.avro"),
         &metadata("snap-1.avro"),
@@ -2052,7 +2037,7 @@ fn publish_needs_every_file_and_push_brings_them_back() {
         fdl(&root, &["push"]);
     }
     // A file that was cut short counts as missing.
-    let data = site.join(table["fdl:files"][0]["path"].as_str().unwrap());
+    let data = site.join(first_key(&site, &id, "main.t"));
     let bytes = fs::read(&data).unwrap();
     fs::write(&data, &bytes[1..]).unwrap();
     assert!(!run(&root, &["publish"]).status.success());
@@ -2236,14 +2221,15 @@ fn the_next_build_writes_on_the_fetched_ducklake_catalog() {
     let added = fdl(&next, &["commit", "--to", "h"]).trim().to_owned();
     fdl(&next, &["push"]);
     assert!(fdl(&next, &["publish"]).contains("1.0.1"));
-    let files = |id: &str| {
-        let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
-        let files = resource(&manifest, "main.a")["fdl:files"].clone();
-        files.as_array().unwrap().clone()
-    };
-    // The file of the first version is still used, deletions included.
-    assert_eq!(files(&added)[0]["path"], files(&id)[0]["path"]);
-    assert_eq!(files(&added).len(), 2);
+    let added_files = data_manifest(&site, &added, "main.a");
+    let first_files = data_manifest(&site, &id, "main.a");
+    assert_eq!(added_files.entries().len(), 2);
+    assert!(
+        added_files
+            .entries()
+            .iter()
+            .any(|e| e.data_file() == first_files.entries()[0].data_file())
+    );
 
     // Descriptions alone keep the catalog, and so does going back.
     let source = next.join("datapackage.json");
@@ -2346,7 +2332,10 @@ fn the_next_build_goes_on_from_the_last_pushed_commit() {
     assert_eq!(result["fdl:parent"], json!(saved));
     for name in ["_source.raw", "main.a", "main.b"] {
         let (now, before) = (resource(&result, name), manifest(&saved));
-        assert_eq!(now["fdl:files"], resource(&before, name)["fdl:files"]);
+        assert_eq!(
+            data_manifest(&site, &done, name).entries()[0].data_file(),
+            data_manifest(&site, &saved, name).entries()[0].data_file()
+        );
         assert_eq!(now["fdl:profile"], resource(&before, name)["fdl:profile"]);
     }
     assert!(resource(&result, "main.b").get("fdl:profile").is_some());
@@ -2659,8 +2648,14 @@ fn deleted_rows_are_restored_without_local_files() {
     let id = fdl(&root, &["commit"]).trim().to_owned();
     fdl(&root, &["push"]);
     fdl(&root, &["publish"]);
-    let manifest = read_json(&site.join(format!("datapackage-{id}.json")));
-    let deletes = &resource(&manifest, "main.a")["fdl:files"][0]["deletes"];
+    let doc = read_json(&site.join(format!("catalog/{id}/main.a/metadata/v1.metadata.json")));
+    let key = first_key(&site, &id, "main.a");
+    let property = format!(
+        "fdl.delete-source.{}",
+        hex::encode(sha2::Sha256::digest(key.as_bytes()))
+    );
+    let deletes: Value =
+        serde_json::from_str(doc["properties"][property].as_str().unwrap()).unwrap();
     assert!(deletes["hash"].as_str().unwrap().starts_with("sha256:"));
     let path = site.join(deletes["path"].as_str().unwrap());
     fs::remove_file(&path).unwrap();
@@ -2702,12 +2697,7 @@ fn an_expired_version_loses_its_data_and_manifest() {
         id
     };
     let ids = ["one", "two", "three"].map(release);
-    let manifest = |id: &str| read_json(&site.join(format!("datapackage-{id}.json")));
-    let file = |id: &str, table: &str| {
-        let manifest = manifest(id);
-        let file = &resource(&manifest, table)["fdl:files"][0]["path"];
-        site.join(file.as_str().unwrap())
-    };
+    let file = |id: &str, table: &str| site.join(first_key(&site, id, table));
     let daily0 = file(&ids[0], "main.daily");
     let daily1 = file(&ids[1], "main.daily");
     let daily2 = file(&ids[2], "main.daily");
@@ -3786,7 +3776,7 @@ fn versions_of_dependencies_are_recorded() {
 #[test]
 #[cfg(unix)]
 fn credentials_come_from_the_aws_configuration() {
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader, Read, Write};
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().join("ds");
     fdl(&root, &["init"]);
@@ -3800,25 +3790,49 @@ fn credentials_come_from_the_aws_configuration() {
     let endpoint = format!("http://{}", server.local_addr().unwrap());
     let (keys, seen) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let mut lock = Vec::new();
         for (i, stream) in server.incoming().enumerate() {
             let mut stream = stream.unwrap();
-            let lines = BufReader::new(stream.try_clone().unwrap()).lines();
-            let head = lines.map(|l| l.unwrap()).take_while(|l| !l.is_empty());
-            for line in head {
+            let mut input = BufReader::new(stream.try_clone().unwrap());
+            let mut lines = input.by_ref().lines();
+            let request = lines.next().unwrap().unwrap();
+            let mut length = 0;
+            for line in lines.map(|l| l.unwrap()).take_while(|l| !l.is_empty()) {
                 if let Some((_, rest)) = line.split_once("Credential=") {
                     keys.send(rest.split('/').next().unwrap().to_owned())
                         .unwrap();
                 }
+                if let Some((key, value)) = line.split_once(':')
+                    && key.eq_ignore_ascii_case("content-length")
+                {
+                    length = value.trim().parse().unwrap();
+                }
             }
+            // Allow the writer to take and release its lock. All other objects are absent.
+            let mut body = Vec::new();
+            input.take(length).read_to_end(&mut body).unwrap();
             // The first answer comes after the key is due.
             if i == 0 {
                 std::thread::sleep(std::time::Duration::from_secs(4));
             }
-            stream
-                .write_all(
-                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                )
-                .unwrap();
+            if request.contains("/.fdl-publish.lock") {
+                if request.starts_with("PUT ") {
+                    lock = body;
+                }
+                let reply = if request.starts_with("GET ") {
+                    lock.as_slice()
+                } else {
+                    &[]
+                };
+                write!(stream,"HTTP/1.1 200 OK\r\nETag: \"writer\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",reply.len()).unwrap();
+                stream.write_all(reply).unwrap();
+            } else {
+                stream
+                    .write_all(
+                        b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                    )
+                    .unwrap();
+            }
         }
     });
     let config = tmp.path().join("config");
@@ -3975,7 +3989,7 @@ fn add_takes_or_finds_the_name_and_the_types() {
     let id = list["resources"][0]["fdl:commit"].as_str().unwrap();
     let manifest = read_json(&root.join(format!("site/datapackage-{id}.json")));
     let sales = resource(&manifest, "shop.sales");
-    let path = sales["fdl:files"][0]["path"].as_str().unwrap();
+    let path = first_key(&root.join("site"), id, "shop.sales");
     assert!(path.starts_with("tables/shop/sales/"));
     assert!(root.join("site").join(path).is_file());
     assert_eq!(sales["schema"]["fields"][1]["fdl:type"], "decimal(10,2)");
@@ -4494,11 +4508,6 @@ fn local_diff_reads_only_frozen_iceberg_snapshots() {
         "{diff}"
     );
     let dir = root.join(".fdl/commits").join(&b);
-    let descriptor = dir.join("datapackage.json");
-    let mut doc = read_json(&descriptor);
-    doc["resources"][0]["fdl:files"] = json!([{"rows":999}]);
-    fs::write(descriptor, doc.to_string()).unwrap();
-    assert_eq!(fdl(&root, &args), diff);
     let meta = dir.join("catalog/main.sales/metadata");
     for file in ["v1.metadata.json", "snap-1.avro", "data.avro"] {
         let path = meta.join(file);
@@ -4523,17 +4532,33 @@ fn local_diff_checks_deletion_vectors_offline() {
         DELETE FROM l.main.a WHERE i=2",
     );
     let a = fdl(&root, &["commit"]).trim().to_owned();
-    let db = duckdb::Connection::open_in_memory().unwrap();
-    db.execute_batch(&format!(
-        "LOAD ducklake; ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT 0);
-        DELETE FROM l.main.a WHERE i=5; DETACH l",
-        root.join("metadata.db").display(),
-        root.join("tables").display()
-    ))
-    .unwrap();
-    std::mem::forget(db);
-    let b = fdl(&root, &["commit"]).trim().to_owned();
+    let catalog = root.join("metadata.db");
+    let original = fs::read(&catalog).unwrap();
+    let remove = |position| {
+        let db = std::mem::ManuallyDrop::new(duckdb::Connection::open_in_memory().unwrap());
+        db.execute_batch(&format!(
+            "LOAD ducklake; ATTACH 'ducklake:{}' AS l (DATA_PATH '{}/', DATA_INLINING_ROW_LIMIT 0);
+            DELETE FROM l.main.a WHERE i={position}; DETACH l",
+            catalog.display(),
+            root.join("tables").display()
+        ))
+        .unwrap();
+        fdl(&root, &["commit"]).trim().to_owned()
+    };
+    let b = remove(5);
+    fs::write(&catalog, original).unwrap();
+    let c = remove(7);
+    assert_eq!(
+        local_data(&root, &b, "main.a").entries()[0].data_file(),
+        local_data(&root, &c, "main.a").entries()[0].data_file()
+    );
     fs::rename(root.join("tables"), root.join("offline")).unwrap();
+    // Same Parquet file and same number of deletions, but different live rows.
+    let same_count = fdl(&root, &["diff", &b, &c]);
+    assert!(
+        same_count.contains("main.a: data changed, still 8 rows"),
+        "{same_count}"
+    );
     let args = ["diff", &a, &b];
     let diff = fdl(&root, &args);
     assert!(diff.contains("data changed, 9 to 8 rows"), "{diff}");

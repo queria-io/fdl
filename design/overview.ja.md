@@ -59,16 +59,16 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 ## commit の目録
 
-現在の CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。以下は決定72の移行前の出力です。
+CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。
 
 - 表ごとに resource を1つ立てる
-- 表は静的 Iceberg REST カタログから読みます。配信用目録に残る `fdl:files` はローカルのコミットには保存しません（決定73）。
-- 列 ID、削除ファイル、親 commit は `fdl:` で始まる拡張の項目に入れる
+- 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
+- 列 ID と親コミットは `fdl:` で始まる項目に記録します。
 - 置き場所の URL を書かない。上流は `fdl:dependencies` に URL とともに記録する（決定60）
 
-説明は目録だけに持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
-置き場所に既にあるファイルは、送らずに参照します。`fdl commit` は、そのファイルのサイズ、Parquet のフッター、ETag だけを Range で読みます。別の置き場所のファイルは参照できません（決定16）。DuckLake で作ったデータセットでは、FDL が DuckLake のカタログから今の状態のファイル一覧を読みます（決定18）。
+DuckLake を入力に使う場合は、作成時に現在のファイル一覧をカタログから読みます。コミットの確定後は Iceberg のスナップショットから参照先を解決します。
 
 ## 置き場所の配置
 

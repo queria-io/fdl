@@ -4,7 +4,7 @@
 
 ## Scope
 
-This is the target of the redesign. The [current specification](../docs/spec/layout.md) still describes the shipped layout. At b7216cd the writer creates Iceberg metadata on push and the CLI still needs `fdl:files`. Do not remove it from existing packages in place.
+The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.
 
 FDL makes one release out of related tables, documents and locked inputs. It owns version selection, consistency between tables, reproducible input selection and retention. Vocabulary, analytical conventions, visualization and search can each use a resolved package independently. A plain Iceberg reader needs none of them.
 
@@ -16,7 +16,7 @@ FDL makes one release out of related tables, documents and locked inputs. It own
 4. Fetch a description only when needed. Associate descriptions and logical constraints with qualified table names. Verify the commit before combining results. The description can reuse Data Package terms. A table may be described simply as follows.
 
 ```json
-{"name":"main.sales","type":"table","description":"Sales by region"}
+{"name":"main.sales","type":"table","format":"parquet","description":"Sales by region","schema":{"fields":[{"name":"region","type":"string","fdl:id":1,"fdl:type":"string"}]}}
 ```
 
 The logical entry has no table path or file list. It does not meet the [Data Resource](https://datapackage.org/standard/data-resource/) requirement for path or data. Do not advertise full Data Package 2.0 compliance. Document paths and release references have different jobs and stay usable. If a consumer needs a portable tabular export, materialize the visible rows with the current schema and validate both the descriptor and its data. A metadata JSON file cannot substitute for the rows.
@@ -32,4 +32,4 @@ The logical entry has no table path or file list. It does not meet the [Data Res
 
 ## First acceptance test
 
-Run the [two-release test](../tools/pinned-catalog/README.md) after changes to the reader boundary. The test exercises local distribution and resolution. A passing test cannot prove that the writer works without the old inventory. Decision 73 covers local commits and offline comparison. Distribution and restore still use the inventory.
+Run the [two-release test](../tools/pinned-catalog/README.md) after changes to table access. It exercises local distribution and resolution. CLI tests cover commit, restoration and expiration.

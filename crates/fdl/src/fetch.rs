@@ -427,7 +427,7 @@ pub async fn fetch(
             true => None,
             false => Some(Listed::latest(&versions)?.manifest(host).await?),
         };
-        unpublished(host, &versions, latest.as_ref()).await?
+        unpublished(host, &versions, latest.as_deref()).await?
     } else {
         None
     };
@@ -438,7 +438,7 @@ pub async fn fetch(
             let version = Listed::find(&versions, version)?;
             version.has_data()?;
             let manifest = version.manifest(host).await?;
-            (version.number.to_string(), manifest)
+            (version.number.to_string(), manifest.descriptor)
         }
     };
     // The source may still have the name of the property from before 2.0.0.
@@ -487,7 +487,17 @@ async fn adopt(project: &Project, host: &Host, id: &str) -> Result<()> {
         };
         let object = object.with_context(|| format!("missing commit {id}"))?;
         let manifest = crate::manifest::parse_manifest(&object.bytes)?;
-        crate::local::freeze(project, id, manifest, Some(host)).await?;
+        ensure!(
+            manifest.get("fdl:commit") == Some(&json!(id)),
+            "commit mismatch"
+        );
+        crate::local::freeze(
+            project,
+            id,
+            crate::local::remote(host, manifest).await?,
+            Some(host),
+        )
+        .await?;
     }
     if project.head()?.is_none_or(|head| head.as_str() < id) {
         crate::local::advance(project, id)?;

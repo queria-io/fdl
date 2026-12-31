@@ -85,7 +85,7 @@ A public dataset can also be published on GitHub Pages: see [Publish on GitHub P
 
 ### Static catalog sites and metadata export
 
-FDL core publishes machine-readable Data Package 2.0 manifests and Iceberg v3 metadata without generating a root `index.html` page. To export normalized Data Package 2.0 metadata and documents for a separate static site or catalog generator, run `fdl export --out-dir DIR` (or `fdl export --meta-only` before data files exist).
+FDL core publishes machine-readable FDL manifests and Iceberg v3 metadata without generating a root `index.html` page. To export normalized FDL metadata and documents for a separate static site or catalog generator, run `fdl export --out-dir DIR` (or `fdl export --meta-only` before data files exist).
 
 ### S3-compatible storage
 

@@ -1,6 +1,6 @@
 ---
 title: Layout
-description: The files that FDL 2.0 writes to a host, their Data Package 2.0 and Iceberg v3 formats, and host requirements.
+description: The files that FDL 2.0 writes to a host, their FDL descriptors and Iceberg v3 formats, and host requirements.
 ---
 
 A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root for FDL 2.0.
@@ -10,9 +10,10 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 | Path | Contents |
 | --- | --- |
 | `datapackage.json` | The version list (Data Package Catalog) |
-| `datapackage-<commit>.json` | The immutable commit manifest (Data Package 2.0) |
+| `datapackage-<commit>.json` | Immutable FDL commit manifest |
 | `releases/<version>.json` | Immutable publication record for one version |
 | `releases/<version>.expired.json` | Record written when a version's data is expired |
+| `expiration/<commit>.json` | Records completion of shared-file cleanup during expiration |
 | `commits/<commit>.db` | A copy of the DuckLake catalog, if the dataset has one |
 | `commits/HEAD` | The commit whose DuckLake catalog was pushed last |
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
@@ -25,7 +26,7 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a SemVer label that the version list assigns to a commit.
 
-FDL core does not generate a human-facing HTML page (such as a root `index.html`) at the host root. Static catalog websites and human-readable renderings are built separately from the normalized Data Package 2.0 manifests.
+FDL core does not generate a human-facing HTML page (such as a root `index.html`) at the host root. Static catalog websites and human-readable renderings are built separately from the normalized FDL manifests.
 
 ## The version list
 
@@ -58,9 +59,9 @@ FDL core does not generate a human-facing HTML page (such as a root `index.html`
 
 - Both `$schema` and `profile: "data-package-catalog"` are required.
 - The latest version is the entry in `resources` with the highest SemVer `fdl:version` (excluding entries marked `fdl:expired` or `fdl:withdrawn`).
-- Readers must locate each commit manifest by following the entry's `path` rather than assuming a hard-coded directory. Earlier preview hosts may still list `commits/<commit>.json`; following `path` preserves compatibility without moving published files.
+- Follow the version entry’s `path` to load the commit manifest.
 - Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
-- `fdl:expired` marks a version retired by `fdl expire`. Expiring a version deletes its Iceberg/REST metadata, the commit manifest referenced by the entry's `path` (whether `datapackage-<commit>.json` or a legacy `commits/<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are referenced by neither any remaining version nor any unpublished pushed commit. It also removes `hash` and `fdl:catalog` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
+- `fdl:expired` marks a version retired by `fdl expire`. Expiring a version deletes its Iceberg/REST metadata, the commit manifest referenced by the entry's `path`, and any data files, profiles, assets, and DuckLake catalog that are referenced by neither any remaining version nor any unpublished pushed commit. It also removes `hash` and `fdl:catalog` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
 - `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL 2.0 does not write new `fdl:withdrawn` entries.
 
 ## Caching and immutability
@@ -77,38 +78,23 @@ Every other published object — including `datapackage-<commit>.json`, `release
 
 `releases/<version>.json` holds the version list entry as originally published (metadata entry only, without row data or column bounds). A record never changes. `fdl expire` adds `releases/<version>.expired.json`. `fdl repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
 
+`fdl expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion.
+
+`fdl push`, `fdl publish`, `fdl repair` and `fdl expire --yes` use `.fdl-publish.lock` to serialize host writes. Local hosts use a temporary file. S3 hosts require conditional creation and replacement of a JSON object whose `owner` is a UUID while locked and `null` when released. If a crash strands a lock, confirm that no writer is active before removing it.
+
 ## Commit manifests
 
-`datapackage-<commit>.json` sits at the host root so that every relative `path` (`tables/…`, `assets/…`) resolves directly from the manifest's directory under the Data Package 2.0 specification without parent-directory traversal.
+The host root contains `datapackage-<commit>.json`. It reuses Data Package properties. Tables resolve through Iceberg and lack the path or inline data required for full Data Package 2.0 compliance.
 
-A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` and Data Package 2.0. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
+A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json`. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata. FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
 
 ### Table resources
 
 - Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, and `schema`. A resource without `type: "table"` is not a table.
 - `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl table add`.
-- `path` (an array of relative Parquet paths) is included **only when it is safe for a standard Data Package / Parquet reader to read the files directly by column name**:
-  1. The table has no delete files (`deletes` is absent on every entry of `fdl:files`).
-  2. Every Parquet file's physical schema (column names and types) matches the table's current logical schema (no unrewritten column renames, type changes, or drop-and-readd collisions).
-  Tables that do not satisfy both conditions omit `path`. `path` is for Data Package tools: the way to read a table is the [static Iceberg REST catalog](#iceberg-metadata-and-static-rest-catalog).
-- `fdl:files` is a record of the data files that `fdl` keeps for its own commands. It is optional, and a later 2.x release may leave it out. Readers must not depend on it: they get the files, columns, deleted rows and statistics from Iceberg.
-- Each entry in `fdl:files` has `path`, `bytes`, `rows` and, when available, `hash`, `lower`, `upper`, `nulls`, and `deletes`.
-  - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl table add`, normalized by column type:
-
-    | Column type | String format | Example |
-    | --- | --- | --- |
-    | `boolean` | Lowercase `"false"` or `"true"` | `"true"` |
-    | `int`, `long` | Base-10 signed integer without leading zeros or `+` | `"-42"`, `"1000"` |
-    | `float`, `double` | Finite base-10 decimal string; files containing `NaN` or non-finite values omit `lower` and `upper` for that column | `"-1.5"`, `"0.0"`, `"1e-6"` |
-    | `decimal(p,s)` | Base-10 number with exactly `s` fractional digits, and no `.` if `s` is 0. For DuckLake columns that are or were decimals of more than 18 digits, the values come from the Parquet file if it is in the dataset directory, or from an earlier commit with the same file, and are left out otherwise. DuckDB 1.5.0 to 1.5.4 recorded wrong ones in the catalog | `"-0.50"` |
-    | `string` | Raw UTF-8 string value (ordered by UTF-8 bytes) | `"Tokyo"` |
-    | `date` | ISO 8601 calendar date `YYYY-MM-DD` (4-digit zero-padded year `0000`–`9999`) | `"2026-12-25"` |
-    | `time` | ISO 8601 local time without timezone, `HH:MM:SS.ffffff` (exactly 6 fractional digits, microsecond precision) | `"09:30:00.000000"` |
-    | `timestamp` | ISO 8601 local date-time without timezone, `YYYY-MM-DDTHH:MM:SS.ffffff` (`T` separator, exactly 6 fractional digits, microsecond precision) | `"2026-12-25T09:30:00.000000"` |
-    | `timestamptz` | ISO 8601 / RFC 3339 instant normalized to UTC with trailing `Z`, `YYYY-MM-DDTHH:MM:SS.ffffffZ` (`T` separator, exactly 6 fractional digits, microsecond precision; offsets such as `+09:00` or `+00:00` are converted to `Z`) | `"2026-12-25T01:20:00.123456Z"` |
-
-    Coarser temporal precisions are zero-padded to 6 fractional digits; finer precisions (such as nanoseconds) are widened conservatively to microseconds (floor for `lower`, ceil for `upper`). When converting floating-point zero bounds (`0`, `0.0`, `-0.0`) to formats with signed-zero ordering such as Iceberg, readers widen `lower` to `-0.0` and `upper` to `+0.0`. If a value cannot be represented in these formats (for example, dates outside 4-digit years), that column's bound is omitted so readers scan the file.
-  - `nulls` records top-level null counts keyed by `fdl:id`.
+- Table resources omit paths and file lists. In local and distributed commits, follow the Iceberg snapshot to its manifest list and manifests for data files, row counts and deletion vectors.
+- Bounds and null counts in the manifests use Iceberg field IDs. Missing metrics cannot rule out a file. When narrowing temporal precision to microseconds, round lower bounds down and upper bounds up. For DECIMAL precision above 18, use Parquet bounds or known statistics for the same file.
+- FDL uses Iceberg table properties `fdl.sha256.<key>` for data hashes and `fdl.delete-source.<key>` for source deletion files used by the builder. The key is the SHA-256 of the data file’s relative path. Readers apply Iceberg deletion vectors.
 - When available, `fdl:profile` points to `profiles/<SHA-256>.json` with `path`, `bytes` and `hash`.
 
 ### Keys in the commit manifest
@@ -177,9 +163,9 @@ Readers pin the commit as follows.
 
 1. For a published version number or range, select a live entry in `datapackage.json` and use its `fdl:commit` for every table in the read. The entry's `fdl:catalog` points to the Iceberg metadata directory. The REST endpoint is `<host>/rest/<commit>`.
 2. Use the schema and current snapshot in the table response. Follow the snapshot's manifest list and manifests to locate data and deletes. Match columns by Iceberg field ID and apply deletion vectors before returning rows.
-3. Report missing or unsupported Iceberg metadata. Never fall back to a resource's `path` or `fdl:files`, or switch to a different commit.
+3. Report missing or unsupported Iceberg metadata. Keep the selected commit fixed.
 
-The commit manifest provides package information such as licenses, sources and descriptions. Fetch it when that information is needed. Its file list plays no part in the table read.
+Fetch the commit manifest for package information such as licenses, sources and descriptions.
 
 ## Data files
 
@@ -197,6 +183,6 @@ Published descriptors (`datapackage.json`, `datapackage-<commit>.json`, `fdl-loc
 
 ## Local commits before push
 
-The CLI freezes each table in `.fdl/commits/<commit>/catalog/<schema>.<table>/metadata/v1.metadata.json` with its Iceberg v3 manifest list, manifests and any deletion vectors. Paths point to the final local location. The local descriptor omits table paths and `fdl:files`. The existing distribution format is projected at push time. The local catalog is not uploaded.
+The CLI freezes each table in `.fdl/commits/<commit>/catalog/<schema>.<table>/metadata/v1.metadata.json` with its Iceberg v3 manifest list, manifests and any deletion vectors. Push generates Iceberg metadata and deletion vector references using the destination URL.
 
 With two local commit IDs, `fdl diff <old> <new>` works without a host. It uses the frozen snapshots, including deletion positions, without reading Parquet or the working dataset. Missing or inconsistent metadata is an error. Explicit host selectors and published version numbers use the distribution path.

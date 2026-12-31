@@ -89,7 +89,45 @@ pub const CIRCUMSTANCES: [&str; 9] = [
 ];
 
 /// The commit ID and manifest of a version.
-pub type Published = (String, Map<String, Value>);
+pub type Published = (String, Snapshot);
+
+/// Only the descriptor is serialized. Scans are derived from Iceberg or the builder.
+pub type Tables = HashMap<String, Vec<DataFile>>;
+
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub descriptor: Map<String, Value>,
+    pub tables: Tables,
+}
+
+impl std::ops::Deref for Snapshot {
+    type Target = Map<String, Value>;
+    fn deref(&self) -> &Self::Target {
+        &self.descriptor
+    }
+}
+impl std::ops::DerefMut for Snapshot {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.descriptor
+    }
+}
+
+pub fn scan<'a>(tables: &'a Tables, name: &str) -> Result<&'a [DataFile]> {
+    tables
+        .get(name)
+        .map(Vec::as_slice)
+        .with_context(|| format!("missing Iceberg scan for {name}"))
+}
+
+pub fn unchanged(a: &Tables, b: &Tables, name: &str) -> bool {
+    let (Some(a), Some(b)) = (a.get(name), b.get(name)) else {
+        return false;
+    };
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| a.file == b.file && a.rows == b.rows && a.deletes == b.deletes)
+}
 
 pub(crate) fn qualified(name: &str) -> String {
     if name.contains('.') {
@@ -125,7 +163,7 @@ pub fn default_language(manifest: &Map<String, Value>) -> &str {
 }
 
 /// Parse a commit manifest from JSON bytes and normalize any legacy (pre-2.0)
-/// manifest into the canonical FDL 2.0 Data Package 2.0 representation.
+/// manifest into the canonical FDL descriptor.
 /// Callers must verify any published SHA-256 hash against the raw `bytes` first.
 pub fn parse_manifest(bytes: &[u8]) -> Result<Map<String, Value>> {
     let obj: Map<String, Value> = serde_json::from_slice(bytes)?;
@@ -181,7 +219,7 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
     let resources = obj.get_mut("resources").and_then(Value::as_array_mut);
     for resource in resources.into_iter().flatten() {
         if let Some(resource) = resource.as_object_mut()
-            && (resource.contains_key("fdl:files") || resource.contains_key("schema"))
+            && resource.contains_key("schema")
         {
             resource.insert("type".into(), "table".into());
         }
@@ -445,7 +483,7 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
                 }
             }
             let legacy_pk = resource.shift_remove("primary_key");
-            let mut field_types: HashMap<String, String> = HashMap::new();
+
             if let Some(schema) = resource.get_mut("schema").and_then(Value::as_object_mut) {
                 if let Some(pk) = legacy_pk
                     && !schema.contains_key("primaryKey")
@@ -474,41 +512,6 @@ pub fn normalize_manifest(mut obj: Map<String, Value>) -> Map<String, Value> {
                         assign_role(f);
                         rename_key(f, "asset", ASSET_FIELD);
                         rename_key(f, "annotations", "fdl:annotations");
-                        if let (Some(fid), Some(ftype)) = (
-                            f.get("fdl:id").and_then(Value::as_i64),
-                            f.get("fdl:type").and_then(Value::as_str),
-                        ) {
-                            field_types.insert(fid.to_string(), ftype.to_owned());
-                        }
-                    }
-                }
-            }
-            if let Some(files) = resource.get_mut("fdl:files").and_then(Value::as_array_mut) {
-                for file in files.iter_mut().filter_map(Value::as_object_mut) {
-                    for (bound_key, is_upper) in [("lower", false), ("upper", true)] {
-                        if let Some(bounds) = file.get_mut(bound_key).and_then(Value::as_object_mut)
-                        {
-                            let mut normalized = Map::new();
-                            for (col_id, val) in bounds.iter() {
-                                let Some(raw) = val.as_str() else {
-                                    continue;
-                                };
-                                if let Some(ftype) = field_types.get(col_id) {
-                                    if let Some(canon) =
-                                        crate::bounds::normalize(ftype, raw, is_upper)
-                                    {
-                                        normalized.insert(col_id.clone(), Value::String(canon));
-                                    }
-                                } else {
-                                    normalized.insert(col_id.clone(), Value::String(raw.into()));
-                                }
-                            }
-                            if normalized.is_empty() {
-                                file.shift_remove(bound_key);
-                            } else {
-                                file.insert(bound_key.into(), Value::Object(normalized));
-                            }
-                        }
                     }
                 }
             }
@@ -697,10 +700,10 @@ pub fn paths(resource: &Map<String, Value>) -> Result<Vec<String>> {
 
 /// A file that a commit refers to: data, deleted rows, a profile, a document or
 /// a catalog.
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct StoredFile {
     pub path: String,
-    bytes: Option<u64>,
+    pub bytes: Option<u64>,
     pub hash: Option<String>,
     pub mediatype: Option<String>,
 }
@@ -720,8 +723,8 @@ impl StoredFile {
     }
 }
 
-/// An entry of `fdl:files`, or its deleted rows.
-#[derive(Deserialize)]
+/// One file in an Iceberg scan or its DuckLake deletion source.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct DataFile {
     #[serde(flatten)]
     pub file: StoredFile,
@@ -732,6 +735,9 @@ pub struct DataFile {
     pub lower: Option<Value>,
     pub upper: Option<Value>,
     pub deletes: Option<Box<DataFile>>,
+    /// Validated Puffin blob, independent of the host URI in the footer.
+    #[serde(skip)]
+    pub vector: Option<std::sync::Arc<[u8]>>,
 }
 
 impl DataFile {
@@ -740,17 +746,15 @@ impl DataFile {
     }
 }
 
-/// The data files of a table.
-pub fn files(resource: &Map<String, Value>) -> Result<Vec<DataFile>> {
-    let files = resource
-        .get("fdl:files")
-        .with_context(|| format!("table {} has no fdl:files", resource["name"]))?;
-    Vec::deserialize(files).context("invalid fdl:files")
-}
-
 /// The data files, the files that list their deleted rows and the profile.
-pub fn table_files(resource: &Map<String, Value>) -> Result<Vec<StoredFile>> {
-    let data = files(resource)?.into_iter().flat_map(|data| {
+pub fn table_files(scans: &Tables, resource: &Map<String, Value>) -> Result<Vec<StoredFile>> {
+    let data = scan(
+        scans,
+        resource["name"].as_str().context("missing table name")?,
+    )?
+    .iter()
+    .cloned()
+    .flat_map(|data| {
         let deletes = data.deletes.map(|deletes| deletes.file);
         std::iter::once(data.file).chain(deletes)
     });
@@ -770,22 +774,22 @@ pub fn catalog_file(manifest: &Map<String, Value>) -> Result<Option<StoredFile>>
 }
 
 /// All files that a commit refers to. Commits share them.
-pub fn all_files(manifest: &Map<String, Value>) -> Result<Vec<StoredFile>> {
+pub fn all_files(manifest: &Snapshot) -> Result<Vec<StoredFile>> {
     let mut all = document_files(manifest)?;
     for table in tables(manifest)? {
-        all.extend(table_files(&table)?);
+        all.extend(table_files(&manifest.tables, &table)?);
     }
     all.extend(catalog_file(manifest)?);
     Ok(all)
 }
 
 /// The hashes of the files that a commit refers to, by path.
-pub fn hashes(manifest: &Map<String, Value>) -> Result<HashMap<String, String>> {
+pub fn hashes(manifest: &Snapshot) -> Result<HashMap<String, String>> {
     let files = all_files(manifest)?.into_iter();
     Ok(files.filter_map(|f| Some((f.path, f.hash?))).collect())
 }
 
-pub fn all_paths(manifest: &Map<String, Value>) -> Result<BTreeSet<String>> {
+pub fn all_paths(manifest: &Snapshot) -> Result<BTreeSet<String>> {
     let files = all_files(manifest)?.into_iter();
     Ok(files.map(|file| file.path).collect())
 }
@@ -885,7 +889,7 @@ mod tests {
             "type": "table",
             "path": ["tables/main/sales/a.parquet"],
             "schema": {"fields": []},
-            "fdl:files": []
+
         });
         let doc = json!({
             "name": "README.md",
@@ -894,10 +898,11 @@ mod tests {
         assert!(is_document(doc.as_object().unwrap()));
         let table = table.as_object_mut().unwrap();
         assert!(!is_document(table));
-        assert!(table_files(table).unwrap().is_empty());
+        let mut scans = Tables::from([("main.sales".into(), vec![])]);
+        assert!(table_files(&scans, table).unwrap().is_empty());
         // Such a table must not look like one with no data, whose files could be deleted.
-        table.remove("fdl:files");
+        scans.clear();
         assert!(!is_document(table));
-        assert!(table_files(table).is_err());
+        assert!(table_files(&scans, table).is_err());
     }
 }

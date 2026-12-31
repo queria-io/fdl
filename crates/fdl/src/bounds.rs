@@ -1,12 +1,12 @@
-//! Canonical per-type formatting and parsing for `fdl:files[].lower` and `upper`,
-//! plus Parquet footer statistics and physical-schema verification for safe `path` emission.
+//! Canonical per-type formatting and parsing for Iceberg lower and upper bounds,
+//! plus Parquet footer statistics.
 
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Utc};
 use iceberg::spec::{Datum, PrimitiveType};
-use parquet::basic::{ConvertedType, LogicalType, TimeUnit, Type as PhysicalType};
+use parquet::basic::{ConvertedType, LogicalType, TimeUnit};
 use parquet::file::reader::{FileReader, SerializedFileReader};
 use parquet::file::statistics::Statistics;
-use parquet::schema::types::Type as ParquetType;
+
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::fs::File;
@@ -667,159 +667,6 @@ fn to_micros_pair(lo: i64, hi: i64, unit: TimeUnit) -> Option<(i64, i64)> {
             let hi_us = hi.div_euclid(1_000) + i64::from(hi.rem_euclid(1_000) != 0);
             Some((lo_us, hi_us))
         }
-    }
-}
-
-/// Check whether a local Parquet file's physical schema matches the table's
-/// current logical `schema.fields` (exact column names, matching field IDs when
-/// present, and compatible types) so standard Data Package readers can safely
-/// read it directly via `resources[].path`.
-pub fn parquet_matches_schema(path: &Path, fields: &[Value]) -> bool {
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
-    let Ok(reader) = SerializedFileReader::new(file) else {
-        return false;
-    };
-    let root = reader
-        .metadata()
-        .file_metadata()
-        .schema_descr()
-        .root_schema();
-    let physical = root.get_fields();
-    if physical.len() != fields.len() {
-        return false;
-    }
-    let by_name: HashMap<&str, &ParquetType> =
-        physical.iter().map(|f| (f.name(), f.as_ref())).collect();
-    for field in fields {
-        let Some(name) = field["name"].as_str() else {
-            return false;
-        };
-        let Some(pfield) = by_name.get(name) else {
-            return false;
-        };
-        let info = pfield.get_basic_info();
-        if info.has_id()
-            && let Some(expected_id) = field["fdl:id"].as_i64()
-            && i64::from(info.id()) != expected_id
-        {
-            return false;
-        }
-        let Some(expected_type) = field["fdl:type"].as_str() else {
-            return false;
-        };
-        if !parquet_type_matches(pfield, expected_type) {
-            return false;
-        }
-    }
-    true
-}
-
-fn parquet_type_matches(pfield: &ParquetType, expected: &str) -> bool {
-    let info = pfield.get_basic_info();
-    let logical = info.logical_type_ref();
-    let converted = info.converted_type();
-    match pfield {
-        ParquetType::GroupType { .. } => match expected {
-            "list" => {
-                matches!(logical, Some(LogicalType::List)) || converted == ConvertedType::LIST
-            }
-            "map" => {
-                matches!(logical, Some(LogicalType::Map))
-                    || matches!(converted, ConvertedType::MAP | ConvertedType::MAP_KEY_VALUE)
-            }
-            "struct" => {
-                logical.is_none()
-                    && !matches!(
-                        converted,
-                        ConvertedType::LIST | ConvertedType::MAP | ConvertedType::MAP_KEY_VALUE
-                    )
-            }
-            _ => false,
-        },
-        ParquetType::PrimitiveType { physical_type, .. } => match expected {
-            "boolean" => *physical_type == PhysicalType::BOOLEAN,
-            "int" => {
-                *physical_type == PhysicalType::INT32
-                    && logical.is_none()
-                    && converted == ConvertedType::NONE
-                    || matches!(logical, Some(LogicalType::Integer { bit_width, .. }) if *bit_width <= 32)
-                    || matches!(
-                        converted,
-                        ConvertedType::INT_8
-                            | ConvertedType::INT_16
-                            | ConvertedType::INT_32
-                            | ConvertedType::UINT_8
-                            | ConvertedType::UINT_16
-                    )
-            }
-            "long" => {
-                *physical_type == PhysicalType::INT64
-                    && logical.is_none()
-                    && converted == ConvertedType::NONE
-                    || matches!(
-                        logical,
-                        Some(LogicalType::Integer {
-                            bit_width: 64,
-                            is_signed: true
-                        }) | Some(LogicalType::Integer {
-                            bit_width: 32,
-                            is_signed: false
-                        })
-                    )
-                    || matches!(converted, ConvertedType::INT_64 | ConvertedType::UINT_32)
-            }
-            "float" => *physical_type == PhysicalType::FLOAT,
-            "double" => *physical_type == PhysicalType::DOUBLE,
-            "string" => {
-                *physical_type == PhysicalType::BYTE_ARRAY
-                    && (matches!(logical, Some(LogicalType::String | LogicalType::Json))
-                        || matches!(converted, ConvertedType::UTF8 | ConvertedType::JSON))
-            }
-            "date" => {
-                *physical_type == PhysicalType::INT32
-                    && (matches!(logical, Some(LogicalType::Date))
-                        || converted == ConvertedType::DATE)
-            }
-            "time" => {
-                matches!(logical, Some(LogicalType::Time { .. }))
-                    || matches!(
-                        converted,
-                        ConvertedType::TIME_MILLIS | ConvertedType::TIME_MICROS
-                    )
-            }
-            "timestamp" => {
-                matches!(
-                    logical,
-                    Some(LogicalType::Timestamp {
-                        is_adjusted_to_u_t_c: false,
-                        ..
-                    })
-                ) || (logical.is_none()
-                    && matches!(
-                        converted,
-                        ConvertedType::TIMESTAMP_MILLIS | ConvertedType::TIMESTAMP_MICROS
-                    ))
-            }
-            "timestamptz" => matches!(
-                logical,
-                Some(LogicalType::Timestamp {
-                    is_adjusted_to_u_t_c: true,
-                    ..
-                })
-            ),
-            "uuid" => {
-                matches!(logical, Some(LogicalType::Uuid))
-                    || (*physical_type == PhysicalType::FIXED_LEN_BYTE_ARRAY)
-            }
-            "binary" | "geometry" => *physical_type == PhysicalType::BYTE_ARRAY,
-            d if d.starts_with("decimal(") => {
-                matches!(logical, Some(LogicalType::Decimal { .. }))
-                    || converted == ConvertedType::DECIMAL
-            }
-            _ => false,
-        },
     }
 }
 

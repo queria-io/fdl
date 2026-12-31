@@ -5,10 +5,11 @@ use crate::manifest::{self, EXPIRED, EXPIRING, all_paths, catalog_dir};
 use crate::releases::{self, Recorded};
 use crate::store::Store;
 use crate::versions::{Listed, read_list, retry_conflicts, stored_manifest_at, write_list};
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use futures::{StreamExt, TryStreamExt};
 use semver::Version;
-use serde_json::json;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -18,6 +19,8 @@ pub struct Plan {
     pub delete: BTreeSet<String>,
     /// How many files of these versions others still read.
     pub kept: usize,
+    /// A durable checkpoint per target. No file inventory survives the operation.
+    checkpoints: Vec<(String, Vec<u8>)>,
 }
 
 /// Delete the Iceberg and static REST catalog files of a commit.
@@ -26,7 +29,9 @@ async fn delete_catalog(store: &Store, id: &str, manifest_path: &str) -> Result<
     // Name the REST responses explicitly: objects such as `namespaces` and
     // `namespaces/<ns>/tables` are also prefixes of child keys, and some S3
     // stores (including MinIO) omit them from recursive directory listings.
-    if let Some(manifest) = stored_manifest_at(store, manifest_path).await? {
+    if matches!(store, Store::S3(_))
+        && let Some(manifest) = stored_manifest_at(store, manifest_path).await?
+    {
         for key in crate::rest::keys(store, id, &manifest::tables(&manifest)?)? {
             store.delete(&key).await?;
         }
@@ -41,7 +46,20 @@ async fn delete_catalog(store: &Store, id: &str, manifest_path: &str) -> Result<
 /// still be deleting the files of versions that are marked, and nothing tells
 /// whether it is alive, so finishing them takes `resume`.
 pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool) -> Result<Plan> {
-    let _guard = host.store.lock().await?;
+    let run = expire_locked(host, targets, delete, resume);
+    if delete {
+        host.store.exclusive(run).await
+    } else {
+        run.await
+    }
+}
+
+async fn expire_locked(
+    host: &Host,
+    targets: &[Version],
+    delete: bool,
+    resume: bool,
+) -> Result<Plan> {
     let store = &host.store;
     let plan = retry_conflicts(|| async move {
         let recorded = Recorded::read(store).await?;
@@ -54,7 +72,8 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
                 version.number
             );
         }
-        let plan = plan(host, &versions, targets).await?;
+        let dataset = list["id"].as_str().context("missing dataset ID")?;
+        let plan = plan(host, dataset, &versions, targets).await?;
         if !delete || plan.versions.is_empty() {
             return Ok(Some(plan));
         }
@@ -70,10 +89,9 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
                 let entry = &mut list["resources"][version.position];
                 entry[EXPIRED] = json!(now);
                 entry[EXPIRING] = json!(true);
-                if let Some(entry) = entry.as_object_mut() {
-                    entry.shift_remove("fdl:catalog");
-                    entry.shift_remove("hash");
-                }
+                // Keep the hash until cleanup completes, so resume can
+                // verify the descriptor if the release record was missing.
+                entry.as_object_mut().context("invalid release")?.shift_remove("fdl:catalog");
             }
         }
         // From here on nobody can publish until the files are gone, so the
@@ -91,6 +109,17 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
         .buffered(16)
         .try_collect::<()>()
         .await?;
+    // Only after this barrier may catalog deletion start. A retry before
+    // it can rediscover the full set in Iceberg even if some shared objects
+    // have already gone. A retry after it needs no partial catalog.
+    for (key, bytes) in &plan.checkpoints {
+        if !store.create(key, bytes.clone()).await? {
+            ensure!(
+                store.read(key).await?.is_some_and(|o| o.bytes == *bytes),
+                "conflicting expiration checkpoint {key}"
+            );
+        }
+    }
     for (_, id, path) in &plan.versions {
         delete_catalog(store, id, path).await?;
     }
@@ -102,9 +131,19 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
     retry_conflicts(|| async move {
         let (current, mut list) = read_list(host).await?;
         for version in Listed::read(&list)? {
-            if done.iter().any(|(number, _, _)| *number == version.number) {
-                let entry = list["resources"][version.position].as_object_mut();
-                entry.and_then(|entry| entry.shift_remove(EXPIRING));
+            if let Some((_, id, path)) =
+                done.iter().find(|(number, _, _)| *number == version.number)
+            {
+                ensure!(
+                    version.commit == *id && version.path == *path && version.expired.is_some(),
+                    "changed version during expiration: {}",
+                    version.number
+                );
+                let entry = list["resources"][version.position]
+                    .as_object_mut()
+                    .context("invalid release")?;
+                entry.shift_remove(EXPIRING);
+                entry.shift_remove("hash");
             }
         }
         let written = write_list(store, Some(current), &list).await?;
@@ -114,7 +153,12 @@ pub async fn expire(host: &Host, targets: &[Version], delete: bool, resume: bool
     Ok(plan)
 }
 
-async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<Plan> {
+async fn plan(
+    host: &Host,
+    dataset: &str,
+    versions: &[Listed],
+    targets: &[Version],
+) -> Result<Plan> {
     let store = &host.store;
     for target in targets {
         ensure!(
@@ -133,74 +177,220 @@ async fn plan(host: &Host, versions: &[Listed], targets: &[Version]) -> Result<P
     let latest = &Listed::latest(versions)?.number;
     let mut plan = Plan::default();
     let mut known_commits = BTreeSet::new();
-    let mut target_manifests: Vec<(String, bool)> = Vec::new();
-    let mut kept_manifests: BTreeSet<String> = BTreeSet::new();
+    let mut numbers = BTreeSet::new();
+    let mut commits = Vec::new();
     for version in versions {
-        known_commits.insert(version.commit.clone());
-        // Versions that an interrupted run marked are finished with the others.
+        let id = version.commit.as_str();
+        manifest::commit_ms(id)?;
+        ensure!(
+            known_commits.insert(id) && numbers.insert(&version.number),
+            "duplicate version or commit in catalog"
+        );
+        ensure!(
+            version.path == manifest::manifest_name(id) && version.withdrawn.is_none(),
+            "unsupported manifest path or withdrawn version: {}",
+            version.path
+        );
+        ensure!(
+            !version.expiring || version.expired.is_some(),
+            "invalid expiration state"
+        );
         let target = targets.contains(&version.number) || version.expiring;
         if target && version.number == *latest {
             bail!("version {latest} is the latest: its data stays");
         }
-        if version.withdrawn.is_some() || (version.expired.is_some() && !version.expiring) {
-            continue;
+        // A damaged list must not hide the references of a live version.
+        // Even a completed expiration must have a durable checkpoint.
+        if target && (version.expired.is_none() || version.expiring) {
+            plan.versions
+                .push((version.number.clone(), id.to_owned(), version.path.clone()));
         }
-        if target {
-            plan.versions.push((
-                version.number.clone(),
-                version.commit.clone(),
-                version.path.clone(),
-            ));
-            target_manifests.push((version.path.clone(), version.expiring));
-        } else {
-            kept_manifests.insert(version.path.clone());
-        }
+        commits.push((id.to_owned(), Some(version), target));
+    }
+    if plan.versions.is_empty() {
+        return Ok(plan);
     }
     // Commits without a version may be waiting for their publication.
     for name in store.list("").await? {
         if let Some(id) = name
             .strip_prefix("datapackage-")
             .and_then(|rest| rest.strip_suffix(".json"))
-            && uuid::Uuid::parse_str(id).is_ok()
             && !known_commits.contains(id)
         {
-            kept_manifests.insert(name);
+            manifest::commit_ms(id)?;
+            commits.push((id.to_owned(), None, false));
         }
     }
-    for name in store.list("commits/").await? {
-        if let Some(id) = name.strip_suffix(".json")
-            && uuid::Uuid::parse_str(id).is_ok()
-            && !known_commits.contains(id)
-        {
-            kept_manifests.insert(format!("commits/{name}"));
+    ensure!(
+        !store
+            .list("commits/")
+            .await?
+            .iter()
+            .any(|name| name.ends_with(".json")),
+        "unsupported commit descriptors under commits/"
+    );
+    let read = commits.into_iter().map(async |(id, version, target)| {
+        let path = manifest::manifest_name(&id);
+        let marker = format!("expiration/{id}.json");
+        if target {
+            check_local_path(store, &marker)?;
+            check_local_path(store, &format!("catalog/{id}"))?;
+            check_local_path(store, &format!("rest/{id}"))?;
+            check_local_path(store, &format!("rest/v1/{id}"))?;
         }
-    }
-    let read_paths = async |items: Vec<(String, bool)>| -> Result<BTreeSet<String>> {
-        let read = items.into_iter().map(async |(path, allow_missing)| {
-            let Some(manifest) = stored_manifest_at(store, &path).await? else {
-                if allow_missing {
-                    // An interrupted expire may have already deleted the target manifest.
-                    return Ok(BTreeSet::new());
-                }
-                bail!("missing manifest {path}: refusing to expire while a manifest is unreadable");
-            };
-            if manifest.contains_key(manifest::WITHDRAWN) {
-                return Ok(BTreeSet::new());
+        let done = store.read(&marker).await?;
+        let object = store.read(&path).await?;
+        if let Some(done) = done {
+            let checkpoint: Value = serde_json::from_slice(&done.bytes)?;
+            ensure!(
+                version.is_some_and(|v| v.expired.is_some())
+                    && checkpoint["commit"] == id
+                    && checkpoint["version"].as_str()
+                        == version.map(|v| v.number.to_string()).as_deref()
+                    && checkpoint["hash"].is_string(),
+                "invalid checkpoint {marker}"
+            );
+            if let Some(o) = object {
+                ensure!(
+                    checkpoint["hash"] == hash(&o.bytes),
+                    "changed descriptor {path}"
+                );
             }
-            all_paths(&manifest)
-        });
-        let read: Vec<_> = futures::stream::iter(read)
-            .buffered(16)
-            .try_collect()
-            .await?;
-        Ok(read.into_iter().flatten().collect())
-    };
-    if plan.versions.is_empty() {
-        return Ok(plan);
+            return anyhow::Ok((target, BTreeSet::new(), None));
+        }
+        ensure!(
+            !version.is_some_and(|v| v.expired.is_some() && !v.expiring),
+            "missing expiration checkpoint {marker}"
+        );
+        let object = object.with_context(|| format!("missing manifest {path}"))?;
+        let digest = hash(&object.bytes);
+        if let Some(v) = version {
+            // Repair can reconstruct a partially expired entry without its
+            // original hash. The immutable release still has that hash.
+            let release = format!("releases/{}.json", v.number);
+            if let Some(record) = store.read(&release).await? {
+                let record: Value = serde_json::from_slice(&record.bytes)?;
+                ensure!(
+                    record["fdl:commit"] == id
+                        && record["path"] == path
+                        && record["hash"] == digest,
+                    "descriptor disagrees with {release}"
+                );
+            } else {
+                ensure!(v.hash.is_some(), "missing {release} and descriptor hash");
+            }
+            ensure!(
+                (v.expiring && v.hash.is_none()) || v.hash.as_ref() == Some(&digest),
+                "invalid hash of {path}"
+            );
+        }
+        let descriptor = manifest::parse_manifest(&object.bytes)?;
+        ensure!(
+            descriptor.get("fdl:commit") == Some(&json!(id))
+                && manifest::dataset_id(&descriptor) == Some(dataset)
+                && !descriptor.contains_key(manifest::WITHDRAWN),
+            "wrong dataset or commit in {path}"
+        );
+        let snapshot = crate::local::remote(host, descriptor).await?;
+        let paths = all_paths(&snapshot)?;
+        for key in &paths {
+            check_shared(store, key)?;
+        }
+        let checkpoint = if let Some(v) = version.filter(|_| target) {
+            let record = json!({"commit":id, "version":v.number.to_string(), "hash":digest});
+            Some((marker, serde_json::to_vec(&record)?))
+        } else {
+            None
+        };
+        Ok((target, paths, checkpoint))
+    });
+    let mut read = futures::stream::iter(read).buffered(8);
+    let mut old = BTreeSet::new();
+    let mut needed = BTreeSet::new();
+    while let Some((target, paths, checkpoint)) = read.try_next().await? {
+        if target {
+            old.extend(paths);
+            plan.checkpoints.extend(checkpoint);
+        } else {
+            needed.extend(paths);
+        }
     }
-    let old = read_paths(target_manifests).await?;
-    let needed = read_paths(kept_manifests.into_iter().map(|p| (p, false)).collect()).await?;
     plan.kept = old.intersection(&needed).count();
     plan.delete = old.difference(&needed).cloned().collect();
     Ok(plan)
+}
+
+fn hash(bytes: &[u8]) -> String {
+    format!("sha256:{}", hex::encode(Sha256::digest(bytes)))
+}
+
+/// Table data may use a custom DuckLake directory, never a control prefix.
+fn check_shared(store: &Store, key: &str) -> Result<()> {
+    crate::store::check_key(key)?;
+    let (dir, file) = key.split_once('/').unwrap_or(("", key));
+    let valid = match dir.to_ascii_lowercase().as_str() {
+        "assets" => crate::checksum::named(key).is_some(),
+        "profiles" => file
+            .strip_suffix(".json")
+            .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())),
+        "commits" => file
+            .strip_suffix(".db")
+            .is_some_and(|s| manifest::commit_ms(s).is_ok()),
+        "catalog" | "rest" | "releases" | "expiration" | "versions" => false,
+        _ => key.to_ascii_lowercase().ends_with(".parquet"),
+    };
+    ensure!(valid, "unsupported file reference {key}");
+    check_local_path(store, key)
+}
+
+fn check_local_path(store: &Store, key: &str) -> Result<()> {
+    if let Store::Local(root) = store {
+        let mut path = root.clone();
+        for component in key.split('/') {
+            path.push(component);
+            match path.symlink_metadata() {
+                Ok(m) => ensure!(!m.is_symlink(), "symlink in shared file path {key}"),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_paths_exclude_control_files_and_links() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let store = Store::Local(tmp.path().to_owned());
+        for key in [
+            "datapackage.json",
+            "commits/HEAD",
+            "rest/v1/config",
+            "catalog/a.parquet",
+            "releases/1.0.0.json",
+            "expiration/record.json",
+            "../x.parquet",
+            "a/../x.parquet",
+            "assets/arbitrary",
+            "profiles/arbitrary.json",
+            ".fdl-publish.lock",
+        ] {
+            assert!(check_shared(&store, key).is_err(), "{key}");
+        }
+        check_shared(&store, "tables/main.t/data.parquet")?;
+        check_shared(&store, "custom/data.parquet")?;
+        check_shared(&store, &format!("commits/{}.db", uuid::Uuid::now_v7()))?;
+        check_shared(&store, &format!("assets/{}", "0".repeat(64)))?;
+        check_shared(&store, &format!("profiles/{}.json", "0".repeat(64)))?;
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(tmp.path(), tmp.path().join("link"))?;
+            assert!(check_shared(&store, "link/outside.parquet").is_err());
+        }
+        Ok(())
+    }
 }

@@ -73,7 +73,21 @@ def check(root, binary):
                 db.execute(statement)
             db.execute("DETACH lake")
         commit = cli("commit", "-m", f"sample {number}")
+        local = work / ".fdl" / "commits" / commit
+        package = (local / "datapackage.json").read_bytes()
+        tables = [r for r in json.loads(package)["resources"] if r.get("type") == "table"]
+        assert len(tables) == 3
+        for table in tables:
+            assert "path" not in table
+            location = local / "catalog" / table["name"] / "metadata/v1.metadata.json"
+            with duckdb.connect() as db:
+                db.execute("LOAD iceberg")
+                values = db.execute("SELECT n FROM iceberg_scan(?) ORDER BY n", [str(location)])
+                expected = {"main.blank": [], "main.ordinary": [(number,)],
+                            "main.filtered": [(1,), (3,)] if number == 1 else [(1,)]}
+                assert values.fetchall() == expected[table["name"]], table["name"]
         cli("publish")
+        assert (site / f"datapackage-{commit}.json").read_bytes() == package
         assert list((site / "catalog" / commit / "main.filtered").rglob("*.puffin"))
         return commit
 

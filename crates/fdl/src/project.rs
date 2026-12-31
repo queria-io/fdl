@@ -51,8 +51,8 @@ impl Project {
         Ok(Some(fs::read_to_string(path)?.trim().to_string()))
     }
 
-    pub fn commit_manifest(&self, id: &str) -> Result<Map<String, Value>> {
-        crate::local::projected(self, id)
+    pub fn commit_manifest(&self, id: &str) -> Result<crate::manifest::Snapshot> {
+        crate::local::open(self, id)
     }
 }
 

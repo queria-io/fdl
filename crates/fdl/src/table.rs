@@ -2,7 +2,7 @@
 
 use crate::disk::slashed;
 use crate::host::Host;
-use crate::manifest::files;
+use crate::manifest::DataFile;
 use crate::store::check_key;
 use anyhow::{Context, Result, bail};
 use iceberg::io::FileIO;
@@ -20,7 +20,7 @@ use std::fs;
 use std::sync::Arc;
 
 /// The Iceberg files of a table. The last one makes the table readable.
-const METADATA: [&str; 5] = [
+pub(crate) const METADATA: [&str; 5] = [
     "metadata/data.avro",
     "data/deletes.puffin",
     "metadata/deletes.avro",
@@ -29,11 +29,8 @@ const METADATA: [&str; 5] = [
 ];
 
 /// The Iceberg files of a table, in the order they are written.
-pub fn table_keys(
-    table: &str,
-    resource: &Map<String, Value>,
-) -> Result<Vec<(String, Option<u64>)>> {
-    let deletes = files(resource)?.iter().any(|f| f.deletes.is_some());
+pub fn table_keys(table: &str, files: &[DataFile]) -> Result<Vec<(String, Option<u64>)>> {
+    let deletes = files.iter().any(|f| f.deletes.is_some());
     let names = METADATA
         .iter()
         .filter(|name| deletes || !name.contains("deletes"));
@@ -42,6 +39,7 @@ pub fn table_keys(
         .collect())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn write_table(
     host: &Host,
     sequence: i64,
@@ -50,6 +48,7 @@ pub async fn write_table(
     table: &str,
     table_uuid: uuid::Uuid,
     local_commit: Option<&crate::local::Target<'_>>,
+    data_files: &[DataFile],
 ) -> Result<Value> {
     check_key(table)?;
     // Iceberg's filesystem writer stages one table at a time. Only public
@@ -69,8 +68,8 @@ pub async fn write_table(
     fs::create_dir_all(local("metadata"))?;
 
     let schema = schema(resource, language)?;
-    let data_files = files(resource)?;
-    let geometry = crate::geometry::Geometry::resolve(&schema, resource, input, &data_files)
+
+    let geometry = crate::geometry::Geometry::resolve(&schema, resource, input, data_files)
         .await
         .with_context(|| format!("resolving geometry for {table}"))?;
     let spec = PartitionSpec::unpartition_spec();
@@ -86,7 +85,7 @@ pub async fn write_table(
     .build_v3_data();
     let mut total_rows = 0u64;
     let mut total_bytes = 0u64;
-    for file in &data_files {
+    for file in data_files {
         let (path, bytes, rows) = (&file.file.path, file.file.bytes()?, file.row_count()?);
         total_rows += rows;
         // Null counts of top-level columns; their value counts are the file's rows.
@@ -124,7 +123,7 @@ pub async fn write_table(
     // The vectors name data files by URL, so they are generated for each host.
     let deletes: Vec<_> = data_files
         .iter()
-        .filter_map(|data| Some((&data.file.path, data.deletes.as_ref()?)))
+        .filter_map(|data| Some((&data.file.path, data.deletes.as_ref()?, &data.vector)))
         .collect();
     let mut deleted_rows = 0u64;
     if !deletes.is_empty() {
@@ -144,10 +143,10 @@ pub async fn write_table(
         // Blobs follow the 4-byte Puffin magic, uncompressed and in order.
         let mut offset = 4u64;
         let mut vectors = Vec::new();
-        for (data_path, delete) in &deletes {
+        for (data_path, delete, vector) in &deletes {
             let (path, rows) = (&delete.file.path, delete.row_count()?);
-            let data = if let Some(blob) = local_commit.and_then(|t| t.vectors.get(*data_path)) {
-                blob.clone()
+            let data = if let Some(blob) = vector {
+                blob.to_vec()
             } else {
                 let object = input(path).read(path).await?;
                 let object = object.with_context(|| format!("missing {path}"))?;
@@ -279,9 +278,7 @@ pub async fn write_table(
     .metadata;
     let mut document = serde_json::to_value(&metadata)?;
     geometry.apply(&mut document, last_id);
-    if local_commit.is_some() {
-        crate::local::annotate(&mut document, resource, &data_files)?;
-    }
+    crate::local::annotate(&mut document, data_files)?;
     // Dependencies first. Concurrent pushes of this commit may have already
     // installed a complete object. Never overwrite it beneath a reader.
     for rel in &METADATA[..4] {

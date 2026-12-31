@@ -32,65 +32,9 @@ pub struct Target<'a> {
     root: PathBuf,
     store: Store,
     remote: Option<&'a Store>,
-    pub vectors: HashMap<String, Vec<u8>>,
 }
 
 impl Target<'_> {
-    fn reuse_vectors(
-        &mut self,
-        project: &Project,
-        parent: Option<&str>,
-        ns: Uuid,
-        obj: &Object,
-    ) -> Result<()> {
-        self.vectors.clear();
-        if let Some(parent) = parent
-            && manifest::files(obj)?.iter().any(|file| {
-                file.deletes
-                    .as_ref()
-                    .is_some_and(|d| !self.root.join(&d.file.path).is_file())
-            })
-            && present(project, parent)?
-        {
-            let previous = description(project, parent)?;
-            if namespace(&previous)? == ns
-                && let Some(old) = manifest::tables(&previous)?
-                    .into_iter()
-                    .find(|t| t.get("name") == obj.get("name"))
-            {
-                let snapshot = Snapshot::new(project, parent, &previous)?;
-                let mut projection = Projection {
-                    vectors: Some(HashMap::new()),
-                    ..Default::default()
-                };
-                snapshot.read(&old, Some(&mut projection))?;
-                let mut vectors = projection.vectors.unwrap();
-                // Both the data and its source positions must be unchanged.
-                let wanted = manifest::files(obj)?
-                    .into_iter()
-                    .map(|f| (f.file.path.clone(), f))
-                    .collect::<HashMap<_, _>>();
-                for old in projection.files {
-                    let path = old["path"].as_str().context("missing data path")?;
-                    if let Some(new) = wanted.get(path)
-                        && let Some(delete) = &new.deletes
-                        && new.file.hash.is_some()
-                        && delete.file.hash.is_some()
-                        && old["hash"].as_str() == new.file.hash.as_deref()
-                        && old["rows"] == new.row_count()?
-                        && old["deletes"]["path"] == delete.file.path
-                        && old["deletes"]["hash"].as_str() == delete.file.hash.as_deref()
-                        && old["deletes"]["rows"] == delete.row_count()?
-                        && let Some(blob) = vectors.remove(path)
-                    {
-                        self.vectors.insert(path.to_owned(), blob);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub fn input(&self, path: &str) -> &Store {
         if self.root.join(path).is_file() {
             &self.store
@@ -112,11 +56,11 @@ fn key(path: &str) -> String {
 
 // Only store facts Iceberg cannot recover. Keys can be looked up from an
 // existing data entry but cannot be used to enumerate data file locations.
-pub fn annotate(doc: &mut Value, resource: &Object, files: &[manifest::DataFile]) -> Result<()> {
-    let props = &mut doc["properties"];
-    if resource.contains_key("path") {
-        props["fdl.direct-read"] = json!("true");
+pub fn annotate(doc: &mut Value, files: &[manifest::DataFile]) -> Result<()> {
+    if doc.get("properties").is_none() {
+        doc["properties"] = json!({});
     }
+    let props = &mut doc["properties"];
     for file in files {
         let id = key(&file.file.path);
         if let Some(hash) = &file.file.hash {
@@ -153,9 +97,13 @@ fn table_name(resource: &Object) -> Result<&str> {
 pub async fn freeze(
     project: &Project,
     id: &str,
-    mut m: Object,
+    snapshot: manifest::Snapshot,
     remote: Option<&Host>,
 ) -> Result<()> {
+    let manifest::Snapshot {
+        descriptor: mut m,
+        tables,
+    } = snapshot;
     let sequence = manifest::commit_ms(id)?;
     ensure!(
         m.get("fdl:commit").and_then(Value::as_str) == Some(id),
@@ -175,15 +123,10 @@ pub async fn freeze(
             .map_err(|_| anyhow::anyhow!("invalid commit directory"))?
             .into(),
     };
-    let parent = m
-        .get("fdl:parent")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
-    let mut target = Target {
+    let target = Target {
         store: Store::Local(root.clone()),
         root,
         remote: remote.map(|h| &h.store),
-        vectors: HashMap::new(),
     };
     let resources = m
         .get_mut("resources")
@@ -193,7 +136,8 @@ pub async fn freeze(
         let obj = r.as_object_mut().unwrap();
         let name = table_name(obj)?;
         let uuid = Uuid::new_v5(&ns, name.as_bytes());
-        target.reuse_vectors(project, parent.as_deref(), ns, obj)?;
+        let files = manifest::scan(&tables, name)?;
+
         table::write_table(
             &host,
             sequence,
@@ -202,10 +146,11 @@ pub async fn freeze(
             &format!("catalog/{name}"),
             uuid,
             Some(&target),
+            files,
         )
         .await
         .with_context(|| format!("freezing Iceberg table {name}"))?;
-        obj.shift_remove("fdl:files");
+
         obj.shift_remove("path");
     }
     crate::fetch::settle(project, &mut m, id)?;
@@ -235,58 +180,117 @@ fn description(project: &Project, id: &str) -> Result<Object> {
 }
 
 pub fn diff(project: &Project, before: &str, after: &str) -> Result<Vec<diff::Change>> {
-    let a = description(project, before)?;
-    let b = description(project, after)?;
+    let a = open(project, before)?;
+    let b = open(project, after)?;
     ensure!(
         namespace(&a)? == namespace(&b)?,
         "cannot compare different datasets"
     );
-    let old = Snapshot::new(project, before, &a)?;
-    let new = Snapshot::new(project, after, &b)?;
-    diff::compare_with(&a, &b, &|_, t| old.read(t, None), &|_, t| new.read(t, None))
+    diff::compare(&a, &b)
 }
 
-// The distribution writer, profile reuse and key checks still consume the
-// builder's in-memory resource shape. Reconstruct it only at that boundary.
-pub fn projected(project: &Project, id: &str) -> Result<Object> {
-    let mut m = description(project, id)?;
-    let snapshot = Snapshot::new(project, id, &m)?;
-    for r in m
-        .get_mut("resources")
-        .and_then(Value::as_array_mut)
-        .context("missing resources")?
-        .iter_mut()
-        .filter(|v| manifest::is_table(v))
-    {
-        let table = r.as_object_mut().unwrap();
-        let mut projection = Projection::default();
-        snapshot.read(table, Some(&mut projection))?;
-        let Projection { files, direct, .. } = projection;
-        if direct {
-            table.insert(
-                "path".into(),
-                Value::Array(files.iter().map(|f| f["path"].clone()).collect()),
-            );
-        }
-        table.insert("fdl:files".into(), Value::Array(files));
+pub fn open(project: &Project, id: &str) -> Result<manifest::Snapshot> {
+    let descriptor = description(project, id)?;
+    let reader = Snapshot::new(project, id, &descriptor)?;
+    let mut tables = manifest::Tables::new();
+    for table in manifest::tables(&descriptor)? {
+        reader.scan(&table, &mut tables)?;
     }
-    Ok(m)
+    Ok(manifest::Snapshot { descriptor, tables })
 }
 
 pub fn distribution(project: &Project, id: &str) -> Result<Vec<u8>> {
-    let mut bytes = serde_json::to_vec_pretty(&projected(project, id)?)?;
-    bytes.push(b'\n');
-    Ok(bytes)
+    manifest::commit_ms(id)?;
+    Ok(fs::read(project.commit_dir(id).join(SOURCE))?)
 }
 
-#[derive(Default)]
-struct Projection {
-    files: Vec<Value>,
-    direct: bool,
-    vectors: Option<HashMap<String, Vec<u8>>>,
+pub async fn remote(host: &Host, descriptor: Object) -> Result<manifest::Snapshot> {
+    load(&host.url, descriptor, async |key| {
+        Ok(host.store.read(key).await?.map(|o| o.bytes))
+    })
+    .await
+}
+
+/// Read only fixed keys under the selected commit. Validate every embedded URI
+/// before accepting any file reference, without dereferencing arbitrary URLs.
+pub async fn load(
+    base: &str,
+    descriptor: Object,
+    fetch: impl AsyncFn(&str) -> Result<Option<Vec<u8>>>,
+) -> Result<manifest::Snapshot> {
+    let id = descriptor
+        .get("fdl:commit")
+        .and_then(Value::as_str)
+        .context("missing commit ID")?;
+    let mut reader = Snapshot {
+        dir: PathBuf::new(),
+        root: PathBuf::new(),
+        ns: namespace(&descriptor)?,
+        sequence: manifest::commit_ms(id)?,
+        language: manifest::default_language(&descriptor).into(),
+        remote: None,
+    };
+    let mut tables = manifest::Tables::new();
+    for table in manifest::tables(&descriptor)? {
+        let name = table_name(&table)?;
+        let prefix = format!(
+            "{}{}/",
+            manifest::catalog_dir(id),
+            manifest::qualified(name)
+        );
+        let get = async |rel: &'static str| -> Result<(&'static str, Vec<u8>)> {
+            let key = format!("{prefix}{rel}");
+            let bytes = fetch(&key)
+                .await?
+                .with_context(|| format!("missing Iceberg metadata {key}"))?;
+            Ok((rel, bytes))
+        };
+        let qualified = manifest::qualified(name);
+        let (namespace, identifier) = qualified.split_once('.').context("invalid table name")?;
+        let response_key = format!("rest/{id}/v1/namespaces/{namespace}/tables/{identifier}");
+        let (metadata, list, data, response) = futures::try_join!(
+            get("metadata/v1.metadata.json"),
+            get("metadata/snap-1.avro"),
+            get("metadata/data.avro"),
+            fetch(&response_key)
+        )?;
+        let doc: Value = serde_json::from_slice(&metadata.1)?;
+        let response: Value =
+            serde_json::from_slice(&response.with_context(|| format!("missing {response_key}"))?)?;
+        ensure!(
+            response["metadata-location"] == format!("{base}{prefix}metadata/v1.metadata.json")
+                && response["metadata"] == doc,
+            "inconsistent Iceberg REST response at {response_key}"
+        );
+        let deletes = doc["snapshots"][0]["summary"]
+            .get("total-delete-files")
+            .is_some();
+        let mut objects = HashMap::from([metadata, list, data]);
+        if deletes {
+            let (manifest, puffin) =
+                futures::try_join!(get("metadata/deletes.avro"), get("data/deletes.puffin"))?;
+            objects.extend([manifest, puffin]);
+        }
+        reader.remote = Some(Remote {
+            base: base.to_owned(),
+            uri: format!("{base}{prefix}"),
+            objects,
+        });
+        reader
+            .scan(&table, &mut tables)
+            .with_context(|| format!("reading Iceberg snapshot {prefix}"))?;
+    }
+    Ok(manifest::Snapshot { descriptor, tables })
+}
+
+struct Remote {
+    base: String,
+    uri: String,
+    objects: HashMap<&'static str, Vec<u8>>,
 }
 
 struct Snapshot {
+    remote: Option<Remote>,
     dir: PathBuf,
     root: PathBuf,
     ns: Uuid,
@@ -297,6 +301,7 @@ struct Snapshot {
 impl Snapshot {
     fn new(project: &Project, id: &str, m: &Object) -> Result<Self> {
         Ok(Self {
+            remote: None,
             dir: project.commit_dir(id).canonicalize()?,
             // Windows canonicalize() can add a verbatim prefix that a file
             // URL drops. Decode the root just like the manifest entries.
@@ -309,14 +314,32 @@ impl Snapshot {
         })
     }
 
-    fn read(&self, table: &Object, mut projection: Option<&mut Projection>) -> Result<diff::Data> {
+    fn scan(&self, table: &Object, tables: &mut manifest::Tables) -> Result<()> {
         let name = table_name(table)?;
         let dir = self.dir.join("catalog").join(name);
-        let location = url::Url::from_directory_path(&dir)
-            .map_err(|_| anyhow::anyhow!("invalid table path"))?;
+        let location = match &self.remote {
+            Some(remote) => remote.uri.clone(),
+            None => url::Url::from_directory_path(&dir)
+                .map_err(|_| anyhow::anyhow!("invalid table path"))?
+                .to_string(),
+        };
         let uri = location.as_str();
-        let meta = dir.join("metadata");
-        let doc = Value::Object(disk::read_object(&meta.join("v1.metadata.json"))?);
+        let read = |key: &str| -> Result<Vec<u8>> {
+            match &self.remote {
+                Some(remote) => remote
+                    .objects
+                    .get(key)
+                    .cloned()
+                    .with_context(|| format!("missing {key}")),
+                None => Ok(fs::read(dir.join(key))?),
+            }
+        };
+        let doc: Value = serde_json::from_slice(&read("metadata/v1.metadata.json")?)?;
+        ensure!(
+            doc["snapshots"].as_array().is_some_and(|v| v.len() == 1)
+                && doc["schemas"].as_array().is_some_and(|v| v.len() == 1),
+            "unsupported snapshot history for {name}"
+        );
         let snapshot = &doc["snapshots"][0];
         ensure!(
             doc["format-version"] == 3
@@ -347,11 +370,11 @@ impl Snapshot {
             "schema mismatch for {name}"
         );
         let list = ManifestList::parse_with_version(
-            &fs::read(meta.join("snap-1.avro")).context("missing Iceberg manifest list")?,
+            &read("metadata/snap-1.avro").context("missing Iceberg manifest list")?,
             FormatVersion::V3,
         )?;
-        let mut data = diff::Data::default();
-        let mut files = vec![];
+        let mut total_rows = 0u64;
+        let mut files: Vec<manifest::DataFile> = vec![];
         let mut indices = HashMap::new();
         let mut deleted = BTreeMap::new();
         let mut puffin = None;
@@ -373,7 +396,7 @@ impl Snapshot {
                     && entry.partition_spec_id == 0,
                 "unexpected Iceberg manifest for {name}"
             );
-            let mut bytes = fs::read(meta.join(filename))
+            let mut bytes = read(&format!("metadata/{filename}"))
                 .with_context(|| format!("missing {filename} for {name}"))?;
             ensure!(
                 entry.manifest_length == i64::try_from(bytes.len())?,
@@ -399,13 +422,20 @@ impl Snapshot {
                             && file.file_format() == DataFileFormat::Parquet,
                         "unsupported local data file"
                     );
-                    let absolute =
-                        disk::from_file_url(file.file_path()).context("invalid local data URL")?;
-                    let path = disk::slashed(
-                        absolute
-                            .strip_prefix(&self.root)
-                            .context("file outside dataset")?,
-                    );
+                    let path = if let Some(remote) = &self.remote {
+                        file.file_path()
+                            .strip_prefix(&remote.base)
+                            .context("file outside dataset")?
+                            .to_owned()
+                    } else {
+                        let absolute = disk::from_file_url(file.file_path())
+                            .context("invalid local data URL")?;
+                        disk::slashed(
+                            absolute
+                                .strip_prefix(&self.root)
+                                .context("file outside dataset")?,
+                        )
+                    };
                     check_key(&path)?;
                     ensure!(
                         indices
@@ -414,22 +444,26 @@ impl Snapshot {
                         "duplicate data file"
                     );
                     let hash = &doc["properties"][format!("fdl.sha256.{}", key(&path))];
-                    data.paths.insert(serde_json::to_string(&(
-                        &path,
-                        hash,
-                        rows,
-                        file.file_size_in_bytes(),
-                    ))?);
-                    data.rows = data.rows.checked_add(rows).context("row count overflow")?;
-                    if projection.is_some() {
-                        let mut f =
-                            json!({"path":path,"bytes":file.file_size_in_bytes(),"rows":rows});
-                        if hash.is_string() {
-                            f["hash"] = hash.clone();
-                        }
-                        bounds::restore_metrics(file, f.as_object_mut().unwrap());
-                        files.push(f);
-                    }
+                    total_rows = total_rows.checked_add(rows).context("row count overflow")?;
+                    let mut metrics = Object::new();
+                    bounds::restore_metrics(file, &mut metrics);
+                    files.push(manifest::DataFile {
+                        file: manifest::StoredFile {
+                            path,
+                            bytes: Some(file.file_size_in_bytes()),
+                            hash: hash.as_str().map(String::from),
+                            mediatype: None,
+                        },
+                        rows: Some(rows),
+                        nulls: metrics
+                            .remove("nulls")
+                            .and_then(|v| v.as_object().cloned())
+                            .unwrap_or_default(),
+                        lower: metrics.remove("lower"),
+                        upper: metrics.remove("upper"),
+                        deletes: None,
+                        vector: None,
+                    });
                 } else {
                     ensure!(
                         file.content_type() == DataContentType::PositionDeletes
@@ -440,50 +474,37 @@ impl Snapshot {
                     let target = file.referenced_data_file().context("missing DV target")?;
                     let &(i, total) = indices.get(&target).context("unknown DV target")?;
                     if puffin.is_none() {
-                        puffin = Some(
-                            fs::read(dir.join("data/deletes.puffin"))
-                                .context("missing deletion vectors")?,
-                        );
+                        puffin =
+                            Some(read("data/deletes.puffin").context("missing deletion vectors")?);
                     }
                     let blob = vector(puffin.as_deref().unwrap(), file, total)?;
                     ensure!(
                         deleted.insert(i, rows).is_none(),
                         "duplicate deletion vector"
                     );
-                    let digest = hex::encode(Sha256::digest(blob));
-                    data.paths.insert(serde_json::to_string(&(target, digest))?);
-                    if let Some(vectors) = projection.as_mut().and_then(|out| out.vectors.as_mut())
-                    {
-                        vectors
-                            .insert(files[i]["path"].as_str().unwrap().to_owned(), blob.to_vec());
-                    }
-                    data.rows = data
-                        .rows
-                        .checked_sub(rows)
-                        .context("invalid live row count")?;
-                    if projection.is_some() {
-                        let id = key(files[i]["path"].as_str().unwrap());
-                        let origin = &doc["properties"][format!("fdl.delete-source.{id}")];
-                        let mut source: Object = serde_json::from_str(
-                            origin.as_str().context("missing delete source")?,
-                        )?;
-                        check_key(
-                            source
-                                .get("path")
-                                .and_then(Value::as_str)
-                                .context("invalid delete source")?,
-                        )?;
-                        source.insert("rows".into(), json!(rows));
-                        files[i]["deletes"] = Value::Object(source);
-                    }
+                    let id = key(&files[i].file.path);
+                    let origin = &doc["properties"][format!("fdl.delete-source.{id}")];
+                    let source: manifest::StoredFile =
+                        serde_json::from_str(origin.as_str().context("missing delete source")?)?;
+                    check_key(&source.path)?;
+                    source.bytes()?;
+                    files[i].deletes = Some(Box::new(manifest::DataFile {
+                        file: source,
+                        rows: Some(rows),
+                        nulls: Map::new(),
+                        lower: None,
+                        upper: None,
+                        deletes: None,
+                        vector: None,
+                    }));
+                    files[i].vector = Some(blob.into());
                 }
             }
         }
         let summary = &snapshot["summary"];
         let removed = deleted.values().sum::<u64>();
         ensure!(
-            summary["total-records"].as_str().unwrap_or_default()
-                == (data.rows + removed).to_string()
+            summary["total-records"].as_str().unwrap_or_default() == total_rows.to_string()
                 && summary["total-position-deletes"].as_str().unwrap_or("0") == removed.to_string()
                 && summary["total-data-files"].as_str().unwrap_or_default()
                     == indices.len().to_string()
@@ -491,11 +512,11 @@ impl Snapshot {
                     == deleted.len().to_string(),
             "incomplete Iceberg snapshot for {name}"
         );
-        if let Some(out) = projection {
-            out.files = files;
-            out.direct = doc["properties"]["fdl.direct-read"] == "true" && deleted.is_empty();
-        }
-        Ok(data)
+        ensure!(
+            tables.insert(name.to_owned(), files).is_none(),
+            "duplicate table {name}"
+        );
+        Ok(())
     }
 }
 

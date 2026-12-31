@@ -3,8 +3,8 @@
 use crate::disk::sha256_file;
 use crate::host::Host;
 use crate::manifest::{
-    BASE, CIRCUMSTANCES, DATA_PATH, DEFINITIONS, DEPENDENCIES, KEPT, MANIFEST_SCHEMA, Part,
-    Published, commit_ms, dataset_id, hashes, is_document, now_rfc3339, paths,
+    BASE, CIRCUMSTANCES, DATA_PATH, DEFINITIONS, DEPENDENCIES, DataFile, KEPT, MANIFEST_SCHEMA,
+    Part, Published, Snapshot, Tables, commit_ms, dataset_id, hashes, now_rfc3339, paths,
 };
 use crate::project::{Project, SOURCE};
 use anyhow::{Context, Result, bail};
@@ -42,20 +42,26 @@ pub struct Authorship {
 
 /// What the next commit would hold, before its keys and values are read.
 struct Draft {
-    manifest: Map<String, Value>,
+    manifest: Snapshot,
     /// The manifest that the changes are relative to.
-    previous: Option<Map<String, Value>>,
+    previous: Option<Snapshot>,
     parent: Option<String>,
     /// The version that one part was taken from.
     base: Option<String>,
-    known: Option<Map<String, Value>>,
+    known: Option<Snapshot>,
     /// How many files have no hash.
     unknown: usize,
 }
 
 impl Draft {
     fn is_unchanged(&self) -> bool {
-        { self.previous.as_ref() }.is_some_and(|p| content(p) == content(&self.manifest))
+        { self.previous.as_ref() }.is_some_and(|p| {
+            content(p) == content(&self.manifest)
+                && p.tables.len() == self.manifest.tables.len()
+                && p.tables
+                    .keys()
+                    .all(|name| crate::manifest::unchanged(&p.tables, &self.manifest.tables, name))
+        })
     }
 
     /// A line for each change, or one about the first commit.
@@ -147,7 +153,9 @@ pub async fn commit(
         }
     }
     let known = draft.known.as_ref();
-    let resources = draft.manifest["resources"].as_array_mut().unwrap();
+    let resources = draft.manifest.descriptor["resources"]
+        .as_array_mut()
+        .unwrap();
     // A foreign key must have held for both tables in the same commit.
     // `known` combines independent snapshots only for per-file and profile reuse.
     crate::keys::check(resources, draft.previous.as_ref(), &mut sources).await?;
@@ -182,8 +190,11 @@ async fn draft(
         bail!("nothing is published: make the first commit without --data-only or --meta-only");
     }
     let published = latest.as_ref().map(|(_, manifest)| manifest);
-    let tables = published.filter(|_| part == Some(Part::Meta));
-    let checked = crate::descriptions::read(project, tables)?;
+    let tables = published
+        .filter(|_| part == Some(Part::Meta))
+        .map(|p| &p.descriptor);
+    let mut checked = crate::descriptions::read(project, tables)?;
+    let inputs = std::mem::take(&mut checked.tables);
     if !checked.missing.is_empty() {
         bail!(
             "{}\nimport the data with `fdl table add`, or commit the descriptions alone with --meta-only",
@@ -192,6 +203,11 @@ async fn draft(
     }
     let documents = crate::documents::store(project, &checked.documents)?;
     let mut manifest = checked.manifest()?;
+    let mut scans = if part == Some(Part::Meta) {
+        published.unwrap().tables.clone()
+    } else {
+        inputs
+    };
     if dataset_id(&manifest).is_none() {
         bail!(
             "{SOURCE} has no \"id\": add \"id\": \"{}\" once and keep it; table UUIDs derive from it",
@@ -209,7 +225,11 @@ async fn draft(
         let resource = resource
             .as_object_mut()
             .context("resource must be an object")?;
-        if resource.contains_key("fdl:files") {
+        let name = resource["name"]
+            .as_str()
+            .context("missing table name")?
+            .to_owned();
+        if scans.contains_key(&name) {
             continue;
         }
         let fields = resource["schema"]["fields"]
@@ -234,11 +254,11 @@ async fn draft(
             if !info.nulls.is_empty() {
                 entry["nulls"] = Value::Object(info.nulls);
             }
-            entries.push(entry);
+            entries.push(serde_json::from_value(entry)?);
         }
-        resource.insert("fdl:files".into(), Value::Array(entries));
+        scans.insert(name, entries);
     }
-    // Clear source `path` before computing safe Data Package `path` below.
+    // Only author input and documents carry paths.
     for resource in resources.iter_mut().filter_map(Value::as_object_mut) {
         resource.shift_remove("path");
     }
@@ -248,7 +268,12 @@ async fn draft(
     {
         manifest = crate::parts::with_descriptions(manifest, published)?;
     }
-    crate::upstream::attach(project, &mut manifest, part, published)?;
+    crate::upstream::attach(
+        project,
+        &mut manifest,
+        part,
+        published.map(|p| &p.descriptor),
+    )?;
     manifest.insert("$schema".into(), json!(MANIFEST_SCHEMA));
     let base = latest.as_ref().filter(|_| part.is_some());
     let base = base.map(|(id, _)| id.clone());
@@ -270,20 +295,42 @@ async fn draft(
     // What earlier commits found out about the same data holds for this one.
     let earlier: Vec<_> = previous.iter().chain(&head).collect();
     let known = known(&earlier);
-    let resources = manifest["resources"].as_array_mut().unwrap();
-    // Emit Data Package 2.0 `path` on tables only when safe for direct Parquet readers.
-    attach_safe_paths(project, resources, known.as_ref());
     if let Some(known) = &known {
-        keep_decimal_bounds(resources, known);
+        keep_decimal_bounds(&manifest, &mut scans, known);
     }
+    let unknown = add_hashes(project, &mut scans, known.as_ref(), host).await?;
+    // A change of description does not require opening the original delete
+    // Parquet again. Reuse only a validated vector for the same two objects.
+    if let Some(previous) = &known {
+        for (name, files) in &mut scans {
+            let Some(old) = previous.tables.get(name) else {
+                continue;
+            };
+            let by_path: HashMap<_, _> = old
+                .iter()
+                .filter(|f| f.vector.is_some())
+                .map(|f| (&f.file.path, f))
+                .collect();
+            for f in files {
+                if f.file.hash.is_some()
+                    && f.deletes.as_ref().is_some_and(|d| d.file.hash.is_some())
+                    && let Some(before) = by_path.get(&f.file.path)
+                    && f.file == before.file
+                    && f.rows == before.rows
+                    && f.deletes == before.deletes
+                {
+                    f.vector = before.vector.clone();
+                }
+            }
+        }
+    }
+    sources.set_tables(scans.clone());
+    let resources = manifest["resources"].as_array_mut().unwrap();
     crate::assets::attach(project, resources, &earlier, part, sources).await?;
-    let unknown = add_hashes(
-        project,
-        manifest["resources"].as_array_mut().unwrap(),
-        known.as_ref(),
-        host,
-    )
-    .await?;
+    let manifest = Snapshot {
+        descriptor: manifest,
+        tables: scans,
+    };
     Ok(Draft {
         manifest,
         previous,
@@ -294,97 +341,19 @@ async fn draft(
     })
 }
 
-/// Emit `resources[].path` on table resources only when:
-/// 1. The table has at least one data file and no delete files.
-/// 2. Every Parquet file's physical schema matches the table's current logical schema.
-fn attach_safe_paths(
-    project: &Project,
-    resources: &mut [Value],
-    known: Option<&Map<String, Value>>,
-) {
-    let known_tables = known
-        .and_then(|k| k.get("resources"))
-        .and_then(Value::as_array)
-        .map_or(&[][..], Vec::as_slice);
-    for resource in resources.iter_mut() {
-        let Some(obj) = resource.as_object_mut() else {
-            continue;
-        };
-        if is_document(obj) {
-            continue;
-        }
-        obj.shift_remove("path");
-        let Some(files) = obj.get("fdl:files").and_then(Value::as_array) else {
-            continue;
-        };
-        if files.is_empty() || files.iter().any(|f| f.get("deletes").is_some()) {
-            continue;
-        }
-        let Some(fields) = obj
-            .get("schema")
-            .and_then(|s| s.get("fields"))
-            .and_then(Value::as_array)
-        else {
-            continue;
-        };
-        let mut all_paths = Vec::with_capacity(files.len());
-        let mut all_local = true;
-        let mut safe = true;
-        for f in files {
-            let Some(rel) = f["path"].as_str() else {
-                safe = false;
-                break;
-            };
-            all_paths.push(json!(rel));
-            let local = project.root.join(rel);
-            if local.is_file() {
-                if !crate::bounds::parquet_matches_schema(&local, fields) {
-                    safe = false;
-                    break;
-                }
-            } else {
-                all_local = false;
-            }
-        }
-        if !safe {
-            continue;
-        }
-        if !all_local {
-            // Preserve previously verified `path` when data files and logical schema are unchanged.
-            let name = obj["name"].as_str().unwrap_or_default();
-            let cur_val = Value::Object(obj.clone());
-            let verified_before = known_tables.iter().any(|prev| {
-                prev["name"] == name
-                    && prev.get("path").is_some()
-                    && crate::profile::data(prev) == crate::profile::data(&cur_val)
-            });
-            if !verified_before {
-                continue;
-            }
-        }
-        obj.insert("path".into(), Value::Array(all_paths));
-    }
-}
-
 /// How many changes a commit prints.
 const SHOWN: usize = 20;
 
 /// The bounds of some DuckLake decimals come from the file, which may be on the
 /// host only by now. Data files never change, so an earlier commit has them.
-fn keep_decimal_bounds(resources: &mut [Value], known: &Map<String, Value>) {
-    let mut earlier: HashMap<&str, Vec<&Value>> = HashMap::new();
-    let resources_of = known.get("resources").and_then(Value::as_array);
-    for file in resources_of
-        .into_iter()
-        .flatten()
-        .filter_map(|r| r.get("fdl:files")?.as_array())
-        .flatten()
-    {
-        if let Some(path) = file["path"].as_str() {
-            earlier.entry(path).or_default().push(file);
-        }
-    }
-    for resource in resources.iter_mut() {
+fn keep_decimal_bounds(manifest: &Map<String, Value>, scans: &mut Tables, known: &Snapshot) {
+    for resource in manifest["resources"].as_array().into_iter().flatten() {
+        let Some(name) = resource["name"].as_str() else {
+            continue;
+        };
+        let (Some(files), Some(previous)) = (scans.get_mut(name), known.tables.get(name)) else {
+            continue;
+        };
         let decimals: Vec<(String, String)> = resource["schema"]["fields"]
             .as_array()
             .into_iter()
@@ -398,31 +367,26 @@ fn keep_decimal_bounds(resources: &mut [Value], known: &Map<String, Value>) {
         if decimals.is_empty() {
             continue;
         }
-        let files = resource.get_mut("fdl:files").and_then(Value::as_array_mut);
-        // `fdl table add` has just read the file, and gave it its hash.
-        for file in files
-            .into_iter()
-            .flatten()
-            .filter(|f| f.get("hash").is_none())
-        {
-            let same = file["path"].as_str().and_then(|path| earlier.get(path));
-            for before in same.into_iter().flatten() {
-                if before["bytes"] != file["bytes"] || before["rows"] != file["rows"] {
+        let by_path: HashMap<_, _> = previous.iter().map(|f| (&f.file.path, f)).collect();
+        for file in files.iter_mut().filter(|f| f.file.hash.is_none()) {
+            let Some(before) = by_path.get(&file.file.path) else {
+                continue;
+            };
+            if before.file.bytes().ok() != file.file.bytes().ok() || before.rows != file.rows {
+                continue;
+            }
+            for (id, kind) in &decimals {
+                let get =
+                    |bound: &Option<Value>| bound.as_ref()?.get(id)?.as_str().map(str::to_owned);
+                if get(&file.lower).is_some() || get(&file.upper).is_some() {
                     continue;
                 }
-                for (id, kind) in &decimals {
-                    let bound = |side: &str| {
-                        let text = before.get(side)?.get(id)?.as_str()?;
-                        crate::bounds::normalize(kind, text, side == "upper")
-                    };
-                    let has = |side: &str| file.get(side).is_some_and(|b| b.get(id).is_some());
-                    if has("lower") || has("upper") {
-                        continue;
-                    }
-                    if let (Some(lower), Some(upper)) = (bound("lower"), bound("upper")) {
-                        file["lower"][id] = json!(lower);
-                        file["upper"][id] = json!(upper);
-                    }
+                if let (Some(lo), Some(hi)) = (
+                    get(&before.lower).and_then(|v| crate::bounds::normalize(kind, &v, false)),
+                    get(&before.upper).and_then(|v| crate::bounds::normalize(kind, &v, true)),
+                ) {
+                    file.lower.get_or_insert_with(|| json!({}))[id] = json!(lo);
+                    file.upper.get_or_insert_with(|| json!({}))[id] = json!(hi);
                 }
             }
         }
@@ -433,25 +397,25 @@ fn keep_decimal_bounds(resources: &mut [Value], known: &Map<String, Value>) {
 /// Returns how many files are neither there nor in the dataset directory.
 async fn add_hashes(
     project: &Project,
-    resources: &mut [Value],
-    previous: Option<&Map<String, Value>>,
+    resources: &mut Tables,
+    previous: Option<&Snapshot>,
     host: Option<&Host>,
 ) -> Result<usize> {
     let known = previous.map(hashes).transpose()?.unwrap_or_default();
     // Path and size.
     let mut stored = Vec::new();
-    let mut add = |file: &mut Value| -> Result<()> {
-        if file.get("hash").is_some() {
-            return Ok(());
-        }
-        let path = file["path"].as_str().context("file without path")?;
-        let local = project.root.join(path);
-        if let Some(hash) = known.get(path) {
-            file["hash"] = json!(hash);
-        } else if local.is_file() {
-            file["hash"] = json!(format!("sha256:{}", sha256_file(&local)?));
-        } else {
-            stored.push((path.to_owned(), file["bytes"].as_u64()));
+    let mut add = |data: &mut DataFile| -> Result<()> {
+        let file = &mut data.file;
+        let path = &file.path;
+        if file.hash.is_none() {
+            let local = project.root.join(path);
+            if let Some(hash) = known.get(path) {
+                file.hash = Some(hash.clone());
+            } else if local.is_file() {
+                file.hash = Some(format!("sha256:{}", sha256_file(&local)?));
+            } else {
+                stored.push((path.clone(), Some(file.bytes()?)));
+            }
         }
         Ok(())
     };
@@ -476,8 +440,8 @@ async fn add_hashes(
         .await?;
     let read: HashMap<_, _> = read.into_iter().flatten().collect();
     for_each_file(resources, &mut |file| {
-        if let Some(hash) = file["path"].as_str().and_then(|path| read.get(path)) {
-            file["hash"] = json!(hash);
+        if let Some(hash) = read.get(&file.file.path) {
+            file.file.hash = Some(hash.clone());
         }
         Ok(())
     })?;
@@ -489,14 +453,13 @@ async fn add_hashes(
 
 /// Data files and the files that list their deleted rows.
 fn for_each_file(
-    resources: &mut [Value],
-    act: &mut dyn FnMut(&mut Value) -> Result<()>,
+    resources: &mut Tables,
+    act: &mut dyn FnMut(&mut DataFile) -> Result<()>,
 ) -> Result<()> {
-    let files = resources.iter_mut().filter_map(|r| r.get_mut("fdl:files"));
-    for file in files.filter_map(Value::as_array_mut).flatten() {
+    for file in resources.values_mut().flatten() {
         act(file)?;
-        if let Some(deletes) = file.get_mut("deletes") {
-            act(deletes)?;
+        if let Some(d) = &mut file.deletes {
+            act(d)?;
         }
     }
     Ok(())
@@ -504,12 +467,19 @@ fn for_each_file(
 
 /// The resources of the latest version, then those of the last commit, which
 /// may be newer and not published.
-fn known(earlier: &[&Map<String, Value>]) -> Option<Map<String, Value>> {
+fn known(earlier: &[&Snapshot]) -> Option<Snapshot> {
     let mut known = (*earlier.first()?).clone();
-    if let Some(resources) = known.get_mut("resources").and_then(Value::as_array_mut) {
-        for more in &earlier[1..] {
-            let more = more.get("resources").and_then(Value::as_array);
-            resources.extend(more.into_iter().flatten().cloned());
+    for more in &earlier[1..] {
+        for (name, scan) in &more.tables {
+            if !known.tables.contains_key(name)
+                && let Some(r) = more["resources"]
+                    .as_array()?
+                    .iter()
+                    .find(|r| r["name"] == *name)
+            {
+                known.tables.insert(name.clone(), scan.clone());
+                known["resources"].as_array_mut()?.push(r.clone());
+            }
         }
     }
     Some(known)
@@ -518,7 +488,7 @@ fn known(earlier: &[&Map<String, Value>]) -> Option<Map<String, Value>> {
 /// Write a commit with the content of `manifest` and make it the latest one.
 pub async fn record(
     project: &Project,
-    mut manifest: Map<String, Value>,
+    mut manifest: Snapshot,
     parent: Option<String>,
     authorship: Authorship,
     host: Option<&Host>,
@@ -566,13 +536,6 @@ fn content(manifest: &Map<String, Value>) -> Map<String, Value> {
             resource.remove(crate::manifest::SQL);
             if !crate::manifest::is_document(resource) {
                 resource.remove("path");
-                // They follow from the files too, and an earlier FDL left some out.
-                let files = resource.get_mut("fdl:files").and_then(Value::as_array_mut);
-                for file in files.into_iter().flatten().filter_map(Value::as_object_mut) {
-                    for key in ["lower", "upper", "nulls"] {
-                        file.remove(key);
-                    }
-                }
             }
             if let Some(schema) = resource.get_mut("schema").and_then(Value::as_object_mut) {
                 crate::diff::normalize_keys(schema);

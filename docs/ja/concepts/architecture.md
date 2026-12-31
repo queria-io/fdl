@@ -1,6 +1,6 @@
 ---
 title: Static Database の設計
-description: FDL が Apache Iceberg v3・Data Package 2.0・Parquet を組み合わせて、サーバーレスな Static Database とデータのパッケージ管理を実現する仕組みを説明します。
+description: FDL が Apache Iceberg v3・FDL 目録・Parquet を組み合わせて、サーバーレスな Static Database とデータのパッケージ管理を実現する仕組みを説明します。
 ---
 
 FDL は、分析用のデータセットを HTTP で配信できる静的ファイルとして公開します。読み手はカタログサーバーやデータベースプロセスを動かさずに、HTTP の `GET` リクエストと `Range` リクエストでテーブルを直接読み込みます。
@@ -10,7 +10,7 @@ FDL は、分析用のデータセットを HTTP で配信できる静的ファ�
 FDL は独自のバイナリ形式を作らず、既存のオープン標準の上にレイアウトを組み立てています。
 
 - **[Apache Iceberg](https://iceberg.apache.org/) v3**: 各テーブルのスキーマ、不変のフィールド ID、Parquet ファイル一覧、削除ファイル（position deletes）を記録します。FDL は読み取り専用の Iceberg REST Catalog エンドポイントの応答を `rest/` 配下に静的 JSON ファイルとして事前に書き出すため、DuckDB などの Iceberg クライアントが HTTP 経由でそのまま接続できます。
-- **[Data Package 2.0](https://datapackage.org/)**: バージョン一覧（`datapackage.json`）、コミット目録（`datapackage-<commit>.json`）、列の説明、ライセンス、多言語翻訳、エンティティ、リレーション、添付文書を記述します。
+- FDL は [Data Package](https://datapackage.org/) の項目を使い、バージョン一覧と各コミットの目録に説明、ライセンス、関係、文書を記録します。
 - **Apache Parquet**: テーブルの行データを格納します。変更がないデータファイルはバージョン間で共有し、重複してコピーしません。
 
 ```
@@ -23,7 +23,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
   │  静的ホスト（HTTPS + CDN）                                               │
   │                                                                         │
   │  datapackage.json          バージョン一覧（Data Package 2.0 Data Catalog）│
-  │  datapackage-<commit>.json コミット目録（スキーマ・統計境界・文書）       │
+  │  datapackage-<commit>.json コミット目録（スキーマ・表の説明・文書）       │
   │  rest/                     静的な Iceberg REST エンドポイント            │
   │  catalog/<commit>/…        Apache Iceberg v3 テーブルメタデータ          │
   │  tables/…                  不変の Parquet データファイル（バージョン間共有）│
@@ -33,16 +33,16 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
                  │ Iceberg REST：テーブル                    │ HTTP GET：説明
                  ▼                                          ▼
      DuckDB・Icebird などの                  カタログサイト
-     Iceberg リーダー                        Data Package のツール
+     Iceberg リーダー                        目録の取得
 ```
 
-コミット目録 `datapackage-<commit>.json` は `tables/` や `assets/` と同じホストのルートに配置します。これにより、標準の Data Package 2.0 ツールが相対パスを書き換えずにデータファイルと文書をそのまま読み込めます。
+文書や画像は目録の `path` を配信先ルートからの相対パスとして取得します。
 
 ## テーブルは Iceberg で読む
 
 テーブルを読む正式な経路は、静的な Iceberg REST カタログの 1 つです。最新のバージョンは `<url>/rest`、特定のバージョンは `<url>/rest/<commit>` に接続します。DuckDB、Icebird などの JavaScript のライブラリ、Iceberg の形式バージョン 3 に対応したほかのリーダーを使えます。Iceberg のリーダーは、削除した行を除き、列名の変更をフィールド ID で追跡し、条件に合わないファイルを読み飛ばします。
 
-コミット目録 `datapackage-<commit>.json` は、説明・バージョン・依存に使います。Data Package の `path` は、Parquet ファイルをそのまま読めるテーブルだけに付けます。Frictionless などのツールのための項目です。具体的なコードは[読む](/ja/guides/reading)を参照してください。
+コミット目録 `datapackage-<commit>.json` で表の説明・依存関係を取得します。すべての表は、同じコミットに固定した Iceberg カタログから[読み取ります](/ja/guides/reading)。
 
 ## データの Git ではなく、データのパッケージマネージャ
 
@@ -58,7 +58,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
 データセットやテーブル・列の説明、ライセンス、エンティティ定義、リレーション、多言語翻訳は、ビルドスクリプトと同じ Git リポジトリ内のソースファイル（`datapackage.json`・`*.fdl.yml`・`*.fdl.md`）で管理します。
 
 - `fdl check` が公開前にスキーマ検証、列名の照合、文書リンクの検証、テーブル間参照の整合性を確認します。
-- `fdl export` は正規化した Data Package 2.0 JSON（または `datapackage.json` と `assets/<sha256>` の一式）を単体で出力します。データファイルを作る前でも `--meta-only` でメタデータだけを検証・出力できます。
+- `fdl export` は正規化した FDL JSON（または `datapackage.json` と `assets/<sha256>` の一式）を単体で出力します。データファイルを作る前でも `--meta-only` でメタデータだけを検証・出力できます。
 - FDL 本体は正規化 JSON の生成までを担当し、HTML ページ生成を本体に抱え込みません。データカタログサイトやドキュメント生成ツールは、手元の `fdl export --out-dir` の出力と公開済み HTTPS ホストの両方を同じ読み取り処理で扱えます。
 
 ## 適用範囲と境界

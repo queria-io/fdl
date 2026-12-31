@@ -12,7 +12,7 @@ use crate::profile::{Source, Sources, data};
 use crate::project::Project;
 use crate::sql::sql_ident;
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::PathBuf;
@@ -45,13 +45,13 @@ pub async fn attach(
     project: &Project,
     resources: &mut Vec<Value>,
     // The latest version comes before a commit that is not published.
-    earlier: &[&Map<String, Value>],
+    snapshots: &[&crate::manifest::Snapshot],
     part: Option<Part>,
     sources: &mut Sources<'_>,
 ) -> Result<()> {
     let listed = |resource: &Value| resource.as_object().is_some_and(is_asset);
     resources.retain(|r| !listed(r));
-    let earlier: Vec<&[Value]> = { earlier.iter() }
+    let earlier: Vec<&[Value]> = { snapshots.iter() }
         .filter_map(|m| Some(m.get("resources")?.as_array()?.as_slice()))
         .collect();
     if part == Some(Part::Meta) {
@@ -70,8 +70,12 @@ pub async fn attach(
         }
         let name = qualified(resource["name"].as_str().unwrap_or_default());
         // The same data names the same files.
-        let same = earlier.iter().find(|before| {
-            before.iter().any(|p| {
+        let same = earlier.iter().enumerate().find(|(i, before)| {
+            crate::manifest::unchanged(
+                &snapshots[*i].tables,
+                &sources.tables,
+                resource["name"].as_str().unwrap_or_default(),
+            ) && before.iter().any(|p| {
                 p["name"] == resource["name"]
                     && data(p) == data(resource)
                     && self::columns(p) == columns
@@ -81,7 +85,7 @@ pub async fn attach(
             let about = asset[ABOUT].as_array().into_iter().flatten();
             { about }.any(|subject| *subject == name)
         };
-        let own: Vec<_> = { same.into_iter().copied().flatten() }
+        let own: Vec<_> = { same.into_iter().flat_map(|(_, rows)| rows.iter()) }
             .filter(|asset| listed(asset) && about(asset))
             .filter_map(|asset| Some(asset["path"].as_str()?.to_owned()))
             .collect();
@@ -179,7 +183,12 @@ fn columns(resource: &Value) -> Vec<&str> {
 
 fn read(source: &Source, resource: &Value, columns: &[&str]) -> Result<Vec<String>> {
     let mut paths = Vec::new();
-    if resource["fdl:files"].as_array().is_none_or(Vec::is_empty) {
+    if crate::manifest::scan(
+        &source.tables,
+        resource["name"].as_str().context("missing name")?,
+    )?
+    .is_empty()
+    {
         return Ok(paths);
     }
     let relation = source.relation(resource)?;

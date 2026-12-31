@@ -94,11 +94,11 @@ impl Listed {
         Ok(())
     }
 
-    pub async fn manifest(&self, host: &Host) -> Result<Map<String, Value>> {
+    pub async fn manifest(&self, host: &Host) -> Result<crate::manifest::Snapshot> {
         let path = &self.path;
         let object = host.store.read(path).await?;
         let object = object.with_context(|| format!("missing published manifest {path}"))?;
-        self.verified(&object.bytes)
+        crate::local::remote(host, self.verified(&object.bytes)?).await
     }
 
     /// Read the manifest if it is the one that was published.
@@ -108,7 +108,13 @@ impl Listed {
         if Some(hash) != self.hash {
             bail!("{path} differs from what was published (SHA-256 mismatch)");
         }
-        crate::manifest::parse_manifest(bytes).with_context(|| format!("invalid {path}"))
+        let m =
+            crate::manifest::parse_manifest(bytes).with_context(|| format!("invalid {path}"))?;
+        anyhow::ensure!(
+            m.get("fdl:commit").and_then(Value::as_str) == Some(&self.commit),
+            "commit mismatch in {path}"
+        );
+        Ok(m)
     }
 }
 

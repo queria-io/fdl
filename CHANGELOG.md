@@ -87,7 +87,7 @@ Co-authored-by: Claude <noreply@anthropic.com>
 
 * docs: point agents to the v2 design and record how deleted rows are distributed
 
-* docs: list data files only in fdl:files
+* docs: record the original layout of table files
 
 * docs: record how JSON and geometry columns are distributed
 

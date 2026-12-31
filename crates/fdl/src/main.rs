@@ -41,7 +41,7 @@ use clap::{Parser, Subcommand};
 use project::Project;
 use std::path::PathBuf;
 
-/// Distribute datasets from static file hosts as Data Package 2.0 and Apache Iceberg v3 tables.
+/// Distribute datasets from static file hosts with FDL descriptors and Apache Iceberg v3 tables.
 #[derive(Parser)]
 #[command(name = "fdl", version)]
 struct Cli {
@@ -103,7 +103,7 @@ enum Command {
         #[arg(last = true, required = true)]
         command: Vec<String>,
     },
-    /// Export normalized Data Package 2.0 metadata JSON (or a static bundle).
+    /// Export normalized FDL metadata JSON (or a static bundle).
     Export {
         /// Write normalized JSON to a file instead of stdout.
         #[arg(short, long, conflicts_with = "out_dir")]

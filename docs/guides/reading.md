@@ -1,6 +1,6 @@
 ---
 title: Reading
-description: Read a published dataset over HTTP with DuckDB, JavaScript, Data Package tools, or authenticated hosts.
+description: Read a published dataset over HTTP with DuckDB, JavaScript, metadata export, or authenticated hosts.
 ---
 
 A published dataset is read over HTTP. This page uses `<url>` for the reader URL of the host, such as `https://data.example.org/shop`. Replace it with the dataset URL without a trailing slash. For `shop` from [Getting started](/getting-started), run `fdl serve` in `shop` and use `http://localhost:8000` for `<url>` in a second terminal.
@@ -54,28 +54,13 @@ console.log(rows);
 
 Icebird returns decimals as JavaScript numbers, which hold about 15 digits.
 
-### Data Package tools
+### Read table descriptions and data
 
-The manifest `<url>/datapackage-<commit>.json` describes the version: titles, descriptions, licenses, columns, relations, dependencies and documents. It is a standard Data Package 2.0. When the Parquet files of a table can be read as they are, without deleted rows or changed columns, the table also has `path`, so [Frictionless](https://framework.frictionlessdata.io/) and similar tools can open it:
+Run `fdl export --from <url> <version>` to fetch an FDL descriptor containing table descriptions, columns, licenses, dependencies and documents. Look up tables by qualified names such as `main.sales`.
 
-```python
-import urllib.request, json, polars as pl
+To read rows, use the same version’s `fdl:commit` to connect to `<url>/rest/<commit>`. Iceberg field IDs and deletion vectors let readers account for renamed columns and deleted rows.
 
-base = "http://localhost:8000/"
-catalog = json.loads(urllib.request.urlopen(base + "datapackage.json").read())
-latest = [r for r in catalog["resources"] if "fdl:expired" not in r and "fdl:withdrawn" not in r][-1]
-manifest = json.loads(urllib.request.urlopen(base + latest["path"]).read())
-
-sales = next(r for r in manifest["resources"] if r["name"] == "main.sales")
-paths = [sales["path"]] if isinstance(sales["path"], str) else sales["path"]
-urls = [base + p for p in paths]
-df = pl.read_parquet(urls)
-print(df)
-```
-
-A table without `path` can only be read through Iceberg. Do not read `fdl:files`: it is a record that `fdl` keeps for its own commands, and a later 2.x release may leave it out.
-
-FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
+FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + FDL descriptors). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
 ## Read from authenticated hosts
 
@@ -115,7 +100,7 @@ FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.j
 WHERE r.type = 'table';
 ```
 
-Or run `fdl export --from <url>` to retrieve the normalized Data Package 2.0 manifest directly.
+Or run `fdl export --from <url>` to retrieve the normalized FDL manifest directly.
 
 `fdl push` also writes the title and description of each table and column to the Iceberg metadata, as the `comment` of the table and the `doc` of the column (in the dataset's default language).
 

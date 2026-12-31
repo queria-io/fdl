@@ -3,7 +3,7 @@
 
 use crate::manifest::{
     self, CIRCUMSTANCES, DEFINITIONS, DEPENDENCIES, DEPENDS_ON, DataFile, PROFILE, SOURCE_PATH,
-    SQL, UNCHECKED, files, qualified,
+    SQL, Snapshot, UNCHECKED, qualified,
 };
 use anyhow::Result;
 use serde_json::{Map, Value};
@@ -46,7 +46,7 @@ impl fmt::Display for Change {
 }
 
 /// Properties of a table that do not describe it.
-pub const PHYSICAL_TABLE: [&str; 15] = [
+pub const PHYSICAL_TABLE: [&str; 14] = [
     "type",
     "fdl:lastColumnId",
     "name",
@@ -56,7 +56,6 @@ pub const PHYSICAL_TABLE: [&str; 15] = [
     "mediatype",
     "materialized",
     SOURCE_PATH,
-    "fdl:files",
     PROFILE,
     UNCHECKED,
     DEPENDS_ON,
@@ -119,10 +118,17 @@ pub(crate) fn normalize_keys(schema: &mut Map<String, Value>) {
     }
 }
 
-pub fn compare(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<Vec<Change>> {
-    compare_with(before, after, &|_, table| Data::read(table), &|_, table| {
-        Data::read(table)
-    })
+pub fn compare(before: &Snapshot, after: &Snapshot) -> Result<Vec<Change>> {
+    compare_with(
+        before,
+        after,
+        &|_, table| Data::read(before, table),
+        &|_, table| Data::read(after, table),
+    )
+}
+
+fn scan<'a>(snapshot: &'a Snapshot, table: &Map<String, Value>) -> Result<&'a [DataFile]> {
+    manifest::scan(&snapshot.tables, table["name"].as_str().unwrap_or_default())
 }
 
 type Lookup<'a> = dyn Fn(&str, &Map<String, Value>) -> Result<Data> + 'a;
@@ -356,18 +362,18 @@ fn tables(manifest: &Map<String, Value>) -> Result<Named> {
 
 /// Changes that a broken build often makes: a table lost most of its rows, or a
 /// column all of its values. They can be right, so a commit only warns of them.
-pub fn losses(before: &Map<String, Value>, after: &Map<String, Value>) -> Result<Vec<String>> {
+pub fn losses(before: &Snapshot, after: &Snapshot) -> Result<Vec<String>> {
     let (old, new) = (tables(before)?, tables(after)?);
     let mut found = Vec::new();
     for (name, a) in &old {
         let Some(b) = find(&new, name) else {
             continue;
         };
-        let (rows, left) = (Data::read(a)?.rows, Data::read(b)?.rows);
+        let (rows, left) = (Data::read(before, a)?.rows, Data::read(after, b)?.rows);
         if left < rows.div_ceil(2) {
             found.push(format!("table {name} went from {rows} to {left} rows"));
         }
-        let (had, has) = (values(a)?, values(b)?);
+        let (had, has) = (values(before, a)?, values(after, b)?);
         for (column, _) in had.iter().filter(|(_, some)| **some) {
             if left > 0 && has.get(column) == Some(&false) {
                 found.push(format!(
@@ -380,8 +386,8 @@ pub fn losses(before: &Map<String, Value>, after: &Map<String, Value>) -> Result
 }
 
 /// Whether each column has a value in some row, as far as the null counts tell.
-fn values(resource: &Map<String, Value>) -> Result<BTreeMap<String, bool>> {
-    let files = files(resource)?;
+fn values(snapshot: &Snapshot, resource: &Map<String, Value>) -> Result<BTreeMap<String, bool>> {
+    let files = scan(snapshot, resource)?;
     let mut out = BTreeMap::new();
     for (name, field) in named(Some(&resource["schema"]["fields"])) {
         let Some(id) = field.get("fdl:id").map(Value::to_string) else {
@@ -412,17 +418,31 @@ pub(crate) struct Data {
 }
 
 impl Data {
-    fn read(resource: &Map<String, Value>) -> Result<Self> {
+    fn read(snapshot: &Snapshot, resource: &Map<String, Value>) -> Result<Self> {
         let mut data = Self {
             paths: BTreeSet::new(),
             rows: 0,
         };
-        for file in files(resource)? {
+        for file in scan(snapshot, resource)? {
             data.rows += file.rows.unwrap_or_default();
-            data.paths.insert(file.file.path);
-            if let Some(deletes) = file.deletes {
+            data.paths.insert(serde_json::to_string(&(
+                &file.file.path,
+                &file.file.hash,
+                file.file.bytes().ok(),
+                file.rows,
+            ))?);
+            if let Some(deletes) = &file.deletes {
                 data.rows -= deletes.rows.unwrap_or_default().min(data.rows);
-                data.paths.insert(deletes.file.path);
+                data.paths.insert(serde_json::to_string(&(
+                    &file.file.path,
+                    &deletes.file.path,
+                    &deletes.file.hash,
+                    deletes.rows,
+                    file.vector.as_deref().map(|blob| {
+                        use sha2::Digest;
+                        hex::encode(sha2::Sha256::digest(blob))
+                    }),
+                ))?);
             }
         }
         Ok(data)
@@ -436,7 +456,23 @@ mod tests {
 
     /// Lines for the change from the first manifest to the second.
     fn lines(before: &Value, after: &Value) -> Vec<String> {
-        let changes = compare(before.as_object().unwrap(), after.as_object().unwrap()).unwrap();
+        let changes = compare_with(
+            before.as_object().unwrap(),
+            after.as_object().unwrap(),
+            &|_, _| {
+                Ok(Data {
+                    rows: 5,
+                    ..Default::default()
+                })
+            },
+            &|_, _| {
+                Ok(Data {
+                    rows: 5,
+                    ..Default::default()
+                })
+            },
+        )
+        .unwrap();
         changes.iter().map(ToString::to_string).collect()
     }
 
@@ -444,7 +480,7 @@ mod tests {
         json!({"title": {"en": "Shop"}, "fdl:commit": "1", "resources": [{
             "name": "a",
             "schema": {"fields": fields},
-            "type": "table", "fdl:files": [{"path": "tables/a/1.parquet", "rows": 5}],
+            "type": "table",
         }]})
     }
 
@@ -510,9 +546,14 @@ mod tests {
     fn lost_values() {
         let found = |before: Value, after: Value| {
             let [a, b] = [before, after].map(|files| {
-                let mut one = package(json!([{"name": "x", "fdl:id": 1}, {"name": "no id"}]));
-                one["resources"][0]["fdl:files"] = files;
-                one.as_object().unwrap().clone()
+                let one = package(json!([{"name": "x", "fdl:id": 1}, {"name": "no id"}]));
+                Snapshot {
+                    descriptor: one.as_object().unwrap().clone(),
+                    tables: manifest::Tables::from([(
+                        "a".into(),
+                        serde_json::from_value(files).unwrap(),
+                    )]),
+                }
             });
             losses(&a, &b).unwrap()
         };
@@ -583,10 +624,21 @@ mod tests {
         after["fdl:schemas"] = json!([{"name": "main", "hidden": true}]);
         after["resources"][0]["description"] = json!({"en": "Sales"});
         after["resources"][0]["schema"]["fields"][0]["title"] = json!({"en": "X"});
-        after["resources"][0]["fdl:files"] =
-            json!([{"path": "tables/a/2.parquet", "rows": 9, "deletes": {"path": "d", "rows": 2}}]);
+        let snap = |m: &Value, files: Value| Snapshot {
+            descriptor: m.as_object().unwrap().clone(),
+            tables: manifest::Tables::from([("a".into(), serde_json::from_value(files).unwrap())]),
+        };
+        let a = snap(&before, json!([{"path":"tables/a/1.parquet","rows":5}]));
+        let b = snap(
+            &after,
+            json!([{"path":"tables/a/2.parquet","rows":9,"deletes":{"path":"d","rows":2}}]),
+        );
         assert_eq!(
-            lines(&before, &after),
+            compare(&a, &b)
+                .unwrap()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>(),
             [
                 "minor  dataset: title changed",
                 "minor  schema main: hidden changed",

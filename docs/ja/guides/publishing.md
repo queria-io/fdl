@@ -86,7 +86,7 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 
 ### 静的カタログサイトとメタデータの出力
 
-FDL コアは、機械可読な Data Package 2.0 の目録と Iceberg v3 メタデータを公開することに責務を絞り、ルート直下に人向けの `index.html` は生成しません。静的サイトジェネレーターやカタログ画面に渡す正規化済みメタデータと文書一式を出力するには、`fdl export --out-dir DIR`（データファイルが無い段階では `fdl export --meta-only`）を使います。
+FDL コアは、機械可読な FDL 目録と Iceberg v3 メタデータを公開することに責務を絞り、ルート直下に人向けの `index.html` は生成しません。静的サイトジェネレーターやカタログ画面に渡す正規化済みメタデータと文書一式を出力するには、`fdl export --out-dir DIR`（データファイルが無い段階では `fdl export --meta-only`）を使います。
 
 ### S3 互換ストレージ
 

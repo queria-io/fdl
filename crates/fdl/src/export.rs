@@ -1,4 +1,4 @@
-//! `fdl export`: standalone normalized Data Package 2.0 metadata export.
+//! `fdl export`: standalone normalized FDL metadata export.
 
 use crate::descriptions::{self, Document};
 use crate::disk::{slashed, write_json};
@@ -22,7 +22,7 @@ pub struct Options<'a> {
     pub version: Option<&'a str>,
 }
 
-/// Export normalized Data Package 2.0 JSON (to stdout, `-o FILE`, or `--out-dir DIR`).
+/// Export normalized FDL metadata JSON (to stdout, `-o FILE`, or `--out-dir DIR`).
 pub async fn export(dir: &Path, opts: Options<'_>) -> Result<Option<String>> {
     if opts.from.is_some() || opts.to.is_some() {
         return export_published(dir, opts).await;
@@ -35,6 +35,14 @@ pub async fn export(dir: &Path, opts: Options<'_>) -> Result<Option<String>> {
     };
     let docs = checked.documents.clone();
     let mut manifest = checked.manifest()?;
+    for table in manifest["resources"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter(|r| crate::manifest::is_table(r))
+    {
+        table.as_object_mut().unwrap().shift_remove("path");
+    }
     manifest.insert("$schema".into(), json!(MANIFEST_SCHEMA));
 
     if let Some(out_dir) = opts.out_dir {

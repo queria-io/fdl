@@ -59,16 +59,16 @@ Declare inputs in `fdl:dependencies` and identifier definitions in `fdl:definiti
 
 ## Commit manifest
 
-The current CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema`. The following describes the existing writer during the transition in #72.
+The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema`.
 
 - Each table is one resource
-- Readers use the static Iceberg REST catalog. Only the distribution descriptor retains `fdl:files` (#73).
-- Column IDs, delete files and the parent commit go in extension properties prefixed with `fdl:`
+- Iceberg tracks table files both locally and on the host (#74).
+- Column IDs and the parent commit use extension properties prefixed with `fdl:`.
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:dependencies` (#60)
 
-Descriptions are only in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
+Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
-Files that already exist on the host are referenced, not uploaded. `fdl commit` reads only their size, Parquet footer and ETag with Range requests. Files on a different host cannot be referenced (#16). For datasets built with DuckLake, FDL reads the current file lists from the DuckLake catalog (#18).
+For DuckLake inputs, read the current files from its catalog at build time. Once committed, resolve files from the Iceberg snapshot.
 
 ## Layout on a host
 

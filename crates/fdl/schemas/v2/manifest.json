@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/manifest.json",
-  "title": "FDL v2 commit manifest (Data Package 2.0)",
-  "description": "Immutable Data Package 2.0 descriptor written at datapackage-<commit>.json at the host root. Self-contained with additionalProperties: true on all published objects for forward compatibility.",
+  "title": "FDL v2 commit manifest",
+  "description": "Immutable FDL descriptor at datapackage-<commit>.json. Resolve table files through the Iceberg catalog at rest/<commit>.",
   "type": "object",
   "required": [
     "$schema",
@@ -736,7 +736,6 @@
             "minLength": 1
           }
         },
-        "fdl:files": false,
         "schema": false
       }
     },
@@ -764,23 +763,7 @@
         "mediatype": {
           "const": "application/vnd.apache.parquet"
         },
-        "path": {
-          "description": "Present only when the table has no delete files and every Parquet file matches the current logical schema (column names and types).",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          ]
-        },
+        "path": false,
         "title": {
           "type": "string",
           "minLength": 1
@@ -1056,95 +1039,6 @@
                   }
                 }
               }
-            }
-          }
-        },
-        "fdl:files": {
-          "description": "A record that fdl keeps for its own commands. Read tables through the Iceberg REST catalog instead: a later 2.x release may leave this out.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/dataFile"
-          }
-        }
-      }
-    },
-    "dataFile": {
-      "type": "object",
-      "required": [
-        "path",
-        "bytes",
-        "rows"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "path": {
-          "type": "string",
-          "minLength": 1
-        },
-        "rows": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "bytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "hash": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        },
-        "lower": {
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[0-9]+$"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "upper": {
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[0-9]+$"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "nulls": {
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[0-9]+$"
-          },
-          "additionalProperties": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "deletes": {
-          "type": "object",
-          "required": [
-            "path",
-            "bytes",
-            "rows"
-          ],
-          "additionalProperties": true,
-          "properties": {
-            "path": {
-              "type": "string",
-              "minLength": 1
-            },
-            "rows": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "bytes": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "hash": {
-              "type": "string",
-              "pattern": "^sha256:[0-9a-f]{64}$"
             }
           }
         }

@@ -25,7 +25,7 @@ Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or 
 | `fdl table remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Validates identifiers, [descriptions](/reference/descriptions), and table references, then lists the documents, table titles, column counts, described columns, guides, and keys |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
-| `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Outputs a normalized Data Package 2.0 manifest to stdout or `-o FILE`, or writes a host-identical `datapackage.json` + `assets/<sha256>` bundle to `--out-dir DIR`. With `--meta-only`, exports descriptions without local data files |
+| `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Outputs a normalized FDL manifest to stdout or `-o FILE`, or writes a host-identical `datapackage.json` + `assets/<sha256>` bundle to `--out-dir DIR`. With `--meta-only`, exports descriptions without local data files |
 
 ## Publish
 
