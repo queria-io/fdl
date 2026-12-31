@@ -560,6 +560,44 @@ Some tables have a file for each row, such as a photo, a source document or map 
 - Without a version, the statement for a REST catalog follows the latest version. Lines for a folder name the files of one version, because a folder has no entry point for the latest one
 - Rejected: `--attach` as in v1. A folder is read with `iceberg_scan`, not with `ATTACH`
 
+### 67. FDL has no list of identifiers (2026-12-31, replaces the identifier list in #29)
+
+- FDL no longer describes identifiers such as `jp.city`. Datasets define them in `entities`, and other datasets refer to these definitions with `fdl:definitions`, fixed to a version by `fdl-lock.json`
+- Reason: a list inside FDL needs a release of FDL for each new identifier, and it had drifted from the lists that others keep
+- An entity with only `name` and `register` tells which table lists the identifiers. It does not define the identifier, so the definition of the other dataset is still recorded
+- An identifier without a definition does not stop a commit. `fdl check` lists each one once
+
+### 68. A column has one role (2026-12-31)
+
+- `role` in the description of a column is `entity`, `time`, `category` or `measure`. The manifest has it as `fdl:role`, with `fdl:entity` and `fdl:form` for an entity, `fdl:granularity` for a time, and `fdl:unit` and `fdl:aggregate` for a measure
+- Reason: `entity` and `dimension` were two separate marks for the same question, and there was none for quantities, so a reader could not tell whether a column may be summed
+- `role` can be left out if another property implies it. `dimension` is still read: `categorical` is `category`, and `time` is `time`. A column with `entity` and `dimension: categorical` is an `entity`. Any other combination of two roles is an error
+- Manifests of earlier versions are read in the same way. `fdl:dimension` is no longer written
+- `form: name` marks a column with the names of an entity. Readers must not join on it
+- Calculations over several columns stay in `metrics`
+
+### 69. Tables are read through Iceberg, and `fdl:files` is optional (2026-12-31, changes #25 and #59)
+
+- The static Iceberg REST catalog is the one supported way to read tables. The commit manifest is for descriptions, versions and dependencies. Reading the Parquet files that a manifest lists is no longer a second way: each reader would have to handle deleted rows, renamed columns and types by itself
+- A table that is safe to read directly still has `path`, for Data Package tools
+- `fdl:files` is a record for the commands of `fdl`. Readers must not depend on it, and a later 2.x release may leave it out
+- A resource is a table if it has `type: "table"`. Whether it has `fdl:files` no longer decides that. Every manifest of 2.0 has `type` on its tables. `fdl` adds it when it reads an earlier manifest, where a table imported with `fdl add` may lack it
+- `fdl:files` is not required in a manifest. `fdl commit` still writes it, and `fdl diff`, `restore`, `push` and `expire` still read it. They fail if a table has none
+- Reason: the Iceberg metadata of the version lists the same files. Readers that already allow for a table without `fdl:files` make it possible to leave it out later without a new major version of the format
+
+### 71. Readers pin a commit (2026-12-31, partially replaces #21 and #41)
+
+- Decision #69 defines the table read path. This decision specifies how readers choose the endpoint
+- This replaces the instruction in #21 to follow `fdl:catalog`. That field identifies the Iceberg metadata directory. Resolve a version number or range once to a live entry. Use its `fdl:commit` to connect to `<host>/rest/<commit>` for every table. Readers with that URL can skip the version list
+- This replaces the exception in #41 that required readers to locate tables themselves on folder hosts. A static HTTP server serves each directory's `index.html` for listing requests. Report catalog errors without switching commits
+- Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI freezes, uploads and publishes the package
+
+### 72. Manage packages at dataset scope (2026-12-31, revises the manifest in #5, #25 and #69)
+
+FDL pins tables and inputs together and manages publication and retention. Readers obtain physical table information through the pinned Iceberg catalog in #71. The FDL descriptor reuses Data Package properties without requiring table paths or a separate file inventory. It makes no claim of full Data Package compliance. Derive the catalog URL once per commit. Vocabulary, analysis, visualization and search can be used independently.
+
+Keep the existing CLI inventory until the [migration checks](package-core.md) pass. The new format does not require a legacy reader.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
