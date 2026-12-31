@@ -16,7 +16,7 @@ fdl --version
 
 Without uv, download the archive for your machine from a [release](https://github.com/queria-io/fdl/releases) whose tag starts with `cli-v`, unpack it and put `fdl` on your `PATH`.
 
-This page needs `2.0.0-rc.1` or later.
+This page needs `2.0.0-rc.2` or later.
 
 This page also uses [DuckDB CLI](https://duckdb.org/) 1.5 or later to read the result.
 
