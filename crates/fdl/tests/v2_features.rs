@@ -507,7 +507,14 @@ fn safe_path_omitted_for_deletes_and_renamed_columns() {
 
     let commit = fdl(&root, &["commit", "-m", "check safe paths"]);
     let local = read_json(&root.join(format!(".fdl/commits/{commit}/datapackage.json")));
-    for table in local["resources"].as_array().unwrap() {
+    let tables: Vec<_> = local["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["type"] == "table")
+        .collect();
+    assert_eq!(tables.len(), 3);
+    for table in tables {
         assert!(table.get("path").is_none() && table.get("fdl:files").is_none());
     }
     fdl(&root, &["push"]);
