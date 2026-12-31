@@ -45,4 +45,5 @@ testpaths = ["tests"]
 dev = [
     "pytest>=9.0.2",
     "moto[s3]>=5.0",
+    "pytest-xdist>=3.6",
 ]

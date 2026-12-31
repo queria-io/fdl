@@ -43,6 +43,7 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             listed = versions.Listed.read(versions.parse_list(current_list.bytes))
             versions.check_expired(listed, commit_id)
 
+        local.recover_catalog(project, host, commit_id)
         snap = project.commit_manifest(commit_id)
         did = dataset_id(snap.descriptor)
         if not did:

@@ -39,6 +39,7 @@ def publish(
             raise FdlError(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"
             )
+        local.recover_catalog(project, host, commit_id)
         remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
         local_snap = project.commit_manifest(commit_id)
         if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):

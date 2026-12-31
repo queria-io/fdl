@@ -142,10 +142,33 @@ def freeze(
     adopted: bytes | None = None,
 ) -> None:
     """Write an immutable local commit directory with Iceberg v3 metadata."""
-    from fdl import bounds, descriptions, fetch, table
+    from fdl import descriptions, fetch
 
     m = copy.deepcopy(snapshot.descriptor)
-    tables = snapshot.tables
+    tmp_path = _stage_catalog(project, commit_id, m, snapshot.tables, inputs)
+    try:
+        fetch.settle(project, m, commit_id)
+        descriptions.check_manifest(m)
+        disk.write_json(tmp_path / SOURCE, m)
+        # Adoption must preserve the exact bytes already addressed by the host's hash.
+        if adopted is not None:
+            (tmp_path / "published.json").write_bytes(adopted)
+        tmp_path.rename(project.commit_dir(commit_id))
+    except BaseException:
+        shutil.rmtree(tmp_path, ignore_errors=True)
+        raise
+
+
+def _stage_catalog(
+    project: Project,
+    commit_id: str,
+    m: dict[str, Any],
+    tables: manifest.Tables,
+    inputs: Inputs,
+) -> Path:
+    """Write the Iceberg metadata of every table of `m` under a temporary commit directory."""
+    from fdl import table
+
     sequence = manifest.commit_ms(commit_id)
     if m.get("fdl:commit") != commit_id:
         raise FdlError("commit ID mismatch")
@@ -191,17 +214,50 @@ def freeze(
 
             r.pop("path", None)
             r.pop("fdl:files", None)
-
-        fetch.settle(project, m, commit_id)
-        descriptions.check_manifest(m)
-        disk.write_json(tmp_path / SOURCE, m)
-        # Adoption must preserve the exact bytes already addressed by the host's hash.
-        if adopted is not None:
-            (tmp_path / "published.json").write_bytes(adopted)
-        tmp_path.rename(target_dir)
-    except Exception:
+    except BaseException:
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
+    return tmp_path
+
+
+def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
+    """Rebuild a missing local catalog from the same published commit.
+
+    A build may restore only the published descriptor and HEAD. Rebuild the missing
+    directory from that exact publication, never from a newer version. Leave an existing
+    catalog alone so partial or corrupt snapshots fail closed.
+    """
+    from fdl import versions
+
+    manifest.commit_ms(commit_id)
+    commit_dir = project.commit_dir(commit_id)
+    catalog = commit_dir / "catalog"
+    if catalog.exists():
+        return
+    data = (commit_dir / SOURCE).read_bytes()
+    if all("fdl:files" in t for t in manifest.tables(manifest.parse_manifest(data))):
+        return
+    listed = versions.Listed.find(versions.version_list(host), commit_id)
+    if listed.expiring:
+        raise FdlError(f"commit {commit_id} is expiring")
+    verified = listed.verified(data)
+    dataset = manifest.dataset_id(verified)
+    if dataset is None or dataset != manifest.dataset_id(project.source()):
+        raise FdlError(f"commit {commit_id} has another dataset id")
+    stored = versions.stored_object(host.store, commit_id)
+    if stored is None:
+        raise FdlError(f"missing published manifest for {commit_id}")
+    path, published = stored
+    if listed.path != path or published.bytes != data:
+        raise FdlError(f"published manifest differs from local commit {commit_id}")
+    snapshot = remote(host, verified)
+    tmp_path = _stage_catalog(
+        project, commit_id, snapshot.descriptor, snapshot.tables, PublishedInputs(host)
+    )
+    try:
+        (tmp_path / "catalog").rename(catalog)
+    finally:
+        shutil.rmtree(tmp_path, ignore_errors=True)
 
 
 def advance(project: Project, commit_id: str) -> None:

@@ -3972,3 +3972,71 @@ def test_72_repackage_skips_current_descriptors_with_legacy_inventories(tmp_path
         )
         assert fdl(root, ["repackage", "--to", "h", "-m", "Upgrade"]).strip() == "nothing to repackage"
         assert not (root / ".fdl/HEAD").exists()
+
+
+# ---------------------------------------------------------------------------
+# 73-74. A build that restores only the published descriptor
+# ---------------------------------------------------------------------------
+
+
+def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    first = fdl(root, ["commit"]).strip()
+    fdl(root, ["publish", first])
+    commit_dir = root / ".fdl" / "commits" / first
+    catalog = commit_dir / "catalog"
+    source = commit_dir / "datapackage.json"
+    published = tmp_path / "site" / f"datapackage-{first}.json"
+    original = published.read_bytes()
+
+    for args in (["commit", "--to", "h"], ["push", first], ["publish", first]):
+        shutil.rmtree(catalog)
+        out = fdl(root, args)
+        if args[0] == "commit":
+            assert out.strip() == "nothing to commit"
+        assert source.read_bytes() == original
+        assert published.read_bytes() == original
+        assert len(local_data(root, first, "main.t")[1]) == 1
+        assert fdl(root, ["commit"]).strip() == "nothing to commit"
+
+    # Restore an earlier commit after publishing a different set of rows.
+    csv = tmp_path / "t.csv"
+    csv.write_text("a\n1\n2\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(csv)])
+    latest = fdl(root, ["commit"]).strip()
+    fdl(root, ["publish", latest])
+    shutil.rmtree(catalog)
+    fdl(root, ["push", first])
+    assert local_data(root, first, "main.t")[1][0]["data_file"]["record_count"] == 1
+    assert (root / ".fdl" / "HEAD").read_text().strip() == latest
+    assert sorted(p.name for p in (root / ".fdl" / "commits").iterdir()) == sorted([first, latest])
+
+
+def test_74_recovery_rejects_unverified_descriptors_and_partial_catalogs(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    commit_id = fdl(root, ["commit"]).strip()
+    fdl(root, ["publish", commit_id])
+    commit_dir = root / ".fdl" / "commits" / commit_id
+    catalog = commit_dir / "catalog"
+    source = commit_dir / "datapackage.json"
+    original = source.read_bytes()
+
+    data = catalog / "main.t" / "metadata" / "data.avro"
+    data.unlink()
+    assert run(root, ["commit", "--to", "h"]).returncode != 0
+    assert not data.exists()
+
+    shutil.rmtree(catalog)
+    assert run(root, ["commit"]).returncode != 0
+
+    source.write_bytes(original + b" ")
+    failed = run(root, ["commit", "--to", "h"])
+    assert failed.returncode != 0
+    assert "SHA-256 mismatch" in failed.stderr
+    assert not catalog.exists()
+
+    source.write_bytes(original)
+    (tmp_path / "site" / "catalog" / commit_id / "main.t" / "metadata" / "data.avro").unlink()
+    assert run(root, ["commit", "--to", "h"]).returncode != 0
+    assert not catalog.exists()
+    assert source.read_bytes() == original

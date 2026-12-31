@@ -258,6 +258,8 @@ def _draft(
     parent = project.head()
     head_snap: Snapshot | None = None
     if parent is not None and (latest is None or project.commit_dir(parent).exists()):
+        if host is not None:
+            local.recover_catalog(project, host, parent)
         head_snap = project.commit_manifest(parent)
 
     if latest is not None:
