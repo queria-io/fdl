@@ -16,8 +16,6 @@ from fdl.semver import Version
 from fdl.uuidv7 import parse_uuid
 
 _MOVED_COMMANDS: dict[str, str] = {
-    "add": "error: `fdl add` was moved to `fdl table add`",
-    "remove": "error: `fdl remove` was moved to `fdl table remove`",
     "preview": "error: `fdl preview` was merged into `fdl check`",
     "fetch": "error: `fdl fetch` was moved to `fdl ducklake fetch`",
 }
@@ -158,24 +156,20 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hadd.add_argument("--name", default="default")
     sub_host.add_parser("list", help="List the hosts.")
 
-    # dep
-    p_dep = sub.add_parser(
-        "dep", help="Manage dataset dependencies and entity definitions in datapackage.json and fdl-lock.json."
-    )
-    sub_dep = p_dep.add_subparsers(dest="dep_action", required=True)
-    p_dadd = sub_dep.add_parser(
+    # Dependencies
+    p_dadd = sub.add_parser(
         "add", help="Add or update a dependency or definition dataset and lock it in fdl-lock.json."
     )
     p_dadd.add_argument("name", nargs="?", metavar="NAME", help="Local alias, required for a URL.")
     p_dadd.add_argument("source", metavar="SOURCE", help="OWNER/DATASET[@REQ] or a dataset URL.")
     p_dadd.add_argument("--version", default=None)
     p_dadd.add_argument("--definitions", action="store_true")
-    p_drem = sub_dep.add_parser(
+    p_drem = sub.add_parser(
         "remove", help="Remove a dependency or definition dataset from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
     p_drem.add_argument("--definitions", action="store_true")
-    sub_dep.add_parser("list", help="List declared dependencies and their locked versions.")
+    sub.add_parser("list", help="List declared dependencies and their locked versions.")
 
     # lock
     p_lock = sub.add_parser("lock", help="Resolve unlocked or changed dependencies into fdl-lock.json.")
@@ -403,11 +397,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 print(f"{name}\t{url}\t{store_val}")
             return 0
 
-    if cmd == "dep":
+    if cmd in {"add", "remove", "list"}:
         from fdl import upstream
 
         proj = Project.open(work_dir)
-        if args.dep_action == "add":
+        if cmd == "add":
             from fdl.registry import dependency
 
             name, url, version = dependency(args.name, args.source, args.version, args.registry)
@@ -416,11 +410,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             )
             print(f"added {name} ({req}, locked at {resolved})")
             return 0
-        if args.dep_action == "remove":
+        if cmd == "remove":
             upstream.dep_remove(proj, args.name, args.definitions)
             print(f"removed {args.name}")
             return 0
-        if args.dep_action == "list":
+        if cmd == "list":
             for line in upstream.dep_list(proj):
                 print(line)
             return 0

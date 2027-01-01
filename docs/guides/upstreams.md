@@ -16,10 +16,10 @@ Create a new dataset of sales totals and add `shop` as a dependency with a SemVe
 ```sh
 mkdir totals && cd totals
 fdl init
-fdl dep add shop http://localhost:8000/ --version "^1.0.0"
+fdl add shop http://localhost:8000/ --version "^1.0.0"
 ```
 
-`fdl dep add` updates `datapackage.json`:
+`fdl add` updates `datapackage.json`:
 
 ```json
 {
@@ -101,11 +101,11 @@ The commit manifest records each dependency's `name`, `url`, `id`, `version`, `c
 
 ## Update and verify locked versions
 
-- `fdl dep list` shows each declared dependency, its range, and its locked version
+- `fdl list` shows each declared dependency, its range, and its locked version
 - `fdl lock` resolves only unlocked or changed declarations without upgrading already-locked versions
 - `fdl lock --verify` checks that `fdl-lock.json` matches `datapackage.json` and that the pinned manifests on the remote hosts still match their recorded SHA-256 hashes (useful in CI)
 - `fdl update` (or `fdl update shop`) upgrades locked versions to the newest published version matching each declared SemVer range
-- `fdl dep remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
+- `fdl remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 
 A lockfile update alone produces `nothing to commit`; the new upstream version is recorded with the next change to your data or descriptions.
 
@@ -114,7 +114,7 @@ A lockfile update alone produces `nothing to commit`; the new upstream version i
 To reuse entity identifiers defined in another dataset without depending on its table data, pass `--definitions`:
 
 ```sh
-fdl dep add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+fdl add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
 ```
 
 This writes to `fdl:definitions` in `datapackage.json` and `definitions` in `fdl-lock.json`. You can list a dataset under both `fdl:dependencies` and `fdl:definitions` if you use both its data and its entity definitions.

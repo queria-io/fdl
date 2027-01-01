@@ -46,7 +46,7 @@ def dependency(
 ) -> tuple[str, str, str | None]:
     if "://" in source:
         if alias is None:
-            raise FdlError("use 'fdl dep add NAME URL' for a direct URL")
+            raise FdlError("use 'fdl add NAME URL' for a direct URL")
         return alias, resolve(source, registry), version
 
     name, sep, suffix = source.partition("@")

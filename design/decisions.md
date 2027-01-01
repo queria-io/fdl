@@ -129,6 +129,8 @@ A pushed commit has no version number yet, so directories are named by commit ID
 
 Each host maintains the authoritative version list. Registries may offer their own discovery and notification services.
 
+Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
+
 Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Expand names at declaration time, then reuse URL dependencies and locks across registries. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ### 21. Manifests at the host root (2026-12-20, replaces the layout in #19; manifest location replaced by #42)

@@ -111,17 +111,17 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     c1, v1 = publish_sample(up_root, up_site, "id,amount\n1,100\n", "v1")
     assert v1 == "1.0.0"
 
-    # Consumer dataset declares dependency via `fdl dep add`.
+    # Consumer dataset declares dependency via `fdl add`.
     down = base / "down"
     down.mkdir()
     fdl(down, ["init", "--name", "downstream"])
     up_url = file_url(up_site)
-    added = fdl(down, ["dep", "add", "places", up_url, "--version", "^1.0.0"])
+    added = fdl(down, ["add", "places", up_url, "--version", "^1.0.0"])
     assert "1.0.0" in added, added
 
     # Reserved suffixes must be rejected.
     for bad in ("places_version", "places_manifest", "places_token"):
-        out = run(down, ["dep", "add", bad, up_url])
+        out = run(down, ["add", bad, up_url])
         assert out.returncode != 0, f"{bad} should be rejected"
 
     # Lockfile conforms to v2/lock.json and records 1.0.0.
@@ -167,10 +167,10 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     assert "fdl:version" not in dep
     assert "fdl:commit" not in dep
 
-    # `fdl dep list` and `fdl dep remove`.
-    listed = fdl(down, ["dep", "list"])
+    # `fdl list` and `fdl remove`.
+    listed = fdl(down, ["list"])
     assert "places" in listed and "1.0.1" in listed, listed
-    fdl(down, ["dep", "remove", "places"])
+    fdl(down, ["remove", "places"])
     assert "dependencies" not in read_json(down / "fdl-lock.json")
 
 
@@ -401,14 +401,14 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
         assert "secret-a" not in sql, f"raw token leaked in SQL: {sql}"
         assert "BEARER_TOKEN '<FDL_TOKEN>'" in sql, sql
 
-        # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl dep add`),
+        # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl add`),
         # whereas `FDL_DEP_PRIV_TOKEN` IS sent.
         consumer = base / "consumer"
         consumer.mkdir()
         fdl(consumer, ["init", "--name", "consumer"])
         fdl(
             consumer,
-            ["dep", "add", "priv", url_ab, "--version", "^1.0.0"],
+            ["add", "priv", url_ab, "--version", "^1.0.0"],
             {"FDL_TOKEN": "from-only-token", "FDL_CREDENTIALS_FILE": str(creds)},
         )
         fdl(
@@ -915,7 +915,7 @@ def test_lockfile_validates_catalog_tampering_newlines_and_dataset_id_change(
     down.mkdir()
     fdl(down, ["init", "--name", "down"])
     up_url = file_url(up_site)
-    fdl(down, ["dep", "add", "up", up_url, "--version", "^1.0.0"])
+    fdl(down, ["add", "up", up_url, "--version", "^1.0.0"])
 
     lock_path = down / "fdl-lock.json"
     orig_lock = read_json(lock_path)
@@ -1079,16 +1079,13 @@ def test_renamed_commands_exit_with_code_2_and_are_hidden_from_help(
     help_text = fdl(base, ["--help"])
     for line in help_text.splitlines():
         trimmed = line.lstrip()
-        for old in ("add ", "remove ", "preview ", "fetch "):
+        for old in ("dep ", "preview ", "fetch "):
             assert not trimmed.startswith(
                 old
             ), f"old command {old!r} must not appear in --help:\n{help_text}"
     assert "table" in help_text and "ducklake" in help_text and "check" in help_text
 
     for args, expected in (
-        (["add"], "fdl table add"),
-        (["add", "sales.csv", "--name", "foo"], "fdl table add"),
-        (["remove", "sales"], "fdl table remove"),
         (["preview"], "fdl check"),
         (["fetch"], "fdl ducklake fetch"),
         (["fetch", "--pushed"], "fdl ducklake fetch"),

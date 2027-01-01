@@ -10,12 +10,11 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl help [COMMAND]` | FDL または指定したコマンドの使い方を表示します |
 | `fdl table help [COMMAND]` | テーブルを操作するコマンドの使い方を表示します |
 | `fdl host help [COMMAND]` | 公開先を操作するコマンドの使い方を表示します |
-| `fdl dep help [COMMAND]` | 依存関係を操作するコマンドの使い方を表示します |
 | `fdl ducklake help [COMMAND]` | DuckLake カタログを操作するコマンドの使い方を表示します |
 
 `--to HOST` で `fdl:publish` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
-データセット名を使うには [静的レジストリ](/ja/spec/dependencies) を指定します。例は `fdl dep add city/calendar@^1 --registry https://data.example.org/` です。
+依存を追加するには `fdl add queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl table add` で取り込みます。
 
 ## データセットを作る
 
@@ -51,10 +50,10 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 | コマンド | すること |
 | --- | --- |
-| `fdl dep add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
-| `fdl dep add NAME URL [--version RANGE] [--definitions]` | `datapackage.json` に依存関係（または `--definitions`）を宣言し、`fdl-lock.json` に解決結果を書き込みます |
-| `fdl dep remove NAME [--definitions]` | `datapackage.json` と `fdl-lock.json` から依存関係（または定義）を削除します |
-| `fdl dep list` | 宣言した依存関係と定義について、バージョン範囲とロック済みバージョンを一覧にします |
+| `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
+| `fdl add NAME URL [--version RANGE] [--definitions]` | `datapackage.json` に依存関係（または `--definitions`）を宣言し、`fdl-lock.json` に解決結果を書き込みます |
+| `fdl remove NAME [--definitions]` | `datapackage.json` と `fdl-lock.json` から依存関係（または定義）を削除します |
+| `fdl list` | 宣言した依存関係と定義について、バージョン範囲とロック済みバージョンを一覧にします |
 | `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
 | `fdl env` | `fdl-lock.json` から `FDL_DEP_<NAME>`・`FDL_DEP_<NAME>_MANIFEST`・`FDL_DEP_<NAME>_VERSION` を出力します（オフライン動作） |

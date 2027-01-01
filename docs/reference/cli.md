@@ -10,12 +10,11 @@ Run commands in the directory with the source `datapackage.json`. To run a comma
 | `fdl help [COMMAND]` | Shows help for FDL or a command |
 | `fdl table help [COMMAND]` | Shows help for table commands |
 | `fdl host help [COMMAND]` | Shows help for host commands |
-| `fdl dep help [COMMAND]` | Shows help for dependency commands |
 | `fdl ducklake help [COMMAND]` | Shows help for DuckLake commands |
 
 Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
-Use a [static registry](/spec/dependencies) to read by name. For example, run `fdl dep add city/calendar@^1 --registry https://data.example.org/`.
+Run `fdl add queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/dependencies). Use `fdl table add` to import a local table.
 
 ## Make a dataset
 
@@ -51,10 +50,10 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 
 | Command | What it does |
 | --- | --- |
-| `fdl dep add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | Resolve a name and lock the resulting URL dependency |
-| `fdl dep add NAME URL [--version RANGE] [--definitions]` | Declares a dependency (or `--definitions` entry) in `datapackage.json` and resolves it into `fdl-lock.json` |
-| `fdl dep remove NAME [--definitions]` | Removes a dependency (or definition) from `datapackage.json` and `fdl-lock.json` |
-| `fdl dep list` | Lists declared dependencies and definitions with their ranges and locked versions |
+| `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | Resolve a name and lock the resulting URL dependency |
+| `fdl add NAME URL [--version RANGE] [--definitions]` | Declares a dependency (or `--definitions` entry) in `datapackage.json` and resolves it into `fdl-lock.json` |
+| `fdl remove NAME [--definitions]` | Removes a dependency (or definition) from `datapackage.json` and `fdl-lock.json` |
+| `fdl list` | Lists declared dependencies and definitions with their ranges and locked versions |
 | `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
 | `fdl env` | Prints `FDL_DEP_<NAME>`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_VERSION` from `fdl-lock.json` (offline) |

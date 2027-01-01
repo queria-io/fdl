@@ -385,7 +385,7 @@ def dep_add(
     *,
     by_name: bool = False,
 ) -> tuple[str, Version]:
-    """`fdl dep add <name> <url> [--version <req>] [--definitions]`."""
+    """`fdl add <name> <url> [--version <req>] [--definitions]`."""
     section_key = DEFINITIONS if is_definition else DEPENDENCIES
     at = f"{SOURCE}/{section_key}/{name}"
     if not dependency_name(name):
@@ -442,7 +442,7 @@ def dep_add(
 
 
 def dep_remove(project: Project, name: str, is_definition: bool = False) -> None:
-    """`fdl dep remove <name> [--definitions]`."""
+    """`fdl remove <name> [--definitions]`."""
     section_key = DEFINITIONS if is_definition else DEPENDENCIES
     source = project.source()
     section = source.get(section_key)
@@ -465,7 +465,7 @@ def dep_remove(project: Project, name: str, is_definition: bool = False) -> None
 
 
 def dep_list(project: Project) -> list[str]:
-    """`fdl dep list`: tab-separated summary of declared dependencies and definitions."""
+    """`fdl list`: tab-separated summary of declared dependencies and definitions."""
     source = project.source()
     lock_obj = read_lock(project) or _empty_lock()
     lines: list[str] = []

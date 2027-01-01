@@ -76,9 +76,9 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 | コマンド | 動作 |
 | --- | --- |
-| `fdl dep add <name> <url> [--version <req>] [--definitions]` | `datapackage.json` に宣言を追加・更新し、`fdl-lock.json` へ解決結果を記録します |
-| `fdl dep remove <name> [--definitions]` | `datapackage.json` と `fdl-lock.json` から宣言を削除します |
-| `fdl dep list` | 宣言されている依存とロック済みバージョンを一覧表示します |
+| `fdl add <name> <url> [--version <req>] [--definitions]` | `datapackage.json` に宣言を追加・更新し、`fdl-lock.json` へ解決結果を記録します |
+| `fdl remove <name> [--definitions]` | `datapackage.json` と `fdl-lock.json` から宣言を削除します |
+| `fdl list` | 宣言されている依存とロック済みバージョンを一覧表示します |
 | `fdl lock [--verify]` | 未解決または変更された宣言だけを解決して `fdl-lock.json` を更新し、既存のロックは保ちます。`--verify` はロック済みハッシュと有効性をオンラインで検査します |
 | `fdl update [name...]` | 指定した依存（省略時はすべて）を SemVer 範囲内の最新バージョンへ解決し直して `fdl-lock.json` を更新します |
 | `fdl env` | `fdl-lock.json` だけをオフラインで読み込み、ビルドツール向けの環境変数を出力します（`$GITHUB_ENV` などに渡せます） |
@@ -120,14 +120,14 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 ## 静的レジストリからの名前解決
 
-`fdl dep add [ALIAS] OWNER/DATASET[@REQ]` は、名前をデータセットのルート URL に変換し、URL 指定と同じ方法で依存を固定します。レジストリは複数のデータセットを置く基点です。専用の一覧ファイルや通知 API は不要です。
+`fdl add [ALIAS] OWNER/DATASET[@REQ]` は、名前をデータセットのルート URL に変換し、URL 指定と同じ方法で依存を固定します。レジストリは複数のデータセットを置く基点です。専用の一覧ファイルや通知 API は不要です。
 
 ```sh
 export FDL_REGISTRY=https://data.example.org/packages/
 fdl log --from city/calendar
 fdl url --from city/calendar 1.0.0 --sql
-fdl dep add city/calendar@1.0.0
-fdl dep add holidays city/calendar@^1 --registry https://other.example.org/
+fdl add city/calendar@1.0.0
+fdl add holidays city/calendar@^1 --registry https://other.example.org/
 ```
 
 - 明示した `--registry`、環境変数 `FDL_REGISTRY` の順に基点を選びます。どちらも未指定なら Queria（`https://data.queria.io/datasets/`）に名前を送ります。非公開の名前を使う場合は事前に専用の基点を設定してください。失敗しても別のレジストリには問い合わせません。基点は HTTP(S) またはローカルの file URL です。認証情報、クエリ、フラグメントは含めません。

@@ -634,7 +634,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         project.init_project(proj_dir, name="analytics")
         proj = project.Project.open(proj_dir)
 
-        # dep add (default ^<latest>) + definitions.
+        # add (default ^<latest>) + definitions.
         req_str, ver = upstream.dep_add(proj, "shop", shop_url)
         assert req_str == "^1.2.0"
         assert str(ver) == "1.2.0"
@@ -650,7 +650,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         assert lock_obj["dependencies"]["shop"]["catalog"].startswith(f"{shop_url}rest/")
         assert lock_obj["definitions"]["geo"]["entities"] == ["country_code", "iso_country"]
 
-        # dep list.
+        # list.
         listed = upstream.dep_list(proj)
         assert f"dependency\tshop\t^1.2.0\t1.2.0\t{shop_url}" in listed
         assert f"definition\tgeo\t^1.0.0\t1.0.0\t{defs_url}" in listed
@@ -701,7 +701,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         assert commit_manifest[manifest.DEPENDENCIES][0]["version"] == "1.3.0"
         assert commit_manifest[manifest.DEFINITIONS][0]["entities"] == ["country_code"]
 
-        # dep remove cleans both datapackage.json and fdl-lock.json.
+        # remove cleans both datapackage.json and fdl-lock.json.
         upstream.dep_remove(proj, "shop")
         lock_after = upstream.read_lock(proj)
         assert lock_after is not None

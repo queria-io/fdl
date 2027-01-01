@@ -29,7 +29,7 @@ The full documentation and FDL specification are at [fdl.queria.io](https://fdl.
 ## Key concepts
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
-- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl dep`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
+- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl add`, `fdl remove`, `fdl list`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
 - **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
@@ -43,7 +43,7 @@ fdl log --from queria/calendar
 fdl url --from queria/calendar 1.2.1 --sql
 ```
 
-In a project, run `fdl dep add queria/calendar@^1` to lock the release. The declaration stores the full dataset URL. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl dep add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
+In a project, run `fdl add queria/calendar@^1` to lock the release. The declaration stores the full dataset URL. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
 
 ## Quick start
 
@@ -120,7 +120,7 @@ the host before committing. Configure `fdl:ducklake` with `metadata.db` and
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |
-| `fdl dep add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
+| `fdl add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |
 | `fdl update [NAME...]` | Update locked dependency versions within their declared SemVer ranges |
 | `fdl env` | Print `FDL_DEP_<NAME>*` environment variables from `fdl-lock.json` |

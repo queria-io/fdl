@@ -31,8 +31,6 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
 
 def test_moved_commands_exit_2(tmp_path: Path) -> None:
     for old_cmd, expected in [
-        ("add", "fdl table add"),
-        ("remove", "fdl table remove"),
         ("preview", "fdl check"),
         ("fetch", "fdl ducklake fetch"),
     ]:

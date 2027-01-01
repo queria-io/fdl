@@ -116,6 +116,8 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 
 ## フェデレーション
 
+依存関係は `fdl add`、`fdl remove`、`fdl list` で操作する。表と公開先の操作は `fdl table` と `fdl host` に分ける。依存の追加で版を省略した場合は、解決した版 V に対して ^V を宣言し、V をロックする。
+
 既定は Queria です。--registry または FDL_REGISTRY を指定した場合は、その基点だけを使います。名前は指定した基点の下の `owner/dataset/` に解決します。登録時に URL に変換し、既存の依存とロックの形式を使います。複数のレジストリの依存を一緒に使えます。公開時の ping は行いません。詳しくは[依存関係の仕様](../docs/ja/spec/dependencies.md)を参照してください。
 
 ## コマンド

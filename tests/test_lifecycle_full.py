@@ -2287,7 +2287,7 @@ def test_42_legacy_withdrawn_and_commits_dir_manifests_stay_readable(tmp_path: P
 
     down = tmp_path / "down"
     fdl(down, ["init", "--name", "down"])
-    fdl(down, ["dep", "add", "up", file_url(site), "--version", "^1.0.0"])
+    fdl(down, ["add", "up", file_url(site), "--version", "^1.0.0"])
     fdl(down, ["lock"])
     lock = read_json(down / "fdl-lock.json")
     assert lock["dependencies"]["up"]["version"] == "1.0.1"

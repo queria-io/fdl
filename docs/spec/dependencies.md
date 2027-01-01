@@ -76,9 +76,9 @@ Dependency resolution, update and build execution are separate operations:
 
 | Command | Behavior |
 | --- | --- |
-| `fdl dep add <name> <url> [--version <req>] [--definitions]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
-| `fdl dep remove <name> [--definitions]` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
-| `fdl dep list` | Lists declared dependencies and their locked versions |
+| `fdl add <name> <url> [--version <req>] [--definitions]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
+| `fdl remove <name> [--definitions]` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
+| `fdl list` | Lists declared dependencies and their locked versions |
 | `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online |
 | `fdl update [name...]` | Re-resolves named (or all) declarations to the highest version matching their SemVer ranges and updates `fdl-lock.json` |
 | `fdl env` | Reads `fdl-lock.json` offline and prints environment variables for build tools (such as `$GITHUB_ENV`) |
@@ -120,14 +120,14 @@ Builds read data directly over HTTP using these pinned endpoints; FDL does not m
 
 ## Static registry resolution
 
-`fdl dep add [ALIAS] OWNER/DATASET[@REQ]` resolves a name to a dataset root URL and locks it like a direct URL. A registry is a base URL serving multiple datasets. It needs no additional index file or notification API.
+`fdl add [ALIAS] OWNER/DATASET[@REQ]` resolves a name to a dataset root URL and locks it like a direct URL. A registry is a base URL serving multiple datasets. It needs no additional index file or notification API.
 
 ```sh
 export FDL_REGISTRY=https://data.example.org/packages/
 fdl log --from city/calendar
 fdl url --from city/calendar 1.0.0 --sql
-fdl dep add city/calendar@1.0.0
-fdl dep add holidays city/calendar@^1 --registry https://other.example.org/
+fdl add city/calendar@1.0.0
+fdl add holidays city/calendar@^1 --registry https://other.example.org/
 ```
 
 - An explicit `--registry` overrides `FDL_REGISTRY`. When neither is set, names go to Queria (`https://data.queria.io/datasets/`). Set a private base before resolving private names. Lookup errors never trigger a retry on another registry. Use HTTP(S) or a local file URL without credentials, query or fragment.

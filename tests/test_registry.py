@@ -26,9 +26,9 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
         commits.append(commit)
     a, b = [file_url(s.parent.parent) for s in sites]
     env = {"FDL_REGISTRY": a}
-    fdl(consumer, ["dep", "add", "city/sales@^1"], env)
-    fdl(consumer, ["dep", "add", "other", "city/sales", "--registry", b], env)
-    fdl(consumer, ["dep", "add", "direct", file_url(sites[0])], {"FDL_REGISTRY": "invalid"})
+    fdl(consumer, ["add", "city/sales@^1"], env)
+    fdl(consumer, ["add", "other", "city/sales", "--registry", b], env)
+    fdl(consumer, ["add", "direct", file_url(sites[0])], {"FDL_REGISTRY": "invalid"})
     source, lock = consumer / "datapackage.json", consumer / "fdl-lock.json"
     before = source.read_bytes(), lock.read_bytes()
     entries = read_json(lock)["dependencies"]
@@ -38,12 +38,12 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
     assert read_json(source)["fdl:dependencies"]["other"]["url"] == file_url(sites[1])
 
     switched = {"FDL_REGISTRY": b}
-    result = run(consumer, ["dep", "add", "city/sales"], switched)
+    result = run(consumer, ["add", "city/sales"], switched)
     assert result.returncode and "URL changed" in result.stderr
     assert before == (source.read_bytes(), lock.read_bytes())
     new, release = publish_sample(base / "public", sites[0], "id,amount\n1,20\n", "update")
     assert release == "1.0.1"
-    fdl(consumer, ["dep", "add", "fixed", "city/sales@1.0.0"], env)
+    fdl(consumer, ["add", "fixed", "city/sales@1.0.0"], env)
     fdl(consumer, ["update"], switched)
     entries = read_json(lock)["dependencies"]
     assert entries["fixed"]["commit"] == commits[0]
@@ -63,7 +63,7 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
     sites[0].rename(base / "original")
     sites[1].rename(sites[0])
     before = source.read_bytes(), lock.read_bytes()
-    result = run(consumer, ["dep", "add", "city/sales"], env)
+    result = run(consumer, ["add", "city/sales"], env)
     assert result.returncode and "dataset ID changed" in result.stderr
     assert before == (source.read_bytes(), lock.read_bytes())
 
@@ -130,7 +130,7 @@ def test_http_registry_reads_only_static_objects(tmp_path: Path) -> None:
             fdl(writer, ["host", "add", str(site), "--url", root + "/city/sales/"])
             commit, _ = publish_sample(writer, site, "id,amount\n1,42\n", "first")
             fdl(consumer, ["init"])
-            fdl(consumer, ["dep", "add", "city/sales", "--registry", root])
+            fdl(consumer, ["add", "city/sales", "--registry", root])
             assert commit in fdl(consumer, ["env"])
             query = ["url", "--from", "city/sales", "--registry", root]
             assert fdl(base, query) == root + "/city/sales/rest"
@@ -140,3 +140,11 @@ def test_http_registry_reads_only_static_objects(tmp_path: Path) -> None:
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_top_level_dependency_commands(tmp_path: Path) -> None:
+    for command in ("add", "remove", "list", "table add", "table remove", "host add", "host list"):
+        assert f"fdl {command} " in fdl(tmp_path, [*command.split(), "--help"])
+    for args in (["dep", "list"], ["dep", "add", "city/sales"], ["dep", "remove", "sales"]):
+        assert run(tmp_path, args).returncode == 2
+    assert not list(tmp_path.iterdir())

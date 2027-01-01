@@ -16,10 +16,10 @@ Git の `user.name` を設定していない場合は、環境変数 `FDL_AUTHOR
 ```sh
 mkdir totals && cd totals
 fdl init
-fdl dep add shop http://localhost:8000/ --version "^1.0.0"
+fdl add shop http://localhost:8000/ --version "^1.0.0"
 ```
 
-`fdl dep add` は `datapackage.json` を更新します。
+`fdl add` は `datapackage.json` を更新します。
 
 ```json
 {
@@ -101,11 +101,11 @@ Ueno,1750
 
 ## ロック済みバージョンを更新・検証する
 
-- `fdl dep list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
+- `fdl list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
 - `fdl lock` は、未ロックまたは変更された宣言だけを解決します（既にロック済みのバージョンは勝手に上げません）
 - `fdl lock --verify` は、`fdl-lock.json` が `datapackage.json` と一致し、公開先の目録の SHA-256 ハッシュとも一致することを検証します（CI での検証に向いています）
 - `fdl update`（または `fdl update shop`）は、宣言した SemVer 範囲に一致する最新の公開バージョンへロックを更新します
-- `fdl dep remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
+- `fdl remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
 
 ロックファイルの更新だけでは `nothing to commit` になります。新しい上流バージョンは、次にデータや説明を変更したコミットで記録されます。
 
@@ -114,7 +114,7 @@ Ueno,1750
 テーブルのデータではなく、ほかのデータセットで定義した識別子（`entities`）だけを参照する場合は、`--definitions` を付けて登録します。
 
 ```sh
-fdl dep add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+fdl add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
 ```
 
 `datapackage.json` の `fdl:definitions` と `fdl-lock.json` の `definitions` に書き込まれます。データと識別子定義の両方を使う場合は、両方に登録できます。
