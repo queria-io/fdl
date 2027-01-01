@@ -13,7 +13,7 @@ Run the commands in the dataset directory with version numbers from your host. T
 
 | Level | Example changes |
 | --- | --- |
-| Major | Remove or rename a table or column, change a column type, change or remove a primary key, or remove a unique or foreign key |
+| Major | Remove or rename a named file, table or column, change a column type, change or remove a primary key, or remove a unique or foreign key |
 | Minor | Add a table, column or key, add or remove a document, change a named file, or replace an upstream dataset |
 | Patch | Update rows, edit a title or description, revise an existing document, or update the version of the same upstream dataset |
 
@@ -94,7 +94,7 @@ The first command only prints what would be deleted. Deletion cannot be undone.
 
 - `fdl host expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit. Because the commit manifest holds column min/max bounds, deleting it ensures those bounds are removed from the host too
 - Files that a remaining version or an unpublished pushed commit still reads are kept
-- The entry stays in `datapackage.json` with the expiration timestamp in `fdl:expired` (and `hash` and `fdl:catalog` removed), so retired version numbers are never reused. `fdl diff`, `fdl restore`, `fdl ducklake fetch`, `fdl url`, `fdl push`, and `fdl publish` treat expired versions as unreadable
+- The entry stays in `datapackage.json` with the expiration timestamp in `fdl:expired` (and `hash` removed), so retired version numbers are never reused. `fdl diff`, `fdl restore`, `fdl ducklake fetch`, `fdl url`, `fdl push`, and `fdl publish` treat expired versions as unreadable
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops halfway, confirm no other expire is running and pass `--resume --yes`
 - The command refuses a host that also has versions written by FDL 0.50.x (`versions/`), since they may read the same files
 - If you expired a version containing sensitive or mistakenly published data, also purge your CDN cache and remove any local copies in `.fdl/` or other storage

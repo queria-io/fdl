@@ -74,7 +74,8 @@ def test_push_probes_and_repairs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     reads.clear()
     cli.main(["publish", current])
     assert reads.count(f"datapackage-{current}.json") == 1
-    assert not any(key.startswith("releases/") for key in reads)
+    # One immutable record per existing release protects against reassignment.
+    assert [key for key in reads if key.startswith("releases/")] == ["releases/1.0.0.json"]
     reads.clear()
     cli.main(["publish", "-m", "unchanged"])
     assert reads.count("datapackage.json") == 1

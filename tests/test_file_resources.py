@@ -89,8 +89,12 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     first_version = publish(first, item["path"], MODEL, pin)
     package["resources"] = [{**item, "path": moved.name}]
     write_json(source, package)
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
+    assert "resource financials" not in fdl(root, ["status"])
+    package["resources"][0]["title"] = "Updated description"
+    write_json(source, package)
     second = fdl(root, ["commit"]).strip()
-    assert "resource financials: changed" in fdl(root, ["diff", first, second])
+    assert "resource financials" in fdl(root, ["diff", first, second])
     second_version = publish(second, moved.name, MODEL, pin)
     # Change the pinned input too. A restore must not re-resolve the range to latest.
     sales.write_text("amount\n20\n", encoding="utf-8")
@@ -188,3 +192,58 @@ def test_restore_across_first_working_table(tmp_path: Path) -> None:
     assert db.is_file()
     assert model.read_bytes() == MODEL.replace(b"SUM", b"MAX")
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
+
+
+def test_dependencies_only_restore_expire_and_major_removal(tmp_path: Path) -> None:
+    shop, root = tmp_path / "shop", tmp_path / "bundle"
+    site, upstream = tmp_path / "site", tmp_path / "input"
+    fdl(shop, ["init"])
+    fdl(shop, ["host", "add", "../input"])
+    sales = shop / "sales.csv"
+    write_json(shop / "datapackage.json", {**read_json(shop / "datapackage.json"),
+               "resources": [{"name":"sales", "path":"sales.csv"}]})
+    sales.write_text("amount\n10\n", encoding="utf-8")
+    fdl(shop, ["publish"])
+    fdl(root, ["init"])
+    (root / "README.md").unlink()
+    source, lock = root / "datapackage.json", root / "fdl-lock.json"
+    package = read_json(source)
+    package.pop("resources", None)
+    write_json(source, package)
+    assert "nothing to commit" in run(root, ["commit"]).stderr
+    fdl(root, ["host", "add", "../site"])
+    fdl(root, ["add", "shop", file_url(upstream), "--version", "^1.0.0"])
+    original = read_json(lock)
+    fdl(root, ["check"])
+    first = fdl(root, ["commit"]).strip()
+    fdl(root, ["push"])
+    assert "as 1.0.0" in fdl(root, ["publish", first])
+    descriptor = read_json(site / f"datapackage-{first}.json")
+    assert descriptor["resources"] == []
+    Draft202012Validator(read_json(V2_MANIFEST_SCHEMA)).validate(descriptor)
+    assert "fdl:catalog" not in read_json(site / "datapackage.json")["resources"][0]
+    assert "catalog" not in json.loads(fdl(root, ["url"]))
+    assert not (site / "tables").exists()
+    sales.write_text("amount\n20\n", encoding="utf-8")
+    fdl(shop, ["publish"])
+    fdl(root, ["update"])
+    assert read_json(lock) != original
+    second = fdl(root, ["commit"]).strip()
+    assert "dependency shop" in fdl(root, ["diff", first, second])
+    assert "as 1.0.1" in fdl(root, ["publish", second])
+    # The dependency must not be contacted during restore or expiration.
+    upstream.rename(tmp_path / "offline")
+    restored = fdl(root, ["restore", "1.0.0", "-m", "Restore pins"]).strip()
+    assert read_json(lock) == original
+    assert "as 1.0.2" in fdl(root, ["publish", restored])
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
+    fdl(root, ["host", "expire", "1.0.0", "1.0.1", "--yes"])
+    assert not (site / f"datapackage-{first}.json").exists()
+    assert (site / f"datapackage-{restored}.json").is_file()
+    assert (tmp_path / "offline/datapackage.json").is_file()
+    package = read_json(source)
+    (root / "model.sql").write_text("select 1", encoding="utf-8")
+    write_json(source, {**package, "resources": [{"name": "model", "path": "model.sql"}]})
+    assert "as 1.1.0" in fdl(root, ["publish"])
+    write_json(source, package)
+    assert "as 2.0.0" in fdl(root, ["publish"])

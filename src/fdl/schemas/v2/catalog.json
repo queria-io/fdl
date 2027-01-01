@@ -114,10 +114,6 @@
             "type": "string",
             "format": "uuid"
           },
-          "fdl:catalog": {
-            "type": "string",
-            "pattern": "^catalog/[0-9a-f-]{36}/$"
-          },
           "fdl:published": {
             "type": "string",
             "format": "date-time"

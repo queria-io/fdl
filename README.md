@@ -10,6 +10,8 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
 <host>/
   datapackage.json                  version list (Data Package 2.0 Data Catalog)
   datapackage-<commit>.json         commit manifest (table descriptions and constraints)
+  commits/ID                        destination name and ID reservation
+  commits/<commit>/ducklake.json    optional writer recovery record
   releases/<version>.json           durable release record
   catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json
                                     Apache Iceberg v3 metadata

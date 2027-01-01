@@ -720,6 +720,18 @@ This supersedes earlier CLI and listing decisions, including the temporary migra
 
 Check declarations against pins locally with `check` or `list --json`. Use `lock --verify` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
 
+### 91. Separate package releases, physical tables and writer recovery
+
+Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
+
+Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
+
+The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
+
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
+
+Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

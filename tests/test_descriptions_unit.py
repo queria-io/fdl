@@ -159,7 +159,7 @@ def test_rules_dataset_vocabulary() -> None:
     )
 
 
-def test_rules_only_published_manifests_have_files() -> None:
+def test_rules_table_locations_belong_to_iceberg() -> None:
     with pytest.raises(FdlError, match="unsupported FDL table property fdl:unknown"):
         rules.check_table_keys({"fdl:unknown": []})
     rules.check_table_keys({"fdl:profile": {}, "custom:label": "test"})
@@ -190,14 +190,15 @@ def test_rules_only_published_manifests_have_files() -> None:
     # Only the legacy published manifest has `path` and `fdl:files`.
     with_path = copy.deepcopy(manifest)
     with_path["resources"][0]["path"] = ["tables/main/t/1.parquet"]
-    assert _check_rules("manifest", with_path) == []
+    assert _check_rules("manifest", with_path)
 
     with_files = copy.deepcopy(manifest)
     with_files["resources"][0]["fdl:files"] = [
         {"path": "tables/main/t/1.parquet", "bytes": 12, "rows": 1}
     ]
-    assert _check_rules("manifest", with_files) == []
-    check_manifest(with_files)
+    assert _check_rules("manifest", with_files)
+    with pytest.raises(FdlError):
+        check_manifest(with_files)
 
 
 def test_rules_schema_and_table_vocabulary() -> None:

@@ -473,16 +473,20 @@ def test_read_dataset_log_and_urls_over_http(tmp_path: Path, monkeypatch: pytest
     site_dir = tmp_path / "site"
     c1 = str(now_v7())
     c2 = str(now_v7())
+    missing = str(now_v7())
     _make_published_site(
         site_dir,
         dataset_name="orders",
         version_specs=[
+            {"version": "0.9.0", "commit": missing},
             {"version": "1.0.0", "commit": c1, "message": "First\nSecond line", "author": "Bob"},
             {"version": "1.1.0", "commit": c2, "message": "Latest", "author": "Alice"},
             {"version": "2.0.0", "withdrawn": "mistake", "author": "Alice"},
         ],
         with_rest=True,
     )
+    # Prepare the missing endpoint before the server opens any files on Windows.
+    (site_dir / "rest" / missing / "v1/config").unlink()
     base_url, stop_event, thread = _start_local_server(site_dir)
     try:
         ds = read.Dataset.open(tmp_path, from_url=base_url)
@@ -504,9 +508,8 @@ def test_read_dataset_log_and_urls_over_http(tmp_path: Path, monkeypatch: pytest
             "manifest": f"{base_url}datapackage-{c1}.json",
             "catalog": f"{base_url}rest/{c1}",
         }
-        (site_dir / "rest" / c1 / "v1/config").unlink()
         with pytest.raises(FdlError, match="missing rest/"):
-            ds.urls("1.0.0")
+            ds.urls("0.9.0")
     finally:
         stop_event.set()
         thread.join(timeout=2.0)
@@ -609,6 +612,8 @@ def test_upstream_dep_lifecycle_and_offline_pins(tmp_path: Path) -> None:
         version_specs=[
             {
                 "version": "1.0.0",
+                "tables": [],
+                "documents": [{"name": "terms.json", "bytes": b"[]"}],
                 "entities": [
                     {
                         "name": "country_code",

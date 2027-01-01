@@ -268,10 +268,12 @@ def compare_with(
         if da is not None and db is not None:
             if da.get("id", _MISSING) != db.get("id", _MISSING):
                 add(Level.MINOR, at, "another dataset")
-            elif da.get("commit", _MISSING) != db.get("commit", _MISSING):
+            elif da.get("commit") != db.get("commit") or da.get("version") != db.get("version"):
                 va = da.get("version") if isinstance(da.get("version"), str) else ""
                 vb = db.get("version") if isinstance(db.get("version"), str) else ""
                 add(Level.PATCH, at, f"version {va} to {vb}")
+            elif da != db:
+                add(Level.PATCH, at, "pin changed")
         elif da is None:
             add(Level.MINOR, at, "added")
         else:
@@ -291,12 +293,16 @@ def compare_with(
         db = _find(new_docs, dname)
         label = "resource" if manifest.SOURCE_PATH in (db or da or {}) else "document"
         if da is not None and db is not None:
+            if label == "resource":
+                # The relative source path is only a hint for restoring a checkout.
+                da = {k: v for k, v in da.items() if k != manifest.SOURCE_PATH}
+                db = {k: v for k, v in db.items() if k != manifest.SOURCE_PATH}
             if da != db:
                 add(Level.MINOR if label == "resource" else Level.PATCH, f"{label} {dname}", "changed")
         elif da is None:
             add(Level.MINOR, f"{label} {dname}", "added")
         else:
-            add(Level.MINOR, f"{label} {dname}", "removed")
+            add(Level.MAJOR if label == "resource" else Level.MINOR, f"{label} {dname}", "removed")
 
     old_tables = _tables(before)
     new_tables = _tables(after)

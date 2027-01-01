@@ -137,15 +137,6 @@ def list_hosts(project: Project) -> list[tuple[str, str, str]]:
     ]
 
 
-def default_url(settings: dict[str, Any]) -> str | None:
-    """Return the default host URL if unambiguous."""
-    try:
-        _, cfg = _config(settings, None)
-        return _address(cfg)
-    except FdlError:
-        return None
-
-
 def is_pushed(host: Host, commit_id: str) -> bool:
     """Whether the host already holds the commit manifest."""
     try:

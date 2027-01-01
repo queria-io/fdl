@@ -147,7 +147,7 @@ FROM read_json('<url>/' || getvariable('profile_path'));
 
 数値、文字列、日付、時刻の列では、`values` に値ごとの出現回数が入ります。値が 2,000 種類を超えると、出現回数の多い上位 10 件だけが入ります。この場合、100 万行を超えるテーブルの `distinct_count` は推定値です。
 
-ファイルと列が同じなら、`fdl commit` は前のプロファイルを使います。非表示のテーブルは対象外です。プロファイルを作れなかった場合は警告が出ます。読み取る側では `fdl:profile` があることを確認してから使います。
+ファイルと列が同じなら、`fdl commit` は前のプロファイルを使います。プロファイルを作れなかった場合は警告が出ます。読み取る側では `fdl:profile` があることを確認してから使います。
 
 ## ジオメトリの列
 
@@ -155,10 +155,10 @@ FROM read_json('<url>/' || getvariable('profile_path'));
 
 ## DuckLake カタログを ATTACH する
 
-DuckLake で作ったデータセットでは、コミットの目録の `fdl:ducklakeCatalog` を確認します。ここにカタログのコピー（`commits/<commit>.db`）が記録されており、最新のスナップショットだけを持ちます。
+テーブルを読むときは固定版の Iceberg REST カタログを使います。書き手が作業を再開するときは、設定済みの信頼できる公開先から `fdl ducklake fetch` でカタログを取得します。公開目録のハッシュは書き手用の復旧記録を対象に含みません。FDL は `commits/<commit>/ducklake.json` に記録された SHA-256 とカタログの内容を照合し、作業場所に合わせてデータのパスを設定します。
 
 ```sql
-ATTACH 'ducklake:<url>/commits/<commit>.db' AS lake (READ_ONLY);
+ATTACH 'ducklake:.fdl/metadata.db' AS lake (READ_ONLY);
 ```
 
-DuckLake の形式のバージョン 1.0 のカタログなら、DuckDB 2.0 で書いた場合でも、DuckDB 1.5 以降でコピーを開けます。DuckDB 2.0 で新しく作ったカタログはバージョン 1.1 になり、読むには DuckDB 2.0 が必要です。
+管理下のカタログの例です。外部の DuckLake を使う場合は設定したファイルを指定します。

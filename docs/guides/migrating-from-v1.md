@@ -13,7 +13,7 @@ Both layouts can live on the same host. Readers of `refs/heads/main` keep workin
 | --- | --- | --- |
 | Readers start from | `refs/heads/main` | `datapackage.json`, the version list |
 | A version is | `versions/<ID>/metadata.db`, a DuckLake catalog | `datapackage-<ID>.json` and Iceberg v3 metadata under `catalog/<ID>/` |
-| Readers query with | The DuckDB `ducklake` extension | Any Apache Iceberg reader. A copy of the DuckLake catalog is at `commits/<ID>.db` |
+| Readers query with | The DuckDB `ducklake` extension | Any Apache Iceberg reader |
 | Versions are named by | ID, branch or tag | ID, or a number such as `1.2.0` |
 | You write to | A working metadata file made by `fdl clone` | A DuckLake catalog in the dataset directory, fetched with `fdl ducklake fetch` |
 | Source of the dataset | None. The dataset is the host | A dataset directory with `datapackage.json`, kept in version control |
@@ -135,4 +135,4 @@ See [Describe the dataset](/guides/publishing#describe-the-dataset).
 - `fdl host expire` refuses the host, because a version under `versions/` may read the same data files
 - A version written by FDL 0.51 or later does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with FDL 0.50.2 as well
 
-See [Attach the DuckLake catalog](/guides/reading#attach-the-ducklake-catalog) to read the published copy.
+See [Attach the DuckLake catalog](/guides/reading#attach-the-ducklake-catalog) to resume editing.

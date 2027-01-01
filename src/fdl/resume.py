@@ -139,8 +139,8 @@ def _prepare(
 
 
 def file_only(snapshot: manifest.Snapshot) -> bool:
-    return not manifest.tables(snapshot.descriptor) and any(
-        manifest.SOURCE_PATH in doc for doc in manifest.documents(snapshot.descriptor)
+    return not manifest.tables(snapshot.descriptor) and bool(
+        snapshot.descriptor.get(manifest.DEPENDENCIES) or manifest.documents(snapshot.descriptor)
     )
 
 
@@ -181,7 +181,7 @@ def restoring(
                 shutil.copyfile(lineage, saved_lineage)
         os.replace(staged, working)
         try:
-            kept = fetch.keep(project, host)
+            kept = fetch.keep(project)
             if kept is None:
                 raise FdlError("cannot save the restored DuckLake catalog")
             target.descriptor[manifest.KEPT] = kept

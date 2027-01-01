@@ -57,6 +57,10 @@ fdl publish
 
 A guide can link to the file with a relative path such as `[Model](semantic/financials.ossie.yml)` in the root `README.md`. Explicitly listed files are distributed even if Git ignores them. The [commit manifest](/spec/layout#named-file-resources) exposes the original relative path as well as the file. Check both before publishing. Use `fdl diff` to compare changes by name.
 
+Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
+
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
+
 ## Tables
 
 On first import FDL loads the DuckLake extension, creates a working catalog in `.fdl/metadata.db` and stores data under `tables/`. Import leaves the source `datapackage.json` unchanged. Keep both directories while you have unpublished changes. In a fresh checkout, configure the host with `fdl host add` and run `fdl ducklake fetch` before importing to download the latest editable catalog and its files. Projects configured with an external catalog use that catalog.

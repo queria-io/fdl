@@ -9,7 +9,7 @@ from fdl.diff import Change, Level, compare, level
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id
+from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
 from fdl.store import Object
@@ -47,6 +47,8 @@ def publish(
         local_snap = project.commit_manifest(commit_id)
         if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
             raise FdlError("dataset id mismatch between frozen and distribution manifests")
+        if local_snap.get(manifest.KEPT) != remote_snap.get(manifest.KEPT):
+            raise FdlError(f"DuckLake recovery record differs from local commit {commit_id}")
         if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
             raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 
@@ -118,7 +120,7 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    latest_desc = versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj))
+    latest_desc = versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj), snap.descriptor["name"])
     vlist["id"] = ds_id
     missing_keys = push_mod.missing(host, commit_id, snap)
     if missing_keys:
@@ -162,7 +164,6 @@ def _publish_once(
         "hash": f"sha256:{hash_hex}",
         "fdl:version": str(version),
         "fdl:commit": commit_id,
-        "fdl:catalog": catalog_dir(commit_id),
         "fdl:published": manifest.now_rfc3339(),
     }
     for key in ("created", "fdl:author", "fdl:message", RESTORED):

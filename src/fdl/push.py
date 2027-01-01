@@ -50,9 +50,10 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         did = dataset_id(snap.descriptor)
         if not did:
             raise FdlError("missing dataset id")
-        if dataset_id(manifest.parse_manifest(bytes_to_write)) != did:
+        distribution = manifest.parse_manifest(bytes_to_write)
+        if dataset_id(distribution) != did:
             raise FdlError("dataset id mismatch between frozen and distribution manifests")
-        latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair)
+        latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair, snap.descriptor["name"])
         ns = parse_uuid(did)
         resources = manifest.tables(snap.descriptor)
 
@@ -109,6 +110,9 @@ def push(project: Project, host: Host, commit_id: str) -> None:
                 fetch.local(project, kept.path),
                 checked,
             )
+
+        if manifest.KEPT not in distribution:
+            fetch.push_recovery(host, commit_id, snap.descriptor)
 
         rest_keys = [(k, None) for k in rest.keys(host.store, commit_id, resources)]
         write_catalog = _needs_write(host.store, rest_keys, existing is None)

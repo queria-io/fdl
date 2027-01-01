@@ -16,7 +16,11 @@ FDL makes one release out of related tables, documents and locked inputs. It own
 
 Read table data and field IDs from DuckLake. Reject physical table paths and types in the working descriptor. Named files still take a relative path.
 
-The first push reserves the package ID. Writers need read and conditional create access to `commits/ID`, which contains the UUID followed by a newline. Push and publish check the reservation, release list and latest active manifest for identity conflicts. Expiration leaves the reservation in place.
+The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
+
+Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
+
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
 
 ## Reader contract
 
@@ -26,7 +30,7 @@ The first push reserves the package ID. Writers need read and conditional create
 4. Fetch a description only when needed. Associate descriptions and logical constraints with qualified table names. Verify the commit before combining results. The description can reuse Data Package terms. A table may be described simply as follows.
 
 ```json
-{"name":"main.sales","type":"table","format":"parquet","description":"Sales by region","schema":{"fields":[{"name":"region","type":"string","fdl:id":1,"fdl:type":"string"}]}}
+{"name":"main.sales","type":"table","format":"parquet","description":"Sales by region","schema":{"fields":[{"name":"region","type":"string"}]}}
 ```
 
 The logical entry has no table path or file list. It does not meet the [Data Resource](https://datapackage.org/standard/data-resource/) requirement for path or data. Do not advertise full Data Package 2.0 compliance. Document paths and release references have different jobs and stay usable. If a consumer needs a portable tabular export, materialize the visible rows with the current schema and validate both the descriptor and its data. A metadata JSON file cannot substitute for the rows.

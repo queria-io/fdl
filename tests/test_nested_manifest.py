@@ -1,10 +1,11 @@
-"""The commit schema must validate the same recursive nodes that writers produce."""
+"""The package carries logical descriptions. Iceberg owns recursive column types and IDs."""
 
+import copy
 from typing import Any
 
 import pytest
 
-from fdl import ducklake
+from fdl import ducklake, manifest, table
 from fdl.descriptions import check_manifest
 from fdl.errors import FdlError
 from fdl.manifest import MANIFEST_SCHEMA
@@ -38,47 +39,66 @@ def _manifest() -> dict[str, Any]:
 
 
 def test_nested_writer_output() -> None:
-    check_manifest(_manifest())
+    package = _manifest()
+    resource = package["resources"][0]
+    resource["fdl:lastColumnId"] = 12  # IDs 7 through 12 have been retired.
+    physical = table.schema(resource, "en")
+    expected = copy.deepcopy(resource["schema"])
+    manifest.omit_physical_schema(resource)
+    assert resource["schema"]["fields"] == [{"name": "entries", "type": "array"}]
+    assert "fdl:lastColumnId" not in resource
+    check_manifest(package)
+    table.restore_schema(resource, physical, 12)
+    assert resource["schema"] == expected
+    assert resource["fdl:lastColumnId"] == 12
+
+
+@pytest.mark.parametrize("key", ["fdl:id", "fdl:type", "fdl:fields", "fdl:key", "fdl:value", "fdl:element"])
+def test_descriptor_rejects_nested_layout(key: str) -> None:
+    package = _manifest()
+    resource = package["resources"][0]
+    manifest.omit_physical_schema(resource)
+    resource["schema"]["fields"][0][key] = 1
+    with pytest.raises(FdlError):
+        check_manifest(package)
 
 
 @pytest.mark.parametrize(("path", "key", "invalid"), [
-    ("list", "fdl:element", 123),
-    ("list", "fdl:element", None),
-    ("list", "fdl:id", None),
-    ("list", "fdl:fields", []),
-    ("map", "fdl:key", None),
-    ("map", "fdl:value", False),
-    ("map", "fdl:value", None),
-    ("key", "fdl:type", ""),
-    ("key", "fdl:id", 0),
-    ("key", "fdl:id", 2**31),
-    ("struct", "fdl:fields", []),
-    ("struct", "fdl:fields", [1]),
-    ("struct", "fdl:fields", None),
+    ("list", "element", 123),
+    ("list", "element-id", None),
+    ("list", "element-id", 1),
+    ("map", "key", None),
+    ("map", "value", False),
+    ("map", "value-id", 2**31),
+    ("map", "key-id", 0),
+    ("map", "key-id", True),
+    ("struct", "fields", []),
+    ("struct", "fields", [1]),
+    ("struct", "fields", None),
     ("member", "name", None),
     ("member", "name", ""),
-    ("integer", "fdl:id", None),
-    ("integer", "fdl:type", None),
-    ("integer", "fdl:type", 2),
-    ("integer", "fdl:element", {"fdl:type": "int", "fdl:id": 7}),
+    ("member", "id", 6),
+    ("integer", "element-id", None),
+    ("integer", "element", 2),
 ])
 def test_malformed_nested_node(path: str, key: str, invalid: Any) -> None:
-    package = _manifest()
-    outer = package["resources"][0]["schema"]["fields"][0]
-    mapping = outer["fdl:element"]
-    struct = mapping["fdl:value"]
-    member = struct["fdl:fields"][0]
-    field = {
+    resource = _manifest()["resources"][0]
+    physical = table.schema(resource, "en")
+    manifest.omit_physical_schema(resource)
+    outer = physical["fields"][0]["type"]
+    mapping = outer["element"]
+    struct = mapping["value"]
+    member = struct["fields"][0]
+    target = {
         "list": outer,
         "map": mapping,
-        "key": mapping["fdl:key"],
         "struct": struct,
         "member": member,
-        "integer": member["fdl:element"],
+        "integer": member["type"],
     }[path]
     if invalid is None:
-        del field[key]
+        del target[key]
     else:
-        field[key] = invalid
+        target[key] = invalid
     with pytest.raises(FdlError):
-        check_manifest(package)
+        table.restore_schema(resource, physical, 6)

@@ -68,8 +68,8 @@ def sample_manifest() -> dict[str, Any]:
                 "fdl:keywords": ["revenue"],
                 "schema": {
                     "fields": [
-                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long"},
-                        {"name": "sold_at", "type": "date", "fdl:id": 2, "fdl:type": "date"},
+                        {"name": "id", "type": "integer"},
+                        {"name": "sold_at", "type": "date"},
                     ],
                     "primaryKey": ["id"],
                 },
@@ -79,7 +79,7 @@ def sample_manifest() -> dict[str, Any]:
                 "type": "table",
                 "format": "parquet",
                 "schema": {
-                    "fields": [{"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long"}]
+                    "fields": [{"name": "id", "type": "integer"}]
                 },
             },
             {
@@ -178,7 +178,6 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "created": "2026-12-26T01:19:50Z",
                 "fdl:version": "2.0.0",
                 "fdl:commit": "019b57a2-0000-7000-8000-000000000002",
-                "fdl:catalog": "catalog/019b57a2-0000-7000-8000-000000000002/",
                 "fdl:published": "2026-12-26T01:20:00Z",
             },
         ],
@@ -196,10 +195,10 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
     valid_manifest = sample_manifest()
     assert manifest.is_valid(valid_manifest), list(manifest.iter_errors(valid_manifest))
 
-    # A table may name the files that can be read directly.
+    # Only standalone files have paths. Table scans use Iceberg.
     manifest_with_table_path = copy.deepcopy(valid_manifest)
     manifest_with_table_path["resources"][0]["path"] = ["tables/main.sales/a.parquet"]
-    assert manifest.is_valid(manifest_with_table_path)
+    assert not manifest.is_valid(manifest_with_table_path)
 
     bad_manifest = copy.deepcopy(valid_manifest)
     bad_manifest["resources"][0]["name"] = "sales"

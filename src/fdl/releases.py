@@ -24,6 +24,7 @@ from fdl.versions import (
     next_versions,
     parse_list,
     read_list,
+    reservation,
     retry_conflicts,
     stored_manifest,
     write_list,
@@ -94,6 +95,30 @@ def _key(number: Version, mark: str | None) -> str:
     return f"{DIR}{number}{suffix}.json"
 
 
+def check_records(store: Store, versions: Sequence[Listed]) -> None:
+    """A mutable index cannot reassign an already recorded version, even after expiration."""
+    def check(version: Listed) -> None:
+        key = _key(version.number, None)
+        obj = store.read(key)
+        if obj is None:
+            # The release may have reached the index just before an interrupted append.
+            return
+        try:
+            record, = Listed.read({"resources": [json.loads(obj.bytes)]})
+        except (ValueError, FdlError) as exc:
+            raise FdlError(f"invalid release record {key}: {exc}") from exc
+        if (
+            record.number != version.number or record.commit != version.commit
+            or record.path != version.path
+            or (version.is_active() and record.hash != version.hash)
+        ):
+            raise FdlError(f"version {version.number} conflicts with {key}: run `fdl host repair` first")
+
+    if versions:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(check, versions))
+
+
 def current(store: Store) -> Object | None:
     """Read the version list unless it lost its newest versions or marks.
 
@@ -130,6 +155,7 @@ def current(store: Store) -> Object | None:
                 f"the version list lost what `releases/` records about version {number}: "
                 "run `fdl host repair` first"
             )
+        check_records(store, versions)
         return (cur,)
 
     return retry_conflicts(_attempt)[0]
@@ -249,6 +275,8 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
         if mark is not None:
             marks.append((number, mark, rec))
         else:
+            if not isinstance(rec, dict) or rec.get("fdl:version") != str(number):
+                raise FdlError(f"version mismatch in {_key(number, None)}")
             entries[number] = rec
 
     if not entries:
@@ -300,6 +328,8 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
             result["id"] = ds_id
 
     result["resources"] = sorted_entries
+    if "id" in result:
+        reservation(store, result["id"], result.get("name", ""))
     Listed.read(result)
     return result
 

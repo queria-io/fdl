@@ -67,7 +67,7 @@ CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力�
 
 - 表ごとにリソースを 1 つ作ります。表を持たずに、依存先を固定して `resources` に宣言したファイルを名前付きで公開することもできます（決定87）。
 - 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
-- 列 ID と親コミットは `fdl:` で始まる項目に記録します。
+- 列 ID、採番済みの最大 ID、精密な型、入れ子の構造は Iceberg に記録します。固定版の REST カタログから物理スキーマを取得します。目録には列名、一般的な型、説明、キーを残します。表のないパッケージでは Iceberg を参照する必要はありません。
 - 置き場所の URL を書かない。上流は `dependencies` に URL とともに記録する（決定60）
 
 説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
@@ -79,7 +79,8 @@ DuckLake を入力に使う場合は、作成時に現在のファイル一覧�
 ```text
 datapackage.json                 バージョン一覧
 datapackage-<ID>.json            commit の目録（どの置き場所でも同じバイト列）
-commits/ID                       パッケージ ID の予約（決定89）
+commits/ID                       名前と ID の予約（決定91）
+commits/<ID>/ducklake.json       作成者向けの復旧情報
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
@@ -91,7 +92,7 @@ assets/…                         名前付きファイル、文書、表の行
 
 目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` にメタデータのディレクトリを記録します。読み手は選んだ版の `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
+表は `rest/<commit>` から読みます。Iceberg メタデータには公開先の絶対 URL が含まれます。
 
 ## バージョン
 
@@ -100,7 +101,6 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | 項目 | 内容 |
 | --- | --- |
 | `path` | commit の目録への相対パス |
-| `fdl:catalog` | そのバージョンの Iceberg メタデータのディレクトリ |
 | `hash` | commit の目録のバイト列の SHA-256 |
 | `fdl:version` | semver の番号。番号のほかに名前は付けない（決定61） |
 | `fdl:published` | publish した時刻 |

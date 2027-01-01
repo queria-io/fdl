@@ -1,5 +1,6 @@
 """Table data comes from DuckLake. A named file can still have any format."""
 
+import json
 from pathlib import Path
 
 import duckdb
@@ -22,7 +23,8 @@ SCHEMA = Draft202012Validator(read_json(V2_MANIFEST_SCHEMA.with_name("dataset.js
     {"data": [{"id": 1}]},
 ])
 def test_source_schema_rejects_physical_table_properties(table: dict) -> None:
-    source = {"name": "orders", "resources": [{"name": "main.orders", **table}]}
+    source = {"name": "orders", "id": "019b76da-a800-7000-8000-000000000001",
+              "resources": [{"name": "main.orders", **table}]}
     assert not SCHEMA.is_valid(source)
 
 
@@ -72,7 +74,18 @@ def test_direct_parquet_cannot_publish_even_if_a_working_table_exists(tmp_path: 
     table = resource(manifest, "main.orders")
     assert "path" not in table and "fdl:files" not in table
     assert table["schema"]["primaryKey"] == ["id"]
-    assert table["schema"]["fields"][0]["fdl:id"] == 1
+    assert "fdl:id" not in table["schema"]["fields"][0]
+    iceberg = read_json(site / "catalog" / entry["fdl:commit"] / "main.orders/metadata/v1.metadata.json")
+    assert iceberg["schemas"][0]["fields"][0]["id"] == 1
+    cid = entry["fdl:commit"]
+    local = read_json(root / ".fdl/commits" / cid / "datapackage.json")
+    assert resource(local, "main.orders") == table
+    assert "fdl:lastColumnId" not in table
+    for flags in ([], ["--to", "default"]):
+        exported = resource(json.loads(fdl(root, ["export", *flags])), "main.orders")
+        assert "fdl:lastColumnId" not in exported
+        assert all("fdl:id" not in f and "fdl:type" not in f for f in exported["schema"]["fields"])
+
     assert (site / resource(manifest, "download")["path"]).read_bytes() == raw.read_bytes()
 
 

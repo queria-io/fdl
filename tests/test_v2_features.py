@@ -522,10 +522,12 @@ def test_add_temporal_bounds_and_nested_json_columns(tmp_path: Path) -> None:
 
     manifest = read_json(site / f"datapackage-{commit}.json")
     events = next(r for r in manifest["resources"] if r["name"] == "main.events")
-    fields = {f["name"]: f for f in events["schema"]["fields"]}
-    assert fields["payload"]["fdl:type"] == "string"
-    assert fields["pt"]["fdl:type"] == "struct"
-    assert fields["nums"]["fdl:type"] == "list"
+    assert all("fdl:type" not in f and "fdl:id" not in f for f in events["schema"]["fields"])
+    meta = read_json(site / f"catalog/{commit}/main.events/metadata/v1.metadata.json")
+    fields = {f["name"]: f for f in meta["schemas"][0]["fields"]}
+    assert fields["payload"]["type"] == "string"
+    assert fields["pt"]["type"]["type"] == "struct"
+    assert fields["nums"]["type"]["type"] == "list"
 
     # Verify Iceberg manifest carries the temporal lower/upper bounds as Iceberg binary encodings.
     entries = read_avro_entries(
@@ -565,7 +567,7 @@ def test_add_temporal_bounds_and_nested_json_columns(tmp_path: Path) -> None:
         ),
     ]
     for col, lo, hi in expected:
-        fid = int(fields[col]["fdl:id"])
+        fid = int(fields[col]["id"])
         assert lowers[fid] == lo, f"{col} lower bound mismatch"
         assert uppers[fid] == hi, f"{col} upper bound mismatch"
 

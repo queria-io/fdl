@@ -32,7 +32,7 @@ TO 'entrances.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH');
 fdl table add entrances.parquet
 ```
 
-`fdl table add` prints `any` for `shape`. The commit manifest records its `fdl:type` as `geometry`. FDL publishes top-level geometry columns from `fdl table add` and DuckLake as Iceberg v3 geometry. FDL reads the coordinate reference system (CRS) from the Parquet `GEOMETRY` annotation and keeps the coordinates as written. The default CRS is `OGC:CRS84` (longitude, latitude). Use the same CRS across all files for a column.
+`fdl table add` prints `any` for `shape`. Iceberg records the exact `geometry` type. FDL publishes top-level geometry columns from `fdl table add` and DuckLake as Iceberg v3 geometry. FDL reads the coordinate reference system (CRS) from the Parquet `GEOMETRY` annotation and keeps the coordinates as written. The default CRS is `OGC:CRS84` (longitude, latitude). Use the same CRS across all files for a column.
 
 ## Mark the asset column and publish
 

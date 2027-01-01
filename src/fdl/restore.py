@@ -135,7 +135,10 @@ def _restore_files(
         r for r in source.get("resources", [])
         if file_resources.is_file(r)
     ]
-    if not files and not working:
+    if not files and not working and not (
+        source.get(manifest.DEPENDENCIES) or target.get(manifest.DEPENDENCIES)
+        or latest.get(manifest.DEPENDENCIES)
+    ):
         yield
         return
     if dataset_id(source) != dataset_id(target):
@@ -153,7 +156,8 @@ def _restore_files(
     for item in working:
         info = file_resources.metadata(item)
         old = known.get(info["name"])
-        if not old or file_resources.declaration(old) != file_resources.declaration(info):
+        # A checkout may relocate an unchanged file without making a commit.
+        if not old or file_resources.declaration({**old, manifest.SOURCE_PATH: item["path"]}) != file_resources.declaration(info):
             raise FdlError(f"uncommitted resource declaration {item['name']!r}: commit before restore")
         dest = root / file_resources.source_path(item["path"])
         if dest.is_symlink() or dest.resolve() != dest:

@@ -150,6 +150,9 @@ def freeze(
     tmp_path = _stage_catalog(project, commit_id, m, snapshot.tables, inputs)
     try:
         fetch.settle(project, m, commit_id)
+        fetch.detach(tmp_path, m)
+        for resource in manifest.tables(m):
+            manifest.omit_physical_schema(resource)
         descriptions.check_manifest(m)
         disk.write_json(tmp_path / SOURCE, m)
         # Adoption must preserve the exact bytes already addressed by the host's hash.
@@ -229,7 +232,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     directory from that exact publication, never from a newer version. Leave an existing
     catalog alone so partial or corrupt snapshots fail closed.
     """
-    from fdl import versions
+    from fdl import fetch, versions
 
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
@@ -258,6 +261,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     )
     try:
         # A push must compare the host with these bytes, not with a manifest made here.
+        fetch.detach(commit_dir, snapshot.descriptor)
         (tmp_path / "published.json").write_bytes(data)
         os.replace(tmp_path / "published.json", commit_dir / "published.json")
         (tmp_path / "catalog").rename(catalog)
@@ -347,7 +351,10 @@ def _unpack(descriptor: dict[str, Any]) -> manifest.Tables:
 
 def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     """Open and validate a local commit snapshot."""
+    from fdl import fetch
+
     descriptor = _description(project, commit_id)
+    fetch.attach_local(project.commit_dir(commit_id), descriptor)
     tables = _unpack(descriptor)
     reader = _SnapshotReader.from_project(project, commit_id, descriptor)
     for tbl in manifest.tables(descriptor):
@@ -389,7 +396,11 @@ def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
         obj = host.store.read(key)
         return obj.bytes if obj is not None else None
 
-    return load(host.url, descriptor, _fetch)
+    from fdl import fetch
+
+    snapshot = load(host.url, descriptor, _fetch)
+    fetch.attach_remote(host, snapshot.descriptor)
+    return snapshot
 
 
 def load(
@@ -597,10 +608,11 @@ class _SnapshotReader:
         ):
             raise FdlError(f"inconsistent Iceberg metadata for {name}")
 
-        expected = table_mod.schema(table_obj, self.language)
         actual = copy.deepcopy(schemas[0])
         if not isinstance(actual, dict):
             raise FdlError(f"schema mismatch for {name}")
+        table_mod.restore_schema(table_obj, actual, doc.get("last-column-id"))
+        expected = table_mod.schema(table_obj, self.language)
         geo_types = _extract_geometry_types(actual)
         if actual != expected or doc.get("current-schema-id") != actual.get("schema-id"):
             raise FdlError(f"schema mismatch for {name}")

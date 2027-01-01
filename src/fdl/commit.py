@@ -24,7 +24,6 @@ from fdl.store import S3Store
 from fdl.manifest import (
     BASE,
     CIRCUMSTANCES,
-    DATA_PATH,
     DEPENDENCIES,
     KEPT,
     MANIFEST_SCHEMA,
@@ -142,14 +141,8 @@ def _commit(
                 sources.mirror = Path(scratch).resolve()
                 stack.callback(sources.close)
         d = _draft(project, part, latest, host, sources)
-        kept: dict[str, Any] | None = None
         if d.is_unchanged():
-            entry = d.previous.descriptor.get(KEPT) if d.previous else None
-            if part == Part.META or (isinstance(entry, dict) and DATA_PATH in entry):
-                return None
-            kept = fetch.keep(project, host)
-            if not (kept is not None and (entry is None or DATA_PATH in kept)):
-                return None
+            return None
         if d.unknown and ducklake.managed(project.root):
             raise FdlError(f"missing file(s) in managed DuckLake: {d.unknown} cannot be verified")
         if d.unknown > 0:
@@ -161,8 +154,8 @@ def _commit(
         authorship = authorship_fn()
         if part == Part.META:
             kept = copy.deepcopy(d.previous.descriptor.get(KEPT)) if d.previous else None
-        elif kept is None:
-            kept = fetch.keep(project, host)
+        else:
+            kept = fetch.keep(project)
 
         if d.previous is not None:
             for loss in diff_mod.losses(d.previous, d.manifest):
@@ -481,15 +474,15 @@ def record(
 
 
 def _content(desc: dict[str, Any]) -> dict[str, Any]:
-    from fdl import upstream
-
     m = copy.deepcopy(desc)
     for k in CIRCUMSTANCES:
         m.pop(k, None)
-    m[DEPENDENCIES] = upstream.identities(desc, DEPENDENCIES)
+    if DEPENDENCIES in m:
+        m[DEPENDENCIES].sort(key=lambda dep: dep["name"])
     for res in m.get("resources") or []:
         if not isinstance(res, dict):
             continue
+        res.pop(manifest.SOURCE_PATH, None)
         res.pop(PROFILE, None)
         res.pop(UNCHECKED, None)
         if not is_document(res):

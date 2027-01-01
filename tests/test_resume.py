@@ -66,7 +66,7 @@ def test_failed_restore_leaves_working_database_intact(tmp_path: Path) -> None:
         _attach(db, working)
         db.execute("CREATE TABLE lake.sales (id BIGINT, price BIGINT)")
     _run(tmp_path, "commit", "-m", "initial")
-    kept = fetch.keep(project, host)
+    kept = fetch.keep(project)
     assert kept is not None
     kept["path"] = "commits/a.db"
     raw = (working.parent / "ducklake.db").read_bytes()
@@ -170,3 +170,44 @@ def test_restore_delete_files_and_edit(tmp_path: Path) -> None:
     edited = _run(clone, "commit", "-m", "insert after restore")
     _run(clone, "publish", edited)
     assert (site / f"datapackage-{edited}.json").is_file()
+
+
+def test_metadata_release_keeps_the_catalog_without_a_public_pointer(tmp_path: Path) -> None:
+    site, work = tmp_path / "site", tmp_path / "work"
+    work.mkdir()
+    _run(work, "init", "--name", "shop")
+    _run(work, "host", "add", str(site), "--url", "https://example.org/shop/")
+    (work / "sales.csv").write_text("id,price\n1,12\n", encoding="utf-8")
+    _run(work, "table", "add", "sales.csv")
+    first = _run(work, "commit", "-m", "data")
+    _run(work, "publish", first)
+    source = work / "datapackage.json"
+    source.write_text(json.dumps({**json.loads(source.read_bytes()), "title": "Sales"}))
+    second = _run(work, "commit", "--meta-only", "-m", "title")
+    _run(work, "publish", second)
+    for cid in (first, second):
+        data = (site / f"datapackage-{cid}.json").read_bytes()
+        assert b"ducklakeCatalog" not in data and b"example.org" not in data
+        assert (work / ".fdl/commits" / cid / "datapackage.json").read_bytes() == data
+    assert not (site / f"commits/{second}.db").exists()
+    record = site / fetch.recovery_key(second)
+    entry = json.loads(record.read_bytes())
+    assert entry["path"] == f"commits/{first}.db"
+    db = site / entry["path"]
+    record.write_text(json.dumps({**entry, "path": "commits/../../outside.db"}))
+    rejected = subprocess.run(
+        [str(Path(sys.executable).with_name("fdl")), "host", "expire", "1.0.0", "--yes"],
+        cwd=work, capture_output=True, encoding="utf-8", timeout=60,
+    )
+    assert rejected.returncode and "invalid DuckLake recovery path" in rejected.stderr
+    assert db.is_file() and (site / fetch.recovery_key(first)).is_file()
+    record.write_text(json.dumps(entry))
+    _run(work, "host", "expire", "1.0.0", "--yes")
+    assert db.is_file() and record.is_file()
+    assert not (site / fetch.recovery_key(first)).exists()
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    shutil.copyfile(source, fresh / source.name)
+    _run(fresh, "host", "add", str(site), "--url", "https://example.org/shop/")
+    _run(fresh, "ducklake", "fetch")
+    assert _fields(fresh / ducklake.MANAGED) == {"id": 1, "price": 2}
