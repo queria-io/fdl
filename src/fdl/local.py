@@ -372,15 +372,21 @@ def _fields(resource: dict[str, Any]) -> list[dict[str, Any]]:
     return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
 
 
-def distribution(project: Project, commit_id: str) -> bytes:
-    """The manifest to distribute for a local commit, with the compatibility fields of #74."""
+def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
+    """Choose a local encoding for a new or previously published commit.
+
+    Never normalize bytes supplied by the host. An adopted publication has
+    exactly one encoding. Otherwise a host may already have the frozen
+    descriptor itself or the compatibility encoding from decision 74.
+    """
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
     published = commit_dir / "published.json"
     if published.exists():
         return published.read_bytes()
-    if not (commit_dir / "catalog").exists():
-        return (commit_dir / SOURCE).read_bytes()
+    source = (commit_dir / SOURCE).read_bytes()
+    if existing == source or not (commit_dir / "catalog").exists():
+        return source
     snapshot = open_commit(project, commit_id)
     for table in manifest.tables(snapshot.descriptor):
         name = _table_name(table)

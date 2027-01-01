@@ -27,7 +27,9 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         target = manifest_name(commit_id)
         existing_pair = versions.stored_object(host.store, commit_id)
         existing = existing_pair[1] if existing_pair is not None else None
-        bytes_to_write = local.distribution(project, commit_id)
+        bytes_to_write = local.distribution(
+            project, commit_id, existing=existing.bytes if existing is not None else None
+        )
 
         def _verify(remote_bytes: bytes) -> None:
             if sha256_bytes(remote_bytes) != sha256_bytes(bytes_to_write):

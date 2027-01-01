@@ -4041,3 +4041,28 @@ def test_74_recovery_rejects_unverified_descriptors_and_partial_catalogs(tmp_pat
     assert run(root, ["commit", "--to", "h"]).returncode != 0
     assert not catalog.exists()
     assert source.read_bytes() == original
+
+
+def test_republish_catalog_only_with_original_local_catalog(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    commit = fdl(root, ["commit"]).strip()
+    fdl(root, ["publish", commit])
+    site = tmp_path / "site"
+    published = site / f"datapackage-{commit}.json"
+    original = published.read_bytes()
+    local = root / ".fdl" / "commits" / commit / "datapackage.json"
+    assert "fdl:files" in read_json(published)["resources"][0]
+    catalog_only(site, commit, local_manifest=local)
+    expected = local.read_bytes()
+    listing = (site / "datapackage.json").read_bytes()
+    for command in ("push", "publish"):
+        fdl(root, [command, commit])
+        assert published.read_bytes() == expected
+        assert (site / "datapackage.json").read_bytes() == listing
+        for changed in (expected + b" ", original + b" "):
+            published.write_bytes(changed)
+            result = run(root, [command, commit])
+            assert result.returncode != 0
+            assert "differs from the local commit" in result.stderr
+            assert published.read_bytes() == changed
+        published.write_bytes(expected)
