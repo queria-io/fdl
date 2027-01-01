@@ -69,7 +69,7 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 
 `fdl config show` で `hosts`・`ducklake`・`dbt` の設定を確認できます。`fdl host remove local` は手元の登録だけを解除し、公開したファイルは残します。
 
-手元の `datapackage.json` に `fdl:publish`・`fdl:ducklake`・`fdl:dbt` が残っている場合は、最初に一度 `fdl config migrate` で移します。`fdl config show` で確認し、設定を除いたソースと設定用スクリプトを Git に登録します。`.fdl/` と認証情報は Git に登録しません。
+手元の `datapackage.json` に `fdl:id`・`fdl:undescribed`・`fdl:publish`・`fdl:ducklake`・`fdl:dbt` が残っている場合は、最初に一度 `fdl config migrate` で移します。`fdl config show` で確認し、設定を除いたソースと設定用スクリプトを Git に登録します。`.fdl/` と認証情報は Git に登録しません。
 
 - `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで `fdl serve` を使って読むためのものです
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
@@ -209,7 +209,9 @@ fdl check
 
 `fdl check` は、重複した定義、存在しないテーブルと列、不正な値を報告したうえで、読む人に届く文書、テーブル、ガイド、キーを一覧にします。エラーがあるとコミットは止まります。警告では止まりません。このコマンドは何も変更しません。
 
-説明の無いテーブルも、既定では一覧に表示されます。一覧から外すには、`datapackage.json` に `"fdl:undescribed": "hidden"` を追加します。非表示のテーブルにも問い合わせはできます。
+一覧から外す表やスキーマには `hidden: true` を指定します。非表示のスキーマが最優先で、次に表の指定、スキーマの表示指定の順です。どれもない場合、説明のない表も既定では一覧に載ります。
+
+旧 `fdl:undescribed` が `hidden` の場合、移行時に手元の設定に引き継ぎます。新しい作業場所や CI でも公開前に `fdl config listing --hide-undescribed` を実行してください。以後追加する表にも適用されます。表のガイドや列の説明があれば一覧に表示します。dbt が列名を列挙しただけの表は説明なしと扱います。`fdl config unset listing` で既定に戻せます。非表示の表にも直接問い合わせられます。
 
 ### ライセンス
 

@@ -345,6 +345,18 @@ def configure_dbt(root, records, files):
     return dirs
 
 
+def normalize_dataset_id(package):
+    """Keep the root identity without touching field or attribution identifiers."""
+    if "fdl:id" in package:
+        legacy = package.pop("fdl:id")
+        if package.setdefault("id", legacy) != legacy:
+            raise ValueError("conflicting id and fdl:id")
+    if "id" in package:
+        if not isinstance(package["id"], str):
+            raise ValueError("expected a dataset UUID")
+        uuid.UUID(package["id"])
+
+
 def published_id(url):
     """The dataset ID of the latest published version, which the source must keep."""
 
@@ -359,7 +371,9 @@ def published_id(url):
             return None
         raise
     latest = max(versions, key=lambda r: tuple(map(int, r["fdl:version"].split("."))))
-    return read(latest["path"])["fdl:id"]
+    descriptor = read(latest["path"])
+    normalize_dataset_id(descriptor)
+    return descriptor["id"]
 
 
 def merge_own(root, package):
@@ -431,10 +445,12 @@ def convert(root, drop, url=None):
             raise ValueError(f"{dest}: conflicting field {key}")
         package[key] = value
     package["$schema"] = schema_url("dataset")
+    own = merge_own(root, package)
+    normalize_dataset_id(package)
     held = published_id(url) if url else None
-    if held and package.setdefault("fdl:id", held) != held:
-        raise ValueError(f"{dest}: fdl:id differs from the published {held}")
-    package.setdefault("fdl:id", uuid7())
+    if held and package.setdefault("id", held) != held:
+        raise ValueError(f"{dest}: id differs from the published {held}")
+    package.setdefault("id", uuid7())
     if "repository" not in package and (url := repository(root)):
         package["repository"] = url
     build = root / "scripts/build.sh"
@@ -442,11 +458,10 @@ def convert(root, drop, url=None):
         r"""(?m)^\s*(?:export\s+)?FDL_UNDESCRIBED=["']?(?:hidden|\$\{FDL_UNDESCRIBED:-hidden\})["']?(?:\s|;|$)""",
         build.read_text(encoding="utf-8"),
     ):
-        package["fdl:undescribed"] = "hidden"
-    if {"fdl:dbt", "fdl:ducklake", "fdl:publish"} & package.keys():
+        print("Run `fdl config listing --hide-undescribed` before building in each checkout.", file=sys.stderr)
+    if {"fdl:dbt", "fdl:ducklake", "fdl:publish", "fdl:undescribed"} & package.keys():
         raise ValueError("move existing settings with `fdl config migrate` before converting")
     dirs = configure_dbt(root, records, files)
-    own = merge_own(root, package)
     plan(
         dest,
         json.dumps(package, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
@@ -506,7 +521,7 @@ def main():
     parser.add_argument(
         "--published",
         metavar="URL",
-        help="where the dataset is already published with FDL v2, to keep its fdl:id",
+        help="where the dataset is already published with FDL v2, to keep its id",
     )
     args = parser.parse_args()
     try:

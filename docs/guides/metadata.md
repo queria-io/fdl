@@ -174,7 +174,7 @@ columns:
 - **`granularity`**: Specifies the time resolution of a `time` column (`nanosecond` through `year`).
 - **`unit`** and **`aggregate`**: Describe a `measure` column: the unit of its values and how to total them.
 - **`asset: true`**: Marks a column whose values are lowercase SHA-256 hashes of attached asset files under `assets/`. See [Geometry and asset columns](/guides/geometry-and-assets).
-- **`hidden: true`** (on a table) or **`"fdl:undescribed": "hidden"`** (in `datapackage.json`): Hides helper or staging tables from catalog listings while keeping them queryable.
+- Use `hidden: true` for a table or schema, or run `fdl config listing --hide-undescribed` for undescribed tables. They remain queryable.
 
 ### Custom extensions (`annotations` and namespaced keys)
 

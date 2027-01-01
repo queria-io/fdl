@@ -7,13 +7,15 @@ from typing import Any
 
 from fdl.disk import read_object, write_json
 from fdl.errors import FdlError
-from fdl.uuidv7 import now_v7
+from fdl.uuidv7 import now_v7, parse_uuid
 
 SOURCE = "datapackage.json"
 LOCKFILE = "fdl-lock.json"
 STATE_DIR = ".fdl"
 SETTINGS = f"{STATE_DIR}/config.json"
 LEGACY_SETTINGS = {"fdl:publish": "hosts", "fdl:ducklake": "ducklake", "fdl:dbt": "dbt"}
+LEGACY_KEYS = set(LEGACY_SETTINGS) | {"fdl:id", "fdl:undescribed"}
+OLD_DATASET_SCHEMA = "https://fdl.queria.io/schemas/dataset/v1.json"
 DATASET_SCHEMA = "https://fdl.queria.io/schemas/v2/dataset.json"
 
 
@@ -31,9 +33,9 @@ class Project:
 
     def source(self) -> dict[str, Any]:
         source = read_object(self.root / SOURCE)
-        old = LEGACY_SETTINGS.keys() & source.keys()
+        old = LEGACY_KEYS.intersection(source)
         if old:
-            raise FdlError(f"{', '.join(sorted(old))} moved out of {SOURCE}: run `fdl config migrate`")
+            raise FdlError(f"{', '.join(sorted(old))} deprecated in {SOURCE}: run `fdl config migrate`")
         return source
 
     def settings(self) -> dict[str, Any]:
@@ -57,8 +59,27 @@ class Project:
         """Write settings first. A retry after interruption is safe."""
         source = read_object(self.root / SOURCE)
         settings = self.settings()
-        if not LEGACY_SETTINGS.keys() & source.keys():
+        if source.get("$schema") == OLD_DATASET_SCHEMA:
+            source["$schema"] = DATASET_SCHEMA
+        elif LEGACY_KEYS.isdisjoint(source):
             return False
+        if "fdl:id" in source:
+            identity = source.pop("fdl:id")
+            if not isinstance(identity, str):
+                raise FdlError("invalid fdl:id")
+            try:
+                if str(parse_uuid(identity)) != identity.lower():
+                    raise ValueError("expected a hyphenated UUID")
+            except ValueError as exc:
+                raise FdlError("invalid fdl:id") from exc
+            if source.setdefault("id", identity) != identity:
+                raise FdlError("conflicting id and fdl:id")
+        if "fdl:undescribed" in source:
+            if source.pop("fdl:undescribed") != "hidden":
+                raise FdlError("fdl:undescribed must be hidden")
+            listing = {"hideUndescribed": True}
+            if settings.setdefault("listing", listing) != listing:
+                raise FdlError(f"conflicting listing settings in {SETTINGS}")
         for key, section in LEGACY_SETTINGS.items():
             if key not in source:
                 continue
@@ -73,7 +94,8 @@ class Project:
                 raise FdlError(f"conflicting {section} settings in {SETTINGS}")
             else:
                 settings[section] = incoming
-        self.write_settings(settings)
+        if settings:
+            self.write_settings(settings)
         self.write_source(source)
         return True
 

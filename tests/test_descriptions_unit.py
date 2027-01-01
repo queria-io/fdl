@@ -121,9 +121,11 @@ def test_rules_language_tags_and_calendar_dates() -> None:
     )
 
 
-def test_rules_undescribed_accepts_only_hidden() -> None:
-    for bad in ("visible", True, None, []):
-        _check_cases("dataset", {"name": "sample"}, [("fdl:undescribed", "hidden", bad)])
+def test_listing_settings_require_boolean(tmp_path: Path) -> None:
+    project = _fixture(tmp_path)
+    for bad in ("hidden", "visible", None, []):
+        with pytest.raises(FdlError, match="listing/hideUndescribed"):
+            project.write_settings({"listing": {"hideUndescribed": bad}})
 
 
 def test_dbt_sql_option_requires_boolean(tmp_path: Path) -> None:
@@ -977,18 +979,19 @@ def test_explicit_visibility_takes_precedence() -> None:
     undescribed = {"materialized": "table", "source_path": "t.sql"}
     visible = {"hidden": False}
     private = {"hidden": True}
-    by_default = {"fdl:undescribed": "hidden"}
-    for dataset, schema, table, guide, expected in (
-        ({}, None, undescribed, False, False),
-        (by_default, None, undescribed, False, True),
-        (by_default, None, undescribed, True, False),
-        (by_default, None, {"hidden": False}, False, False),
-        (by_default, None, {"title": {"en": "T"}}, False, False),
-        (by_default, private, visible, False, True),
-        (by_default, visible, undescribed, False, False),
-        (by_default, visible, private, False, True),
+    for hide_undescribed, schema, table, guide, expected in (
+        (False, None, undescribed, False, False),
+        (True, None, undescribed, False, True),
+        (True, None, undescribed, True, False),
+        (True, None, {**undescribed, "columns": [{"name": "date"}]}, False, True),
+        (True, None, {"columns": [{"name": "date", "description": "Day"}]}, False, False),
+        (True, None, {"hidden": False}, False, False),
+        (True, None, {"title": {"en": "T"}}, False, False),
+        (True, private, visible, False, True),
+        (True, visible, undescribed, False, False),
+        (True, visible, private, False, True),
     ):
-        assert hidden(dataset, schema, table, guide) is expected
+        assert hidden(hide_undescribed, schema, table, guide) is expected
 
 
 def test_unlicensed_visible_table_is_named() -> None:

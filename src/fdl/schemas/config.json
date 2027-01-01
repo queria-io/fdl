@@ -62,6 +62,18 @@
           "type": "boolean"
         }
       }
+    },
+    "listing": {
+      "type": "object",
+      "required": [
+        "hideUndescribed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hideUndescribed": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "$defs": {

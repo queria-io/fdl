@@ -114,7 +114,10 @@ Use `fdl host add` to select a destination and `fdl config dbt target/manifest.j
 to read dbt metadata. Add `--sql` to publish compiled SQL. Inspect these settings
 with `fdl config show`. The CLI keeps them in the ignored `.fdl/config.json`.
 Run `fdl config migrate` once for a checkout with settings in `datapackage.json`.
-Configure fresh checkouts and CI separately.
+Migration keeps the dataset UUID under `id`. For projects that hide undescribed
+tables, run `fdl config listing --hide-undescribed` in each fresh checkout and
+CI job. Hidden tables remain queryable. Use `hidden: true` in a schema or
+table description for a rule shared through Git.
 
 ## Commands
 

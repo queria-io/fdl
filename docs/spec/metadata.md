@@ -28,7 +28,7 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 
 | Scope | Source authoring form | Normalized manifest form |
 | --- | --- | --- |
-| Dataset ID | `id` (UUID; legacy alias `fdl:id` is also accepted, specifying both is an error) | `id` |
+| Dataset ID | `id` (UUID) | `id` |
 | Languages | `language: "en"` + multilingual maps `{ "en": "…", "ja": "…" }` | `languages: ["en", "ja"]` ([Language Support recipe](https://datapackage.org/recipes/language-support/)); `languages[0]` is the default language |
 | Multilingual text | `title: { "en": "Shop", "ja": "店舗" }` | `title: "Shop"` (default language string) + `fdl:translations: { "ja": { "title": "店舗" } }` |
 | Dataset keywords | `keywords: ["retail"]` or multilingual map (legacy alias `topics` is also accepted, specifying both is an error) | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |

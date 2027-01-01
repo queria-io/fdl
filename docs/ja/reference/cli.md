@@ -40,7 +40,8 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl config ducklake CATALOG [--path PREFIX]` | 外部の DuckLake カタログを指定します。公開先のデータのプレフィックスは既定で `tables/` です |
 | `fdl config dbt MANIFEST [--sql] [--import-constraints]` | dbt マニフェストとオプションを設定し直します。使い続けるオプションは毎回指定してください |
 | `fdl config unset ducklake` / `fdl config unset dbt` | 指定した設定を解除します。入力ファイルは残ります |
-| `fdl config migrate` | ソースに残る公開先・DuckLake・dbt の旧設定を `.fdl/config.json` に移します |
+| `fdl config listing --hide-undescribed` / `fdl config unset listing` | 説明のない表の一覧表示をオフにするか、既定に戻します |
+| `fdl config migrate` | データセットの UUID は `id` に統一します。`fdl config migrate` は旧 `fdl:id` の値を維持し、異なる ID が併記されていると停止します。公開先、DuckLake、dbt、一覧設定を手元に移します。 |
 | `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します（公開前に `fdl diff` で確認する場合や、データとメタデータを分けて公開する場合に使います）。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |

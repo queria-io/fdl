@@ -90,7 +90,37 @@ class Conversion(unittest.TestCase):
             (host / "commits/1.10.0.json").write_text(json.dumps({"fdl:id": held}))
             (host / "datapackage.json").write_text(json.dumps({"resources": versions}))
             self.invoke("--published", host.as_uri())
-        self.assertEqual(self.package()["fdl:id"], held)
+        self.assertEqual(self.package()["id"], held)
+        self.assertNotIn("fdl:id", self.package())
+
+    def test_current_published_id_and_old_source(self):
+        held = str(uuid.uuid4())
+        self.write("v2/datapackage.json", json.dumps({"fdl:id": held}))
+        with tempfile.TemporaryDirectory() as folder:
+            host = Path(folder)
+            versions = [{"fdl:version": "1.0.0", "path": "commit.json"}]
+            (host / "datapackage.json").write_text(json.dumps({"resources": versions}))
+            (host / "commit.json").write_text(json.dumps({"id": str(uuid.uuid4())}))
+            before = self.snapshot()
+            self.assertIn("differs from the published", self.invoke("--published", host.as_uri(), code=1).stderr)
+            self.assertEqual(self.snapshot(), before)
+            (host / "commit.json").write_text(json.dumps({"id": held}))
+            self.invoke("--published", host.as_uri())
+        self.assertEqual(self.package()["id"], held)
+        self.assertNotIn("fdl:id", self.package())
+
+    def test_conflicting_ids_abort(self):
+        self.write("datapackage.json", json.dumps({"id": str(uuid.uuid4()), "fdl:id": str(uuid.uuid4())}))
+        before = self.snapshot()
+        self.assertIn("conflicting id", self.invoke(code=1).stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_invalid_ids_abort(self):
+        for bad in (None, "not-a-uuid"):
+            self.write("datapackage.json", json.dumps({"fdl:id": bad}))
+            before = self.snapshot()
+            self.invoke(code=1)
+            self.assertEqual(self.snapshot(), before)
 
     def test_package_schema_guide_and_repeat(self):
         self.write(
@@ -125,7 +155,7 @@ schemas:
         self.assertNotIn("schemas", ds)
         self.assertNotIn("fdl:undescribed", ds)
         self.assertNotIn("fdl:dbt", ds)
-        self.assertEqual(uuid.UUID(ds["fdl:id"]).version, 7)
+        self.assertEqual(uuid.UUID(ds["id"]).version, 7)
         self.assertEqual(
             self.record("schemas/geo.fdl.yml"),
             {
@@ -206,7 +236,8 @@ schemas:
         result = self.invoke()
         self.assertIn("fdl config dbt target/manifest.json", result.stderr)
         self.assertNotIn("fdl:dbt", self.package())
-        self.assertEqual(self.package()["fdl:undescribed"], "hidden")
+        self.assertIn("fdl config listing --hide-undescribed", result.stderr)
+        self.assertNotIn("fdl:undescribed", self.package())
         self.assertFalse((self.root / "side_effect").exists())
         self.assertEqual(self.record("models/foo.fdl.yml")["table"], "sales.totals")
         self.assertEqual((self.root / ".dbtignore").read_text(), "other\n*.fdl.yml\n")
@@ -296,6 +327,11 @@ schemas:
         self.write("datapackage.json", '{"fdl:dbt":{"manifest":"custom.json"}}')
         self.assertIn("fdl config migrate", self.invoke(code=1).stderr)
         self.assertEqual(self.package()["fdl:dbt"]["manifest"], "custom.json")
+        self.write("datapackage.json", '{"fdl:undescribed": "hidden"}')
+        before = self.snapshot()
+        self.assertIn("fdl config migrate", self.invoke(code=1).stderr)
+        self.assertEqual(self.snapshot(), before)
         self.write("datapackage.json", "{}")
-        self.invoke()
-        self.assertEqual(self.package()["fdl:undescribed"], "hidden")
+        result = self.invoke()
+        self.assertIn("fdl config listing --hide-undescribed", result.stderr)
+        self.assertNotIn("fdl:undescribed", self.package())

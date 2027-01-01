@@ -292,7 +292,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     source = root / "datapackage.json"
     doc = read_json(source)
     doc["language"] = "en"
-    doc["fdl:undescribed"] = "hidden"
+    fdl(root, ["config", "listing", "--hide-undescribed"])
     doc["title"] = {"en": "Shop", "ja": "店舗"}
     fdl(root, ["host", "add", str(site), "--name", "local", "--url", file_url(site)])
     fdl(root, ["config", "dbt", "target/manifest.json"])

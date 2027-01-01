@@ -249,9 +249,11 @@ def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
     table = compile_schema(TABLE)
     uid = "019a3c4e-7b2a-7000-8000-000000000001"
 
-    # dataset.json: canonical id/keywords and legacy fdl:id/topics are accepted individually.
+    # Only id is accepted for the dataset, regardless of keyword spelling.
     assert dataset.is_valid({"name": "shop", "id": uid, "keywords": ["retail"]})
-    assert dataset.is_valid({"name": "shop", "fdl:id": uid, "topics": ["retail"]})
+    assert dataset.is_valid({"name": "shop", "id": uid, "topics": ["retail"]})
+    assert not dataset.is_valid({"name": "shop", "fdl:id": uid})
+    assert not dataset.is_valid({"name": "shop", "fdl:undescribed": "hidden"})
     # dataset.json: specifying both id and fdl:id is rejected.
     assert not dataset.is_valid({"name": "shop", "id": uid, "fdl:id": uid})
     # dataset.json: specifying both keywords and topics is rejected.

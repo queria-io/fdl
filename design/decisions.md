@@ -662,6 +662,14 @@ The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/c
 
 Run `fdl config migrate` to move `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Stop on conflicting settings. In fresh checkouts and CI, run `fdl host add`, `fdl config ducklake` and `fdl config dbt` as needed. Each new dbt configuration requires an explicit `--sql` to publish SQL.
 
+### 83. Dataset identity and listings
+
+Use `id` for the dataset UUID. `fdl config migrate` preserves the value of the old `fdl:id` and stops on conflicting IDs.
+
+Set `hidden: true` in a table or schema description to omit it from listings. A hidden schema wins, followed by the table setting and then an explicit visible schema. Otherwise even undescribed tables are listed by default.
+
+Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config listing --hide-undescribed` before publishing in each fresh checkout and CI job. This covers future tables too. A table guide or a column description counts. A list of column names alone does not. Use `fdl config unset listing` to restore the default. Hidden tables remain queryable.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

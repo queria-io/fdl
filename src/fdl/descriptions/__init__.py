@@ -154,6 +154,7 @@ class Checked:
     documents: list[Document]
     # Data files that the source names and that are not here, as in a checkout from Git.
     missing: list[str]
+    hide_undescribed: bool = False
 
     def preview(self) -> None:
         print("table\ttitle\tcolumns\tdescribed\tguide")
@@ -188,7 +189,7 @@ class Checked:
         for name, table in self.table_descriptions.items():
             schema_name = name.split(".", 1)[0] if "." in name else None
             schema = self.schemas.get(schema_name) if schema_name is not None else None
-            if not _hidden(self.dataset, schema, table, name in self.guides):
+            if not _hidden(self.hide_undescribed, schema, table, name in self.guides):
                 out.add(name)
         return out
 
@@ -264,13 +265,9 @@ class Checked:
             languages = sorted_tags
 
         root = dataset
-        # Canonicalize legacy fdl:id -> id.
-        if "id" not in root and "fdl:id" in root:
-            root["id"] = root.pop("fdl:id")
         # Documents and source-only keys do not belong in the manifest root.
         for key in (
             "language",
-            "fdl:undescribed",
             "image",
             "documents",
             "fdl:upstreams",
@@ -494,7 +491,7 @@ def _described_schema(name: str, record: dict[str, Any], default_lang: str) -> d
 
 
 def _hidden(
-    dataset: dict[str, Any],
+    hide_undescribed: bool,
     schema: dict[str, Any] | None,
     table: dict[str, Any],
     guide: bool,
@@ -505,10 +502,6 @@ def _hidden(
         if isinstance(schema, dict) and isinstance(schema.get("hidden"), bool)
         else None
     )
-    # Physical relations without an author description stay queryable.
-    described = guide or any(
-        k not in ("table", "materialized", "source_path") for k in table
-    )
     # A hidden schema hides every table, even an explicitly visible one.
     if schema_hidden is True:
         return True
@@ -517,7 +510,14 @@ def _hidden(
         return table_hidden
     if schema_hidden is not None:
         return schema_hidden
-    return dataset.get("fdl:undescribed") == "hidden" and not described
+    if not hide_undescribed or guide:
+        return False
+    # dbt can list every column name even when the author supplied no metadata.
+    if table.keys() - {"table", "materialized", "source_path", "columns"}:
+        return False
+    return not any(
+        isinstance(col, dict) and col.keys() - {"name"} for col in _array(table.get("columns"))
+    )
 
 
 def _described_file(path: Path) -> bool:
@@ -1334,6 +1334,7 @@ def _load_with(
         guides=guides,
         documents=documents,
         missing=missing,
+        hide_undescribed=settings.get("listing", {}).get("hideUndescribed", False),
     )
     unlicensed_msg = checked._unlicensed()
     if unlicensed_msg is not None:

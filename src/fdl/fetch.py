@@ -358,7 +358,7 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
         desc = ver.manifest(host).descriptor
         label = str(ver.number)
 
-    raw_id = source.get("id") if "id" in source else source.get("fdl:id")
+    raw_id = source.get("id")
     src_id = raw_id if isinstance(raw_id, str) else None
     if dataset_id(desc) != src_id:
         raise FdlError(f"{label} has another dataset id")

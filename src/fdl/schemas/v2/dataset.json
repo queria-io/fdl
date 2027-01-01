@@ -20,8 +20,6 @@
       },
       {
         "enum": [
-          "fdl:id",
-          "fdl:undescribed",
           "fdl:dependencies",
           "fdl:definitions"
         ]
@@ -29,14 +27,6 @@
     ]
   },
   "allOf": [
-    {
-      "not": {
-        "required": [
-          "id",
-          "fdl:id"
-        ]
-      }
-    },
     {
       "not": {
         "required": [
@@ -57,11 +47,6 @@
       "type": "string",
       "format": "uuid",
       "description": "Permanent dataset ID. Written once by fdl init; Iceberg table UUIDs derive from it."
-    },
-    "fdl:id": {
-      "type": "string",
-      "format": "uuid",
-      "description": "Legacy alias for id. Must not be combined with id."
     },
     "name": {
       "$ref": "#/$defs/name"
@@ -138,10 +123,6 @@
       "items": {
         "type": "object"
       }
-    },
-    "fdl:undescribed": {
-      "const": "hidden",
-      "description": "Hide tables without descriptions from listings by default."
     },
     "fdl:dependencies": {
       "$ref": "#/$defs/dependencyMap",

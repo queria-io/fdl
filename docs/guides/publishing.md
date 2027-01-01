@@ -69,7 +69,7 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 
 Run `fdl config show` to inspect `hosts`, `ducklake` and `dbt`. Remove a local entry with `fdl host remove local`. Published files stay in place.
 
-If your source `datapackage.json` contains `fdl:publish`, `fdl:ducklake` or `fdl:dbt`, run `fdl config migrate` once before other commands. Review the result with `fdl config show`. Commit the cleaned source and the setup script to Git. Keep `.fdl/` and credentials out of Git.
+If your source `datapackage.json` contains `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` or `fdl:dbt`, run `fdl config migrate` once before other commands. Review the result with `fdl config show`. Commit the cleaned source and the setup script to Git. Keep `.fdl/` and credentials out of Git.
 
 - `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
@@ -208,7 +208,9 @@ fdl check
 
 `fdl check` reports conflicting definitions, unknown tables and columns, and invalid values, then lists the documents, tables, guides, and keys that readers will get. Errors stop a commit. Warnings do not. The command changes nothing.
 
-Tables without descriptions are listed by default. To leave them out of listings, add `"fdl:undescribed": "hidden"` to `datapackage.json`. Hidden tables can still be queried.
+Set `hidden: true` in a table or schema description to omit it from listings. A hidden schema wins, followed by the table setting and then an explicit visible schema. Otherwise even undescribed tables are listed by default.
+
+Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config listing --hide-undescribed` before publishing in each fresh checkout and CI job. This covers future tables too. A table guide or a column description counts. A list of column names alone does not. Use `fdl config unset listing` to restore the default. Hidden tables remain queryable.
 
 ### Licenses
 

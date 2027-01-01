@@ -662,6 +662,14 @@ Iceberg v3 のメタデータ、マニフェスト、Puffin の削除ベクタ�
 
 既存の `fdl:publish`、`fdl:ducklake`、`fdl:dbt` は `fdl config migrate` で移す。既存設定と衝突したら止める。新しい作業場所や CI では必要に応じて `fdl host add`、`fdl config ducklake`、`fdl config dbt` を実行する。dbt の設定を更新するときは SQL 公開に毎回 `--sql` が必要。
 
+### 83. データセット ID と一覧表示
+
+データセットの UUID は `id` に統一します。`fdl config migrate` は旧 `fdl:id` の値を維持し、異なる ID が併記されていると停止します。
+
+一覧から外す表やスキーマには `hidden: true` を指定します。非表示のスキーマが最優先で、次に表の指定、スキーマの表示指定の順です。どれもない場合、説明のない表も既定では一覧に載ります。
+
+旧 `fdl:undescribed` が `hidden` の場合、移行時に手元の設定に引き継ぎます。新しい作業場所や CI でも公開前に `fdl config listing --hide-undescribed` を実行してください。以後追加する表にも適用されます。表のガイドや列の説明があれば一覧に表示します。dbt が列名を列挙しただけの表は説明なしと扱います。`fdl config unset listing` で既定に戻せます。非表示の表にも直接問い合わせられます。
+
 ## 未決事項
 
 - DuckLake の表のパーティションの扱い

@@ -40,7 +40,8 @@ Run `fdl add queria/calendar` to add a dependency from Queria, the default regis
 | `fdl config ducklake CATALOG [--path PREFIX]` | Uses an external DuckLake catalog. The data prefix on the host defaults to `tables/` |
 | `fdl config dbt MANIFEST [--sql] [--import-constraints]` | Sets the dbt manifest and replaces both options. Include each flag you want to keep |
 | `fdl config unset ducklake` / `fdl config unset dbt` | Clears one setting without deleting the input files |
-| `fdl config migrate` | Moves legacy host, DuckLake and dbt settings from the source into `.fdl/config.json` |
+| `fdl config listing --hide-undescribed` / `fdl config unset listing` | Hide undescribed tables from listings or restore the default |
+| `fdl config migrate` | Use `id` for the dataset UUID. `fdl config migrate` preserves the value of the old `fdl:id` and stops on conflicting IDs. Moves host, DuckLake, dbt and listing settings to local configuration. |
 | `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |

@@ -1762,6 +1762,10 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     source = read_json(nxt / "datapackage.json")
     source["fdl:id"] = source.pop("id")
     write_json(nxt / "datapackage.json", source)
+    assert "config migrate" in run(nxt, ["ducklake", "fetch"]).stderr
+    fdl(nxt, ["config", "migrate"])
+    migrated = read_json(nxt / "datapackage.json")
+    assert migrated["id"] == source["fdl:id"] and "fdl:id" not in migrated
     assert "1.0.0" in fdl(nxt, ["ducklake", "fetch"])
 
     def data_path(file: Path) -> str:

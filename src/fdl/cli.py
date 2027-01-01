@@ -162,12 +162,15 @@ def _build_parser() -> argparse.ArgumentParser:
     config = sub.add_parser("config", help="Configure inputs in this checkout.")
     actions = config.add_subparsers(dest="config_action", required=True)
     actions.add_parser("show", help="Show local settings.")
-    actions.add_parser("migrate", help="Move legacy project settings out of datapackage.json.")
+    actions.add_parser("migrate", help="Normalize the dataset ID and move legacy settings out of datapackage.json.")
     clear = actions.add_parser("unset", help="Stop using an external input.")
-    clear.add_argument("section", choices=("ducklake", "dbt"))
+    clear.add_argument("section", choices=("ducklake", "dbt", "listing"))
     lake = actions.add_parser("ducklake", help="Use a prebuilt DuckLake catalog.")
     lake.add_argument("catalog")
     lake.add_argument("--path", default="tables/", help="Relative data prefix at the host.")
+    listing = actions.add_parser("listing", help="Set the default for tables without descriptions.")
+    listing.add_argument("--hide-undescribed", action="store_true", required=True,
+                         help="Omit undescribed tables from listings. They remain queryable.")
     dbt = actions.add_parser("dbt", help="Read model descriptions from a dbt manifest.")
     dbt.add_argument("manifest")
     dbt.add_argument("--sql", action="store_true", help="Include compiled model SQL in releases.")
@@ -394,7 +397,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         proj = Project.open(work_dir)
         action = args.config_action
         if action == "migrate":
-            print("moved settings to .fdl/config.json" if proj.migrate_settings() else "nothing to migrate")
+            print("migrated datapackage.json" if proj.migrate_settings() else "nothing to migrate")
             return 0
         proj.source()
         settings = proj.settings()
@@ -405,6 +408,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             settings.pop(args.section, None)
         elif action == "ducklake":
             settings["ducklake"] = {"catalog": args.catalog, "path": args.path}
+        elif action == "listing":
+            settings["listing"] = {"hideUndescribed": args.hide_undescribed}
         elif action == "dbt":
             settings["dbt"] = {"manifest": args.manifest}
             for key in ("sql", "import_constraints"):

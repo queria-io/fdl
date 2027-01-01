@@ -174,7 +174,7 @@ columns:
 - **`granularity`**: `time` の列の時間粒度（`nanosecond` から `year` まで）を指定します。
 - **`unit`** と **`aggregate`**: `measure` の列について、値の単位と集計方法を指定します。
 - **`asset: true`**: 添付アセット（`assets/` 配下）の小文字 SHA-256 を格納する列であることを示します。詳しくは[ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets)を参照してください。
-- **`hidden: true`**（テーブル単位）または **`"fdl:undescribed": "hidden"`**（`datapackage.json`）: 中間テーブルなどをカタログ一覧から隠しつつ、SQL からは引き続き参照できる状態にします。
+- `hidden: true` で表やスキーマを一覧から外します。説明のない表をまとめて隠す場合は `fdl config listing --hide-undescribed` を実行します。直接の問い合わせは可能です。
 
 ### ツール固有の拡張（`annotations` と名前空間付きキー）
 

@@ -72,7 +72,7 @@ def test_migration_preserves_declarations_and_refuses_conflicts(tmp_path: Path) 
     locked.write_text("{}")
     assert "config migrate" in run(tmp_path, "host", "list", fails=True)
     assert "config migrate" in run(tmp_path, "publish", fails=True)
-    assert "moved" in run(tmp_path, "config", "migrate")
+    assert "migrated" in run(tmp_path, "config", "migrate")
     assert read_object(source) == original
     settings = tmp_path / project.SETTINGS
     assert read_object(settings) == {project.LEGACY_SETTINGS[k]: v for k, v in old.items()}
@@ -98,3 +98,48 @@ def test_invalid_settings_are_rejected_before_writing(tmp_path: Path, bad: dict)
         project.Project(tmp_path).write_settings(bad)
     assert "secret" not in str(exc.value)
     assert not (tmp_path / project.SETTINGS).exists()
+
+
+def test_migrate_identity_and_listing(tmp_path: Path) -> None:
+    project.init_project(tmp_path, "shop")
+    proj = project.Project(tmp_path)
+    package = proj.source()
+    legacy = dict(package)
+    legacy["fdl:id"] = legacy.pop("id")
+    legacy["$schema"] = project.OLD_DATASET_SCHEMA
+    legacy["fdl:undescribed"] = "hidden"
+    proj.write_source(legacy)
+    assert "config migrate" in run(tmp_path, "check", fails=True)
+    run(tmp_path, "config", "migrate")
+    assert proj.source() == package
+    assert proj.settings() == {"listing": {"hideUndescribed": True}}
+    assert not proj.migrate_settings()
+    run(tmp_path, "config", "unset", "listing")
+    assert proj.settings() == {}
+    run(tmp_path, "config", "listing", "--hide-undescribed")
+    assert proj.source() == package
+    assert proj.settings()["listing"]["hideUndescribed"] is True
+
+
+def test_migrate_id_only_and_conflicts(tmp_path: Path) -> None:
+    project.init_project(tmp_path, "shop")
+    proj = project.Project(tmp_path)
+    original = proj.source()
+    legacy = dict(original)
+    legacy["fdl:id"] = legacy.pop("id")
+    proj.write_source(legacy)
+    assert proj.migrate_settings()
+    assert proj.source() == original
+    assert not (tmp_path / project.SETTINGS).exists()
+    proj.write_settings({"listing": {"hideUndescribed": False}})
+    for changes in (
+        {"id": "00000000-0000-0000-0000-000000000000"},
+        {"fdl:id": "invalid"},
+        {"fdl:undescribed": "visible"},
+        {"fdl:undescribed": "hidden"},
+    ):
+        proj.write_source({**legacy, **changes})
+        saved = [(tmp_path / f).read_bytes() for f in (project.SOURCE, project.SETTINGS)]
+        with pytest.raises(FdlError):
+            proj.migrate_settings()
+        assert saved == [(tmp_path / f).read_bytes() for f in (project.SOURCE, project.SETTINGS)]

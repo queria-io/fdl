@@ -81,9 +81,6 @@ def repackage(
     source = project.source()
     ds_id = dataset_id(source)
     if ds_id is None:
-        raw_id = source.get("fdl:id")
-        ds_id = raw_id if isinstance(raw_id, str) else None
-    if ds_id is None:
         raise FdlError("datapackage.json has no dataset id")
     _, vlist = versions_mod.read_list(host)
     if "id" in vlist and vlist["id"] != ds_id:
