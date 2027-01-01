@@ -654,7 +654,7 @@ Replace rows transactionally in the same table. Rename fields explicitly with AL
 
 ### 81. Development releases of datasets
 
-Start at 0.1.0 with `fdl publish --dev`. While the highest version is 0.x, even breaking changes automatically increment the minor version. Keep their severity in the diff. Publish a new commit with `--major` to reach 1.0.0. Decision #76 still governs the CLI itself.
+Start at 0.1.0 with `fdl publish --minor`. While the highest version is 0.x, even breaking changes automatically increment the minor version. Keep their severity in the diff. Publish a new commit with `--major` to reach 1.0.0. Decision #76 still governs the CLI itself.
 
 ### 82. Checkout settings
 

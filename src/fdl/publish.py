@@ -20,8 +20,6 @@ def publish(
     host: Host,
     commit_id: str,
     at_least: Level | None = None,
-    *,
-    dev: bool = False,
 ) -> Version:
     """Publish a pushed commit on `host`."""
     from fdl import releases, versions
@@ -50,7 +48,7 @@ def publish(
             raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 
         version = versions.retry_conflicts(
-            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, dev)
+            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least)
         )
         releases.append(host)
         releases.sync_latest(host)
@@ -93,7 +91,6 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
-    dev: bool,
 ) -> Version | None:
     from fdl import releases, versions
 
@@ -118,9 +115,6 @@ def _publish_once(
         }
 
     listed = versions.Listed.read(vlist)
-    if dev:
-        # Recheck under the writer lock in case another author just promoted it.
-        versions.require_development(listed)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
     missing_keys = push_mod.missing(host, commit_id, snap)
     if missing_keys:
@@ -135,7 +129,7 @@ def _publish_once(
             return existing.number
 
     if not listed:
-        version = versions.FIRST_DEV if dev else versions.FIRST
+        version = versions.FIRST_MINOR if at_least == Level.MINOR else versions.FIRST
     else:
         latest = versions.Listed.latest(listed)
         highest = max(v.number for v in listed)

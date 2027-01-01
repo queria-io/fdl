@@ -6,6 +6,8 @@
 
 FDL CLI 0.51 distributes datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
+A dataset starts at 1.0.0 by default or 0.1.0 with `publish --minor`. In 0.x, breaking changes automatically raise the minor version until an explicit `publish --major` (#81).
+
 The CLI moves to 1.0.0 after one calendar month without a breaking public API change, starting with 0.51.0. Each published breaking change restarts that month (#76).
 
 ## Goals
