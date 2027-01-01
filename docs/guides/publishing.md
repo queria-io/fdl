@@ -438,3 +438,9 @@ Without this setting, with mixed local or previously hashed inputs, or when ther
 ### Limit memory for key checks and profiles
 
 Set `FDL_SCAN_MEMORY_MIB=4096` to give each scan connection a DuckDB memory budget of 4096 MiB and use at most four threads. The value must be a whole number of MiB, at least 128. By default DuckDB chooses its own settings. A smaller budget may slow down checks and require temporary disk space. This controls DuckDB buffers, not the total process memory. Key checks remain exact.
+
+## Check long S3 release histories
+
+By default, FDL checks release records and lifecycle markers with individual HEAD requests. Set `FDL_LIST_RELEASES=1` for `fdl push` or `fdl publish` to use ListObjectsV2 on the dataset's `releases/` prefix when more than 16 keys need checking. FDL compares the same keys and starts a fresh listing for each check.
+
+Enable this only if listings include **all current keys** under that prefix. A successful but stale or filtered response can hide a missing history entry. If listing is denied or pagination fails, FDL checks individual keys. A listing can transfer more bytes than HEAD requests. Leave the variable unset if your credentials or endpoint restrict listings.

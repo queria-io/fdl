@@ -872,6 +872,53 @@ class S3Store(Store):
             token = resp.get("NextContinuationToken")
         return sorted(names)
 
+    def listed_subset(self, dir_key: str, keys: set[str]) -> set[str] | None:
+        """Probe exact relative keys using LIST. None requires individual probes."""
+        from botocore.parsers import ResponseParserError
+
+        if not dir_key.endswith("/"):
+            raise FdlError("directory without a slash")
+        check_key(dir_key[:-1])
+        prefix = self.full_key(dir_key)
+        kwargs = {"Bucket": self.bucket, "Prefix": prefix}
+        tokens: set[str] = set()
+        found: set[str] = set()
+        while True:
+            # This is optional. Fall back immediately rather than spending the
+            # retry budget on a method the endpoint might not support.
+            try:
+                page = self.client.list_objects_v2(**kwargs)
+            except (ClientError, BotoCoreError, ResponseParserError):
+                return None
+            items = page.get("Contents", [])
+            if (
+                page.get("Prefix") != prefix
+                or not isinstance(items, list)
+                or page.get("KeyCount") != len(items)
+                or page.get("CommonPrefixes")
+            ):
+                return None
+            for item in items:
+                key = item.get("Key") if isinstance(item, dict) else None
+                if not isinstance(key, str) or not key.startswith(prefix):
+                    return None
+                relative = dir_key + key[len(prefix):]
+                if relative in keys:
+                    found.add(relative)
+            token = page.get("NextContinuationToken")
+            if page.get("IsTruncated") is False:
+                return None if token else found
+            if (
+                page.get("IsTruncated") is not True
+                or not items
+                or not isinstance(token, str)
+                or not token
+                or token in tokens
+            ):
+                return None
+            tokens.add(token)
+            kwargs["ContinuationToken"] = token
+
     def matches(self, key: str, expected_hash: str | None, expected_bytes: int) -> bool | None:
         if expected_hash is not None:
             found = self.hash(key)

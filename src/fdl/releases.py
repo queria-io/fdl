@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
+import os
 from typing import Any
 
 from fdl.errors import FdlError
@@ -18,7 +19,7 @@ from fdl.host import Host
 from fdl.manifest import CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id
 from fdl.project import SOURCE
 from fdl.semver import Version
-from fdl.store import Object, Store
+from fdl.store import Object, S3Store, Store
 from fdl.versions import (
     Listed,
     next_versions,
@@ -30,6 +31,7 @@ from fdl.versions import (
 )
 
 DIR = "releases/"
+PROBE_WORKERS = 16
 # What happened to a version later goes to a file of its own.
 MARKS: tuple[tuple[str, str], ...] = (
     (WITHDRAWN, ".withdrawn"),
@@ -97,8 +99,8 @@ def _key(number: Version, mark: str | None) -> str:
 def current(store: Store) -> Object | None:
     """Read the version list unless it lost its newest versions or marks.
 
-    Unlike `Recorded.read`, this does not list files, which publish-only
-    credentials may not be permitted to do.
+    Publish-only credentials need not allow LIST. By default probe individual
+    keys, and do the same if the optional listing cannot be trusted.
     """
 
     def _attempt() -> tuple[Object | None] | None:
@@ -110,15 +112,25 @@ def current(store: Store) -> Object | None:
             for mark, _ in MARKS:
                 checks.append((v.number, mark))
 
-        def _probe(item: tuple[Version, str | None]) -> Version | None:
-            number, mark = item
-            return number if store.exists(_key(number, mark)) else None
+        keys = [_key(number, mark) for number, mark in checks]
+        present = None
+        if (
+            len(keys) > PROBE_WORKERS
+            and isinstance(store, S3Store)
+            and os.environ.get("FDL_LIST_RELEASES") == "1"
+        ):
+            # A missing ordinary record can indicate an incomplete listing
+            # or an interrupted publication. Use individual checks in either case.
+            expected = {_key(v.number, None) for v in kept}
+            present = store.listed_subset(DIR, expected.union(keys))
+            if present is not None and not expected.issubset(present):
+                present = None
+        if present is None:
+            with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:
+                present = {key for key, exists in zip(keys, pool.map(store.exists, keys)) if exists}
 
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            found = list(pool.map(_probe, checks))
-
-        for number in found:
-            if number is None:
+        for (number, _), key in zip(checks, keys):
+            if key not in present:
                 continue
             # Another run may have updated the list in the meantime.
             reread = store.read(SOURCE)

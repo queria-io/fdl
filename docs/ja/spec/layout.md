@@ -193,7 +193,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 - **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（Icebird や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
 - **認証（任意）**：非公開・エンタープライズ運用では、同じ静的ファイル配置の手前に認証プロキシやゲートウェイを置けます（[認証情報](/ja/spec/credentials)を参照してください）。
-- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` はファイルの一覧を取得しませんが、Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl repair` と `fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
+- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` は既定ではファイルの一覧を取得しません。`FDL_LIST_RELEASES=1` を指定すると、S3 の `releases/` の一覧を使える場合があります。一覧の取得を拒否された場合は個別に確認します。Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl repair` と `fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
 
 ## 前方互換性
 
