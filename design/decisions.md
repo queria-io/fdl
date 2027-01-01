@@ -99,7 +99,7 @@ Publishing a commit publishes its whole content, so an older commit can be publi
 
 ### 15. Version numbers (2026-12-20)
 
-Versions follow semver. `fdl publish` chooses the number from the difference to the previously published version: patch when only rows change, minor when tables or columns are added, major when they are removed or their types change. An author can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
+Versions follow semver. `fdl publish` chooses the number from the difference to the previously published version following decision 54. An author can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
 
 ### 16. Files already on the host (2026-12-20)
 
@@ -441,18 +441,18 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Reason: messages of scheduled updates repeat the same sentence and do not say what changed. People are not asked to write what the manifests already show
 - Limit: when values change but row counts do not, only the fact that the data changed is known
 
-### 54. Which number goes up (2026-12-24, moves description changes from patch to minor in the semver rules)
+### 54. Choosing the version increment (updated 2027-01-01)
 
-| Number | Raised automatically when | For readers |
-| --- | --- | --- |
-| major | A table or column was removed, or a type changed | SQL has to be reviewed |
-| minor | A table or column was added, or a description changed | Keeps working |
-| patch | Only the data changed | Keeps working |
+| Level | Example changes |
+| --- | --- |
+| major | Remove or rename a table or column, change a column type, change or remove a primary key, or remove a unique or foreign key |
+| minor | Add a table, column or key, add or remove a document, or replace an upstream dataset |
+| patch | Update rows, edit a title or description, revise an existing document, or update the version of the same upstream dataset |
 
 - `fdl publish` decides by comparing with the manifest of the previous version. `--minor` and `--major` can only raise it
 - FDL cannot tell when the meaning of values changes while the columns stay the same, such as a new definition of a total. The author raises it with `--major`
 - Restoring an earlier version also makes a major version when tables or columns go away
-- Reason: the number tells data updates from description edits (#50), and tells readers what they have to do
+- Removing a key can make an existing join duplicate or lose rows, so removing a key requires a major version
 - Rejected: serial numbers 1, 2, 3. They do not tell whether a change breaks readers
 
 ### 55. Names for versions (2026-12-24)
@@ -496,7 +496,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Each file is one resource of the manifest, stored at `assets/<SHA-256>`. Versions share files with the same content. A resource with a `path` is a document, and one with `type: "table"` is a table
 - `name` is the path in the dataset directory, so relative links in Markdown resolve against it without being rewritten
 - `fdl:about` says what a document is about: names of schemas and tables, with an empty string for the dataset. One document can be about several tables. A file that is only linked has no `fdl:about`. `fdl:role` marks guides (`guide`) and the cover (`image`)
-- Documents are part of the descriptions. A change is minor, `--meta-only` commits it, and `--data-only` keeps the documents of the latest version
+- Documents are part of the descriptions. Editing a document is a patch. Adding or removing one is minor. `--meta-only` commits these changes and `--data-only` keeps the documents of the latest version
 - Rejected: keeping documents outside FDL. The data of an old version would come with today's explanation
 
 ### 60. A commit records the versions of the datasets it was built from (2026-12-24, extends #17, #42 and #54)

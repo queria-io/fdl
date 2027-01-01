@@ -194,11 +194,13 @@ def compare_with(
     def diff_descriptions(at: str, a: dict[str, Any], b: dict[str, Any], skip: set[str]) -> None:
         for key in sorted(set(a.keys()) | set(b.keys())):
             if key not in skip and a.get(key, _MISSING) != b.get(key, _MISSING):
-                add(Level.MINOR, at, f"{key} changed")
+                severity = Level.PATCH if key in {"title", "description"} else Level.MINOR
+                add(severity, at, f"{key} changed")
 
     def diff_keys(at: str, a_schema: dict[str, Any], b_schema: dict[str, Any]) -> None:
         if a_schema.get("primaryKey", _MISSING) != b_schema.get("primaryKey", _MISSING):
-            add(Level.MINOR, at, "primaryKey changed")
+            severity = Level.MAJOR if a_schema.get("primaryKey") else Level.MINOR
+            add(severity, at, "primaryKey changed")
         norm_pair: list[dict[str, Any]] = []
         for s in (a_schema, b_schema):
             copy_s: dict[str, Any] = {}
@@ -216,7 +218,7 @@ def compare_with(
             for item in a_list:
                 if item not in b_list:
                     add(
-                        Level.MINOR,
+                        Level.MAJOR,
                         at,
                         f"{label} removed: {json.dumps(item, separators=(',', ':'), ensure_ascii=False)}",
                     )
@@ -301,7 +303,7 @@ def compare_with(
         db = _find(new_docs, dname)
         if da is not None and db is not None:
             if da != db:
-                add(Level.MINOR, f"document {dname}", "changed")
+                add(Level.PATCH, f"document {dname}", "changed")
         elif da is None:
             add(Level.MINOR, f"document {dname}", "added")
         else:

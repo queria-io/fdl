@@ -11,13 +11,15 @@ Run the commands in the dataset directory with version numbers from your host. T
 
 `fdl publish` compares the commit with the latest version and chooses the number:
 
-| Number | Goes up when | For readers |
-| --- | --- | --- |
-| Major | A table or column was removed, or a type changed | Queries need a review |
-| Minor | A table or column was added, or a description or document changed | Queries keep working |
-| Patch | Only the data changed | Queries keep working |
+| Level | Example changes |
+| --- | --- |
+| Major | Remove or rename a table or column, change a column type, change or remove a primary key, or remove a unique or foreign key |
+| Minor | Add a table, column or key, add or remove a document, or replace an upstream dataset |
+| Patch | Update rows, edit a title or description, revise an existing document, or update the version of the same upstream dataset |
 
-The first version is `1.0.0`. `--minor` and `--major` can only raise the number. If the meaning of a column changes but its type stays the same, publish the new commit with `fdl publish --major`.
+The first version is `1.0.0`. `--minor` and `--major` can only raise the number.
+
+Changing an amount from yen to thousands of yen or aggregating by prefecture instead of municipality can change the meaning of a query result without changing column types. FDL cannot infer this change. The publisher must use `fdl publish --major`.
 
 ## List the versions
 
@@ -55,7 +57,7 @@ patch  main.sales: data changed, 3 to 4 rows
 $ fdl diff --from https://data.example.org/shop/ 1.0.0 latest
 ```
 
-Each line gives the level of one change. For example, if you also change the description of `amount`, the output includes `minor  main.sales.amount: description changed`. FDL uses the highest level unless you request a larger increase.
+Each line gives the level of one change. For example, if you also change the description of `amount`, the output includes `patch  main.sales.amount: description changed`. FDL uses the highest level unless you request a larger increase.
 
 ## Go back to an earlier version
 

@@ -199,11 +199,11 @@ fdl diff latest "$id"
 
 ```
 minor  document docs/sales.fdl.md: added
-minor  main.sales.amount: description changed
-minor  main.sales: title changed
+patch  main.sales.amount: description changed
+patch  main.sales: title changed
 ```
 
-`fdl diff` には、`fdl commit` が出力した ID を渡します。前のコミットから変わったところは、`fdl commit` も出力します。説明の変更はマイナーバージョンになります。
+`fdl diff` には、`fdl commit` が出力した ID を渡します。前のコミットから変わったところは、`fdl commit` も出力します。この例では文書を追加したためマイナーバージョンになります。タイトルと説明の編集だけならパッチです。
 
 ```sh
 fdl publish
@@ -243,8 +243,8 @@ fdl diff 1.0.0 latest
 
 ```
 minor  document docs/sales.fdl.md: added
-minor  main.sales.amount: description changed
-minor  main.sales: title changed
+patch  main.sales.amount: description changed
+patch  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
 

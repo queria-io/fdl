@@ -199,11 +199,11 @@ fdl diff latest "$id"
 
 ```
 minor  document docs/sales.fdl.md: added
-minor  main.sales.amount: description changed
-minor  main.sales: title changed
+patch  main.sales.amount: description changed
+patch  main.sales: title changed
 ```
 
-`fdl diff` takes the ID that `fdl commit` printed. `fdl commit` lists the changes since the previous commit too. Descriptions make a minor version:
+`fdl diff` takes the ID that `fdl commit` printed. `fdl commit` lists the changes since the previous commit too. Adding the document makes this a minor release. Editing just the title and description would be a patch.
 
 ```sh
 fdl publish
@@ -243,8 +243,8 @@ fdl diff 1.0.0 latest
 
 ```
 minor  document docs/sales.fdl.md: added
-minor  main.sales.amount: description changed
-minor  main.sales: title changed
+patch  main.sales.amount: description changed
+patch  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
 
