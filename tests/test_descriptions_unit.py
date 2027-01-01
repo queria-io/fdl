@@ -200,7 +200,7 @@ def test_rules_only_published_manifests_have_files() -> None:
         del missing["resources"][0][key]
         assert _check_rules("manifest", missing) != [], key
 
-    # Only the published manifest has `path` and `fdl:files`.
+    # Only the legacy published manifest has `path` and `fdl:files`.
     with_path = copy.deepcopy(manifest)
     with_path["resources"][0]["path"] = ["tables/main/t/1.parquet"]
     assert _check_rules("manifest", with_path) == []

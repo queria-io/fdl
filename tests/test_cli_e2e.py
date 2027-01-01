@@ -88,7 +88,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     # Published manifest must also keep the fields that current readers use
     pub_dp1 = json.loads((site / f"datapackage-{c1}.json").read_text())
     pub_tbl1 = next(r for r in pub_dp1["resources"] if r.get("type") == "table")
-    assert pub_tbl1["path"] == [f["path"] for f in pub_tbl1["fdl:files"]]
+    assert "path" not in pub_tbl1 and "fdl:files" not in pub_tbl1
 
     # Publish c2 as 1.1.0 (minor: column added)
     pub2 = run_fdl(work, "publish", c2).stdout

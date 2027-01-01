@@ -4,19 +4,23 @@ import hashlib
 import json
 from pathlib import Path
 
+from fdl import local, manifest
+from fdl.project import Project
 
-def catalog_only(site: Path, commit: str, *, local_manifest: Path | None = None) -> None:
-    """Make the published manifest one that has no list of files."""
+
+def legacy_publication(root: Path, site: Path, commit: str, *, direct: bool) -> None:
+    """Reproduce the two pre-cutover encodings and local direct-read markers."""
     path = site / f"datapackage-{commit}.json"
     doc = _read(path)
-    for resource in doc["resources"]:
-        resource.pop("path" if resource.get("type") == "table" else "", None)
-        resource.pop("fdl:files", None)
-    if local_manifest is None:
-        _write(path, doc)
-    else:
-        assert _read(local_manifest) == doc
-        path.write_bytes(local_manifest.read_bytes())
+    snapshot = local.open_commit(Project.open(root), commit)
+    for table in manifest.tables(doc):
+        name = table["name"]
+        files = manifest.scan(snapshot.tables, name)
+        if direct:
+            (root / ".fdl" / "commits" / commit / "catalog" / name / "direct").touch()
+            table["path"] = [f.file.path for f in files]
+        table["fdl:files"] = [f.to_dict() for f in files]
+    path.write_bytes(json.dumps(doc, indent=2, ensure_ascii=False).encode())
     digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
     index = site / "datapackage.json"
     listed = _read(index)

@@ -20,7 +20,6 @@ from typing import Any
 import duckdb
 import fastavro
 from jsonschema import Draft202012Validator
-from published import catalog_only
 import pytest
 from referencing import Registry
 
@@ -435,7 +434,7 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
         thread.join(timeout=2)
 
 
-def test_direct_paths_require_compatible_files(tmp_path: Path) -> None:
+def test_new_publications_omit_paths_for_clean_deleted_and_renamed_tables(tmp_path: Path) -> None:
     """Only a table without deleted rows or renamed columns names its files in `path`."""
     base = tmp_path.resolve()
     root = base / "dl"
@@ -478,8 +477,7 @@ def test_direct_paths_require_compatible_files(tmp_path: Path) -> None:
     }
     assert set(pub_tables) == {"main.clean", "main.deleted", "main.renamed"}
     for name, tbl in pub_tables.items():
-        files = [f["path"] for f in tbl["fdl:files"]]
-        assert tbl.get("path") == (files if name == "main.clean" else None), name
+        assert "path" not in tbl and "fdl:files" not in tbl, name
         assert (
             site / "catalog" / commit / name / "metadata" / "v1.metadata.json"
         ).is_file()
@@ -687,7 +685,6 @@ def test_a_missing_iceberg_manifest_blocks_restore_and_diff(tmp_path: Path) -> N
     publish_sample(root, site, "id\n1\n2\n", "v2")
     head = (root / ".fdl" / "HEAD").read_text(encoding="utf-8")
 
-    catalog_only(site, first)
     (site / "catalog" / first / "main.sales" / "metadata" / "data.avro").unlink()
     for args in (
         ["restore", "1.0.0", "-m", "Back"],
@@ -768,7 +765,6 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
     fdl(root, ["publish"])
     c3, _ = publish_sample(root, site, "id\n1\n2\n", "v3")
 
-    catalog_only(site, c3)
     metadata = site / "catalog" / c3 / "main.shared" / "metadata"
     entries = read_avro_entries(metadata / "data.avro")
     shared_uri = entries[0]["data_file"]["file_path"]
@@ -1155,7 +1151,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     m_restore = read_json(site / f"datapackage-{c_restore}.json")
     assert m_restore["fdl:restored"] == c1
     sales_res = next(r for r in m_restore["resources"] if r["name"] == "main.sales")
-    assert sales_res["path"] == [f["path"] for f in sales_res["fdl:files"]]
+    assert "path" not in sales_res and "fdl:files" not in sales_res
     entries = read_avro_entries(
         site / "catalog" / c_restore / "main.sales" / "metadata" / "data.avro"
     )
@@ -1179,7 +1175,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     m_meta = read_json(site / f"datapackage-{c_meta}.json")
     assert m_meta["title"] == "Shop Updated"
     sales_meta = next(r for r in m_meta["resources"] if r["name"] == "main.sales")
-    assert sales_meta["path"] == [f["path"] for f in sales_meta["fdl:files"]]
+    assert "path" not in sales_meta and "fdl:files" not in sales_meta
     entries_meta = read_avro_entries(
         site / "catalog" / c_meta / "main.sales" / "metadata" / "data.avro"
     )

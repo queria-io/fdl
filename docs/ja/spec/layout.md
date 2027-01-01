@@ -83,19 +83,16 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 ## コミットの目録
 
-`datapackage-<commit>.json` を公開先のルートに置くことで、目録内のすべての相対 `path`（`tables/…` や `assets/…`）が、Data Package 2.0 仕様に従って上位ディレクトリ参照なしで直接解決できます。
+コミットの目録は公開先のルートに置きます。文書や資産の相対パスはこのルートを基準に解決します。
 
-コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` に従い、Data Package 2.0 のプロパティを使います。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
+コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` に従います。Data Package の記述項目を利用しますが、テーブルに `path` や `data` がないため Data Package 2.0 への完全準拠はうたいません。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
 
 ### テーブルの resource
 
 - すべてのテーブルの resource は、`type: "table"`、`format: "parquet"`、`mediatype: "application/vnd.apache.parquet"`、`schema` を持ちます。`type: "table"` の無い resource はテーブルではありません。
 - `name` は `fdl table add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
-- `path`（相対 Parquet パスの配列）は、**標準の Data Package / Parquet リーダーが列名ベースで直接安全に読める場合だけ**出力します。
-  1. 削除ファイルを持たないこと（`fdl:files` のどの項目にも `deletes` がないこと）。
-  2. すべての Parquet ファイルの物理スキーマ（列名と型）が、テーブルの現在の論理スキーマと一致していること（書き換え前の列名変更・型変更・列削除後の同名再追加が残っていないこと）。
-  両方を確認できないテーブルでは `path` を省略します。`path` は Data Package のツールのための項目です。テーブルを読む正式な経路は、[静的な Iceberg REST カタログ](#iceberg-メタデータと静的-rest-カタログ)です。
-- `fdl:files` は、`fdl` のコマンドが使うデータファイルの記録です。この項目は任意で、今後のリリースで出力をやめることがあります。読み手はこの項目に頼らず、ファイル・列・削除した行・統計を Iceberg から取得してください。
+- 新しいコミットのテーブルには `path` と `fdl:files` を書きません。ファイル、列、削除した行、統計は Iceberg から取得します。バージョン一覧や文書の `path` は引き続き使えます。
+- 公開済みの目録は再公開時にも変更しません。旧形式にはテーブルの `path` や次のファイル情報が残る場合があります。
 - `fdl:files` の各項目は `path`・`bytes`・`rows` を持ち、利用可能な場合は `hash`・`lower`・`upper`・`nulls`・`deletes` も持ちます。
   - `lower` と `upper` は、DuckLake テーブルと `fdl table add` で取り込んだテーブルの両方について、ファイル単位の最小値・最大値を `fdl:id` キーの JSON 文字列として列型ごとに次の形式で記録します。
 

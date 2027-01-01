@@ -83,19 +83,16 @@ Every other published object — including `datapackage-<commit>.json`, `release
 
 ## Commit manifests
 
-`datapackage-<commit>.json` sits at the host root so that every relative `path` (`tables/…`, `assets/…`) resolves directly from the manifest's directory under the Data Package 2.0 specification without parent-directory traversal.
+The commit manifest sits at the host root. Resolve relative paths for documents and assets from this root.
 
-A commit manifest follows `https://fdl.queria.io/schemas/v2/manifest.json` and reuses Data Package 2.0 properties. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
+A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json`. It uses Data Package properties. Table resources omit both `path` and `data`, so the manifest does not claim full Data Package 2.0 compliance. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
 
 ### Table resources
 
 - Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, and `schema`. A resource without `type: "table"` is not a table.
 - `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl table add`.
-- `path` (an array of relative Parquet paths) is included **only when it is safe for a standard Data Package / Parquet reader to read the files directly by column name**:
-  1. The table has no delete files (`deletes` is absent on every entry of `fdl:files`).
-  2. Every Parquet file's physical schema (column names and types) matches the table's current logical schema (no unrewritten column renames, type changes, or drop-and-readd collisions).
-  Tables that do not satisfy both conditions omit `path`. `path` is for Data Package tools: the way to read a table is the [static Iceberg REST catalog](#iceberg-metadata-and-static-rest-catalog).
-- `fdl:files` is a record of the data files that `fdl` keeps for its own commands. It is optional, and a later release may leave it out. Readers must not depend on it: they get the files, columns, deleted rows and statistics from Iceberg.
+- New commits omit `path` and `fdl:files` on tables. Read files, columns, deleted rows and statistics from Iceberg. Version entries and documents keep their paths.
+- Republishing preserves the exact bytes of an existing manifest. Legacy tables may include `path` and the following file records.
 - Each entry in `fdl:files` has `path`, `bytes`, `rows` and, when available, `hash`, `lower`, `upper`, `nulls`, and `deletes`.
   - `lower` and `upper` record per-file column bounds as JSON strings keyed by `fdl:id` for both DuckLake tables and tables imported with `fdl table add`, normalized by column type:
 

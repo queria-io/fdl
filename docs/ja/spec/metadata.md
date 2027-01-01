@@ -1,9 +1,9 @@
 ---
 title: メタデータと出力
-description: JSON Schema の URL 体系、ソース記述から Data Package 2.0 への正規化規則、単体メタデータ出力（fdl export）の仕様。
+description: JSON Schema の URL 体系、ソース記述から FDL メタデータへの正規化規則、単体メタデータ出力（fdl export）の仕様。
 ---
 
-FDL はデータセットのメタデータをパッケージ管理フローに統合し、手元の記述ファイルを標準の Data Package 2.0 JSON に正規化します。
+FDL はデータセットのメタデータをパッケージ管理フローに統合し、手元の記述ファイルを FDL のメタデータ JSON に正規化します。
 
 ## JSON Schema
 
@@ -24,7 +24,7 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 
 ## ソースから目録への正規化
 
-書き手は省略記法や多言語マップを使ってソースファイル（`datapackage.json`、`*.fdl.yml`、`*.fdl.md`、任意の dbt `manifest.json`）を簡潔に記述できます。`fdl commit` と `fdl export` は、これらを厳密な Data Package 2.0 JSON に正規化します。
+書き手は省略記法や多言語マップを使ってソースファイル（`datapackage.json`、`*.fdl.yml`、`*.fdl.md`、任意の dbt `manifest.json`）を簡潔に記述できます。`fdl commit` と `fdl export` は、これらを FDL のメタデータ JSON に正規化します。
 
 | 対象 | ソース記述の形式 | 正規化後の目録形式 |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 
 ## 単体メタデータ出力（`fdl export`）
 
-FDL コアの正規メタデータ出力は、Data Package 2.0 JSON の 1 種類に絞ります。静的カタログサイト（HTML）、Markdown ドキュメント、Schema.org JSON-LD、DCAT などの生成はコアから分離し、この正規化 JSON（およびアセット）を入力とする別ツールが担います。
+FDL コアの正規メタデータ出力は、FDL のメタデータ JSON の 1 種類に絞ります。静的カタログサイト（HTML）、Markdown ドキュメント、Schema.org JSON-LD、DCAT などの生成はコアから分離し、この正規化 JSON（およびアセット）を入力とする別ツールが担います。
 
 ```sh
 fdl export                         # ローカルのプロジェクトを検証し、正規化 JSON を標準出力へ出力
@@ -57,6 +57,6 @@ fdl export --to <HOST> [VERSION]   # fdl host add に登録した公開先から
 
 ### 出力モードと保証
 
-- **単一 JSON 出力（標準出力または `-o`）**：正規化 Data Package 2.0 JSON を出力します。未コミットのローカルプロジェクトでは `fdl:commit` と `created` を省略し、文書 resource の `path` にはワークスペース内の相対パスが入ります。
+- **単一 JSON 出力（標準出力または `-o`）**：正規化した FDL のメタデータ JSON を出力します。未コミットのローカルプロジェクトでは `fdl:commit` と `created` を省略し、文書 resource の `path` にはワークスペース内の相対パスが入ります。
 - **`--meta-only`**：データファイルや DuckLake カタログが手元にない段階でも、メタデータの記述・検証・出力を単体で行えます。書式・重複・文書リンク・テーブル間参照を通常どおり検証し、物理 Parquet の型照合と実データに対するキー検査だけをスキップします。
 - **バンドル出力（`--out-dir <DIR>`）**：`datapackage.json`（正規化目録）と `assets/<SHA-256>`（YAML front matter を除いたガイド本文・翻訳・リンク画像・添付文書・名前付きファイル）を、**公開先とまったく同じディレクトリ構造**で書き出します。これにより、外部の静的サイト生成器やドキュメント生成器は、ローカルのプレビューでも公開済みデータセットでも同じ読み込みコードで動かせます。

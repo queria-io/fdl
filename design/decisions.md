@@ -612,7 +612,7 @@ Push materializes Iceberg metadata with host-specific URIs.
 
 `fdl repackage` records the latest version with a legacy descriptor as a new local commit. This lets publishers migrate unchanged datasets while keeping the original manifest and files. The commit records its source in `fdl:base` so publication fails if the latest version changes.
 
-Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Continue emitting `fdl:files` and safe table paths on publication until updated readers reach production. Keep existing manifests immutable.
+Read files, hashes, metrics and delete sources from legacy `fdl:files` where present and from Iceberg otherwise. Normalize both to the same in-memory table representation and keep paths and inventories out of table descriptions. Publish the frozen descriptor without table paths or file lists for new commits. Roll out this change only after production readers use Iceberg. Keep existing manifests immutable.
 
 A build may restore a published descriptor alone. When the local catalog directory is absent, commands with a host can rebuild it from the same active publication after verifying the dataset ID, commit, hash and original descriptor bytes. Stage all tables before installing the directory. Preserve the descriptor and never replace an existing catalog.
 

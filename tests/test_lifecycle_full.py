@@ -22,7 +22,6 @@ from typing import Any
 import duckdb
 import fastavro
 import jsonschema
-from published import catalog_only
 import pytest
 
 from fdl.disk import from_file_url
@@ -351,7 +350,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     pushed = read_json(site / f"datapackage-{first}.json")
     assert (site / first_key(site, first, "main.sales")).is_file()
     sales_table = resource(pushed, "main.sales")
-    assert sales_table["path"] == [f["path"] for f in sales_table["fdl:files"]]
+    assert "path" not in sales_table and "fdl:files" not in sales_table
     before = metadata.read_bytes()
     fdl(root, ["push"])
     assert metadata.read_bytes() == before, "pushing again must not rewrite a commit"
@@ -3888,7 +3887,6 @@ def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Pa
     catalog = commit_dir / "catalog"
     source = commit_dir / "datapackage.json"
     published = tmp_path / "site" / f"datapackage-{first}.json"
-    catalog_only(tmp_path / "site", first)
     original = published.read_bytes()
     source.write_bytes(original)
 
@@ -3945,23 +3943,27 @@ def test_74_recovery_rejects_unverified_descriptors_and_partial_catalogs(tmp_pat
     assert source.read_bytes() == original
 
 
-def test_republish_catalog_only_with_original_local_catalog(tmp_path: Path) -> None:
+@pytest.mark.parametrize("encoding", ["catalog", "inventory", "direct"])
+def test_republish_exact_manifest_with_original_local_catalog(tmp_path: Path, encoding: str) -> None:
     root = project(tmp_path)
     commit = fdl(root, ["commit"]).strip()
     fdl(root, ["publish", commit])
     site = tmp_path / "site"
     published = site / f"datapackage-{commit}.json"
-    original = published.read_bytes()
     local = root / ".fdl" / "commits" / commit / "datapackage.json"
-    assert "fdl:files" in read_json(published)["resources"][0]
-    catalog_only(site, commit, local_manifest=local)
-    expected = local.read_bytes()
+    assert published.read_bytes() == local.read_bytes()
+    assert "fdl:files" not in read_json(published)["resources"][0]
+    if encoding != "catalog":
+        from published import legacy_publication
+
+        legacy_publication(root, site, commit, direct=encoding == "direct")
+    expected = published.read_bytes()
     listing = (site / "datapackage.json").read_bytes()
     for command in ("push", "publish"):
         fdl(root, [command, commit])
         assert published.read_bytes() == expected
         assert (site / "datapackage.json").read_bytes() == listing
-        for changed in (expected + b" ", original + b" "):
+        for changed in (expected + b" ", local.read_bytes() + b" "):
             published.write_bytes(changed)
             result = run(root, [command, commit])
             assert result.returncode != 0

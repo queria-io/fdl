@@ -77,26 +77,9 @@ Icebird returns decimals as JavaScript numbers, which hold about 15 digits.
 
 ### Data Package tools
 
-The manifest `<url>/datapackage-<commit>.json` describes the version: titles, descriptions, licenses, columns, dependencies and documents. It reuses Data Package 2.0 properties. When the Parquet files of a table can be read as they are, without deleted rows or changed columns, the table also has `path`, so [Frictionless](https://framework.frictionlessdata.io/) and similar tools can open it:
+The commit manifest describes titles, columns, licenses, dependencies and documents. Read table data through the Iceberg catalog above. Ignore any table `path` or `fdl:files` in older manifests.
 
-```python
-import urllib.request, json, polars as pl
-
-base = "http://localhost:8000/"
-catalog = json.loads(urllib.request.urlopen(base + "datapackage.json").read())
-latest = [r for r in catalog["resources"] if "fdl:expired" not in r and "fdl:withdrawn" not in r][-1]
-manifest = json.loads(urllib.request.urlopen(base + latest["path"]).read())
-
-sales = next(r for r in manifest["resources"] if r["name"] == "main.sales")
-paths = [sales["path"]] if isinstance(sales["path"], str) else sales["path"]
-urls = [base + p for p in paths]
-df = pl.read_parquet(urls)
-print(df)
-```
-
-A table without `path` can only be read through Iceberg. Do not read `fdl:files`: it is a record that `fdl` keeps for its own commands, and a later release may leave it out.
-
-FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + Data Package 2.0). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
+FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + FDL). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
 ## Read from authenticated hosts
 

@@ -35,13 +35,13 @@ FDL builds on existing open specifications rather than inventing a proprietary b
      DuckDB, Icebird, Iceberg readers       Catalog sites, Data Package tools
 ```
 
-Because `datapackage-<commit>.json` sits at the host root alongside `tables/` and `assets/`, relative paths resolve directly in standard Data Package 2.0 tools without rewriting URLs or running a proxy.
+Resolve relative document and asset paths from the host root alongside the manifest.
 
 ## Read tables through Iceberg
 
 The static Iceberg REST catalog is the one supported way to read tables. Attach to `<url>/rest` for the latest version or `<url>/rest/<commit>` for a pinned one, from DuckDB, from JavaScript with a library such as Icebird, or from another reader of Iceberg format version 3. Iceberg readers apply deleted rows, follow renamed columns by field ID, and skip files that cannot match a condition.
 
-The commit manifest `datapackage-<commit>.json` is for descriptions, versions, and dependencies. A table has the Data Package `path` property only when its Parquet files can be read as they are, for tools such as Frictionless. See [Reading](/guides/reading) for working examples.
+The commit manifest describes the release and its dependencies. [Read table files and deletes through Iceberg](/guides/reading).
 
 ## A package manager for data, not Git for data
 
@@ -57,7 +57,7 @@ Data pipelines share more with software package management than with distributed
 Dataset documentation, column descriptions, licenses, column class URIs, and multilingual translations live in version-controlled source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`) right next to the build scripts.
 
 - `fdl check` validates schemas, column names, document links, and cross-table references before publishing.
-- `fdl export` outputs normalized Data Package 2.0 JSON (or a self-contained `datapackage.json` + `assets/<sha256>` bundle) standalone, even before data files exist (`--meta-only`).
+- `fdl export` outputs normalized FDL metadata JSON (or a self-contained `datapackage.json` + `assets/<sha256>` bundle) standalone, even before data files exist (`--meta-only`).
 - FDL core intentionally stops at normalized JSON and does not hard-code HTML templates. Downstream tools, static-site generators, and data portals consume the same JSON format from either a local `fdl export --out-dir` bundle or a live HTTPS host.
 
 ## Scope and boundaries

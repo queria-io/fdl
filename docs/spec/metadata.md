@@ -1,9 +1,9 @@
 ---
 title: Metadata and export
-description: JSON Schema URLs, normalization from source descriptions to Data Package 2.0, and standalone metadata export.
+description: JSON Schema URLs, normalization of FDL metadata, and standalone metadata export.
 ---
 
-FDL integrates dataset metadata directly into the package workflow and normalizes authored descriptions into standard Data Package 2.0 JSON.
+FDL integrates dataset metadata directly into the package workflow and normalizes authored descriptions into FDL metadata JSON using Data Package properties.
 
 ## JSON Schemas
 
@@ -24,7 +24,7 @@ All six FDL JSON Schemas (Draft 2020-12) are published under `https://fdl.queria
 
 ## Source-to-manifest normalization
 
-Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`, and optionally a dbt `manifest.json`) with shorthand syntax and multilingual text maps. `fdl commit` and `fdl export` normalize them into strict Data Package 2.0 JSON:
+Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`, and optionally a dbt `manifest.json`) with shorthand syntax and multilingual text maps. `fdl commit` and `fdl export` normalize them into FDL metadata JSON:
 
 | Scope | Source authoring form | Normalized manifest form |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 
 ## Standalone metadata export (`fdl export`)
 
-FDL core produces normalized Data Package 2.0 JSON as its single canonical metadata output. Rendering static HTML catalogs, Markdown documentation, Schema.org JSON-LD, or DCAT feeds is intentionally decoupled into downstream tools that consume this JSON (and associated assets).
+FDL core produces normalized FDL metadata JSON as its single canonical metadata output. Rendering static HTML catalogs, Markdown documentation, Schema.org JSON-LD, or DCAT feeds is intentionally decoupled into downstream tools that consume this JSON (and associated assets).
 
 ```sh
 fdl export                         # Validate local project and write normalized JSON to stdout
@@ -57,6 +57,6 @@ fdl export --to <HOST> [VERSION]   # Same as --from, using a configured host in 
 
 ### Modes and guarantees
 
-- **Single-JSON output (stdout or `-o`)**: Emits the normalized Data Package 2.0 JSON. For uncommitted local projects, `fdl:commit` and `created` are omitted, and document resources reference their workspace paths.
+- **Single-JSON output (stdout or `-o`)**: Emits the normalized FDL metadata JSON. For uncommitted local projects, `fdl:commit` and `created` are omitted, and document resources reference their workspace paths.
 - **`--meta-only`**: Allows authoring, checking and exporting metadata before data files or a DuckLake catalog exist. Format validation, duplicate checks, document link checks and cross-table references run as usual; physical Parquet type checks and data-level key checks are skipped.
 - **Bundle output (`--out-dir <DIR>`)**: Writes `datapackage.json` (the normalized manifest) together with `assets/<SHA-256>` (guide Markdown bodies stripped of YAML front matter, translations, linked images, attached documents and named files). The directory structure matches a published host, so external static-site or documentation generators can use identical reader code for both local previews and published datasets.

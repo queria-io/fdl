@@ -34,7 +34,7 @@ from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
-# Marks a table whose Parquet files can be read without Iceberg.
+# Older clients marked tables that qualified for a direct path at commit time.
 DIRECT = "direct"
 _EPOCH_DATE = date(1970, 1, 1)
 _DECIMAL_RE = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
@@ -216,16 +216,6 @@ def _stage_catalog(
 
             r.pop("path", None)
             r.pop("fdl:files", None)
-            # Decide this now, because the data may move off this disk before a push.
-            if (
-                isinstance(inputs, ProjectInputs)
-                and files
-                and all(
-                    f.deletes is None and bounds.matches_schema(root / f.file.path, _fields(r))
-                    for f in files
-                )
-            ):
-                (tmp_path / "catalog" / name / DIRECT).touch()
     except BaseException:
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
@@ -366,12 +356,6 @@ def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     return manifest.Snapshot(descriptor=descriptor, tables=tables)
 
 
-def _fields(resource: dict[str, Any]) -> list[dict[str, Any]]:
-    schema = resource.get("schema")
-    fields = schema.get("fields") if isinstance(schema, dict) else None
-    return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
-
-
 def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
     """Choose a local encoding for a new or previously published commit.
 
@@ -385,8 +369,9 @@ def distribution(project: Project, commit_id: str, *, existing: bytes | None = N
     if published.exists():
         return published.read_bytes()
     source = (commit_dir / SOURCE).read_bytes()
-    if existing == source or not (commit_dir / "catalog").exists():
+    if existing is None or existing == source or not (commit_dir / "catalog").exists():
         return source
+    # Only for exact comparison with a host written by the previous CLI.
     snapshot = open_commit(project, commit_id)
     for table in manifest.tables(snapshot.descriptor):
         name = _table_name(table)
