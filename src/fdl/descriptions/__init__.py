@@ -7,25 +7,20 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
-import subprocess
 import sys
 from typing import Any
 
 import yaml
 
-from fdl.descriptions import constraints, dbt, rules
+from fdl.descriptions import constraints, rules
 from fdl.descriptions.constraints import drop_unfit_keys, validate_keys
 from fdl.descriptions.documents import Document, Documents
-from fdl.disk import slashed
 from fdl.errors import FdlError
 from fdl.manifest import (
     ASSET_FIELD,
     DEPENDENCIES,
-    HIDDEN,
     KEYWORDS,
-    ROLE,
     SCHEMAS,
-    SOURCE_PATH,
     TRANSLATIONS,
     Tables,
     is_table,
@@ -147,7 +142,6 @@ class Checked:
     documents: list[Document]
     # Data files that the source names and that are not here, as in a checkout from Git.
     missing: list[str]
-    hide_undescribed: bool = False
 
     def preview(self) -> None:
         print("table\ttitle\tcolumns\tdescribed\tguide")
@@ -176,34 +170,23 @@ class Checked:
         for line in self.suggestions:
             print(line)
 
-    def _visible(self) -> set[str]:
-        """Qualified names of the tables that listings show."""
-        out: set[str] = set()
-        for name, table in self.table_descriptions.items():
-            schema_name = name.split(".", 1)[0] if "." in name else None
-            schema = self.schemas.get(schema_name) if schema_name is not None else None
-            if not _hidden(self.hide_undescribed, schema, table, name in self.guides):
-                out.add(name)
-        return out
-
     def _unlicensed(self) -> str | None:
         """Without a license, nobody but the author may be allowed to reuse a table."""
         if _array(self.dataset.get("licenses")):
             return None
-        visible = sorted(self._visible())
+        names = sorted(self.table_descriptions)
         tables = [
             name
-            for name in visible
+            for name in names
             if not _array(self.table_descriptions[name].get("licenses"))
         ]
         if not tables:
             return None
-        if len(tables) == len(visible):
+        if len(tables) == len(names):
             return f"{SOURCE}/licenses: the dataset has no license"
         return f"{SOURCE}/licenses: no license for {', '.join(tables)}"
 
     def manifest(self) -> dict[str, Any]:
-        visible = self._visible()
         dataset = copy.deepcopy(self.dataset)
         tables = self.table_descriptions
         schemas_map = self.schemas
@@ -219,7 +202,7 @@ class Checked:
             nonlocal has_und
             if not isinstance(v, dict):
                 return
-            for key in ("title", "description", "keywords", "synonyms", "unit"):
+            for key in ("title", "description", "keywords", "synonyms"):
                 m = v.get(key)
                 if isinstance(m, dict):
                     for lang in m:
@@ -295,7 +278,6 @@ class Checked:
             description = copy.deepcopy(tables[name])
             description.pop("table", None)
             description.pop("documents", None)
-            description.pop("materialized", None)
             description.pop("primary_key", None)
             r.pop("columns", None)
             r.pop("primary_key", None)
@@ -328,15 +310,8 @@ class Checked:
                 r["sources"] = _normalize_sources(r.pop("sources"))
             _rename_key(r, "temporal_coverage", "fdl:temporalCoverage")
             _rename_key(r, "spatial_coverage", "fdl:spatialCoverage")
-            _rename_key(r, "metrics", "fdl:metrics")
             _rename_key(r, "annotations", "fdl:annotations")
-            _rename_key(r, "source_path", SOURCE_PATH)
             rules.check_table_keys(r)
-            # Settled here, so that readers need not know the rules.
-            r.pop("hidden", None)
-            r.pop(HIDDEN, None)
-            if name not in visible:
-                r[HIDDEN] = True
         return root
 
 
@@ -352,7 +327,6 @@ def _split_multilingual(obj: dict[str, Any], default_lang: str, keywords_key: st
         ("description", "description", "description"),
         ("keywords", keywords_key, "keywords"),
         ("synonyms", "fdl:synonyms", "synonyms"),
-        ("unit", "fdl:unit", "unit"),
     ):
         if src not in obj:
             continue
@@ -371,9 +345,6 @@ def _split_multilingual(obj: dict[str, Any], default_lang: str, keywords_key: st
 
 def _normalize_field_object(f: dict[str, Any], default_lang: str) -> None:
     _split_multilingual(f, default_lang, KEYWORDS)
-    _rename_key(f, "role", ROLE)
-    _rename_key(f, "aggregate", "fdl:aggregate")
-    _rename_key(f, "granularity", "fdl:granularity")
     _rename_key(f, "asset", ASSET_FIELD)
     _rename_key(f, "annotations", "fdl:annotations")
 
@@ -462,41 +433,10 @@ def _described_schema(name: str, record: dict[str, Any], default_lang: str) -> d
     record.pop("schema", None)
     record.pop("documents", None)
     _split_multilingual(record, default_lang, KEYWORDS)
-    _rename_key(record, "hidden", HIDDEN)
     _rename_key(record, "annotations", "fdl:annotations")
     schema: dict[str, Any] = {"name": name}
     schema.update(record)
     return schema
-
-
-def _hidden(
-    hide_undescribed: bool,
-    schema: dict[str, Any] | None,
-    table: dict[str, Any],
-    guide: bool,
-) -> bool:
-    """Whether listings leave a table out. Hidden tables stay queryable."""
-    schema_hidden = (
-        schema["hidden"]
-        if isinstance(schema, dict) and isinstance(schema.get("hidden"), bool)
-        else None
-    )
-    # A hidden schema hides every table, even an explicitly visible one.
-    if schema_hidden is True:
-        return True
-    table_hidden = table.get("hidden") if isinstance(table.get("hidden"), bool) else None
-    if table_hidden is not None:
-        return table_hidden
-    if schema_hidden is not None:
-        return schema_hidden
-    if not hide_undescribed or guide:
-        return False
-    # dbt can list every column name even when the author supplied no metadata.
-    if table.keys() - {"table", "materialized", "source_path", "columns"}:
-        return False
-    return not any(
-        isinstance(col, dict) and col.keys() - {"name"} for col in _array(table.get("columns"))
-    )
 
 
 def _described_file(path: Path) -> bool:
@@ -575,26 +515,6 @@ def _description_files(root: Path) -> list[Path]:
     return files
 
 
-def _repository(root: Path) -> Path | None:
-    """The top directory of the Git repository that holds the dataset."""
-    try:
-        proc = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=root,
-            capture_output=True,
-            check=False,
-        )
-    except OSError:
-        return None
-    if proc.returncode != 0:
-        return None
-    raw = proc.stdout.decode("utf-8", errors="strict").rstrip("\r\n")
-    try:
-        return Path(raw).resolve(strict=True)
-    except OSError:
-        return None
-
-
 def _parse(text: str, markdown: bool) -> tuple[Any, str | None]:
     if markdown:
         if not text.startswith("---\n"):
@@ -636,7 +556,6 @@ class _Sources:
         self,
         value: Any,
         origin: str,
-        is_dbt: bool,
         guide: str | None,
     ) -> None:
         if not isinstance(value, dict):
@@ -679,11 +598,7 @@ class _Sources:
                             pks[i] = actual
             constraints.normalize(value, name, self.spelling)
 
-        validation = copy.deepcopy(value)
-        if is_dbt:
-            validation.pop("materialized", None)
-            validation.pop("source_path", None)
-        self.report.validate(kind, validation, origin)
+        self.report.validate(kind, value, origin)
 
         if guide is not None:
             self.documents.guide(name, Path(origin), guide, origin, self.report)
@@ -761,10 +676,6 @@ class _Sources:
 
     def files(self, root: Path) -> None:
         paths = _description_files(root)
-        try:
-            dbt.check_ignore(root, paths)
-        except Exception as exc:
-            self.report.errors.append(f"dbt_project.yml: {exc}")
         for path in paths:
             origin = str(path)
             try:
@@ -782,52 +693,7 @@ class _Sources:
             if guide is not None:
                 prefix_lines = text[: len(text) - len(guide)].count("\n")
                 body = ("\n" * prefix_lines) + guide
-            self.insert(val, origin, False, body)
-
-    def load_dbt(
-        self,
-        root: Path,
-        config: Any,
-        dataset: dict[str, Any],
-    ) -> dict[str, Any] | None:
-        if not isinstance(config, dict) or not isinstance(config.get("manifest"), str):
-            return None
-        path = config["manifest"]
-        try:
-            full = (root / path).resolve(strict=True)
-            try:
-                full.relative_to(root)
-            except ValueError:
-                raise FdlError("manifest outside project")
-            manifest = json.loads(full.read_bytes().decode("utf-8"))
-        except Exception as exc:
-            self.report.errors.append(f".fdl/config.json/dbt/manifest: {path}: {exc}")
-            return None
-
-        errors: list[str] = []
-        warnings: list[str] = []
-        repo = _repository(root)
-        for where_, v in dbt.extract(
-            manifest,
-            errors,
-            warnings,
-            config.get("import_constraints") is True,
-            dataset,
-        ):
-            # dbt gives the path in its project. Readers look for it in the repository,
-            # whose pages do not follow a linked folder.
-            source_path = v.get("source_path")
-            if isinstance(source_path, str) and repo is not None:
-                try:
-                    real_file = (root / source_path).resolve(strict=True)
-                    rel = real_file.relative_to(repo)
-                    v["source_path"] = slashed(rel)
-                except (OSError, ValueError):
-                    pass
-            self.insert(v, f"{path}#{where_}", True, None)
-        self.report.errors.extend(f"{path}: {e}" for e in errors)
-        self.report.warnings.extend(f"{path}: {w}" for w in warnings)
-        return manifest
+            self.insert(val, origin, body)
 
     def check_targets(
         self,
@@ -966,7 +832,7 @@ def _inline(source: dict[str, Any], sources: _Sources) -> None:
                 )
             desc["primary_key"] = [pk] if isinstance(pk, str) else copy.deepcopy(pk)
         if len(desc) > 1:
-            sources.insert(desc, label, False, None)
+            sources.insert(desc, label, None)
 
 
 def check_manifest(manifest: dict[str, Any]) -> None:
@@ -1064,15 +930,8 @@ def _load_with(
     _inline(source, sources)
     sources.files(root)
 
-    dbt_info: tuple[dict[str, Any], bool] | None = None
-    dbt_cfg = settings.get("dbt")
-    if dbt_cfg is not None:
-        manifest = sources.load_dbt(root, dbt_cfg, dataset)
-        if manifest is not None and preview:
-            dbt_info = (manifest, isinstance(dbt_cfg, dict) and dbt_cfg.get("import_constraints") is True)
-
     # In `--meta-only` mode, synthesize stub resources for tables described in
-    # `*.fdl.yml`, `*.fdl.md` or dbt when no physical data/catalog exists yet.
+    # `*.fdl.yml`, `*.fdl.md` when no physical data/catalog exists yet.
     if meta_only:
         resources = dataset.setdefault("resources", [])
         existing = {
@@ -1135,8 +994,6 @@ def _load_with(
     for kind, recs in (("schema", schemas), ("table", tables)):
         for name, v in sorted(recs.items()):
             rules.normalize(kind, v, language)
-            role_errors = rules.roles(v)
-            report.errors.extend(f"{name}{e}" for e in role_errors)
 
     for key in ("licenses", "sources"):
         records_list: list[tuple[str, dict[str, Any]]] = [(SOURCE, dataset)]
@@ -1157,7 +1014,6 @@ def _load_with(
         guides=guides,
         documents=documents,
         missing=missing,
-        hide_undescribed=settings.get("listing", {}).get("hideUndescribed", False),
     )
     unlicensed_msg = checked._unlicensed()
     if unlicensed_msg is not None:
@@ -1189,10 +1045,5 @@ def _load_with(
                     checked.suggestions.append(
                         f"declared\t{r['name']}\t{key}\t{_json_compact(declaration)}"
                     )
-        if dbt_info is not None:
-            manifest_doc, enabled = dbt_info
-            checked.suggestions.extend(
-                dbt.candidates(manifest_doc, enabled, checked.dataset)
-            )
 
     return checked

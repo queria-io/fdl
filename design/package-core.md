@@ -4,7 +4,7 @@
 
 DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
 
-The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
+The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`. Keep credentials separate. Use `id` for package identity. Catalog listing policies and build tool settings belong to the consuming tools (#90).
 
 Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. Use `rdfType` for column class URIs. Distribute vocabulary files as named resources. Consumers resolve identifiers and check for missing or conflicting definitions.
 

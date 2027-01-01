@@ -10,9 +10,9 @@ FDL は、バージョン付きの分析用データセットを静的ファイ�
 ## FDL の特徴
 
 - **サーバーレスな Static Database**: 公開したバージョンは不変の静的ファイル（Parquet・Apache Iceberg v3・静的 REST エンドポイント・Data Package 2.0）で構成されます。読み手は HTTP の `GET` リクエストと `Range` リクエストでデータへアクセスでき、CDN キャッシュも長期間維持できます。
-- **テーブルの読み方は 1 つ**: どのバージョンにも静的な Iceberg REST カタログがあります。DuckDB から接続するほか、ブラウザや Cloudflare Workers では Iceberg のライブラリで読めます。
+- **テーブルの読み方は 1 つ**: テーブルを含むバージョンには静的な Iceberg REST カタログがあります。DuckDB から接続するほか、ブラウザや Cloudflare Workers では Iceberg のライブラリで読めます。
 - **データのパッケージ管理ワークフロー**: `fdl publish` がスキーマとデータの差分を判定し、SemVer 番号（`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`）を自動で付けます。下流のデータセットは `datapackage.json` に上流データセットの SemVer 範囲を宣言し、`fdl-lock.json` に正確なコミットと SHA-256 ハッシュを固定して再現可能なビルドを行えます。
-- **自己記述のメタデータカタログ**: テーブルと列の説明、多言語翻訳、ライセンス、列のクラス URI、メトリクス、Markdown ガイドをビルドコードと同じリポジトリで管理できます。`fdl check` で検証し、`fdl export` でJSON として単体出力できます。
+- **自己記述のメタデータカタログ**: テーブルと列の説明、多言語翻訳、ライセンス、列のクラス URI、Markdown ガイドをビルドコードと同じリポジトリで管理できます。`fdl check` で検証し、`fdl export` でJSON として単体出力できます。
 - **公開配信と非公開配信の両対応**: オープンデータの公開配信に加えて、Cloudflare Access・OAuth 2.0 / OIDC・API キーなどの認証プロキシを通して配信すれば非公開データセットもそのまま運用できます。認証情報は目録やロックファイルに一切書き込みません。
 
 ## 公開先のファイル構成
@@ -40,12 +40,12 @@ fdl host add
 fdl publish -m "First sales"
 ```
 
-手元のフォルダをローカルサーバーで配信し、DuckDB の接続 SQL を取得します。
+HTTP Range に対応するサーバーで `site` だけを配信します。例では Caddy を使います。別のターミナルで `fdl url` を実行すると、最新版の目録とカタログの固定 URL を JSON で取得できます。
 
 ```sh
-fdl serve
+caddy file-server --root site --listen 127.0.0.1:8000
 # 別のターミナルで実行:
-fdl url --sql
+fdl url
 ```
 
 ## 向いている用途
@@ -70,13 +70,13 @@ FDL は複数クライアントからの同時トランザクション更新は�
 
 ### ガイド
 - [公開する](/ja/guides/publishing) — `fdl init` から `fdl publish` まで、S3 / R2 公開先、DuckLake を使った差分ビルド
-- [メタデータとカタログの作成](/ja/guides/metadata) — `datapackage.json`・`*.fdl.yml` / `*.fdl.md`・多言語・ライセンス・列のクラス URI・メトリクス・`fdl export`
+- [メタデータとカタログの作成](/ja/guides/metadata) — `datapackage.json`・`*.fdl.yml` / `*.fdl.md`・多言語・ライセンス・列のクラス URI・`fdl export`
 - [プライベート公開と認証](/ja/guides/authentication) — 認証プロキシ構成・`credentials.toml`・CI トークン・認証付き DuckDB クエリ
 - [読む](/ja/guides/reading) — DuckDB・JavaScript・Data Package のツール・テーブルプロファイル
-- [依存関係](/ja/guides/upstreams) — SemVer 範囲・`fdl-lock.json`・`fdl lock --verify`・`fdl run`
-- [バージョン](/ja/guides/versions) — 自動 SemVer・`fdl diff`・`fdl restore`・`fdl expire`・`fdl repair`
+- [依存関係](/ja/guides/upstreams) — SemVer 範囲・`fdl-lock.json`・`fdl lock --verify`・`fdl update`
+- [バージョン](/ja/guides/versions) — 自動 SemVer・`fdl diff`・`fdl restore`・`fdl host expire`・`fdl host repair`
 - [ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets) — Iceberg v3 ジオメトリ列と行参照アセット
-- [dbt のモデルを公開する](/ja/guides/dbt) — dbt モデルと説明の取り込み
+- [dbt のモデルを公開する](/ja/guides/dbt) — dbt で作った DuckLake の表を公開する
 - [GitHub Pages で公開する](/ja/guides/github-pages) — GitHub Actions による日次自動公開
 - [FDL 0.50.x からの移行](/ja/guides/migrating-from-v1) — データファイルをコピーせずに現在の配置へ移行する
 

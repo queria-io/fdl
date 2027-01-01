@@ -19,7 +19,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl table` | テーブルの取り込みと削除に使うコマンドをまとめています |
 | `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | CSV・JSON・Parquet のファイルを修飾名 `<schema>.<table>` のテーブルとして取り込みます。入れ子の `STRUCT`/`LIST`/`MAP` や `JSON` 列にも対応し、列 ID と Parquet フッターの統計を記録します。UTF-8 でない文字のファイルは `--encoding shift_jis` のように指定します |
 | `fdl table remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
-| `fdl check` | 識別子、[説明](/ja/reference/descriptions)、テーブルの参照を検証し、配布する文書と、各テーブルの題名・列数・説明のある列数・ガイド・キーを一覧にします |
+| `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
 | `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | 正規化した FDL 目録を標準出力または `-o FILE` に出力します。`--out-dir DIR` では公開先と同じ `datapackage.json` と `assets/<sha256>` の一式を書き出します。`--meta-only` を付けると、手元にデータファイルが無くても説明だけを出力できます |
 
@@ -33,14 +33,10 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl host remove NAME` | 手元の登録を解除します。公開したファイルは残ります |
 | `fdl config show` | この作業環境の設定を JSON で表示します |
 | `fdl config ducklake CATALOG [--path PREFIX]` | 外部の DuckLake カタログを指定します。公開先のデータのプレフィックスは既定で `tables/` です |
-| `fdl config dbt MANIFEST [--sql] [--import-constraints]` | dbt マニフェストとオプションを設定し直します。使い続けるオプションは毎回指定してください |
-| `fdl config unset ducklake` / `fdl config unset dbt` | 指定した設定を解除します。入力ファイルは残ります |
-| `fdl config listing --hide-undescribed` / `fdl config unset listing` | 説明のない表の一覧表示をオフにするか、既定に戻します |
-| `fdl config migrate` | 移行期間限定。既存の作業場所で一度だけ実行します。UUID を維持して `fdl:id` を `id` に統一し、公開先・DuckLake・dbt・一覧の設定を手元に移します。ID が衝突すると停止します。ビルドや CI には組み込まないでください。 |
-| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
+| `fdl config unset ducklake` | 指定した設定を解除します。入力ファイルは残ります |
+| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します（公開前に `fdl diff` で確認する場合や、データとメタデータを分けて公開する場合に使います）。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |
-| `fdl serve [--to HOST]` | 公開先のフォルダをその URL で配信します。URL は `http://localhost:8000/` のような、このコンピューターのものに限ります |
 | `fdl ducklake` | DuckLake カタログを扱うコマンドをまとめています |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最新のバージョンを基に最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 
@@ -60,8 +56,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
 | `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します  検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。 |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
-| `fdl env` | `fdl-lock.json` から `FDL_DEP_<NAME>`・`FDL_DEP_<NAME>_MANIFEST`・`FDL_DEP_<NAME>_VERSION` を出力します（オフライン動作） |
-| `fdl run -- COMMAND [ARGS...]` | `fdl-lock.json` の `FDL_DEP_<NAME>*` 環境変数を注入してコマンドを実行します |
+| `fdl list --json` | 依存宣言とロックを手元で照合し、固定内容をJSONで出力します。 |
 
 ## バージョンを扱う
 
@@ -69,17 +64,12 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | 公開済みのバージョンを新しい順に一覧にします |
 | `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [選択した版を手元に保存](/ja/guides/reading#オフラインで読む)します。コミット ID とデータ・削除元・添付資料・プロファイルの重複を除いたファイル数を JSON で表示します |
-| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | バージョンを読む URL か、DuckDB で読む `ATTACH` SQL を出力します |
+| `fdl url [VERSION] [--from SOURCE \| --to HOST]` | 版、コミット、固定目録URLをJSONで出力。表があれば固定カタログURLも含みます。 |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | 2 つのバージョンまたはコミットの間の変更を表示します |
-| `fdl repackage --to HOST (-m REASON \| --message REASON)...` | 公開中の最新版のデータと説明で、新しい形式のローカルコミットを作ります |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | 以前のバージョンの内容をもう一度コミットします。`--data-only` で最新の説明を引き継ぎます |
-| `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | 期限切れにするバージョンのデータ、Iceberg メタデータ、プロファイル、参照されなくなったアセット、コミット目録を削除します |
-| `fdl repair [--to HOST]` | 失われたか壊れたバージョンの一覧（`datapackage.json`）を `releases/` の記録から作り直します |
-| `fdl unlock [--to HOST] [--stopped-owner UUID]` | S3 の書き込みロックを表示します。停止を確認した実行の UUID を指定すると、ロックの更新がないことを確認して解放します |
-
-`fdl repackage --to HOST -m "目録の更新"` は公開先から最新版を読み、手元の変更を含めずにコミットを作ります。公開先と手元のデータセット ID が一致する必要があります。最新版の目録が `datapackage-<ID>.json` にあり、`$schema` が `https://fdl.queria.io/schemas/v2/manifest.json` なら、`fdl:files` の有無にかかわらず `nothing to repackage` と表示して終了します。
-
-新しいコミット ID が表示されたら、`fdl diff --to HOST latest ID` で内容を確認できます。公開先に書き込むのは、別途 `fdl push --to HOST ID` と `fdl publish --to HOST ID` を実行するときです。その間に別のバージョンが公開された場合は、最新版からコミットを作り直してください。
+| `fdl host expire [--to HOST] VERSION... [--yes] [--resume]` | 期限切れにするバージョンのデータ、Iceberg メタデータ、プロファイル、参照されなくなったアセット、コミット目録を削除します |
+| `fdl host repair [--to HOST]` | 失われたか壊れたバージョンの一覧（`datapackage.json`）を `releases/` の記録から作り直します |
+| `fdl host unlock [--to HOST] [--stopped-owner UUID]` | S3 の書き込みロックを表示します。停止を確認した実行の UUID を指定すると、ロックの更新がないことを確認して解放します |
 
 `ducklake fetch`・`url`・`export`・`restore` にはバージョン番号かコミット ID を指定します。最初の 3 つでは省くと `latest` になります。`diff` の比較元と比較先にも `latest` を指定できます。`commit`・`publish`・`restore` では `-m` を繰り返すと段落を分けられます。
 

@@ -153,16 +153,7 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     assert lock2["dependencies"]["places"]["version"] == "1.0.1"
     assert lock2["dependencies"]["places"]["commit"] == c2
 
-    # `fdl env` and `fdl run` work offline and expose MANIFEST and VERSION.
-    env_out = fdl(down, ["env"])
-    assert f"FDL_DEP_PLACES_MANIFEST={up_url}datapackage-{c2}.json" in env_out, env_out
-    assert "FDL_DEP_PLACES_VERSION=1.0.1" in env_out, env_out
-
-    run_out = fdl(
-        down,
-        ["run", "--", "sh", "-c", 'printf \'%s\' "$FDL_DEP_PLACES_VERSION"'],
-    )
-    assert run_out == "1.0.1"
+    assert json.loads(fdl(down, ["list", "--json"])) == lock2
 
     # Commit embeds `dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
     down_csv = down / "summary.csv"
@@ -260,7 +251,7 @@ def test_expire_deletes_commit_manifest_and_removes_hash(tmp_path: Path) -> None
     assert (site / f"datapackage-{c1}.json").is_file()
 
     # Expire 1.0.0 -> deletes data AND datapackage-<c1>.json, drops hash & fdl:catalog.
-    fdl(root, ["expire", "1.0.0", "--yes"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes"])
     assert not (site / f"datapackage-{c1}.json").exists()
     assert (site / f"datapackage-{c2}.json").is_file()
 
@@ -282,12 +273,12 @@ def test_expire_deletes_commit_manifest_and_removes_hash(tmp_path: Path) -> None
     # Pre-checkpoint writers also removed the descriptor after cleanup.
     checkpoint.unlink()
     # Repair preserves expired state without hash.
-    fdl(root, ["repair"])
+    fdl(root, ["host", "repair"])
     catalog_repaired = read_json(site / "datapackage.json")
     assert "hash" not in catalog_repaired["resources"][0]
 
     c3, _ = publish_sample(root, site, "id,secret\n1,last\n", "last")
-    fdl(root, ["expire", "1.0.1", "--yes"])
+    fdl(root, ["host", "expire", "1.0.1", "--yes"])
     assert (site / f"datapackage-{c3}.json").is_file()
 
 
@@ -402,14 +393,9 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
         fdl(base, ["log", "--from", url_a], {"FDL_CREDENTIALS_FILE": str(creds)})
         fdl(base, ["log", "--from", url_ab], {"FDL_CREDENTIALS_FILE": str(creds)})
 
-        # `fdl url --sql --from /a/` must NOT leak `secret-a`.
-        sql = fdl(
-            base,
-            ["url", "--sql", "--from", url_a],
-            {"FDL_CREDENTIALS_FILE": str(creds)},
-        )
-        assert "secret-a" not in sql, f"raw token leaked in SQL: {sql}"
-        assert "BEARER_TOKEN '<FDL_TOKEN>'" in sql, sql
+        urls = fdl(base, ["url", "--from", url_a], {"FDL_CREDENTIALS_FILE": str(creds)})
+        assert "secret-a" not in urls
+        assert json.loads(urls)["catalog"].startswith(url_a + "rest/")
 
         # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl add`),
         # whereas `FDL_DEP_PRIV_TOKEN` IS sent.
@@ -633,8 +619,8 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
         "keywords: [orders]\n"
         "columns:\n"
         "  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
-        "  - name: flag\n    dimension: categorical\n"
-        "  - name: amount\n    granularity: year\n",
+        "  - name: flag\n    example:dimension: categorical\n"
+        "  - name: amount\n    example:granularity: year\n",
         encoding="utf-8",
     )
 
@@ -707,7 +693,7 @@ def test_a_missing_iceberg_manifest_blocks_restore_and_diff(tmp_path: Path) -> N
     assert (root / ".fdl" / "HEAD").read_text(encoding="utf-8") == head
 
 
-def test_columns_are_published_with_one_role(tmp_path: Path) -> None:
+def test_extensions_are_published_without_analysis_inference(tmp_path: Path) -> None:
     root = tmp_path / "roles"
     root.mkdir()
     fdl(root, ["init"])
@@ -718,42 +704,26 @@ def test_columns_are_published_with_one_role(tmp_path: Path) -> None:
     csv.write_text("city,city_name,year,kind,amount\n13101,x,2026,a,1\n", encoding="utf-8")
     fdl(root, ["table", "add", str(csv)])
 
-    def describe(kind: str) -> None:
-        text = (
-            "table: main.sales\n"
-            "columns:\n"
-            "  - {name: city, rdfType: https://example.org/City}\n"
-            "  - {name: city_name, example:form: name}\n"
-            "  - {name: year, role: time, granularity: year}\n"
-            f"  - {{name: kind, {kind}}}\n"
-            "  - {name: amount, role: measure, unit: {en: people, ja: 人}, aggregate: sum}\n"
-        )
-        (root / "sales.fdl.yml").write_text(text, encoding="utf-8")
-
-    describe("role: category, unit: kg")
-    out = run(root, ["check"])
-    assert out.returncode != 0
-    assert "main.sales/columns/3/unit" in out.stderr, out.stderr
-
-    describe("dimension: categorical")
+    (root / "sales.fdl.yml").write_text(
+        "table: main.sales\n"
+        "example:metrics: [{name: total}]\n"
+        "columns:\n"
+        "  - {name: city, rdfType: https://example.org/City}\n"
+        "  - {name: city_name, example:form: name}\n"
+        "  - {name: amount, example:unit: JPY, example:dimension: categorical}\n",
+        encoding="utf-8",
+    )
+    fdl(root, ["check"])
     manifest = json.loads(fdl(root, ["export"]))
     table = next(r for r in manifest["resources"] if r["name"] == "main.sales")
     assert table["schema"]["fields"][0]["rdfType"] == "https://example.org/City"
     assert table["schema"]["fields"][1]["example:form"] == "name"
-    keep = ("entity", "form", "granularity", "unit", "aggregate", "dimension", "role")
-    marks = [
-        {f"fdl:{k}": f[f"fdl:{k}"] for k in keep if f"fdl:{k}" in f}
-        for f in table["schema"]["fields"]
-    ]
-    assert marks == [
-        {},
-        {},
-        {"fdl:role": "time", "fdl:granularity": "year"},
-        {"fdl:role": "category"},
-        {"fdl:role": "measure", "fdl:unit": "people", "fdl:aggregate": "sum"},
-    ]
+    assert table["example:metrics"] == [{"name": "total"}]
+    assert "fdl:metrics" not in table
     amount = table["schema"]["fields"][4]
-    assert amount["fdl:translations"]["ja"]["unit"] == "人"
+    assert amount["example:unit"] == "JPY"
+    assert amount["example:dimension"] == "categorical"
+    assert "fdl:role" not in amount
 
 
 def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
@@ -800,7 +770,7 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
         path = metadata / name
         saved_bytes = path.read_bytes()
         path.unlink()
-        out = run(root, ["expire", "1.1.0", "--yes"])
+        out = run(root, ["host", "expire", "1.1.0", "--yes"])
         assert out.returncode != 0, f"expired with missing {name}"
         assert index_path.read_bytes() == before, f"changed index with missing {name}"
         assert shared_path.is_file() and m2_path.is_file()
@@ -812,7 +782,7 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
     wrong = read_json(rest_file)
     wrong["metadata"]["current-snapshot-id"] = 1
     write_json(rest_file, wrong)
-    out = run(root, ["expire", "1.1.0", "--yes"])
+    out = run(root, ["host", "expire", "1.1.0", "--yes"])
     assert out.returncode != 0
     assert index_path.read_bytes() == before
     assert shared_path.is_file() and m2_path.is_file()
@@ -823,15 +793,15 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
     retained.unlink()
 
     # Expiring 1.1.0 MUST FAIL and delete nothing because kept latest (1.1.1) manifest is missing.
-    dry = run(root, ["expire", "1.1.0"])
+    dry = run(root, ["host", "expire", "1.1.0"])
     assert dry.returncode != 0, "dry-run expire must fail on missing kept manifest"
-    real = run(root, ["expire", "1.1.0", "--yes"])
+    real = run(root, ["host", "expire", "1.1.0", "--yes"])
     assert real.returncode != 0, "expire --yes must fail on missing kept manifest"
     assert shared_path.is_file(), "shared file of kept version was deleted!"
     assert m2_path.is_file(), "target manifest should remain untouched on abort"
 
     retained.write_bytes(saved_retained)
-    fdl(root, ["expire", "1.1.0", "--yes"])
+    fdl(root, ["host", "expire", "1.1.0", "--yes"])
     assert not m2_path.exists()
     assert shared_path.is_file()
 
@@ -926,12 +896,12 @@ def test_lockfile_validates_catalog_tampering_newlines_and_dataset_id_change(
     lock_path = down / "fdl-lock.json"
     orig_lock = read_json(lock_path)
 
-    # 1. Tampering `catalog` to another host must fail BOTH `lock --verify` and `env`.
+    # 1. Tampering `catalog` to another host must fail BOTH `lock --verify` and `list --json`.
     bad_cat = copy.deepcopy(orig_lock)
     bad_cat["dependencies"]["up"]["catalog"] = "https://evil.example/rest/fake"
     write_json(lock_path, bad_cat)
     assert run(down, ["lock", "--verify"]).returncode != 0
-    assert run(down, ["env"]).returncode != 0
+    assert run(down, ["list", "--json"]).returncode != 0
 
     # 2. Injecting newline into `url`, `version`, or `path` must fail `env`.
     for field, val in (
@@ -942,7 +912,7 @@ def test_lockfile_validates_catalog_tampering_newlines_and_dataset_id_change(
         inj = copy.deepcopy(orig_lock)
         inj["dependencies"]["up"][field] = val
         write_json(lock_path, inj)
-        out = run(down, ["env"])
+        out = run(down, ["list", "--json"])
         assert out.returncode != 0, f"newline injection in {field} must fail"
 
     # Restore valid lockfile, then replace upstream host with a dataset with a DIFFERENT `id`.
@@ -1160,8 +1130,9 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     assert len(entries_meta) == 1
     assert entries_meta[0]["data_file"]["record_count"] == 1
 
-    # 7. Rule 2 (`publish --data-only`): now publish the 3-row data directly.
-    pub_data = fdl(root, ["publish", "--data-only", "-m", "Three rows"])
+    # 7. Rule 2 (`commit --data-only`): now publish the 3-row data directly.
+    data_commit = fdl(root, ["commit", "--data-only", "-m", "Three rows"])
+    pub_data = fdl(root, ["publish", data_commit])
     assert "as 1.0.4" in pub_data, pub_data
 
     # 8. Push failure after commit keeps the commit, includes its ID in the error,

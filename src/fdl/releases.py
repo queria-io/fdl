@@ -1,7 +1,7 @@
 """`releases/`: immutable per-version records backing the host's version list.
 
 The version list is what everyone reads, and the only thing that decides
-which versions exist. The records are written after it, so that `fdl repair`
+which versions exist. The records are written after it, so that `fdl host repair`
 can rebuild the list if it is lost or damaged.
 """
 
@@ -85,7 +85,7 @@ class Recorded:
             if not complete:
                 raise FdlError(
                     f"the version list lost what `releases/` records about version {number}: "
-                    "run `fdl repair` first"
+                    "run `fdl host repair` first"
                 )
 
 
@@ -128,7 +128,7 @@ def current(store: Store) -> Object | None:
                 return None
             raise FdlError(
                 f"the version list lost what `releases/` records about version {number}: "
-                "run `fdl repair` first"
+                "run `fdl host repair` first"
             )
         return (cur,)
 
@@ -270,7 +270,7 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
         if not isinstance(entry, dict):
             continue
         listed = isinstance(old_resources, list) and any(e == entry for e in old_resources)
-        # Nothing records that the files are gone: `fdl expire --resume` has to
+        # Nothing records that the files are gone: `fdl host expire --resume` has to
         # delete them again before anybody relies on them.
         if EXPIRED in entry and WITHDRAWN not in entry and not listed:
             entry[EXPIRING] = True

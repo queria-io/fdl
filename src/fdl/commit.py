@@ -29,7 +29,6 @@ from fdl.manifest import (
     KEPT,
     MANIFEST_SCHEMA,
     PROFILE,
-    SQL,
     UNCHECKED,
     DataFile,
     Part,
@@ -493,7 +492,6 @@ def _content(desc: dict[str, Any]) -> dict[str, Any]:
             continue
         res.pop(PROFILE, None)
         res.pop(UNCHECKED, None)
-        res.pop(SQL, None)
         if not is_document(res):
             res.pop("path", None)
         if isinstance(res.get("schema"), dict):

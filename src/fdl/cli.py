@@ -144,7 +144,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_trem.add_argument("table")
 
     # host
-    p_host = sub.add_parser("host", help="Add a host to publish to, or list the hosts.")
+    p_host = sub.add_parser("host", help="Manage destinations, locks and retained versions.")
     sub_host = p_host.add_subparsers(dest="host_action", required=True)
     p_hadd = sub_host.add_parser("add", help="Add a host.")
     p_hadd.add_argument("store", nargs="?", default="site")
@@ -154,28 +154,33 @@ def _build_parser() -> argparse.ArgumentParser:
 
     sub_host.add_parser("remove", help="Forget a local destination without deleting files.").add_argument("name")
 
+    # host maintenance
+    p_unl = sub_host.add_parser(
+        "unlock", help="Inspect the S3 writer lock or release it after verifying the writer has stopped."
+    )
+    p_unl.add_argument("--to", default=None)
+    p_unl.add_argument("--stopped-owner", type=_parse_uuid_arg, default=None)
+
+    # repair
+    p_rpr = sub_host.add_parser("repair", help="Make the version list of a host again from the records of its versions.")
+    p_rpr.add_argument("--to", default=None)
+
+    # expire
+    p_exp2 = sub_host.add_parser("expire", help="Delete all host files and commit manifests of retired versions.")
+    p_exp2.add_argument("--to", default=None)
+    p_exp2.add_argument("versions", type=_parse_version_arg, nargs="+")
+    p_exp2.add_argument("--yes", action="store_true")
+    p_exp2.add_argument("--resume", action="store_true")
+
     config = sub.add_parser("config", help="Configure inputs in this checkout.")
     actions = config.add_subparsers(dest="config_action", required=True)
     actions.add_parser("show", help="Show local settings.")
-    actions.add_parser(
-        "migrate",
-        help="Normalize the dataset ID, merge dependencies and move legacy settings.",
-        description="Migrate package settings. Convert legacy column declarations to rdfType separately.",
-    )
     clear = actions.add_parser("unset", help="Stop using an external input.")
-    clear.add_argument("section", choices=("ducklake", "dbt", "listing"))
+    clear.add_argument("section", choices=("ducklake",))
     lake = actions.add_parser("ducklake", help="Use a prebuilt DuckLake catalog.")
     lake.add_argument("catalog")
     lake.add_argument("--path", default="tables/", help="Relative data prefix at the host.")
-    listing = actions.add_parser("listing", help="Set the default for tables without descriptions.")
-    listing.add_argument("--hide-undescribed", action="store_true", required=True,
-                         help="Omit undescribed tables from listings. They remain queryable.")
-    dbt = actions.add_parser("dbt", help="Read model descriptions from a dbt manifest.")
-    dbt.add_argument("manifest")
-    dbt.add_argument("--sql", action="store_true", help="Include compiled model SQL in releases.")
-    dbt.add_argument("--import-constraints", action="store_true", help="Read model key constraints.")
 
-    # Dependencies
     p_dadd = sub.add_parser(
         "add", help="Add or update a dependency and lock it in fdl-lock.json."
     )
@@ -186,7 +191,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "remove", help="Remove a dependency from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
-    sub.add_parser("list", help="List declared dependencies and their locked versions.")
+    listing = sub.add_parser("list", help="List dependencies and their locked versions.")
+    listing.add_argument("--json", action="store_true", help="Print the verified local lock as JSON.")
 
     # lock
     p_lock = sub.add_parser("lock", help="Resolve unlocked or changed dependencies into fdl-lock.json.")
@@ -201,15 +207,6 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_upd.add_argument("names", nargs="*")
 
-    # env
-    sub.add_parser("env", help="Print build environment variables from fdl-lock.json offline.")
-
-    # run
-    p_run = sub.add_parser(
-        "run", help="Run a command with dependency environment variables injected from fdl-lock.json offline."
-    )
-    p_run.add_argument("command_args", metavar="COMMAND", nargs="+")
-
     # export
     p_exp = sub.add_parser("export", help="Export normalized FDL metadata JSON (or a static bundle).")
     p_exp.add_argument("-o", "--output", type=Path, default=None)
@@ -220,7 +217,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("version", nargs="?", default=None, help="Published version (requires --from or --to).")
 
     # check
-    sub.add_parser("check", help="Validate descriptions and list documents, tables, guides, and keys without committing.")
+    sub.add_parser("check", help="Check package files, descriptions and dependency pins offline.")
 
     # status
     p_st = sub.add_parser("status", help="Show what is not committed, pushed or published yet.")
@@ -252,16 +249,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_pub.add_argument("--to", default=None)
     p_pub.add_argument("commit", nargs="?", default=None)
     p_pub.add_argument("-m", "--message", action="append", default=[])
-    grp_pub_part = p_pub.add_mutually_exclusive_group()
-    grp_pub_part.add_argument("--data-only", action="store_true")
-    grp_pub_part.add_argument("--meta-only", action="store_true")
     grp_pub_lvl = p_pub.add_mutually_exclusive_group()
     grp_pub_lvl.add_argument("--minor", action="store_true", help="Start at 0.1.0 or raise by at least a minor version.")
     grp_pub_lvl.add_argument("--major", action="store_true", help="Raise the major version, promoting 0.x to 1.0.0.")
-
-    # serve
-    p_srv = sub.add_parser("serve", help="Serve the local folder of a host at its URL, to read it on this computer.")
-    p_srv.add_argument("--to", default=None)
 
     # log
     p_log = sub.add_parser("log", help="List the published versions, the newest first.")
@@ -270,19 +260,18 @@ def _build_parser() -> argparse.ArgumentParser:
     grp_log.add_argument("--from", dest="from_url", metavar="URL", default=None)
 
     p_mirror = sub.add_parser("mirror", help="Download a release and build offline Iceberg tables.")
-    p_mirror.add_argument("url", metavar="URL")
+    p_mirror.add_argument("url", metavar="SOURCE")
     p_mirror.add_argument("directory", type=Path, metavar="DIRECTORY")
     p_mirror.add_argument("--version", default="latest", help="Release number, commit ID or latest")
     p_mirror.add_argument("--interval-ms", type=int, default=250, help="Minimum interval between HTTP requests (default: 250 ms)")
 
     # url
     p_url = sub.add_parser(
-        "url", help="Print where to read a version: its Iceberg REST catalog, or the metadata of each table."
+        "url", help="Print the pinned version, commit, manifest and optional Iceberg catalog as JSON."
     )
     grp_url = p_url.add_mutually_exclusive_group()
     grp_url.add_argument("--to", default=None)
     grp_url.add_argument("--from", dest="from_url", metavar="URL", default=None)
-    p_url.add_argument("--sql", action="store_true")
     p_url.add_argument("version", nargs="?", default="latest")
 
     # diff
@@ -299,37 +288,12 @@ def _build_parser() -> argparse.ArgumentParser:
             help="Resolve OWNER/DATASET under this base URL (default: FDL_REGISTRY or Queria).",
         )
 
-    # repackage
-    p_rep = sub.add_parser(
-        "repackage", help="Create a local commit from the latest legacy version without rebuilding its data."
-    )
-    p_rep.add_argument("--to", required=True)
-    p_rep.add_argument("-m", "--message", action="append", required=True)
-
     # restore
     p_res = sub.add_parser("restore", help="Commit the content of an earlier version again.")
     p_res.add_argument("--to", default=None)
     p_res.add_argument("version")
     p_res.add_argument("-m", "--message", action="append", required=True)
     p_res.add_argument("--data-only", action="store_true")
-
-    # unlock
-    p_unl = sub.add_parser(
-        "unlock", help="Inspect the S3 writer lock or release it after verifying the writer has stopped."
-    )
-    p_unl.add_argument("--to", default=None)
-    p_unl.add_argument("--stopped-owner", type=_parse_uuid_arg, default=None)
-
-    # repair
-    p_rpr = sub.add_parser("repair", help="Make the version list of a host again from the records of its versions.")
-    p_rpr.add_argument("--to", default=None)
-
-    # expire
-    p_exp2 = sub.add_parser("expire", help="Delete all host files and commit manifests of retired versions.")
-    p_exp2.add_argument("--to", default=None)
-    p_exp2.add_argument("versions", type=_parse_version_arg, nargs="+")
-    p_exp2.add_argument("--yes", action="store_true")
-    p_exp2.add_argument("--resume", action="store_true")
 
     return parser
 
@@ -360,9 +324,9 @@ def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespac
         if args.pushed and args.version is not None:
             parser.error("the argument '--pushed' cannot be used with '[VERSION]'")
     elif cmd == "publish":
-        if args.commit is not None and (args.message or args.data_only or args.meta_only):
+        if args.commit is not None and args.message:
             parser.error(
-                "the argument '[COMMIT]' cannot be used with '--message', '--data-only', or '--meta-only'"
+                "the argument '[COMMIT]' cannot be used with '--message'"
             )
 
 
@@ -398,9 +362,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
         proj = Project.open(work_dir)
         action = args.config_action
-        if action == "migrate":
-            print("migrated datapackage.json" if proj.migrate_settings() else "nothing to migrate")
-            return 0
         proj.source()
         settings = proj.settings()
         if action == "show":
@@ -410,13 +371,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             settings.pop(args.section, None)
         elif action == "ducklake":
             settings["ducklake"] = {"catalog": args.catalog, "path": args.path}
-        elif action == "listing":
-            settings["listing"] = {"hideUndescribed": args.hide_undescribed}
-        elif action == "dbt":
-            settings["dbt"] = {"manifest": args.manifest}
-            for key in ("sql", "import_constraints"):
-                if getattr(args, key):
-                    settings["dbt"][key] = True
         proj.write_settings(settings)
         return 0
 
@@ -433,7 +387,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             print(f"removed table {removed}")
             return 0
 
-    if cmd == "host":
+    if cmd == "host" and args.host_action in {"add", "remove", "list"}:
         from fdl import host as host_mod
 
         proj = Project.open(work_dir)
@@ -469,6 +423,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             print(f"removed {args.name}")
             return 0
         if cmd == "list":
+            if args.json:
+                import json
+
+                print(json.dumps(upstream.checked_lock(proj), ensure_ascii=False))
+                return 0
             for line in upstream.dep_list(proj):
                 print(line)
             return 0
@@ -497,20 +456,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 print(line)
         return 0
 
-    if cmd == "env":
-        from fdl import upstream
-
-        proj = Project.open(work_dir)
-        for k, v in upstream.env_vars(proj):
-            print(f"{k}={v}")
-        return 0
-
-    if cmd == "run":
-        from fdl import upstream
-
-        proj = Project.open(work_dir)
-        return upstream.run_command(proj, list(args.command_args))
-
     if cmd == "export":
         from fdl import export as export_mod
 
@@ -528,9 +473,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         return 0
 
     if cmd == "check":
-        from fdl import descriptions
+        from fdl import descriptions, upstream
 
         proj = Project.open(work_dir)
+
+        upstream.checked_lock(proj)
         checked = descriptions.load(proj, None, True)
         if checked.missing:
             print(
@@ -614,7 +561,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             commit as commit_mod,
             diff as diff_mod,
             host as host_mod,
-            manifest,
             publish as publish_mod,
             push as push_mod,
             releases,
@@ -646,11 +592,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             cid, created_now = args.commit, False
         elif unpublished_head is not None:
             # A message describes a new commit. It never selects what to publish.
-            if args.data_only or args.meta_only:
-                raise FdlError(
-                    f"unpublished commit {unpublished_head}: publish it explicitly or "
-                    "create a new partial commit with fdl commit first"
-                )
             changes = commit_mod.uncommitted(proj, None, target_host)
             if changes:
                 raise FdlError(
@@ -659,17 +600,10 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 )
             cid, created_now = unpublished_head, False
         else:
-            part = (
-                manifest.Part.DATA
-                if args.data_only
-                else manifest.Part.META
-                if args.meta_only
-                else None
-            )
             latest = versions_mod.latest_from(target_host, listed) if cur_list else None
             cid = commit_mod.commit(
                 proj,
-                part,
+                None,
                 latest,
                 target_host,
                 lambda: authorship_mod.read_authorship(proj, args.message),
@@ -693,17 +627,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             raise
         return 0
 
-    if cmd == "serve":
-        from fdl import host as host_mod, serve as serve_mod
-
-        proj = Project.open(work_dir)
-        target_host = host_mod.open_host(proj, args.to)
-        serve_mod.serve(
-            target_host,
-            lambda: print(f"serving {target_host.url} (stop with Ctrl-C)", flush=True),
-        )
-        return 0
-
     if cmd == "log":
         from fdl import read as read_mod
 
@@ -716,8 +639,9 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         from fdl import read as read_mod
 
         ds = read_mod.Dataset.open(work_dir, args.to, args.from_url)
-        for line in ds.urls(args.version, args.sql):
-            print(line)
+        import json
+
+        print(json.dumps(ds.urls(args.version), ensure_ascii=False))
         return 0
 
     if cmd == "diff":
@@ -741,15 +665,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             print(c)
         return 0
 
-    if cmd == "repackage":
-        from fdl import host as host_mod, restore as restore_mod
-
-        proj = Project.open(work_dir)
-        target_host = host_mod.open_host(proj, args.to)
-        cid = restore_mod.repackage(proj, target_host, args.message)
-        print(cid if cid is not None else "nothing to repackage")
-        return 0
-
     if cmd == "restore":
         from fdl import authorship as authorship_mod, host as host_mod, restore as restore_mod
 
@@ -762,7 +677,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         print(cid)
         return 0
 
-    if cmd == "unlock":
+    if cmd == "host" and args.host_action == "unlock":
         from fdl import host as host_mod
 
         proj = Project.open(work_dir)
@@ -770,7 +685,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         print(target_host.store.unlock(args.stopped_owner))
         return 0
 
-    if cmd == "repair":
+    if cmd == "host" and args.host_action == "repair":
         from fdl import host as host_mod, releases
 
         proj = Project.open(work_dir)
@@ -784,11 +699,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         if expiring is not None:
             print(
                 f"the data of version {expiring.number} may not be deleted completely: "
-                f"run `fdl expire {expiring.number} --resume --yes` if no other `fdl expire` is running"
+                f"run `fdl host expire {expiring.number} --resume --yes` if no other `fdl host expire` is running"
             )
         return 0
 
-    if cmd == "expire":
+    if cmd == "host" and args.host_action == "expire":
         from fdl import expire as expire_mod, host as host_mod
 
         proj = Project.open(work_dir)
@@ -822,27 +737,8 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = _build_parser()
 
-    # Handle `fdl run -- <command...>` directly so flags belonging to `<command>`
-    # (such as `--help` or `-v`) are forwarded verbatim instead of parsed by argparse.
-    if cleaned and cleaned[0] == "run":
-        rest_tokens = cleaned[1:]
-        if rest_tokens and rest_tokens[0] in ("-h", "--help"):
-            parser.parse_args(cleaned)
-            return
-        if "--" in rest_tokens:
-            dash_idx = rest_tokens.index("--")
-            before_dash = rest_tokens[:dash_idx]
-            cmd_tokens = rest_tokens[dash_idx + 1 :]
-            if before_dash:
-                parser.error(f"unrecognized arguments: {' '.join(before_dash)}")
-            if not cmd_tokens:
-                parser.error("the following arguments are required: COMMAND")
-            args = argparse.Namespace(command="run", command_args=cmd_tokens)
-        else:
-            parser.error("the following arguments are required: -- COMMAND...")
-    else:
-        args = parser.parse_args(cleaned)
-        _validate_conflicts(parser, args)
+    args = parser.parse_args(cleaned)
+    _validate_conflicts(parser, args)
 
     try:
         code = _dispatch(args, work_dir)

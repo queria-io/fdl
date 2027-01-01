@@ -95,11 +95,9 @@ The second host is optional. For S3, replace the bucket, prefix and reader URL w
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
-Run `fdl config show` to inspect `hosts`, `ducklake` and `dbt`. Remove a local entry with `fdl host remove local`. Published files stay in place.
+Use `fdl config show` to inspect local hosts and the external DuckLake input.
 
-If your source `datapackage.json` contains `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` or `fdl:dbt`, run `fdl config migrate` once before other commands. Review the result with `fdl config show`. Commit the cleaned source and the setup script to Git. Keep `.fdl/` and credentials out of Git.
-
-- `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
+- `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with a static HTTP server. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
 - Give each dataset its own prefix
 - `fdl host add` names the host `default` if you omit `--name`
@@ -132,7 +130,7 @@ credential_process = /path/to/print-credentials
 
 The command prints JSON with `Version` (`1`), `AccessKeyId`, `SecretAccessKey`, `SessionToken` and `Expiration`, as for the AWS CLI.
 
-The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported. `fdl push` and `fdl publish` require read and write permissions on the dataset prefix. Amazon S3 also needs list permission, since it answers 403 instead of 404 for a missing file without it. `fdl repair` requires list permission, and `fdl expire` list and delete permission.
+The store must support conditional PUT. FDL stops if the store rejects a conditional write as unsupported. `fdl push` and `fdl publish` require read and write permissions on the dataset prefix. Amazon S3 also needs list permission, since it answers 403 instead of 404 for a missing file without it. `fdl host repair` requires list permission, and `fdl host expire` list and delete permission.
 
 ## Publish
 
@@ -159,9 +157,9 @@ On SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows), FDL stops starting write
 
 Local stores create `.fdl-publish.lock` at the root while writing. If a crash leaves the file behind, confirm that all writing has stopped before removing it.
 
-On S3, run `fdl unlock --to HOST` to inspect the owner UUID, acquisition time and origin. The origin includes the process ID and the first available value from `FDL_WRITER_ID`, `GITHUB_RUN_ID` and the OS name. Use a public job label for `FDL_WRITER_ID` since the object may be publicly readable.
+On S3, run `fdl host unlock --to HOST` to inspect the owner UUID, acquisition time and origin. The origin includes the process ID and the first available value from `FDL_WRITER_ID`, `GITHUB_RUN_ID` and the OS name. Use a public job label for `FDL_WRITER_ID` since the object may be publicly readable.
 
-Only after confirming that the process or job has stopped and no writes are in flight, run `fdl unlock --to HOST --stopped-owner UUID`. Recovery fails if the owner differs or the lock changes during the 30-second check. A network outage or a paused process can interrupt heartbeats, so the time alone cannot establish that the writer is dead. Recovery only reads the lock and issues a conditional PUT. It requires no list or delete permissions.
+Only after confirming that the process or job has stopped and no writes are in flight, run `fdl host unlock --to HOST --stopped-owner UUID`. Recovery fails if the owner differs or the lock changes during the 30-second check. A network outage or a paused process can interrupt heartbeats, so the time alone cannot establish that the writer is dead. Recovery only reads the lock and issues a conditional PUT. It requires no list or delete permissions.
 
 To publish the same commit to the S3 host as well, run:
 
@@ -183,7 +181,7 @@ fdl publish --to local "$id"
 - `fdl commit` freezes the tables and descriptions and prints the commit ID (or `nothing to commit` when unchanged). Pass `--to HOST` after `fdl host add` in a fresh checkout so the commit continues from that host's latest version
 - `fdl push` uploads the data, Iceberg v3 metadata, and commit manifest without assigning a version number, so readers of the latest version do not see it yet
 - If a local commit is pending, `fdl publish` retries it only when the working contents match. Differences or inspection errors stop publication. Use `fdl publish COMMIT` to select the frozen contents or run `fdl commit` first to include edits. `-m` only describes a newly created commit.
-- You can pass `--data-only` or `--meta-only` directly to either `fdl publish` or `fdl commit` to publish data and descriptions separately
+- For partial changes, run `fdl commit --data-only` or `fdl commit --meta-only`, then `fdl publish COMMIT`.
 
 ### Commit only the data or only the descriptions
 
@@ -236,10 +234,6 @@ fdl check
 
 `fdl check` reports conflicting definitions, unknown tables and columns, and invalid values, then lists the documents, tables, guides, and keys that readers will get. Errors stop a commit. Warnings do not. The command changes nothing.
 
-Set `hidden: true` in a table or schema description to omit it from listings. A hidden schema wins, followed by the table setting and then an explicit visible schema. Otherwise even undescribed tables are listed by default.
-
-Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config listing --hide-undescribed` before publishing in each fresh checkout and CI job. This covers future tables too. A table guide or a column description counts. A list of column names alone does not. Use `fdl config unset listing` to restore the default. Hidden tables remain queryable.
-
 ### Licenses
 
 Say under which license others may use the data, in `datapackage.json` or in the description of a table:
@@ -250,58 +244,11 @@ Say under which license others may use the data, in `datapackage.json` or in the
 
 Write an [SPDX identifier](https://spdx.org/licenses/). For other terms, write an object with an `id` of your own and the `url` of the terms, such as `{ "id": "city-terms", "url": "https://example.org/terms" }`. The licenses in the description of a table replace those of the dataset for that table.
 
-`fdl check` and `fdl commit` warn about a table without a license, unless the table is hidden. Without one, others cannot tell whether they may use the data.
+`fdl check` and `fdl commit` warn about a table without a license. Without one, others cannot tell whether they may use the data.
 
 ### Identifiers
 
-For this example, save the following as `companies.csv` and import it:
-
-```csv
-company_id,name,parent_id
-C000001,North,
-C000002,South,C000001
-```
-
-```sh
-fdl table add companies.csv
-```
-
-An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
-
-Save this in `companies.fdl.yml`.
-
-```yaml
-table: main.companies
-columns:
-  - name: company_id
-    rdfType: https://schema.org/Organization
-  - name: parent_id
-    rdfType: https://schema.org/Organization
-```
-
-### Column roles
-
-`role` says what the values of a column are. A column has one role at most. Leave it out for free text, URLs and other columns that fit none.
-
-| `role` | Values | Properties to add |
-| --- | --- | --- |
-| `time` | Years, dates, times | `granularity`, such as `year`, `month` or `day` |
-| `category` | A limited set of values, such as an industry | |
-| `measure` | Quantities | `unit`, and `aggregate`: `sum`, `average`, `min`, `max`, or `none` if rows cannot be combined |
-
-```yaml
-table: main.sales
-columns:
-  - { name: city_code, rdfType: https://schema.org/City }
-  - { name: city_name }
-  - { name: year, role: time, granularity: year }
-  - { name: industry, role: category }
-  - { name: sales, role: measure, unit: JPY, aggregate: sum }
-```
-
-You can omit `role` when a property such as `unit` implies it.
-
-A `unit` can have a text for each language, such as `{ en: people, ja: 人 }`. Write calculations over several columns, such as ratios, in `metrics`.
+Use primary and foreign keys for joins. An optional `rdfType` URI describes meaning.
 
 ### Coverage
 
@@ -362,10 +309,6 @@ document docs/sales.fdl.ja.md (ja of docs/sales.fdl.md)
 document docs/sales.fdl.md
 descriptions checked
 ```
-
-### Descriptions from dbt
-
-To import descriptions from dbt, run `fdl config dbt target/manifest.json` and generate the manifest before `fdl check`. FDL matches models by schema and alias, and imports model and column descriptions and primary keys. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ## Build on a DuckLake catalog
 

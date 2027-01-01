@@ -58,11 +58,7 @@ The last command prints `Use the north gate.` Readers can get the file at `asset
 
 ## Read the point
 
-Start the server and leave it running:
-
-```sh
-fdl serve
-```
+Serve the published directory with a static HTTP server supporting Range requests.
 
 In another terminal, run this SQL in DuckDB:
 

@@ -11,9 +11,9 @@ A dataset repository holds three kinds of metadata files:
 
 | File | Scope | Required keys |
 | --- | --- | --- |
-| `datapackage.json` | Dataset title, description, languages, licenses, sources, contributors, coverage, documents | `name` (`id` is added by `fdl init`) |
+| `datapackage.json` | Dataset title, description, languages, licenses, sources, contributors, coverage, documents | `name` and `id` (`id` is added by `fdl init`) |
 | `*.fdl.yml` or `*.fdl.md` (with `schema:`) | Schema title, description, keywords, synonyms, documents | `schema` |
-| `*.fdl.yml` or `*.fdl.md` (with `table:`) | Table title, description, keys, columns, metrics, overrides for licenses/sources/coverage | `table` (`<schema>.<table>`) |
+| `*.fdl.yml` or `*.fdl.md` (with `table:`) | Table title, description, keys, columns, overrides for licenses/sources/coverage | `table` (`<schema>.<table>`) |
 
 Place `*.fdl.yml` and `*.fdl.md` files anywhere in the dataset directory (for example under `docs/`). In `*.fdl.md`, put the YAML metadata in `---` front matter and write the human-readable guide in the Markdown body below it. In `*.fdl.yml`, write YAML only.
 
@@ -92,9 +92,9 @@ Licenses that are not in the built-in 29-entry list (such as `MIT`) emit only `{
 
 You can also declare `licenses` on an individual table file to override the dataset-level license for that table.
 
-## Table, column, key, and metric metadata
+## Tables, columns and keys
 
-A `*.fdl.md` (or `*.fdl.yml`) file describes one table (`<schema>.<table>`), its relational keys, its columns and its analytical metrics:
+A `*.fdl.md` (or `*.fdl.yml`) file describes one table (`<schema>.<table>`), its relational keys and its columns.
 
 ```markdown
 ---
@@ -117,8 +117,6 @@ columns:
   - name: month
     title: Month
     description: First day of the reporting month.
-    role: time
-    granularity: month
   - name: store_id
     title: Store ID
     rdfType: https://schema.org/Store
@@ -128,14 +126,6 @@ columns:
   - name: amount
     title: Sales amount (JPY)
     description: Total sales including tax.
-    role: measure
-    unit: JPY
-    aggregate: sum
-metrics:
-  - name: total_sales
-    agg: sum
-    expr: amount
-    description: Total monthly sales in JPY.
 ---
 Each row aggregates completed transactions for one store in one calendar month.
 
@@ -157,14 +147,12 @@ columns:
     title: Store name
 ```
 
-### Column roles for catalog UIs and search
+### Column metadata
 
-- `role` can be `time`, `category` or `measure`.
 - An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
-- **`granularity`**: Specifies the time resolution of a `time` column (`nanosecond` through `year`).
-- **`unit`** and **`aggregate`**: Describe a `measure` column: the unit of its values and how to total them.
 - **`asset: true`**: Marks a column whose values are lowercase SHA-256 hashes of attached asset files under `assets/`. See [Geometry and asset columns](/guides/geometry-and-assets).
-- Use `hidden: true` for a table or schema, or run `fdl config listing --hide-undescribed` for undescribed tables. They remain queryable.
+
+To distribute measures and formulas alongside tables, add your analytics model as a named file in `resources`. FDL preserves the file without interpreting its contents.
 
 ### Custom extensions (`annotations` and namespaced keys)
 
@@ -187,6 +175,7 @@ fdl check
 `fdl check` validates:
 
 - JSON Schema conformance for `datapackage.json`, every `*.fdl.yml` / `*.fdl.md`, and `fdl-lock.json`
+- Agreement between dependency declarations and local pins. Use `fdl lock --verify` to check the remote packages as well.
 - Table and column names against imported tables or DuckLake catalog tables
 - Primary, unique, and foreign key definitions
 - Links inside `README.md` and `*.fdl.md` guides and attached documents
@@ -195,10 +184,10 @@ Errors fail the command and block `fdl commit` / `fdl publish`. Warnings (such a
 
 ## Standalone metadata export (`fdl export`)
 
-FDL does not embed a fixed HTML catalog generator. Instead, `fdl export` produces normalized Data Package 2.0 JSON (and optional asset bundles) that any static-site generator, documentation pipeline, or data portal can render.
+FDL does not embed a fixed HTML catalog generator. Instead, `fdl export` produces normalized FDL JSON (and optional asset bundles) that any static-site generator, documentation pipeline, or data portal can render.
 
 ```sh
-# Validate local project and print normalized Data Package 2.0 JSON
+# Validate local project and print normalized FDL JSON
 fdl export
 
 # Save normalized metadata to a file
@@ -217,7 +206,7 @@ fdl export --from https://data.example.org/shop/ 1.2.0 -o shop-1.2.0.json
 
 ### Typical decoupled catalog workflow
 
-1. Author `datapackage.json`, `README.md`, and `*.fdl.md` / `*.fdl.yml` in Git (and optionally import model descriptions from dbt via `fdl config dbt target/manifest.json`).
+1. Author `datapackage.json`, `README.md`, and `*.fdl.md` / `*.fdl.yml` in Git.
 2. Run `fdl check` in pull-request CI — or `fdl export --meta-only` if data files are generated only on scheduled runs.
 3. Run `fdl export --out-dir preview/` to build a local catalog preview with your own static-site renderer, or point that same renderer directly at the published HTTPS host (`datapackage.json` → `datapackage-<commit>.json`).
 

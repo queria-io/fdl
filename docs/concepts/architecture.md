@@ -48,7 +48,7 @@ The commit manifest describes the release and its dependencies. [Read table file
 Data pipelines share more with software package management than with distributed source-code branching:
 
 - **Automatic SemVer instead of branches and merges**: Every `fdl publish` diffs the new commit against the latest version and bumps the major, minor, or patch number automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Readers know from the version number whether existing queries stay compatible.
-- **Declarative dependencies and a lockfile**: Just like `package.json` and `package-lock.json`, a dataset declares upstream datasets with SemVer ranges (`^1.0.0`) in `datapackage.json` and pins exact versions, commit IDs, and SHA-256 hashes in `fdl-lock.json`. `fdl lock --verify` guarantees reproducible builds in CI, and `fdl run` injects pinned endpoints as environment variables.
+- Read fixed dependencies offline with `fdl list --json`.
 - **Immutable snapshots with content deduplication**: Each published commit is immutable (`Cache-Control: max-age=31536000, immutable`). Only `datapackage.json` and the `/rest` latest pointer change on publish, so CDNs cache table data and metadata aggressively.
 - **Inspectable diffs and safe rollback**: FDL borrows the parts of Git that help publishers work safely — `fdl status`, `fdl diff`, `fdl log`, and `fdl restore` (which publishes an earlier snapshot as a new version without rewriting history).
 

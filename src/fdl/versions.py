@@ -154,9 +154,9 @@ def parse_list(data: bytes) -> dict[str, Any]:
     try:
         parsed = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FdlError("invalid version list: `fdl repair` makes it again") from exc
+        raise FdlError("invalid version list: `fdl host repair` makes it again") from exc
     if not isinstance(parsed, dict):
-        raise FdlError("invalid version list: `fdl repair` makes it again")
+        raise FdlError("invalid version list: `fdl host repair` makes it again")
     return parsed
 
 
@@ -309,7 +309,7 @@ def check_expired(versions: Sequence[Listed], commit: Any) -> None:
         if version.expiring:
             raise FdlError(
                 f"the data of version {version.number} is being deleted: try again later, "
-                f"or run `fdl expire {version.number} --resume --yes` if that was interrupted"
+                f"or run `fdl host expire {version.number} --resume --yes` if that was interrupted"
             )
     if commit is not None:
         for version in versions:

@@ -57,7 +57,7 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` does the same without committing (#29).
 
-The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82). Use `id` for dataset identity and a local listing default for undescribed tables (#83). Remove `fdl config migrate` after all datasets have migrated (#84).
+The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`. Keep credentials separate. Use `id` for package identity. Catalog listing policies and build tool settings belong to the consuming tools (#90).
 
 When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency. An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
 
@@ -129,22 +129,21 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
 | `fdl table add` | Import a single file as a table |
-| `fdl check` | Read and check descriptions without committing |
+| `fdl check` | Check files, descriptions and dependency pins offline |
 | `fdl lock` | Resolve inputs for the build |
 | `fdl lock --verify` | Verify an existing lock against declarations and hosts without changes (#88) |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |
 | `fdl mirror` | Save one release for offline Iceberg queries (#79) |
-| `fdl url` | Show where to read a version, or the SQL that reads it with DuckDB |
+| `fdl url` | Print version, commit, fixed manifest URL and, for tables, a fixed catalog URL as JSON |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
-| `fdl fetch` | Get the DuckLake catalog of a published version |
-| `fdl repair` | Make the version list again from the records |
-| `fdl expire` | Delete the data of old versions |
-| `fdl unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |
-| `fdl withdraw` | Delete the files of versions that hold data that must not be published |
+| `fdl ducklake fetch` | Get the DuckLake catalog of a published version |
+| `fdl host repair` | Make the version list again from the records |
+| `fdl host expire` | Delete the data of old versions |
+| `fdl host unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |
 
 The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).
 

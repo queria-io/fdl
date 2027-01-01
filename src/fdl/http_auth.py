@@ -93,12 +93,6 @@ class ResolvedAuth:
         return f"ResolvedAuth(headers={{{', '.join(f'{k!r}: [REDACTED]' for k in self.headers)}}})"
 
 
-@dataclass(frozen=True)
-class AuthKind:
-    kind: str  # "bearer" | "headers"
-    header_names: tuple[str, ...] = ()
-
-
 def check_url_key(key: str) -> None:
     """Reject percent-encoded traversal, queries, fragments, or control characters."""
     check_key(key)
@@ -270,34 +264,6 @@ def run_credential_process(cmd: list[str]) -> str:
     with _PROCESS_CACHE_LOCK:
         _PROCESS_CACHE[key] = token
     return token
-
-
-def auth_kind(root_url: str, scope: Scope) -> AuthKind | None:
-    """Inspect how root_url authenticates under scope without running helpers."""
-    if not is_transport_safe(root_url):
-        return None
-    env_token = (
-        _non_empty_env(f"FDL_DEP_{scope.name.upper()}_TOKEN")
-        if scope.kind == "dependency" and scope.name
-        else _non_empty_env("FDL_TOKEN")
-    )
-    if env_token:
-        return AuthKind("bearer")
-    try:
-        entries = _load_credentials_file()
-    except FdlError:
-        return None
-    if not entries:
-        return None
-    matched = _match_entry_with_prefix(root_url, entries)
-    if matched is None:
-        return None
-    entry = matched[1]
-    if entry.token is None and entry.headers:
-        return AuthKind("headers", tuple(sorted(entry.headers.keys())))
-    if entry.token is not None or entry.credential_process is not None:
-        return AuthKind("bearer")
-    return None
 
 
 def _resolve_with_prefix(url: str, root: str, scope: Scope) -> tuple[ResolvedAuth, str | None]:

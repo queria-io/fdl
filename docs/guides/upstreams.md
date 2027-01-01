@@ -5,7 +5,7 @@ description: Declare upstream dataset dependencies with SemVer ranges, lock exac
 
 A dataset can depend on other published FDL datasets — just like a package declares dependencies in `package.json` and pins them in a lockfile.
 
-This guide uses the `shop` dataset from [Getting started](/getting-started) through version `1.1.1`. Run `fdl serve` in `shop` and leave it running. Open another terminal in an empty folder. This guide uses the DuckDB 2.0 CLI.
+Serve the published shop package through version 1.1.1 at http://localhost:8000/ with a static HTTP server. Start in a new directory.
 
 If Git’s `user.name` is unset, set `FDL_AUTHOR_NAME` to the author name you want to publish.
 
@@ -57,46 +57,12 @@ Dependency names must match `[a-z_][a-z0-9_]*` and cannot end with `_version`, `
 
 ## Run a build with locked inputs
 
-`fdl env` reads `fdl-lock.json` offline and prints environment variables for every locked dependency:
+Read the lock offline. Use each dependency’s url and commit to locate its fixed catalog.
 
 ```sh
-fdl env
+fdl check
+fdl list --json | jq -r '.dependencies.shop | .url + "rest/" + .commit'
 ```
-
-```
-FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-…
-FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-….json
-FDL_DEP_SHOP_VERSION=1.1.1
-```
-
-Use `fdl run -- <command>` to inject those variables directly into your build script, DuckDB, dbt, or Python job:
-
-```sh
-fdl run -- sh -c '
-  duckdb -c "
-    INSTALL iceberg; LOAD iceberg;
-    ATTACH '\''x'\'' AS shop (TYPE iceberg, ENDPOINT '\''$FDL_DEP_SHOP'\'',
-      AUTHORIZATION_TYPE '\''none'\'', ACCESS_DELEGATION_MODE '\''none'\'', DEFAULT_SCHEMA '\''main'\'');
-    COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
-          GROUP BY store ORDER BY store) TO '\''totals.csv'\'' (HEADER);
-  "
-'
-cat totals.csv
-fdl table add totals.csv
-fdl commit -m "Build totals from shop 1.1.1"
-```
-
-`cat totals.csv` prints:
-
-```csv
-store,total
-Shibuya,2700
-Ueno,1750
-```
-
-Stop `fdl serve` with Ctrl+C in the first terminal.
-
-The commit manifest records each dependency's `name`, `url`, `id`, `version`, `commit`, and `hash` under `dependencies`.
 
 ## Update and verify locked versions
 
@@ -107,16 +73,6 @@ The commit manifest records each dependency's `name`, `url`, `id`, `version`, `c
 - `fdl remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 
 A lockfile update alone produces `nothing to commit`; the new upstream version is recorded with the next change to your data or descriptions.
-
-## Entity definitions from another dataset
-
-When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
-
-```sh
-fdl add entities https://data.example.org/entities/ --version "^1.0.0"
-```
-
-Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
 ## Authenticated dependencies
 

@@ -142,27 +142,35 @@ pushed 01a2b551-4afb-778f-8d4c-46e6aec6109b to http://localhost:8000/
 published 01a2b551-4afb-778f-8d4c-46e6aec6109b as 1.0.0
 ```
 
-The files are in `site`. In a second terminal, change to the same `census` folder and leave this running.
+In a second terminal, open the same project directory and serve only `site` with an HTTP server supporting byte ranges. This example uses Caddy.
 
 ```sh
-fdl serve
+caddy file-server --root site --listen 127.0.0.1:8000
 ```
 
 ## 5. Read it as others will
 
-Print the statement that attaches the dataset:
+Resolve the latest release to a fixed manifest and catalog.
 
 ```sh
-fdl url --sql
+fdl url
 ```
 
-```
-ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```json
+{
+  "version": "1.0.0",
+  "commit": "01a2b551-4afb-778f-8d4c-46e6aec6109b",
+  "manifest": "http://localhost:8000/datapackage-01a2b551-4afb-778f-8d4c-46e6aec6109b.json",
+  "catalog": "http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b"
+}
 ```
 
-Start `duckdb`, run `INSTALL iceberg; LOAD iceberg;` and the statement above. DuckDB 2 warns that the option `endpoint` is deprecated, and attaches the dataset all the same. Then join the two tables:
+Start DuckDB and replace the endpoint with your own `catalog` value. Then join the two tables.
 
 ```sql
+INSTALL iceberg; LOAD iceberg;
+ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+
 SELECT name, year, population
 FROM census.main.population JOIN census.main.cities USING (code)
 ORDER BY code, year;
@@ -326,11 +334,16 @@ fdl log
 Every version can still be read. Someone who cites `1.0.0` in a report gets the same three rows for as long as you keep it:
 
 ```sh
-fdl url 1.0.0 --sql
+fdl url 1.0.0
 ```
 
-```
-ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```json
+{
+  "version": "1.0.0",
+  "commit": "01a2b551-4afb-778f-8d4c-46e6aec6109b",
+  "manifest": "http://localhost:8000/datapackage-01a2b551-4afb-778f-8d4c-46e6aec6109b.json",
+  "catalog": "http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b"
+}
 ```
 
 `fdl diff` tells a reader what happened since:
@@ -344,7 +357,7 @@ minor  main.population.households: column added
 patch  main.population: data changed, 3 to 6 rows
 ```
 
-Stop `fdl serve` with Ctrl+C in the second terminal.
+Stop Caddy with Ctrl+C in the second terminal.
 
 ## Next steps
 

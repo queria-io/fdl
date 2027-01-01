@@ -9,9 +9,8 @@ FDL treats datasets as versioned packages. A dataset declares its upstream datas
 
 When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
 
-Source and lock files use alias maps. In a published commit, the root `dependencies` array records pinned inputs. Each table’s `dependencies` array lists the aliases used to build it.
+Source and lock files use alias maps. The root `dependencies` array of a release records the pinned inputs.
 
-Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
 ```json
 {
@@ -25,7 +24,7 @@ Run `fdl config migrate` to combine existing declarations and version 2 locks. C
 }
 ```
 
-- Keys are local identifiers matching `[a-z_][a-z0-9_]*` and must **not** end with `_version`, `_manifest`, or `_token`. Those suffixes are reserved for the generated environment variables (`FDL_DEP_<NAME>_VERSION`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_TOKEN`) so names like `x` and `x_version` cannot collide. Both `dataset.json` and `lock.json` reject these suffixes.
+- Aliases match `[a-z_][a-z0-9_]*`. The CLI derives a default from the package name. For example, `abc-def`, `123` and `new_token` become `abc_def`, `_123` and `new_token_data`. The SDK reserves the suffixes `_version`, `_manifest` and `_token`. Choose an explicit alias on collision.
 - `url` is the dataset's reader URL (`https://`, `http://`, or `file://`) and must never contain credentials, queries or fragments.
 - `version` accepts exact `1.2.3`, `^1.2.3`, `~1.2.3`, `*`, or comma-separated comparisons such as `>=1.0.0, <2.0.0`. Comparisons allow `=`, `>`, `>=`, `<` and `<=`. Each version uses three nonnegative integers up to 9007199254740991 without leading zeros, prerelease labels or build metadata. Stored declarations reject abbreviated versions such as `1.*` or `^1` and the selector `latest`.
 - Because `fdl publish` bumps the major version on breaking schema changes, `^2.0.0` tracks compatible minor and patch updates while preventing unexpected breaking changes.
@@ -60,7 +59,7 @@ Run `fdl config migrate` to combine existing declarations and version 2 locks. C
 ```
 
 - Each dependency in lock format 2 contains exactly `requested`, `url`, `id`, `version`, `commit` and `hash`. The original declaration is stored as `requested`. Use separate aliases for different releases of a package.
-- `fdl env` and `fdl run` check both files offline. `fdl lock --verify` follows the manifest path in the version list, verifies the hash and identity online, and never writes the lock.
+- `fdl check` validates pins offline. `fdl lock --verify` also verifies remote manifests.
 - To replace an older lock, record the pinned releases first. Select the same versions explicitly and compare commits and hashes. Recreating a lock from ranges can select newer releases.
 - Resolution skips versions marked `fdl:expired` or `fdl:withdrawn` and picks the highest remaining version matching `requested`.
 
@@ -75,22 +74,7 @@ Dependency resolution, update and build execution are separate operations:
 | `fdl list` | Lists declared dependencies and their locked versions |
 | `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
 | `fdl update [name...]` | Re-resolves named (or all) declarations to the highest version matching their SemVer ranges and updates `fdl-lock.json` |
-| `fdl env` | Reads `fdl-lock.json` offline and prints environment variables for build tools (such as `$GITHUB_ENV`) |
-| `fdl run -- <command...>` | Reads `fdl-lock.json` offline, injects the dependency environment variables, and executes `<command...>` |
-
-## Build environment variables
-
-For each dependency `<name>` (uppercased as `<NAME>`), `fdl env` and `fdl run` expose:
-
-| Variable | Value |
-| --- | --- |
-| `FDL_DEP_<NAME>` | Pinned Iceberg REST catalog endpoint (`https://…/rest/<commit>`). The host must support REST to use it |
-| `FDL_DEP_<NAME>_MANIFEST` | Full URL of the pinned commit manifest (`https://…/datapackage-<commit>.json`) |
-| `FDL_DEP_<NAME>_VERSION` | Exact locked SemVer version (e.g., `2.1.3`) |
-
-Offline manifest URLs assume the current layout. For legacy manifests, follow the version list entry’s `path`.
-
-Builds read data directly over HTTP using these pinned endpoints; FDL does not maintain a local data cache.
+| `fdl list --json` | Validate declarations and print local pins without fetching data. |
 
 ## Commit integrity and CI workflows
 
@@ -111,8 +95,7 @@ Builds read data directly over HTTP using these pinned endpoints; FDL does not m
 }
 ```
 
-- **Reproducible CI builds** run `fdl run -- <build>` directly against the committed `fdl-lock.json`.
-- **Scheduled auto-tracking CI builds** run `fdl update && fdl run -- <build> && fdl commit` to pick up compatible updates within declared SemVer ranges automatically.
+Build from the committed lock. Run `fdl update` explicitly to refresh pins.
 
 ## Static registry resolution
 
@@ -121,7 +104,7 @@ Builds read data directly over HTTP using these pinned endpoints; FDL does not m
 ```sh
 export FDL_REGISTRY=https://data.example.org/packages/
 fdl log --from city/calendar
-fdl url --from city/calendar 1.0.0 --sql
+fdl url --from city/calendar 1.0.0
 fdl add city/calendar@1.0.0
 fdl add holidays city/calendar@^1.0.0 --registry https://other.example.org/
 ```

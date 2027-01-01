@@ -7,11 +7,17 @@ import shutil
 import socket
 import subprocess
 import tempfile
-import time
+import sys
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+from static_host import create_server
+from fdl.host import Host
+from fdl.store import LocalStore
 
 
 def read(url, version):
@@ -113,7 +119,14 @@ def check(root, binary, previous):
     before = original.read_bytes()
     if previous:
         writer = binary
-        cli("config", "migrate")
+        settings = json.loads(source.read_text())
+        for key in ("fdl:ducklake", "fdl:publish", "fdl:dbt"):
+            settings.pop(key, None)
+        if "fdl:id" in settings:
+            settings["id"] = settings.pop("fdl:id")
+        source.write_text(json.dumps(settings))
+        cli("config", "ducklake", "metadata.db")
+        cli("host", "add", site, "--url", host)
         print("Continuing with", cli("--version"), flush=True)
         cli("push", first)
         cli("publish", first)
@@ -131,7 +144,11 @@ def check(root, binary, previous):
     assert (restored / "datapackage.json").read_bytes() == before
 
     def resolve(commit):
-        url = host + "rest/" + commit
+        resolved = json.loads(cli("url", "--from", host))
+        assert resolved["commit"] == commit
+        assert resolved["manifest"] == f"{host}datapackage-{commit}.json"
+        url = resolved["catalog"]
+        assert url == host + "rest/" + commit
         if "FDL_JS" in env:
             actual = subprocess.check_output(
                 ["node", "--input-type=module", "-e",
@@ -143,19 +160,10 @@ def check(root, binary, previous):
             return actual
         return url
 
-    pinned = host + "rest/" + first
-    server = subprocess.Popen([binary, "serve"], cwd=work, env=env)
+    server = create_server(Host("test", host, LocalStore(site)))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
     try:
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                with urlopen(pinned + "/v1/config", timeout=2) as response:
-                    assert response.status == 200
-                break
-            except OSError:
-                if server.poll() is not None or time.monotonic() > deadline:
-                    raise
-                time.sleep(0.1)
         pinned = resolve(first)
         read(pinned, 1)
         second = publish(2, [
@@ -181,8 +189,9 @@ def check(root, binary, previous):
             assert error.code == 404
         read(pinned, "missing")
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def executable(path):

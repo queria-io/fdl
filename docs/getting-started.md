@@ -9,7 +9,7 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 Install FDL with [uv](https://docs.astral.sh/uv/) on Linux, macOS or Windows. uv also gets Python 3.11 or later when the machine has none.
 
-Set `FDL_REF` to the full commit SHA from `queria-io/fdl` that includes `fdl config migrate`. The examples use this development version.
+Set `FDL_REF` to the full commit SHA of the development version you want to install from `queria-io/fdl`.
 
 ```sh
 uv tool install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
@@ -112,10 +112,10 @@ site/
 
 ## Serve the folder
 
-Readers get the files over HTTP at the host URL. Open a second terminal and change to the same `shop` directory. Leave this command running to serve the files over HTTP.
+In a second terminal, open the same project directory and serve only `site` with an HTTP server supporting byte ranges. This example uses Caddy.
 
 ```sh
-fdl serve
+caddy file-server --root site --listen 127.0.0.1:8000
 ```
 
 Run the remaining commands in the original terminal, in `shop`.
@@ -133,21 +133,26 @@ fdl log
     First sales
 ```
 
-`fdl url --sql` prints the statement that reads the latest version with DuckDB:
+Resolve the latest release to a fixed manifest and catalog.
 
 ```sh
-fdl url --sql
+fdl url
 ```
 
-```
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```json
+{
+  "version": "1.0.0",
+  "commit": "01a2ab74-24a2-7329-a29c-a9b8f54c74f8",
+  "manifest": "http://localhost:8000/datapackage-01a2ab74-24a2-7329-a29c-a9b8f54c74f8.json",
+  "catalog": "http://localhost:8000/rest/01a2ab74-24a2-7329-a29c-a9b8f54c74f8"
+}
 ```
 
-Start `duckdb`, load the iceberg extension and run the printed statement as shown below. DuckDB 2 warns that `endpoint` is deprecated. The query still returns the three rows.
+Start DuckDB and replace the endpoint below with the `catalog` from your own output.
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2ab74-24a2-7329-a29c-a9b8f54c74f8', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
@@ -250,7 +255,7 @@ patch  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
 
-Stop `fdl serve` with Ctrl+C before using port 8000 for another dataset.
+Stop Caddy with Ctrl+C before using port 8000 for another dataset.
 
 ## Next steps
 

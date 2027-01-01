@@ -1,5 +1,6 @@
 """A package can publish a model over a locked input without copying its tables."""
 
+import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -72,6 +73,11 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         fdl(root, ["publish", cid])
         latest = read_json(site / "datapackage.json")["resources"][-1]
         assert latest["fdl:commit"] == cid
+        assert json.loads(fdl(root, ["url", "--from", file_url(site)])) == {
+            "version": latest["fdl:version"],
+            "commit": cid,
+            "manifest": f"{site.resolve().as_uri()}/datapackage-{cid}.json",
+        }
         return latest["fdl:version"]
 
     fdl(root, ["check"])
@@ -114,12 +120,12 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     assert read_json(root / "fdl-lock.json")["dependencies"]["shop"] == pin
     # Keep the sole remaining reference in a pushed, unpublished commit.
     fdl(root, ["push"])
-    fdl(root, ["expire", first_version, second_version, "--yes"])
+    fdl(root, ["host", "expire", first_version, second_version, "--yes"])
     assert (site / "assets" / sha256_hex(MODEL)).read_bytes() == MODEL
     publish(restored, item["path"], MODEL, pin)
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
 
-    fdl(root, ["expire", third_version, "--yes"])
+    fdl(root, ["host", "expire", third_version, "--yes"])
     assert not (site / "assets" / sha256_hex(changed)).exists()
     assert (site / "assets" / sha256_hex(MODEL)).read_bytes() == MODEL
     assert (site / f"datapackage-{restored}.json").is_file()

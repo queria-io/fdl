@@ -57,7 +57,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` は commit せずに同じことをします（決定29）。
 
-公開先、外部 DuckLake、dbt の設定は CLI が作業場所ごとに `.fdl/config.json` に保存する。認証情報は環境変数から渡す。設定はパッケージやロックに含めない（決定82）。データセットの識別子は `id`、説明のない表の表示方針は作業環境ごとの設定とします（決定83）。全データセットの移行後に `fdl config migrate` を削除します（決定84）。
+公開先と外部 DuckLake の設定だけを `.fdl/config.json` に保存する。認証情報は別に管理する。パッケージ識別子には `id` を使う。カタログの掲載条件やビルドツールの設定は各ツールが管理する（決定90）。
 
 語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。 列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
 
@@ -129,22 +129,21 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | --- | --- |
 | `fdl init` | datapackage.json、README.md、.gitignore を作る |
 | `fdl table add` | 単一のファイルを表として取り込む |
-| `fdl check` | commit せずに説明を読んで検査する |
+| `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
 | `fdl lock` | ビルドの入力を固定する |
 | `fdl lock --verify` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl log` | 公開したバージョンを並べる |
 | `fdl mirror` | オフラインで Iceberg を読むために公開済みの版を 1 件保存する（#79） |
-| `fdl url` | バージョンを読む場所、または DuckDB で読む SQL を表示する |
+| `fdl url` | 版、コミット、固定目録URLをJSONで出力する。表があるときは固定カタログURLも含める |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
-| `fdl fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
-| `fdl repair` | 記録からバージョン一覧を作り直す |
-| `fdl expire` | 古いバージョンのデータを消す |
-| `fdl unlock` | S3 のロックを表示し、実行元の停止を確認してから解放する（決定75） |
-| `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
+| `fdl ducklake fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
+| `fdl host repair` | 記録からバージョン一覧を作り直す |
+| `fdl host expire` | 古いバージョンのデータを消す |
+| `fdl host unlock` | S3 のロックを表示し、実行元の停止を確認してから解放する（決定75） |
 
 名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
 

@@ -118,8 +118,9 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
         "myorg:owner": "data-team",
     }
     assert dataset.is_valid(valid_dataset), list(dataset.iter_errors(valid_dataset))
-    assert not dataset.is_valid({"name": "shop", "fdl:typo": True})
-    assert not dataset.is_valid({"name": "shop", "unknown_field": 1})
+    assert not dataset.is_valid({"name": "shop"})
+    assert not dataset.is_valid({**valid_dataset, "fdl:typo": True})
+    assert not dataset.is_valid({**valid_dataset, "unknown_field": 1})
 
     valid_schema = {
         "$schema": "https://fdl.queria.io/schemas/v2/schema.json",
@@ -248,11 +249,11 @@ def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
     assert dataset.is_valid({"name": "shop", "id": uid, "keywords": ["retail"]})
     assert dataset.is_valid({"name": "shop", "id": uid, "topics": ["retail"]})
     assert not dataset.is_valid({"name": "shop", "fdl:id": uid})
-    assert not dataset.is_valid({"name": "shop", "fdl:undescribed": "hidden"})
+    assert not dataset.is_valid({"name": "shop", "id": uid, "fdl:undescribed": "hidden"})
     # dataset.json: specifying both id and fdl:id is rejected.
     assert not dataset.is_valid({"name": "shop", "id": uid, "fdl:id": uid})
     # dataset.json: specifying both keywords and topics is rejected.
-    assert not dataset.is_valid({"name": "shop", "keywords": ["retail"], "topics": ["retail"]})
+    assert not dataset.is_valid({"name": "shop", "id": uid, "keywords": ["retail"], "topics": ["retail"]})
 
     # schema.json: canonical keywords and legacy topics accepted, combined rejected.
     assert schema.is_valid({"schema": "main", "keywords": ["sales"]})
@@ -285,51 +286,30 @@ def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
     )
 
 
-def test_manifest_allows_unknown_properties_inside_nested_objects() -> None:
+def test_manifest_reserves_fdl_keys_and_allows_third_party_extensions() -> None:
     # Compile manifest.json standalone (without loading source schemas) to ensure it is self-contained.
     doc = json.loads(MANIFEST)
     manifest = Draft202012Validator(doc, registry=Registry(), format_checker=_FORMAT_CHECKER)
 
     m = sample_manifest()
-    m["fdl:futureRoot"] = "ok"
-    m["fdl:temporalCoverage"] = {
-        "start": "2020-04",
-        "end": None,
-        "fdl:calendar": "gregorian",
-    }
+    m["example:futureRoot"] = "ok"
+    m["fdl:temporalCoverage"] = {"start": "2020-04", "end": None, "example:calendar": "gregorian"}
     m["fdl:annotations"] = {"viewer": {"theme": "compact", "extra": 1}}
-    m["resources"][0]["fdl:temporalCoverage"] = {
-        "start": "2024",
-        "fdl:precision": "year",
-    }
-    m["resources"][0]["fdl:relations"] = [
-        {
-            "subject": "id",
-            "property": "parentOrganization",
-            "object": "id",
-            "fdl:confidence": 0.99,
-        }
-    ]
-    m["resources"][0]["fdl:metrics"] = [
-        {
-            "name": "total_sales",
-            "agg": "sum",
-            "expr": "amount",
-            "fdl:unit": "JPY",
-        }
-    ]
+    table = m["resources"][0]
+    table["example:relations"] = [{"subject": "id", "property": "parentOrganization"}]
+    field = table["schema"]["fields"][0]
+    field["example:unit"] = "JPY"
     assert manifest.is_valid(m), list(manifest.iter_errors(m))
 
-    # Forbidden source-only keys and malformed nested objects are still rejected.
-    bad_root = sample_manifest()
-    bad_root["fdl:dbt"] = {"manifest": "target/manifest.json"}
-    assert not manifest.is_valid(bad_root)
-
-    bad_relation = sample_manifest()
-    bad_relation["resources"][0]["fdl:relations"] = [
-        {"subject": "id", "property": "parentOrganization"}
-    ]
-    assert not manifest.is_valid(bad_relation)
+    for obj, keys in (
+        (m, ["fdl:unknown", "fdl:entities", "fdl:id", "fdl:dbt", "register", "entities"]),
+        (table, ["fdl:relations", "fdl:metrics", "fdl:hidden", "fdl:sql", "dependencies"]),
+        (field, ["fdl:entity", "fdl:form", "fdl:role", "fdl:unit", "fdl:aggregate", "fdl:granularity"]),
+    ):
+        for key in keys:
+            obj[key] = "reserved"
+            assert not manifest.is_valid(m), key
+            del obj[key]
 
 
 def test_catalog_accepts_legacy_withdrawn_entries_without_hash_created_or_published() -> None:
@@ -534,6 +514,7 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         assert dataset.is_valid(
             {
                 "name": "shop",
+                "id": "019a3c4e-7b2a-7000-8000-000000000001",
                 "dependencies": {ok_name: dep},
             }
         ), f"dataset should accept dependency name {ok_name}"
@@ -554,10 +535,10 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         "_token",
     ):
         assert not dataset.is_valid(
-            {"name": "shop", "dependencies": {bad_name: dep}}
+            {"name": "shop", "id": "019a3c4e-7b2a-7000-8000-000000000001", "dependencies": {bad_name: dep}}
         ), f"dataset dependencies should reject {bad_name}"
         assert not dataset.is_valid(
-            {"name": "shop", "fdl:definitions": {bad_name: dep}}
+            {"name": "shop", "id": "019a3c4e-7b2a-7000-8000-000000000001", "fdl:definitions": {bad_name: dep}}
         ), f"dataset fdl:definitions should reject {bad_name}"
         assert not lock.is_valid(
             {"lockfileVersion": 2, "dependencies": {bad_name: locked_dep}}

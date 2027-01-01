@@ -42,7 +42,7 @@ def test_development_versions(tmp_path: Path) -> None:
     # A lost version list must be detected even for an initial development release.
     saved = index.read_bytes()
     index.unlink()
-    assert "fdl repair" in fdl("publish", fails=True)
+    assert "fdl host repair" in fdl("publish", fails=True)
     index.write_bytes(saved)
 
     publish("id,cost\n2,10\n", "0.1.1")

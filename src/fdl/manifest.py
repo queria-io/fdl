@@ -28,13 +28,7 @@ DATA_PATH = "dataPath"
 PROFILE = "fdl:profile"
 UNCHECKED = "fdl:unchecked"
 DEPENDENCIES = "dependencies"
-DEPENDS_ON = "fdl:dependsOn"
-SQL = "fdl:sql"
-HIDDEN = "fdl:hidden"
 SOURCE_PATH = "fdl:sourcePath"
-ENTITIES = "fdl:entities"
-RELATIONS = "fdl:relations"
-ENTITY = "fdl:entity"
 ASSET_FIELD = "fdl:asset"
 TRANSLATIONS = "fdl:translations"
 KEYWORDS = "fdl:keywords"
@@ -213,10 +207,6 @@ def primary_key(resource: dict[str, Any]) -> Any:
     return None
 
 
-def is_hidden(obj: dict[str, Any]) -> bool:
-    return obj.get(HIDDEN) is True
-
-
 def default_language(manifest: dict[str, Any]) -> str:
     langs = manifest.get("languages")
     if isinstance(langs, list) and langs and isinstance(langs[0], str):
@@ -233,18 +223,6 @@ def parse_manifest(data: bytes) -> dict[str, Any]:
     if not isinstance(obj, dict):
         raise FdlError("manifest must be a JSON object")
     return normalize_manifest(obj)
-
-
-def _assign_role(field_obj: dict[str, Any]) -> None:
-    dimension = field_obj.pop("fdl:dimension", None)
-    if ROLE in field_obj:
-        return
-    if ENTITY in field_obj:
-        field_obj[ROLE] = "entity"
-    elif dimension == "categorical":
-        field_obj[ROLE] = "category"
-    elif dimension == "time" or "fdl:granularity" in field_obj:
-        field_obj[ROLE] = "time"
 
 
 def _rename_key(obj: dict[str, Any], src: str, dst: str) -> None:
@@ -322,9 +300,6 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
     if WITHDRAWN in obj and "resources" not in obj:
         return obj
     # Normalize old pins in memory, never change the bytes used for verification.
-    for resource in obj.get("resources") or []:
-        if isinstance(resource, dict) and "fdl:dependencies" in resource:
-            resource.setdefault(DEPENDENCIES, resource.pop("fdl:dependencies"))
     for key in ("fdl:dependencies", "fdl:upstreams", "fdl:definitions"):
         for item in obj.pop(key, None) or []:
             if not isinstance(item, dict):
@@ -338,13 +313,6 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
             if item not in entries:
                 entries.append(item)
     if obj.get("$schema") == MANIFEST_SCHEMA:
-        for res in obj.get("resources") or []:
-            if isinstance(res, dict):
-                schema = res.get("schema")
-                if isinstance(schema, dict):
-                    for fld in schema.get("fields") or []:
-                        if isinstance(fld, dict):
-                            _assign_role(fld)
         return obj
 
     obj["$schema"] = MANIFEST_SCHEMA
@@ -383,9 +351,6 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
                             all_tags.add(tag)
 
         _scan_obj(obj)
-        for key in ("entities", ENTITIES):
-            for e in obj.get(key) or []:
-                _scan_obj(e)
         for s in obj.get(SCHEMAS) or []:
             _scan_obj(s)
         for r in obj.get("resources") or []:
@@ -429,26 +394,11 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
         obj["sources"] = _normalize_legacy_sources(obj.pop("sources"))
     if "contributors" in obj:
         obj["contributors"] = _normalize_legacy_sources(obj.pop("contributors"))
-    if ENTITIES not in obj:
-        _rename_key(obj, "entities", ENTITIES)
-    else:
-        obj.pop("entities", None)
-    for entity in obj.get(ENTITIES) or []:
-        if isinstance(entity, dict):
-            if "keywords" not in entity and KEYWORDS not in entity:
-                _rename_key(entity, "topics", "keywords")
-            _split_multilingual_legacy(entity, default_lang, KEYWORDS)
-            _rename_key(entity, "former_names", "fdl:formerNames")
-            reg = entity.get("register")
-            if isinstance(reg, dict) and isinstance(reg.get("table"), str):
-                reg["table"] = qualified(reg["table"])
-
     for schema_obj in obj.get(SCHEMAS) or []:
         if isinstance(schema_obj, dict):
             if "keywords" not in schema_obj and KEYWORDS not in schema_obj:
                 _rename_key(schema_obj, "topics", "keywords")
             _split_multilingual_legacy(schema_obj, default_lang, KEYWORDS)
-            _rename_key(schema_obj, "hidden", HIDDEN)
             _rename_key(schema_obj, "annotations", "fdl:annotations")
 
     for res in obj.get("resources") or []:
@@ -467,28 +417,7 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
             res["sources"] = _normalize_legacy_sources(res.pop("sources"))
         _rename_key(res, "temporal_coverage", "fdl:temporalCoverage")
         _rename_key(res, "spatial_coverage", "fdl:spatialCoverage")
-        _rename_key(res, "relations", RELATIONS)
-        _rename_key(res, "metrics", "fdl:metrics")
-        for m in res.get("fdl:metrics") or []:
-            if isinstance(m, dict) and isinstance(m.get("description"), dict):
-                desc = m["description"]
-                text = desc.get(default_lang) or next(iter(desc.values()), None)
-                if isinstance(text, str) and text:
-                    m["description"] = text
-                else:
-                    m.pop("description", None)
         _rename_key(res, "annotations", "fdl:annotations")
-        _rename_key(res, "source_path", SOURCE_PATH)
-        hid = (res.pop("hidden", None) is True) or (res.get(HIDDEN) is True)
-        res.pop(HIDDEN, None)
-        if hid:
-            res[HIDDEN] = True
-        if DEPENDENCIES not in res:
-            _rename_key(res, "fdl:upstreams", DEPENDENCIES)
-        else:
-            res.pop("fdl:upstreams", None)
-        if isinstance(res.get(DEPENDS_ON), list):
-            res[DEPENDS_ON] = [qualified(d) if isinstance(d, str) else d for d in res[DEPENDS_ON]]
         legacy_pk = res.pop("primary_key", None)
         field_types: dict[str, str] = {}
         schema = res.get("schema")
@@ -505,10 +434,6 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
                     if "keywords" not in f and KEYWORDS not in f:
                         _rename_key(f, "topics", "keywords")
                     _split_multilingual_legacy(f, default_lang, KEYWORDS)
-                    _rename_key(f, "entity", ENTITY)
-                    _rename_key(f, "dimension", "fdl:dimension")
-                    _rename_key(f, "granularity", "fdl:granularity")
-                    _assign_role(f)
                     _rename_key(f, "asset", ASSET_FIELD)
                     _rename_key(f, "annotations", "fdl:annotations")
                     fid = f.get("fdl:id")

@@ -142,27 +142,35 @@ pushed 01a2b551-4afb-778f-8d4c-46e6aec6109b to http://localhost:8000/
 published 01a2b551-4afb-778f-8d4c-46e6aec6109b as 1.0.0
 ```
 
-ファイルは `site` に入りました。別のターミナルで同じ `census` ディレクトリに移動し、次のコマンドを実行し、動かしたままにします。
+別のターミナルで同じ作業ディレクトリを開き、HTTP Range に対応するサーバーで `site` だけを配信します。ここでは Caddy を使います。
 
 ```sh
-fdl serve
+caddy file-server --root site --listen 127.0.0.1:8000
 ```
 
 ## 5. 読む人と同じ方法で読む
 
-データセットを DuckDB につなぐ文を表示します。
+最新版の目録とカタログの固定 URL を確認します。
 
 ```sh
-fdl url --sql
+fdl url
 ```
 
-```
-ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```json
+{
+  "version": "1.0.0",
+  "commit": "01a2b551-4afb-778f-8d4c-46e6aec6109b",
+  "manifest": "http://localhost:8000/datapackage-01a2b551-4afb-778f-8d4c-46e6aec6109b.json",
+  "catalog": "http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b"
+}
 ```
 
-`duckdb` を起動し、`INSTALL iceberg; LOAD iceberg;` と上の文を実行します。DuckDB 2 では `endpoint` が非推奨だという警告が出ますが、データセットにはつながります。続けて、2 つのテーブルを結合します。
+DuckDB を起動し、下の `ENDPOINT` を手元で取得した `catalog` の値に置き換えます。続けて 2 つの表を結合します。
 
 ```sql
+INSTALL iceberg; LOAD iceberg;
+ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+
 SELECT name, year, population
 FROM census.main.population JOIN census.main.cities USING (code)
 ORDER BY code, year;
@@ -326,11 +334,16 @@ fdl log
 どのバージョンも読めます。報告書で `1.0.0` を引用した人は、このバージョンを残している間、同じ 3 行を読めます。
 
 ```sh
-fdl url 1.0.0 --sql
+fdl url 1.0.0
 ```
 
-```
-ATTACH 'x' AS "census" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```json
+{
+  "version": "1.0.0",
+  "commit": "01a2b551-4afb-778f-8d4c-46e6aec6109b",
+  "manifest": "http://localhost:8000/datapackage-01a2b551-4afb-778f-8d4c-46e6aec6109b.json",
+  "catalog": "http://localhost:8000/rest/01a2b551-4afb-778f-8d4c-46e6aec6109b"
+}
 ```
 
 `fdl diff` は、その後に何が変わったかを表示します。
@@ -344,7 +357,7 @@ minor  main.population.households: column added
 patch  main.population: data changed, 3 to 6 rows
 ```
 
-別のターミナルで Ctrl+C を押して `fdl serve` を停止します。
+別のターミナルで Ctrl+C を押して Caddy を停止します。
 
 ## 次に読むページ
 

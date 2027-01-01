@@ -52,11 +52,7 @@ To prevent leaking tokens or headers to unintended origins, FDL enforces the fol
 
 ## Safe CLI output
 
-Commands that print connection snippets or environment variables (`fdl url --sql`, `fdl env`) must never leak raw secret values from `credentials.toml` to stdout:
-
-- For public hosts, `fdl url --sql` outputs `AUTHORIZATION_TYPE 'none'`.
-- For authenticated hosts, `fdl url --sql` emits a template referencing a secret or token placeholder rather than the raw token value.
-- `fdl run` passes credentials to the child process environment only when explicitly configured.
+Neither `fdl url` nor `fdl list --json` prints credentials.
 
 ## Forward compatibility for OAuth 2.0 / OIDC (`fdl login`)
 

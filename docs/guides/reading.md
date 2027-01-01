@@ -3,36 +3,36 @@ title: Reading
 description: Read a published dataset over HTTP with DuckDB, JavaScript, Data Package tools, or authenticated hosts.
 ---
 
-A published dataset is read over HTTP. This page uses `<url>` for the reader URL of the host, such as `https://data.example.org/shop`. Replace it with the dataset URL without a trailing slash. For `shop` from [Getting started](/getting-started), run `fdl serve` in `shop` and use `http://localhost:8000` for `<url>` in a second terminal.
+Replace `<url>` with the dataset URL without a trailing slash. For the local [Getting started](/getting-started) example, serve the `site` directory with an HTTP server supporting byte ranges and use `http://localhost:8000`.
 
 ## Attach the dataset in DuckDB
 
-`fdl url --sql` prints the statement that attaches a dataset to DuckDB. List the versions, then print the SQL for the latest version and for version `1.1.0`. For another dataset, choose a version from the list and use its schema and table names in the queries.
+List the releases, then resolve the latest release and version `1.1.0`.
 
 ```sh
 fdl log --from <url>
-fdl url --sql --from <url>
-fdl url --sql --from <url> 1.1.0
+fdl url --from <url>
+fdl url --from <url> 1.1.0
 ```
 
-The statements connect to the host’s Iceberg REST catalog. You can also write them directly in DuckDB without `fdl`. Use `/rest` for the latest version and `/rest/<commit>` for a specific version. Replace `<commit>` with the commit ID from `fdl log` or the [version list](#find-the-versions).
+Each `fdl url` result is JSON with `version`, `commit`, and the verified descriptor URL `manifest`. For packages with tables it also includes `catalog`. Use the two `catalog` values as `<latest-catalog>` and `<older-catalog>` below. Both URLs stay pinned even if another version is published.
 
 Start DuckDB. Attach the two catalogs under separate names in the same session. For `shop` at `1.1.1` with `1.1.0` pinned, the first query returns four rows and the second returns three.
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
 
-ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<url>/rest',
+ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<latest-catalog>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
-ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<url>/rest/<commit>',
+ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<older-catalog>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales;
 SELECT * FROM shop_pinned.main.sales;
 ```
 
-- `/rest` names the latest version at the time of `ATTACH`. Readers may cache that answer for 60 seconds. Attach again to pick up a new version
-- DuckDB versions before 2.0 need `DEFAULT_SCHEMA 'main'` to find the tables in `main`. `fdl url --sql` adds it if the version has a table in `main`. Leave it out for a dataset without that schema, because DuckDB 2.0 refuses to attach if the default schema does not exist
+- To read a new version, run `fdl url` again and attach the returned catalog.
+- Older DuckDB versions need `DEFAULT_SCHEMA 'main'` for tables in `main`. Omit it if the schema does not exist.
 
 ## Read offline
 
@@ -88,7 +88,7 @@ For private hosts requiring HTTP Bearer tokens or custom headers (see [Private h
 - Pass `FDL_TOKEN=<token>` with `--from <url>` on `fdl log`, `fdl url`, `fdl diff`, and `fdl export`
 - Or store host-scoped credentials in `~/.config/fdl/credentials.toml` (permissions `0600`)
 
-When `fdl url --sql --from <url>` runs against an authenticated host, it also prints a DuckDB `CREATE SECRET` statement that covers the catalog, metadata, and data files of that host. The statement has a placeholder (`<FDL_TOKEN>`, or `<header name>` for custom headers) instead of the raw secret. Replace the placeholder in your DuckDB session. DuckDB forwards custom headers when a host redirects to another host, so use them only with hosts that serve the files themselves.
+Configure credentials separately in DuckDB. Scope them to the dataset URL. Only use custom headers when the host serves the files without cross-host redirects.
 
 ## Find the versions
 

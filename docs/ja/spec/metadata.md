@@ -12,11 +12,11 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 | ファイル | `$schema` URL | 未知プロパティの扱い |
 | --- | --- | --- |
 | 公開バージョン一覧（`datapackage.json`） | `https://fdl.queria.io/schemas/v2/catalog.json` | 許容（`true`） |
-| 公開コミット目録（`datapackage-<commit>.json`） | `https://fdl.queria.io/schemas/v2/manifest.json` | 許容（`true`） |
+| 公開コミット目録（`datapackage-<commit>.json`） | `https://fdl.queria.io/schemas/v2/manifest.json` | 未定義の項目は拒否。拡張は `fdl:` 以外の名前空間を使用 |
 | ソース `datapackage.json` | `https://fdl.queria.io/schemas/v2/dataset.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
 | ソース スキーマ記述（`*.fdl.yml` / `*.fdl.md`） | `https://fdl.queria.io/schemas/v2/schema.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
 | ソース テーブル記述（`*.fdl.yml` / `*.fdl.md`） | `https://fdl.queria.io/schemas/v2/table.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
-| ロックファイル（`fdl-lock.json`） | `https://fdl.queria.io/schemas/v2/lock.json` | 許容（`true`） |
+| ロックファイル（`fdl-lock.json`） | `https://fdl.queria.io/schemas/v2/lock.json` | 拒否 |
 
 - ソース `datapackage.json` では、Data Package 2.0 公式の `$schema` URL（`https://datapackage.org/profiles/2.0/datapackage.json`）も受理します。
 - ソースファイル内の未知の `fdl:*` キーは常にエラーとし、`fdl check` でタイプミスを検知します。
@@ -24,7 +24,7 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 
 ## ソースから目録への正規化
 
-書き手は省略記法や多言語マップを使ってソースファイル（`datapackage.json`、`*.fdl.yml`、`*.fdl.md`、任意の dbt `manifest.json`）を簡潔に記述できます。`fdl commit` と `fdl export` は、これらを FDL のメタデータ JSON に正規化します。
+書き手は省略記法や多言語マップを使ってソースファイル（`datapackage.json`、`*.fdl.yml`、`*.fdl.md`）を簡潔に記述できます。`fdl commit` と `fdl export` は、これらを FDL のメタデータ JSON に正規化します。
 
 | 対象 | ソース記述の形式 | 正規化後の目録形式 |
 | --- | --- | --- |
@@ -38,9 +38,8 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 | 作成者・貢献者 | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
 | テーブル名 | ソースファイル（`table.json`）では常に `<schema>.<table>`（例：`main.sales`）。`main.` を省略できるのは CLI の引数だけ | 常に `<schema>.<table>`（例：`main.sales`） |
 | キー | `primary_key`、`unique_keys`、`foreign_keys` | `schema.primaryKey`、`schema.uniqueKeys`、`schema.foreignKeys` |
-| 列の役割 | `role`。旧形式の `dimension: categorical`・`time` も使えます | `fdl:role`（`time`・`category`・`measure`）。`fdl:dimension` は出力しません |
 | 列の意味 | `rdfType` | `rdfType` |
-| その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`hidden`、`metrics`、`granularity`、`unit`、`aggregate`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:hidden`、`fdl:metrics`、`fdl:granularity`、`fdl:unit`、`fdl:aggregate`、`fdl:asset`、`fdl:annotations` |
+| その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:asset`、`fdl:annotations` |
 
 ## 単体メタデータ出力（`fdl export`）
 
@@ -49,7 +48,7 @@ FDL コアの正規メタデータ出力は、FDL のメタデータ JSON の 1 
 ```sh
 fdl export                         # ローカルのプロジェクトを検証し、正規化 JSON を標準出力へ出力
 fdl export -o metadata.json        # 正規化 JSON をファイルへ出力
-fdl export --meta-only             # データファイル無しで記述ファイル（+あれば dbt）だけを検証・出力
+fdl export --meta-only             # データファイル無しで記述ファイルだけを検証・出力
 fdl export --out-dir dist-meta     # 公開先と同じ構造のバンドルをディレクトリへ出力
 fdl export --from <URL> [VERSION]  # 公開済みコミット目録を取得・ハッシュ検証して出力
 fdl export --to <HOST> [VERSION]   # fdl host add に登録した公開先から取得して出力

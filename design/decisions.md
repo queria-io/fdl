@@ -714,6 +714,12 @@ Read table data and field IDs from DuckLake. Reject physical table paths and typ
 
 Persist stable three-component versions, caret and tilde ranges, the wildcard *, or comparisons against complete versions separated by commas. The CLI and JS share acceptance cases.
 
+### 90. Keep the CLI focused on packages
+
+This supersedes earlier CLI and listing decisions, including the temporary migration commands. Use the matching prior CLI for old checkout conversions. Keep package identity, dependency pins, named files, working tables, optional descriptions, versioning and recovery. Use `host` for lock recovery, repair and expiration. Partial selection belongs to commit. Publish an explicit commit ID to release just that selection.
+
+Check declarations against pins locally with `check` or `list --json`. Use `lock --verify` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

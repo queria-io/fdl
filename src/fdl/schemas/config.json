@@ -42,38 +42,6 @@
           "$ref": "#/$defs/path"
         }
       }
-    },
-    "dbt": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "manifest"
-      ],
-      "properties": {
-        "manifest": {
-          "$ref": "#/$defs/path"
-        },
-        "import_constraints": {
-          "description": "Import structured unique and foreign key constraints from dbt models.",
-          "type": "boolean"
-        },
-        "sql": {
-          "description": "Publish the compiled SQL of each model with its table.",
-          "type": "boolean"
-        }
-      }
-    },
-    "listing": {
-      "type": "object",
-      "required": [
-        "hideUndescribed"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "hideUndescribed": {
-          "type": "boolean"
-        }
-      }
     }
   },
   "$defs": {

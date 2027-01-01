@@ -83,6 +83,7 @@ def test_inline_descriptions_need_no_column_types_for_metadata_export(tmp_path: 
     project = Project(tmp_path)
     project.write_source({
         "name": "sample",
+        "id": "019b76da-a800-7000-8000-000000000001",
         "resources": [{"name": "main.orders", "schema": {
             "primaryKey": ["id"], "fields": [{"name": "id", "title": "Order ID"}],
         }}],

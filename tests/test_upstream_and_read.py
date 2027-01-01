@@ -12,10 +12,10 @@ from typing import Any
 import httpx
 import pytest
 
-from fdl import export, host, http_auth, manifest, project, read, releases, serve, store, upstream, versions
+from fdl import export, host, http_auth, manifest, project, read, releases, store, upstream, versions
+import static_host as serve
 from fdl.disk import sha256_bytes, write_json
 from fdl.errors import FdlError
-from fdl.http_auth import AuthKind
 from fdl.semver import Version, VersionReq
 from fdl.uuidv7 import now_v7
 
@@ -77,7 +77,7 @@ def _make_published_site(
             "resources": [*tables, *doc_resources],
         }
         if "entities" in spec:
-            manifest_obj[manifest.ENTITIES] = spec["entities"]
+            manifest_obj["fdl:entities"] = spec["entities"]
 
         manifest_path = manifest.manifest_name(commit_id)
         manifest_bytes = (json.dumps(manifest_obj, indent=2) + "\n").encode("utf-8")
@@ -143,7 +143,7 @@ def _make_published_site(
 
 
 def _start_local_server(site_dir: Path, path_prefix: str = "/") -> tuple[str, threading.Event, threading.Thread]:
-    """Start `fdl.serve` on an ephemeral localhost port and return `(base_url, stop_event, thread)`."""
+    """Start `static_host` on an ephemeral localhost port and return `(base_url, stop_event, thread)`."""
     st = store.LocalStore(site_dir)
     # Bind port 0 via create_server to get an ephemeral port without race conditions.
     tmp_host = host.Host(name="local", url=f"http://127.0.0.1:0{path_prefix}", store=st)
@@ -344,7 +344,7 @@ def test_releases_record_check_current_and_repair(tmp_path: Path) -> None:
 
     # Delete datapackage.json completely and verify current() detects lost version.
     (site_dir / "datapackage.json").unlink()
-    with pytest.raises(FdlError, match="run `fdl repair` first"):
+    with pytest.raises(FdlError, match="run `fdl host repair` first"):
         releases.current(h.store)
 
     # Repair reconstructs datapackage.json from releases/.
@@ -444,25 +444,29 @@ def test_serve_rejects_remote_url(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_read_attach_and_secret_formatting() -> None:
-    sql = read.attach("https://example.org/ds/rest", 'a"b', ["main.t"])
-    assert sql == (
-        'ATTACH \'x\' AS "a""b" '
-        "(TYPE iceberg, ENDPOINT 'https://example.org/ds/rest', "
-        "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');"
-    )
-    assert "SCHEMA" not in read.attach("https://example.org/", "ds", ["other.t"])
-
-    assert read.secret("https://example.org/ds/", AuthKind("bearer")) == (
-        "CREATE SECRET fdl_auth (TYPE http, BEARER_TOKEN '<FDL_TOKEN>', "
-        "SCOPE 'https://example.org/ds/');"
-    )
-    headers = AuthKind("headers", ("X-Id", "X-Key"))
-    assert read.secret("https://example.org/ds/", headers) == (
-        "-- If this host redirects to another host, DuckDB sends these headers there too.\n"
-        "CREATE SECRET fdl_auth (TYPE http, EXTRA_HTTP_HEADERS MAP "
-        "{'X-Id': '<X-Id>', 'X-Key': '<X-Key>'}, SCOPE 'https://example.org/ds/');"
-    )
+def test_urls_always_identify_a_verified_release(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    cid = str(now_v7())
+    _make_published_site(site, version_specs=[{
+        "version": "1.0.0", "commit": cid, "tables": [],
+        "documents": [{"name": "model", "bytes": b"SELECT 1"}],
+    }], with_rest=False)
+    root = site.resolve().as_uri() + "/"
+    ds = read.Dataset.open(tmp_path, from_url=root)
+    assert ds.urls() == {
+        "version": "1.0.0", "commit": cid,
+        "manifest": f"{root}datapackage-{cid}.json",
+    }
+    path = site / f"datapackage-{cid}.json"
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(FdlError, match="SHA-256 mismatch"):
+        ds.urls()
+    index = site / "datapackage.json"
+    doc = json.loads(index.read_bytes())
+    doc["resources"][0]["path"] = "mutable.json"
+    write_json(index, doc)
+    with pytest.raises(FdlError, match="unsupported manifest path"):
+        ds.urls()
 
 
 def test_read_dataset_log_and_urls_over_http(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -489,18 +493,20 @@ def test_read_dataset_log_and_urls_over_http(tmp_path: Path, monkeypatch: pytest
         assert "    First" in lines
         assert "    Second line" in lines
 
-        # Latest REST catalog URL vs pinned URL.
-        assert ds.urls("latest", sql=False) == [f"{base_url}rest"]
-        assert ds.urls("1.0.0", sql=False) == [f"{base_url}rest/{c1}"]
-
-        # SQL mode with bearer token from FDL_TOKEN.
         monkeypatch.setenv("FDL_TOKEN", "my-secret-token")
-        sql_lines = ds.urls("latest", sql=True)
-        assert len(sql_lines) == 1
-        assert "CREATE SECRET fdl_auth" in sql_lines[0]
-        assert "my-secret-token" not in sql_lines[0]
-        assert "ATTACH 'x' AS \"orders\"" in sql_lines[0]
-        assert "DEFAULT_SCHEMA 'main'" in sql_lines[0]
+        assert ds.urls() == {
+            "version": "1.1.0", "commit": c2,
+            "manifest": f"{base_url}datapackage-{c2}.json",
+            "catalog": f"{base_url}rest/{c2}",
+        }
+        assert ds.urls("1.0.0") == ds.urls(c1) == {
+            "version": "1.0.0", "commit": c1,
+            "manifest": f"{base_url}datapackage-{c1}.json",
+            "catalog": f"{base_url}rest/{c1}",
+        }
+        (site_dir / "rest" / c1 / "v1/config").unlink()
+        with pytest.raises(FdlError, match="missing rest/"):
+            ds.urls("1.0.0")
     finally:
         stop_event.set()
         thread.join(timeout=2.0)
@@ -587,7 +593,7 @@ def test_upstream_validation() -> None:
             )
 
 
-def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
+def test_upstream_dep_lifecycle_and_offline_pins(tmp_path: Path) -> None:
     # Set up upstream data site + entity definitions site.
     shop_dir = tmp_path / "shop_site"
     shop_id, _ = _make_published_site(
@@ -661,22 +667,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         msgs = upstream.update(proj, ["shop"])
         assert msgs == ["updated shop: 1.2.0 -> 1.3.0"]
 
-        # env_vars (offline) and run_command.
-        ev = dict(upstream.env_vars(proj))
-        assert ev["FDL_DEP_SHOP_VERSION"] == "1.3.0"
-        assert ev["FDL_DEP_SHOP"].startswith(f"{shop_url}rest/")
-        assert ev["FDL_DEP_SHOP_MANIFEST"].startswith(shop_url)
-        assert "FDL_DEP_SHOP_TOKEN" not in ev
-
-        rc = upstream.run_command(
-            proj,
-            [
-                sys.executable,
-                "-c",
-                "import os, sys; sys.exit(0 if os.environ.get('FDL_DEP_SHOP_VERSION') == '1.3.0' else 1)",
-            ],
-        )
-        assert rc == 0
+        assert upstream.checked_lock(proj)["dependencies"]["shop"]["version"] == "1.3.0"
 
         # Attach all pinned dependencies to a commit manifest.
         commit_manifest: dict[str, Any] = {
@@ -703,57 +694,6 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         stop_defs.set()
         t_shop.join(timeout=2.0)
         t_defs.join(timeout=2.0)
-
-
-def test_upstream_read_tables_dbt_lineage() -> None:
-    def _model(alias: str, on: list[str]) -> dict[str, Any]:
-        return {
-            "resource_type": "model",
-            "schema": "main",
-            "alias": alias,
-            "depends_on": {"nodes": on},
-            "compiled_code": f"SELECT * FROM {alias}",
-        }
-
-    def _source(db: str, table: str) -> dict[str, Any]:
-        return {"database": db, "schema": "s", "identifier": table}
-
-    dbt = {
-        "nodes": {
-            "model.stg": _model("stg", ["source.a", "source.file", "model.base"]),
-            "model.base": _model("base", ["seed.x"]),
-            "model.mart": _model("Mart", ["model.stg", "source.b"]),
-            "model.last": _model("last", ["model.mart"]),
-            "seed.x": {"resource_type": "seed"},
-        },
-        "sources": {
-            "source.a": _source("shop", "a"),
-            "source.b": _source("shop", "b"),
-            "source.file": _source("other", "c"),
-        },
-    }
-    declared_deps = {
-        "shop": upstream.DeclaredDep(
-            url="https://example.com/shop/",
-            version="^1.0.0",
-            req=VersionReq.parse("^1.0.0"),
-            requested={"url": "https://example.com/shop/", "version": "^1.0.0"},
-        )
-    }
-    names = {n.lower(): n for n in ("main.Mart", "main.base", "main.last")}
-    lineage = upstream.read_tables(dbt, declared_deps, names)
-
-    assert {k: sorted(v.upstreams) for k, v in lineage.items() if v.upstreams} == {
-        "main.last": ["shop.s.a", "shop.s.b"],
-        "main.mart": ["shop.s.a", "shop.s.b"],
-        "main.stg": ["shop.s.a"],
-    }
-    assert {k: sorted(v.own) for k, v in lineage.items() if v.own} == {
-        "main.last": ["main.Mart"],
-        "main.mart": ["main.base"],
-        "main.stg": ["main.base"],
-    }
-    assert lineage["main.last"].sql == "SELECT * FROM last"
 
 
 def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path: Path, monkeypatch) -> None:
@@ -785,15 +725,13 @@ def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path:
     assert upstream.update(proj) == []
     assert upstream.lock(proj, verify=True) == []
     reads.clear()
-    assert dict(upstream.env_vars(proj))["FDL_DEP_OLD_VERSION"] == "1.2.1"
+    assert upstream.checked_lock(proj)["dependencies"]["old"]["version"] == "1.2.1"
     source = proj.source()
     source[manifest.DEPENDENCIES]["old"] = "city/other@1.2.1"
     proj.write_source(source)
     before = (root / "fdl-lock.json").read_bytes()
     with pytest.raises(FdlError, match="out of date"):
-        upstream.env_vars(proj)
-    with pytest.raises(FdlError, match="out of date"):
-        upstream.run_command(proj, ["never-executed"])
+        upstream.checked_lock(proj)
     with pytest.raises(FdlError, match="out of date"):
         upstream.lock(proj, verify=True)
     assert not reads

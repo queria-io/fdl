@@ -4,11 +4,11 @@ Run from this directory using a CLI that publishes tables without file lists, Py
 
 ```sh
 npm install --prefix . --no-save --package-lock=false --ignore-scripts icebird@0.10.10
-uv run --no-project --with duckdb==2.0.1 python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg')"
-uv run --no-project --with duckdb==2.0.1 python check.py /path/to/fdl
+uv run python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg')"
+uv run python check.py /path/to/fdl
 ```
 
-Set `FDL_JS` to the absolute path of a built FDL JS `dist/index.js` to check that a fresh resolution sees each release. Without it, the script derives the URL directly from each commit.
+Set `FDL_JS` to the absolute path of a built FDL JS `dist/index.js` to check that a fresh resolution sees each release. The script always compares the JSON from `fdl url` with the expected commit, pinned descriptor and catalog.
 
 | Table | First release | Second release |
 |---|---|---|
@@ -20,10 +20,10 @@ The first read precedes the second release. After the update the script hides al
 
 ## Upgrade from 0.51.0
 
-Use an absolute path for the candidate executable. The example installs the released CLI into a temporary uv environment. The test uses only commands and files, so the candidate can be implemented in any language.
+Use an absolute path for the candidate executable. Use the project environment for the test server. Supply a separate 0.51.0 executable for the first release.
 
 ```sh
-uv run --no-project --python 3.13 --with fdl-cli==0.51.0 --with duckdb==2.0.1 python check.py /path/to/candidate/fdl --previous-cli fdl
+uv run python check.py /path/to/candidate/fdl --previous-cli /path/to/0.51.0/fdl
 ```
 
 The first writer publishes the three tables with legacy file inventories. The candidate repeats the push and publication of that commit, then publishes a second snapshot without table paths or inventories. The original descriptor must stay byte-for-byte identical throughout. The same catalog checks apply to both snapshots. Without `--previous-cli`, the candidate publishes both snapshots.

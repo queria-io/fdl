@@ -1,4 +1,4 @@
-"""Tests for legacy Rust-generated fixtures (alpha.8 / rc.1 / rc.2), repackage, and S3 writer locks."""
+"""Tests for legacy Rust-generated fixtures (alpha.8 / rc.1 / rc.2) and S3 writer locks."""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ def _stage_legacy_host(tmp_path: Path, variant: str) -> tuple[Path, Path]:
 
 
 @pytest.mark.parametrize("variant", ["alpha.8", "rc.1", "rc.2"])
-def test_read_and_repackage_rust_legacy_fixtures(tmp_path: Path, variant: str) -> None:
+def test_read_rust_legacy_fixtures(tmp_path: Path, variant: str) -> None:
     work, site = _stage_legacy_host(tmp_path, variant)
 
     # 1. `fdl log` and `fdl url` must read Rust-generated legacy hosts cleanly
@@ -87,20 +87,6 @@ def test_read_and_repackage_rust_legacy_fixtures(tmp_path: Path, variant: str) -
     assert trimmed.rows == 3
     assert trimmed.deletes is not None
     assert trimmed.deletes.rows == 1
-
-    # 3. `fdl repackage` upgrades alpha.8; rc.1/rc.2 already use MANIFEST_SCHEMA at root
-    rep = run_fdl(work, "repackage", "--to", "default", "-m", f"repackage {variant}")
-    if variant == "alpha.8":
-        new_cid = rep.stdout.strip()
-        assert len(new_cid) == 36
-        # Publish repackaged commit -> 1.0.1 (no data/schema change, or patch)
-        pub = run_fdl(work, "publish", new_cid).stdout
-        assert "published" in pub
-        # Expire 1.0.0 while keeping repackaged 1.0.1 intact
-        run_fdl(work, "expire", "1.0.0", "--yes")
-        assert (site / f"datapackage-{new_cid}.json").is_file()
-    else:
-        assert "nothing to repackage" in rep.stdout
 
 
 @mock_aws

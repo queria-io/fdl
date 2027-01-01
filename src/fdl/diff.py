@@ -12,10 +12,7 @@ from fdl import manifest
 from fdl.manifest import (
     CIRCUMSTANCES,
     DEPENDENCIES,
-    DEPENDS_ON,
     PROFILE,
-    SOURCE_PATH,
-    SQL,
     UNCHECKED,
     Snapshot,
     qualified,
@@ -48,13 +45,8 @@ PHYSICAL_TABLE = (
     "path",
     "format",
     "mediatype",
-    "materialized",
-    SOURCE_PATH,
     PROFILE,
     UNCHECKED,
-    DEPENDS_ON,
-    SQL,
-    DEPENDENCIES,
 )
 
 PHYSICAL_FIELD = (
@@ -318,10 +310,6 @@ def compare_with(
         diff_fields(tname, sa.get("fields"), sb.get("fields"))
         diff_keys(tname, sa, sb)
         diff_descriptions(tname, ta, tb, set(PHYSICAL_TABLE))
-        if ta.get(DEPENDENCIES, _MISSING) != tb.get(DEPENDENCIES, _MISSING):
-            add(Level.MINOR, tname, "upstream tables changed")
-        if ta.get(DEPENDS_ON, _MISSING) != tb.get(DEPENDS_ON, _MISSING):
-            add(Level.MINOR, tname, "tables it is built from changed")
         da = old_data(tname, ta)
         db = new_data(tname, tb)
         vec_changed = any(

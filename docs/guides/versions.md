@@ -83,16 +83,16 @@ When you restore a version with named files, no tables and no saved catalog, FDL
 
 ## Retire old versions or remove mistaken data
 
-A host keeps every version until you decide otherwise. Use `fdl expire` to delete the files of old versions or versions that hold data published by mistake. The latest version cannot expire: if the latest version holds mistaken data, first publish a clean version without that data, then expire the affected version(s). To expire several versions at once, separate their numbers with spaces.
+A host keeps every version until you decide otherwise. Use `fdl host expire` to delete the files of old versions or versions that hold data published by mistake. The latest version cannot expire: if the latest version holds mistaken data, first publish a clean version without that data, then expire the affected version(s). To expire several versions at once, separate their numbers with spaces.
 
 ```sh
-fdl expire 1.0.0
-fdl expire 1.0.0 --yes
+fdl host expire 1.0.0
+fdl host expire 1.0.0 --yes
 ```
 
 The first command only prints what would be deleted. Deletion cannot be undone.
 
-- `fdl expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit. Because the commit manifest holds column min/max bounds, deleting it ensures those bounds are removed from the host too
+- `fdl host expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit. Because the commit manifest holds column min/max bounds, deleting it ensures those bounds are removed from the host too
 - Files that a remaining version or an unpublished pushed commit still reads are kept
 - The entry stays in `datapackage.json` with the expiration timestamp in `fdl:expired` (and `hash` and `fdl:catalog` removed), so retired version numbers are never reused. `fdl diff`, `fdl restore`, `fdl ducklake fetch`, `fdl url`, `fdl push`, and `fdl publish` treat expired versions as unreadable
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops halfway, confirm no other expire is running and pass `--resume --yes`
@@ -104,7 +104,7 @@ The first command only prints what would be deleted. Deletion cannot be undone.
 Every publication and expiration is also recorded under `releases/`. If `datapackage.json` is lost or damaged, rebuild it from the records:
 
 ```sh
-fdl repair
+fdl host repair
 ```
 
-It deletes nothing. If versions had expired, it prints the `fdl expire --resume` command to clean up any files that may have been left behind, and nothing can be published before that finishes.
+It deletes nothing. If versions had expired, it prints the `fdl host expire --resume` command to clean up any files that may have been left behind, and nothing can be published before that finishes.

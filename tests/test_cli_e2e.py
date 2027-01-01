@@ -105,9 +105,12 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     log_out = run_fdl(work, "log").stdout
     assert "1.1.0" in log_out and "1.0.0" in log_out
     url_out = run_fdl(work, "url").stdout
-    assert "https://example.org/shop/rest" in url_out
-    sql_out = run_fdl(work, "url", "--sql").stdout
-    assert "ATTACH" in sql_out
+    assert json.loads(url_out) == {
+        "version": "1.1.0", "commit": c2,
+        "manifest": f"https://example.org/shop/datapackage-{c2}.json",
+        "catalog": f"https://example.org/shop/rest/{c2}",
+    }
+    assert run_fdl(work, "url", "--sql", check=False).returncode != 0
     exp_out = run_fdl(work, "export", "--to", "default").stdout
     assert json.loads(exp_out)["fdl:commit"] == c2
 
@@ -117,9 +120,9 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     assert "2.0.0" in pub3
 
     # Expire 1.0.0 (dry-run then --yes); 2.0.0 restored from 1.0.0 must keep shared data files!
-    exp_dry = run_fdl(work, "expire", "1.0.0").stdout
+    exp_dry = run_fdl(work, "host", "expire", "1.0.0").stdout
     assert "nothing is deleted yet" in exp_dry
-    exp_yes = run_fdl(work, "expire", "1.0.0", "--yes").stdout
+    exp_yes = run_fdl(work, "host", "expire", "1.0.0", "--yes").stdout
     assert "expire 1.0.0" in exp_yes
     assert not (site / f"datapackage-{c1}.json").exists()
     assert not (site / "catalog" / c1).exists()
@@ -127,7 +130,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
 
     # Repair version list after removing datapackage.json
     (site / "datapackage.json").unlink()
-    rep = run_fdl(work, "repair").stdout
+    rep = run_fdl(work, "host", "repair").stdout
     assert "made the list of 3 versions again" in rep
     repaired = json.loads((site / "datapackage.json").read_text())
     assert len(repaired["resources"]) == 3

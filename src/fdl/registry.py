@@ -57,4 +57,10 @@ def dependency(
             raise FdlError("expected one version or range after @")
         if suffix != "latest":
             version = suffix
-    return alias or name.split("/")[1], url, version
+    if alias is None:
+        alias = re.sub(r"[^a-z0-9_]", "_", name.split("/")[1].lower())
+        if alias[0].isdigit():
+            alias = "_" + alias
+        if alias.endswith(("_version", "_manifest", "_token")):
+            alias += "_data"
+    return alias, url, version

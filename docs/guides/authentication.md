@@ -65,7 +65,7 @@ Avoid committing `credentials.toml` or writing tokens into `datapackage.json` or
 
 ### Example: GitHub Actions verifying and building from a private dependency
 
-Set the repository variable `FDL_REF` to the full commit SHA of a reviewed `queria-io/fdl` revision with `fdl config migrate`.
+Set the repository variable `FDL_REF` to the full commit SHA of a reviewed `queria-io/fdl` revision.
 
 ```yaml
 jobs:
@@ -82,7 +82,8 @@ jobs:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
         run: |
           fdl lock --verify
-          fdl run -- python build.py
+          fdl check
+          python build.py
       - name: Publish to private R2 bucket
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -98,26 +99,11 @@ jobs:
 Notice the two separate credential channels:
 
 - **Reading** over HTTPS (`fdl lock`, `fdl update`, `fdl log --from`, `fdl export --from`) uses `FDL_DEP_<NAME>_TOKEN`, `FDL_TOKEN`, or `credentials.toml`.
-- **Publishing** to an `s3://` store (`fdl push`, `fdl publish`, `fdl expire`, `fdl repair`) uses standard AWS / S3 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL`, `AWS_REGION`, or `AWS_PROFILE`).
+- **Publishing** to an `s3://` store (`fdl push`, `fdl publish`, `fdl host expire`, `fdl host repair`) uses standard AWS / S3 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL`, `AWS_REGION`, or `AWS_PROFILE`).
 
 ## Query a private host with DuckDB
 
-Run `fdl url --sql --from <url>` against an authenticated host:
-
-```sh
-FDL_TOKEN="$MY_TOKEN" fdl url --sql --from https://data.acme.internal/shop/
-```
-
-FDL never prints raw secrets to stdout. Instead, it outputs a DuckDB `TYPE http` secret template scoped to the host URL with a placeholder so authentication applies to both the Iceberg REST catalog and the underlying metadata and Parquet files:
-
-```sql
-CREATE SECRET fdl_auth (TYPE http, BEARER_TOKEN '<FDL_TOKEN>', SCOPE 'https://data.acme.internal/shop/');
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'https://data.acme.internal/shop/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
-```
-
-For hosts authenticated with custom HTTP headers in `credentials.toml`, DuckDB uses `EXTRA_HTTP_HEADERS MAP {'X-API-Key': '<X-API-Key>'}` in place of `BEARER_TOKEN`.
-
-Replace `<FDL_TOKEN>` (or the custom header placeholders) in your DuckDB session to query the private Iceberg tables.
+Run `fdl url --from URL` and use the returned catalog as the Iceberg endpoint. Configure the reader’s credentials separately, scoped to the host and package path.
 
 ## Built-in safety rules
 
@@ -127,4 +113,4 @@ FDL enforces the following guardrails automatically for every HTTP credential so
 - **Path-boundary matching**: An entry for `https://data.example.org/a` never matches `https://data.example.org/ab`.
 - **No cross-origin redirect forwarding**: Tokens and custom headers are stripped if a server redirects to a different scheme, host, or port.
 - **Strict file permissions**: On Unix, FDL refuses to read `credentials.toml` if it is readable by group or others.
-- **No secret leakage in stdout**: `fdl env` and `fdl url --sql` never print raw credentials from `credentials.toml`.
+- **No secret leakage in stdout**: `fdl list --json` and `fdl url` never print raw credentials from `credentials.toml`.

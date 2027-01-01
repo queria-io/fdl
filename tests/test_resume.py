@@ -130,7 +130,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
     meta = root / ".fdl" / "commits" / restored / "catalog/main.sales/metadata/v1.metadata.json"
     assert json.loads(meta.read_text())["last-column-id"] == 3
     _run(root, "publish", restored)
-    _run(root, "expire", "1.0.0", "--yes")
+    _run(root, "host", "expire", "1.0.0", "--yes")
     assert (site / "commits" / f"{restored}.db").exists()
     csv.write_text("id,price,discount\n1,12,2\n")
     _run(root, "table", "add", csv.name)
