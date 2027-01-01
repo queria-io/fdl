@@ -648,7 +648,7 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 Package names and HTTP URLs are designed separately. The CLI and the JavaScript reader keep the npm form `owner/name@1.2.0`. In a URL the version is a segment of its own, `<dataset URL>/@1.2.0/`, with the manifest, Iceberg and other interfaces below it. The dataset URL then stays a prefix of every version, and relative paths resolve inside one version.
 
-Reserve a leading `@` for versions. Start with complete version numbers and `@latest`.
+Reserve a leading `@` for versions. Accept complete version numbers, a major version (`@1`, the newest 1.x release) and `@latest`. A connection saved in another application can use `@1` to receive updates without breaking changes. `@1.2` and named aliases are not defined.
 
 The host layout does not change. Files stay under commit IDs and content hashes, and a gateway maps the version to a commit. A static host needs no gateway because `datapackage.json` and the commit paths remain.
 
