@@ -238,9 +238,9 @@ _REQUIRED_RE = re.compile(r"^'([^']+)' is a required property$")
 
 
 def check_table_keys(table: dict[str, Any]) -> None:
-    """Enforce that any `fdl:` property on a table resource is defined in the manifest schema."""
+    """Accept the Iceberg high-water mark in memory only. The writer strips it."""
     for key in table:
-        if key.startswith("fdl:") and key not in _TABLE_PROPERTIES:
+        if key.startswith("fdl:") and key != "fdl:lastColumnId" and key not in _TABLE_PROPERTIES:
             raise FdlError(f"unsupported FDL table property {key}")
 
 

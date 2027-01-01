@@ -15,6 +15,7 @@ from fdl.documents import mediatype
 from fdl.errors import FdlError
 from fdl.manifest import (
     ABOUT,
+    KEPT,
     LANGUAGE,
     LINKS,
     MANIFEST_SCHEMA,
@@ -22,6 +23,7 @@ from fdl.manifest import (
     TRANSLATION_OF,
     documents,
     is_table,
+    omit_physical_schema,
 )
 from fdl.project import SOURCE, Project
 from fdl.read import Dataset
@@ -59,6 +61,7 @@ def export(directory: Path, opts: Options) -> str | None:
     for res in manifest.get("resources") or []:
         if isinstance(res, dict) and is_table(res):
             res.pop("path", None)
+            omit_physical_schema(res)
     manifest["$schema"] = MANIFEST_SCHEMA
 
     if opts.out_dir is not None:
@@ -88,6 +91,12 @@ def _export_published(directory: Path, opts: Options) -> str | None:
     dataset = Dataset.open(directory, to=opts.to, from_url=opts.from_url)
     version = opts.version if opts.version is not None else "latest"
     manifest = dataset.manifest(version)
+    manifest.pop(KEPT, None)
+    for res in manifest.get("resources") or []:
+        if isinstance(res, dict) and is_table(res):
+            res.pop("path", None)
+            res.pop("fdl:files", None)
+            omit_physical_schema(res)
 
     if opts.out_dir is not None:
         stage = _prepare_staging_dir(opts.out_dir)

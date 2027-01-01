@@ -19,6 +19,7 @@ from fdl.manifest import (
     dataset_id,
     legacy_manifest_name,
     manifest_name,
+    tables,
 )
 from fdl.project import LOCKFILE, SOURCE, Project, dependency_name
 from fdl.semver import Version, VersionReq
@@ -408,7 +409,7 @@ def _verify_locked(name: str, entry: dict[str, Any]) -> None:
     manifest = found.verified(manifest_bytes)
     if dataset_id(manifest) != expected_id:
         raise FdlError(f"dataset id mismatch for locked {name}@{expected_ver}")
-    if list_obj["resources"][found.position].get("fdl:catalog"):
+    if tables(manifest):
         rest_cfg = f"rest/{expected_commit}/v1/config"
         if http_auth.fetch(url, rest_cfg, Scope.dependency(name)) is None:
             raise FdlError(f"locked catalog endpoint {url}rest/{expected_commit} is unavailable")
@@ -556,22 +557,3 @@ def copy(
     to_manifest.pop(DEPENDENCIES, None)
     if isinstance(from_manifest, dict) and DEPENDENCIES in from_manifest:
         to_manifest[DEPENDENCIES] = _copy.deepcopy(from_manifest[DEPENDENCIES])
-
-
-def identities(manifest: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    """Return identity projections of dependency entries for diffing."""
-    entries = manifest.get(key)
-    if not isinstance(entries, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for e in entries:
-        if not isinstance(e, dict):
-            continue
-        ds_id = e.get("id") if "id" in e else e.get("fdl:id")
-        out.append(
-            {
-                "name": e.get("name"),
-                "id": ds_id,
-            }
-        )
-    return out

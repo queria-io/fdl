@@ -67,7 +67,7 @@ The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema
 
 - Each table is one resource. A package can also publish named files from `resources` with locked dependencies and no tables (#87).
 - Iceberg tracks table files both locally and on the host (#74).
-- Column IDs and the parent commit use extension properties prefixed with `fdl:`.
+- Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `dependencies` (#60)
 
 Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
@@ -79,7 +79,8 @@ For DuckLake inputs, read the current files from its catalog at build time. Once
 ```text
 datapackage.json                 version list
 datapackage-<ID>.json            commit manifest (the same bytes on every host)
-commits/ID                       package ID reservation (#89)
+commits/ID                       permanent name and ID (#91)
+commits/<ID>/ducklake.json       writer recovery record
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
@@ -91,7 +92,7 @@ assets/…                         named files, documents and files referenced b
 
 Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the default directory in `fdl:catalog`. Shared tables use the pinned REST location (#91). Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
+Use `rest/<commit>` to read a table. Iceberg metadata contains host-specific absolute URLs. Resolve shared tables through the pinned REST `metadata-location` (#92).
 
 ## Versions
 
@@ -100,7 +101,6 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | Property | Content |
 | --- | --- |
 | `path` | Relative path to the commit manifest |
-| `fdl:catalog` | Default directory for private Iceberg tables |
 | `hash` | SHA-256 of the commit manifest's bytes |
 | `fdl:version` | Semver number. Versions have no other names (#61) |
 | `fdl:published` | When the version was published |

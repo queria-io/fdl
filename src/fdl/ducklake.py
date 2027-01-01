@@ -144,7 +144,9 @@ def _check_identity(db: duckdb.DuckDBPyConnection, root: Path) -> None:
     descriptor = project.commit_dir(head) / SOURCE
     if not descriptor.is_file():
         return
-    entry = manifest.catalog_file(read_object(descriptor))
+    data = read_object(descriptor)
+    fetch.attach_local(descriptor.parent, data)
+    entry = manifest.catalog_file(data)
     if entry is None:
         return
     prior = fetch.local(project, entry.path)

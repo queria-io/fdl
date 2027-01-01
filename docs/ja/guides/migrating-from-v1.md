@@ -13,7 +13,7 @@ FDL 0.50.2 までは、DuckLake のメタデータファイルのバージョン
 | --- | --- | --- |
 | 読む人が最初に読むもの | `refs/heads/main` | バージョンの一覧 `datapackage.json` |
 | バージョンの実体 | DuckLake カタログ `versions/<ID>/metadata.db` | `datapackage-<ID>.json` と、`catalog/<ID>/` の下の Iceberg v3 メタデータ |
-| 問い合わせる方法 | DuckDB の `ducklake` 拡張 | Apache Iceberg のリーダー。DuckLake カタログのコピーが `commits/<ID>.db` にあります |
+| 問い合わせる方法 | DuckDB の `ducklake` 拡張 | Apache Iceberg のリーダー |
 | バージョンの呼び方 | ID、ブランチ、タグ | ID、または `1.2.0` のような番号 |
 | 書き込む先 | `fdl clone` で作った作業用のメタデータファイル | データセットのディレクトリの DuckLake カタログ。`fdl ducklake fetch` で取得します |
 | データセットのソース | 無し。公開先がデータセットそのものです | `datapackage.json` を持つデータセットのディレクトリ。バージョン管理に入れます |
@@ -135,4 +135,4 @@ primary_key: [code]
 - `fdl host expire` は、その公開先での実行を拒否します。`versions/` の下のバージョンが、同じデータファイルを読んでいる可能性があるためです
 - FDL 0.51 以降で書いたバージョンは、`refs/heads/main` を動かしません。以前の配置を読む人に最新のデータを届けるには、FDL 0.50.2 でも公開してください
 
-公開したコピーの読み方は、[DuckLake カタログを ATTACH する](/ja/guides/reading#ducklake-カタログを-attach-する)を参照してください。
+編集を再開するときは、[DuckLake カタログを ATTACH する](/ja/guides/reading#ducklake-カタログを-attach-する)を参照してください。

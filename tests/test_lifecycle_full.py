@@ -410,7 +410,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     vlist = read_json(site / "datapackage.json")
     versions = [r["fdl:version"] for r in vlist["resources"]]
     assert versions == ["1.0.0", "1.1.0"]
-    assert vlist["resources"][1]["fdl:catalog"] == f"catalog/{second}/"
+    assert "fdl:catalog" not in vlist["resources"][1]
 
 
 def test_02_push_preserves_source_column_names_in_qualified_local_metadata(tmp_path: Path) -> None:
@@ -1114,7 +1114,9 @@ def test_22_nested_columns_become_iceberg_structs_maps_and_lists(tmp_path: Path)
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{cid}.json")
     fields = resource(m, "main.n")["schema"]["fields"]
-    assert (fields[1]["type"], fields[1]["fdl:type"]) == ("object", "struct")
+    assert fields[1]["type"] == "object"
+    assert data_manifest(site, cid, "main.n")[0]["fields"][1]["type"]["type"] == "struct"
+    assert "fdl:type" not in fields[1] and "fdl:fields" not in fields[1]
     assert (fields[2]["type"], fields[3]["type"]) == ("object", "array")
 
     num_rows, shown = read_iceberg(site, cid, "main.n")
@@ -1402,8 +1404,8 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
         data_manifest(site, first["fdl:commit"], "main.v")[1][0]["data_file"]
         == data_manifest(site, second["fdl:commit"], "main.v")[1][0]["data_file"]
     )
-    for key in ["fdl:profile", "fdl:lastColumnId"]:
-        assert old[key] == new[key], key
+    assert old["fdl:profile"] == new["fdl:profile"]
+    assert "fdl:lastColumnId" not in old and "fdl:lastColumnId" not in new
     assert fdl(editor, descriptions).strip() == "nothing to commit"
 
     data_args = ["commit", "--data-only"]
@@ -1574,15 +1576,16 @@ def test_30_decimals_and_infinities_have_the_same_bounds_locally_and_after_push(
         manifest = read_json(site / f"datapackage-{commit}.json")
         tbl = resource(manifest, "main.t")
         _, local_entries = local_data(root, commit, "main.t")
-        _, pub_entries = data_manifest(site, commit, "main.t")
+        physical, pub_entries = data_manifest(site, commit, "main.t")
         local_df = local_entries[0]["data_file"]
         pub_df = pub_entries[0]["data_file"]
         l_lb, l_ub = avro_map(local_df.get("lower_bounds")), avro_map(local_df.get("upper_bounds"))
         p_lb, p_ub = avro_map(pub_df.get("lower_bounds")), avro_map(pub_df.get("upper_bounds"))
 
-        for field in tbl["schema"]["fields"]:
+        assert [f["name"] for f in physical["fields"]] == [f["name"] for f in tbl["schema"]["fields"]]
+        for field in physical["fields"]:
             name = field["name"]
-            fid = int(field["fdl:id"])
+            fid = int(field["id"])
             assert (p_lb.get(fid), p_ub.get(fid)) == (l_lb.get(fid), l_ub.get(fid)), name
             if name == "wide":
                 b = p_lb[fid]
@@ -1752,15 +1755,17 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
         with duckdb.connect(str(file)) as db:
             return db.execute("SELECT value FROM ducklake_metadata WHERE key = 'data_path'").fetchone()[0]
 
-    assert data_path(kept) == "https://example.com/ds/tables/"
+    assert data_path(kept) == "tables/"
     with duckdb.connect() as db:
         db.execute(f"ATTACH '{kept}' AS c (READ_ONLY)")
         storage = db.execute(
             "SELECT tags['storage_version'] FROM duckdb_databases() WHERE database_name = 'c'"
         ).fetchone()[0]
     assert storage == "v1.5.0+"
-    entry = read_json(site / f"datapackage-{cid}.json")["fdl:ducklakeCatalog"]
-    assert entry["dataPath"] == "https://example.com/ds/tables/"
+    assert "fdl:ducklakeCatalog" not in read_json(site / f"datapackage-{cid}.json")
+    entry = read_json(site / f"commits/{cid}/ducklake.json")
+    assert entry["path"] == f"commits/{cid}.db"
+    assert "dataPath" not in entry
     assert data_path(nxt / "metadata.db") == "tables/"
     assert run(nxt, ["ducklake", "fetch"]).returncode != 0
 
@@ -1791,7 +1796,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     restored = fdl(nxt, ["restore", "1.0.0", "-m", "Back"]).strip()
 
     def cat_path(c: str) -> str:
-        return read_json(nxt / f".fdl/commits/{c}/datapackage.json")["fdl:ducklakeCatalog"]["path"]
+        return read_json(nxt / f".fdl/commits/{c}/ducklake.json")["path"]
 
     assert cat_path(described) == f"commits/{added}.db"
     assert cat_path(restored) == f"commits/{cid}.db"
@@ -1920,38 +1925,22 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     refused("again")
 
 
-def test_35_a_catalog_that_was_not_kept_or_has_no_url_is_a_change(tmp_path: Path) -> None:
+def test_35_change_of_host_does_not_change_the_package(tmp_path: Path) -> None:
     root = ducklake(tmp_path, 0, "CREATE TABLE l.main.a AS SELECT 1 AS x")
-
-    def set_host(url: str) -> None:
-        local_host(root, url)
-
-    def same() -> None:
-        assert fdl(root, ["commit"]).strip() == "nothing to commit"
-
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
-    set_host(file_url(site))
+    local_host(root, file_url(site))
     cid = fdl(root, ["commit"]).strip()
-    same()
-    mpath = root / f".fdl/commits/{cid}/datapackage.json"
-    manifest = read_json(mpath)
-    manifest.pop("fdl:ducklakeCatalog")
-    write_json(mpath, manifest)
+    local_host(root, "https://example.com/ds/")
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
     fdl(root, ["push"])
-    fdl(root, ["publish"])
-
-    def kept() -> dict[str, Any]:
-        c = fdl(root, ["commit"]).strip()
-        return read_json(root / f".fdl/commits/{c}/datapackage.json")["fdl:ducklakeCatalog"]
-
-    assert isinstance(kept()["path"], str)
-    same()
+    record = site / f"commits/{cid}/ducklake.json"
+    assert b"https:" not in record.read_bytes()
+    record.unlink()
+    assert "recovery record differs" in run(root, ["publish", cid]).stderr
     fdl(root, ["push"])
-    assert "1.0.1" in fdl(root, ["publish"])
-    set_host("https://example.com/ds/")
-    assert kept()["dataPath"] == "https://example.com/ds/tables/"
-    same()
+    fdl(root, ["publish", cid])
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
 
 
 def test_36_the_kept_ducklake_catalog_holds_nothing_that_is_gone(tmp_path: Path) -> None:
@@ -1969,9 +1958,11 @@ def test_36_the_kept_ducklake_catalog_holds_nothing_that_is_gone(tmp_path: Path)
         manifest = read_json(root / f".fdl/commits/{cid}/datapackage.json")
         db_path = root / f".fdl/commits/{cid}.db"
         raw = db_path.read_bytes() if db_path.exists() else None
-        assert ("fdl:ducklakeCatalog" in manifest) == (raw is not None)
-        if "fdl:ducklakeCatalog" in manifest:
-            assert "dataPath" not in manifest["fdl:ducklakeCatalog"]
+        assert "fdl:ducklakeCatalog" not in manifest
+        record = root / f".fdl/commits/{cid}/ducklake.json"
+        assert record.is_file() == (raw is not None)
+        if raw is not None:
+            assert "dataPath" not in read_json(record)
         place = sub.name.encode("utf-8")
         if raw is not None:
             assert b"zz-gone" not in raw and place not in raw, sql
@@ -2249,7 +2240,7 @@ def test_42_legacy_withdrawn_and_commits_dir_manifests_stay_readable(tmp_path: P
     vlist_path = site / "datapackage.json"
     vlist = read_json(vlist_path)
     entries = vlist["resources"]
-    for k in ["hash", "created", "fdl:published", "fdl:catalog"]:
+    for k in ["hash", "created", "fdl:published"]:
         entries[0].pop(k, None)
     entries[0]["fdl:withdrawn"] = "Personal data"
     entries[1]["path"] = f"commits/{second}.json"
@@ -2748,7 +2739,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     def release(root: Path, args: list[str]) -> tuple[str, dict[str, Any]]:
         cid = fdl(root, args).strip()
         fdl(root, ["push"])
-        version = fdl(root, ["publish"]).strip().rsplit(" ", 1)[-1]
+        version = fdl(root, ["publish", cid]).strip().rsplit(" ", 1)[-1]
         site = root.parent / "site"
         return version, read_json(site / f"datapackage-{cid}.json")
 
@@ -2799,7 +2790,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     fdl(down, ["update"])
     second_commit = second["fdl:commit"]
     assert second_commit in fdl(down, ["list", "--json"])
-    assert fdl(down, ["commit"]).strip() == "nothing to commit"
+    assert "dependency shop" in fdl(down, ["status"])
 
     edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
     version, meta = release(down, ["commit", "--meta-only"])
@@ -3029,7 +3020,8 @@ def test_53_add_takes_or_finds_the_name_and_the_types(tmp_path: Path) -> None:
     key = first_key(root / "site", cid, "shop.sales")
     assert key.startswith("tables/shop/sales/")
     assert (root / "site" / key).is_file()
-    assert sales["schema"]["fields"][1]["fdl:type"] == "decimal(10,2)"
+    assert sales["schema"]["fields"][1]["type"] == "number"
+    assert data_manifest(root / "site", cid, "shop.sales")[0]["fields"][1]["type"] == "decimal(10, 2)"
     assert "nothing to commit" in fdl(root, ["commit"])
 
 
@@ -3581,7 +3573,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
         "fdl:commit": c1,
         "created": v2_m["created"],
         "fdl:author": v2_m["fdl:author"],
-        "fdl:ducklakeCatalog": v2_m["fdl:ducklakeCatalog"],
+        "fdl:ducklakeCatalog": read_json(site / f"commits/{c1}/ducklake.json"),
         "fdl:message": "v1",
         "language": "en",
         "title": {"en": "Legacy Shop", "ja": "旧ショップ"},
@@ -3599,7 +3591,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
                 "title": {"en": "Sales", "ja": "売上"},
                 "topics": {"en": ["orders"]},
                 "primary_key": ["id"],
-                "fdl:lastColumnId": table_v2["fdl:lastColumnId"],
+                "fdl:lastColumnId": read_json(site / f"catalog/{c1}/main.sales/metadata/v1.metadata.json")["last-column-id"],
                 "fdl:profile": table_v2["fdl:profile"],
                 "fdl:unchecked": [],
                 "schema": {

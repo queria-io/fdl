@@ -52,6 +52,8 @@ class Listed:
     expiring: bool
     path: str
     hash: str | None
+    package_id: str | None = None
+    package_name: str | None = None
 
     @classmethod
     def read(cls, version_list: dict[str, Any]) -> list[Listed]:
@@ -59,6 +61,8 @@ class Listed:
         if not isinstance(entries, list):
             raise FdlError("version list has no resources")
         result: list[Listed] = []
+        seen_versions: set[Version] = set()
+        seen_commits: set[str] = set()
         for position, entry in enumerate(entries):
             if not isinstance(entry, dict):
                 raise FdlError(f"version {position} of the list must be an object")
@@ -75,6 +79,11 @@ class Listed:
             except ValueError as exc:
                 raise FdlError(f"invalid fdl:version: {exc}") from exc
 
+            commit = _text("fdl:commit")
+            if number in seen_versions or commit in seen_commits:
+                raise FdlError(f"duplicate version or commit in version list: {number}")
+            seen_versions.add(number)
+            seen_commits.add(commit)
             raw_hash = entry.get("hash")
             raw_withdrawn = entry.get(WITHDRAWN)
             raw_expired = entry.get(EXPIRED)
@@ -82,7 +91,9 @@ class Listed:
                 cls(
                     position=position,
                     number=number,
-                    commit=_text("fdl:commit"),
+                    commit=commit,
+                    package_id=version_list.get("id"),
+                    package_name=version_list.get("name"),
                     path=_text("path"),
                     hash=raw_hash if isinstance(raw_hash, str) else None,
                     withdrawn=raw_withdrawn if isinstance(raw_withdrawn, str) else None,
@@ -168,6 +179,10 @@ class Listed:
             raise FdlError(f"invalid {self.path}: {exc}") from exc
         if manifest.get("fdl:commit") != self.commit:
             raise FdlError(f"commit mismatch in {self.path}")
+        if self.package_id is not None and dataset_id(manifest) != self.package_id:
+            raise FdlError("dataset id mismatch between version list and manifest")
+        if self.package_name is not None and manifest.get("name") != self.package_name:
+            raise FdlError("dataset name mismatch between version list and manifest")
         return manifest
 
 
@@ -234,8 +249,10 @@ def publication_base(host: Host, listed: Sequence[Listed], project: Project) -> 
             descriptor = newest.verified(obj.bytes)
             if local.distribution(project, newest.commit) == obj.bytes:
                 snapshot = project.commit_manifest(newest.commit)
-                if snapshot.descriptor == descriptor:
-                    return LocalBase(newest.commit, snapshot)
+                # The exact local source bytes were checked above. Opening
+                # the snapshot restores physical fields and the writer-only
+                # recovery record, neither of which is in the public JSON.
+                return LocalBase(newest.commit, snapshot)
             return newest.commit, local.remote(host, descriptor)
     return latest_from(host, listed, project=project)
 
@@ -251,6 +268,7 @@ def check_writer_identity(
     listed: Sequence[Listed],
     expected: str,
     known: tuple[str, Object] | None,
+    name: str,
     *,
     verified: tuple[Listed, Snapshot] | None = None,
 ) -> dict[str, Any] | None:
@@ -268,6 +286,8 @@ def check_writer_identity(
     if "id" in index and index["id"] != expected:
         raise FdlError(mismatch + " (version list)")
 
+    if not isinstance(name, str) or not name or index.get("name", name) != name:
+        raise FdlError(f"dataset name mismatch on host {host.name} (version list)")
     descriptor = None
     if listed:
         # Older lists have no id. Never infer it from the incoming commit.
@@ -283,22 +303,38 @@ def check_writer_identity(
             obj = known[1] if known and latest.path == known[0] else host.store.read(latest.path)
             if obj is None:
                 raise FdlError("missing latest manifest")
-            descriptor = latest.verified(obj.bytes)
+            try:
+                descriptor = latest.verified(obj.bytes)
+            except FdlError as exc:
+                raise FdlError(f"latest manifest: {exc}") from exc
         if dataset_id(descriptor) != expected:
             raise FdlError(mismatch + " (latest manifest)")
 
-    key = "commits/ID"
-    binding = host.store.read(key)
-    if binding is None and not listed:
-        # Conditional create also protects hosts where a writer lost its lease.
-        if host.store.create(key, (expected + "\n").encode("ascii")):
-            return None
-        binding = host.store.read(key)
-        if binding is None:
-            raise FdlError("missing dataset id reservation after concurrent push")
-    if binding is not None and binding.bytes.strip() != expected.encode("ascii"):
-        raise FdlError(mismatch + " (first push)")
+    reservation(host.store, expected, name, create=not listed)
     return descriptor
+
+
+def reservation(store: Store, dataset: str, name: str, *, create: bool = False) -> None:
+    """Bind the destination even before a version exists. Never rewrite this record."""
+    key = "commits/ID"
+    expected = {"name": name, "id": dataset}
+    obj = store.read(key)
+    if obj is None:
+        if not create:
+            return
+        if store.create(key, json.dumps(expected, ensure_ascii=False).encode("utf-8")):
+            return
+        obj = store.read(key)
+        if obj is None:
+            raise FdlError("missing dataset reservation after concurrent push")
+    try:
+        actual = json.loads(obj.bytes)
+    except (UnicodeError, ValueError) as exc:
+        raise FdlError("invalid package reservation (first push)") from exc
+    if not isinstance(actual, dict) or actual.get("id") != dataset:
+        raise FdlError("dataset id mismatch (first push)")
+    if actual.get("name") != name:
+        raise FdlError("dataset name mismatch (first push)")
 
 
 def write_list(store: Store, current: Object | None, data: dict[str, Any]) -> bool:

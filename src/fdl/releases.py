@@ -25,6 +25,7 @@ from fdl.versions import (
     next_versions,
     parse_list,
     read_list,
+    reservation,
     retry_conflicts,
     stored_manifest,
     write_list,
@@ -96,6 +97,30 @@ def _key(number: Version, mark: str | None) -> str:
     return f"{DIR}{number}{suffix}.json"
 
 
+def check_records(store: Store, versions: Sequence[Listed]) -> None:
+    """A mutable index cannot reassign an already recorded version, even after expiration."""
+    def check(version: Listed) -> None:
+        key = _key(version.number, None)
+        obj = store.read(key)
+        if obj is None:
+            # The release may have reached the index just before an interrupted append.
+            return
+        try:
+            record, = Listed.read({"resources": [json.loads(obj.bytes)]})
+        except (ValueError, FdlError) as exc:
+            raise FdlError(f"invalid release record {key}: {exc}") from exc
+        if (
+            record.number != version.number or record.commit != version.commit
+            or record.path != version.path
+            or (version.is_active() and record.hash != version.hash)
+        ):
+            raise FdlError(f"version {version.number} conflicts with {key}: run `fdl host repair` first")
+
+    if versions:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(check, versions))
+
+
 def current(store: Store, *, probed: Object | None = None) -> Object | None:
     """Read the version list unless it lost its newest versions or marks.
 
@@ -105,11 +130,31 @@ def current(store: Store, *, probed: Object | None = None) -> Object | None:
 
     def _attempt() -> tuple[Object | None] | None:
         cur = store.read(SOURCE)
-        # The push already checked all individual release keys under this
-        # lock. A changed list, a retry or a separate publish needs new probes.
-        if probed is not None and cur is not None and cur.bytes == probed.bytes:
+        # Only the original lock holder can reuse immutable record checks.
+        # Keep fresh opt-in marker listings. A retry must redo both checks.
+        nonlocal probed
+        previous, probed = probed, None
+        if previous is not None and cur is not None and cur.bytes == previous.bytes:
+            if os.environ.get("FDL_LIST_RELEASES") == "1":
+                if not _markers(cur, Listed.read(parse_list(cur.bytes))):
+                    return None
             return (cur,)
         versions = Listed.read(parse_list(cur.bytes)) if cur is not None else []
+        # Marker presence cannot prove the immutable version assignment.
+        # Check both on S3 concurrently, keeping lifecycle/retry errors first.
+        if versions and isinstance(store, S3Store):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                records = pool.submit(check_records, store, versions)
+                if not _markers(cur, versions):
+                    return None
+                records.result()
+        else:
+            if not _markers(cur, versions):
+                return None
+            check_records(store, versions)
+        return (cur,)
+
+    def _markers(cur: Object | None, versions: Sequence[Listed]) -> bool:
         kept = [v for v in versions if v.withdrawn is None and v.expired is None]
         checks: list[tuple[Version, str | None]] = [(num, None) for num in next_versions(versions)]
         for v in kept:
@@ -141,12 +186,12 @@ def current(store: Store, *, probed: Object | None = None) -> Object | None:
             old_bytes = cur.bytes if cur is not None else None
             new_bytes = reread.bytes if reread is not None else None
             if new_bytes != old_bytes:
-                return None
+                return False
             raise FdlError(
                 f"the version list lost what `releases/` records about version {number}: "
                 "run `fdl host repair` first"
             )
-        return (cur,)
+        return True
 
     return retry_conflicts(_attempt)[0]
 
@@ -270,6 +315,8 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
         if mark is not None:
             marks.append((number, mark, rec))
         else:
+            if not isinstance(rec, dict) or rec.get("fdl:version") != str(number):
+                raise FdlError(f"version mismatch in {_key(number, None)}")
             entries[number] = rec
 
     if not entries:
@@ -321,6 +368,8 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
             result["id"] = ds_id
 
     result["resources"] = sorted_entries
+    if "id" in result:
+        reservation(store, result["id"], result.get("name", ""))
     Listed.read(result)
     return result
 

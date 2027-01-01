@@ -11,8 +11,9 @@ from fdl.project import Project
 def legacy_publication(root: Path, site: Path, commit: str, *, direct: bool) -> None:
     """Reproduce the two pre-cutover encodings and local direct-read markers."""
     path = site / f"datapackage-{commit}.json"
-    doc = _read(path)
     snapshot = local.open_commit(Project.open(root), commit)
+    # Older descriptors embedded the physical schema and the working catalog.
+    doc = snapshot.descriptor
     for table in manifest.tables(doc):
         name = table["name"]
         files = manifest.scan(snapshot.tables, name)

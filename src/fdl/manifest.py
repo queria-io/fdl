@@ -23,7 +23,6 @@ WITHDRAWN = "fdl:withdrawn"
 EXPIRED = "fdl:expired"
 EXPIRING = "fdl:expiring"
 KEPT = "fdl:ducklakeCatalog"
-DATA_PATH = "dataPath"
 
 PROFILE = "fdl:profile"
 UNCHECKED = "fdl:unchecked"
@@ -504,6 +503,14 @@ def is_asset(resource: dict[str, Any]) -> bool:
 
 def tables(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return [r for r in _resources(manifest) if not is_document(r)]
+
+
+def omit_physical_schema(resource: dict[str, Any]) -> None:
+    """Keep physical IDs and exact types in Iceberg, not in the package."""
+    resource.pop("fdl:lastColumnId", None)
+    for field in resource.get("schema", {}).get("fields", []):
+        for key in ("fdl:id", "fdl:type", "fdl:fields", "fdl:element", "fdl:key", "fdl:value"):
+            field.pop(key, None)
 
 
 def documents(manifest: dict[str, Any]) -> list[dict[str, Any]]:

@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from typing import Any
 
-from fdl import disk, ducklake, host as host_mod, local as local_mod, manifest, versions as versions_mod
+from fdl import disk, ducklake, local as local_mod, manifest, versions as versions_mod
 from fdl.disk import sha256_bytes, sha256_file, write_json
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import DATA_PATH, HEAD, KEPT, WITHDRAWN, dataset_id
+from fdl.manifest import HEAD, KEPT, WITHDRAWN, dataset_id
 from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.sql import sql_ident, sql_path, sql_string
 from fdl.uuidv7 import parse_uuid
@@ -29,6 +30,71 @@ def local(project: Project, rel: str) -> Path:
 
 
 local_path = local
+
+
+def recovery_key(commit_id: str) -> str:
+    manifest.commit_ms(commit_id)
+    return f"commits/{commit_id}/ducklake.json"
+
+
+def _validate(entry: Any) -> dict[str, Any]:
+    """A recovery record may only address a single catalog in this store."""
+    if not (
+        isinstance(entry, dict)
+        and set(entry) <= {"path", "bytes", "hash", LINEAGE_BASE}
+        and type(entry.get("bytes")) is int and entry["bytes"] >= 0
+        and isinstance(entry.get("hash"), str)
+        and re.fullmatch("sha256:[0-9a-f]{64}", entry["hash"])
+    ):
+        raise FdlError("invalid DuckLake recovery record")
+    for key in ("path", LINEAGE_BASE):
+        if key == LINEAGE_BASE and key not in entry:
+            continue
+        path = entry.get(key)
+        if not isinstance(path, str) or not re.fullmatch(r"commits/[a-f0-9-]{36}\.db", path):
+            raise FdlError("invalid DuckLake recovery path")
+        manifest.commit_ms(path[8:-3])
+    return entry
+
+
+def detach(directory: Path, descriptor: dict[str, Any]) -> None:
+    entry = descriptor.pop(KEPT, None)
+    if entry is not None:
+        if not isinstance(entry, dict):
+            raise FdlError("invalid DuckLake recovery record")
+        # Legacy records also contained the first publisher's URL.
+        entry.pop("dataPath", None)
+        write_json(directory / "ducklake.json", _validate(entry))
+
+
+def attach_local(directory: Path, descriptor: dict[str, Any]) -> None:
+    record = directory / "ducklake.json"
+    if record.is_file():
+        descriptor[KEPT] = _validate(disk.read_object(record))
+
+
+def attach_remote(host: Host, descriptor: dict[str, Any]) -> None:
+    if KEPT in descriptor:
+        return
+    key = recovery_key(descriptor["fdl:commit"])
+    obj = host.store.read(key)
+    if obj is not None:
+        try:
+            descriptor[KEPT] = _validate(json.loads(obj.bytes))
+        except (ValueError, UnicodeError) as exc:
+            raise FdlError(f"invalid {key}: {exc}") from exc
+
+
+def push_recovery(host: Host, commit_id: str, descriptor: dict[str, Any]) -> None:
+    entry = descriptor.get(KEPT)
+    if entry is None:
+        return
+    key = recovery_key(commit_id)
+    payload = json.dumps(_validate(entry), sort_keys=True, separators=(",", ":")).encode()
+    if not host.store.create(key, payload):
+        existing = host.store.read(key)
+        if existing is None or existing.bytes != payload:
+            raise FdlError(f"conflicting DuckLake recovery record {key}")
 
 
 def _draft_path(project: Project) -> Path:
@@ -50,28 +116,20 @@ def _write_lineage(project: Project, lineage: dict[str, str | None]) -> None:
     write_json(_lineage_path(project), lineage)
 
 
-def keep(project: Project, host: Host | None, *, hosted_only: bool = False) -> dict[str, Any] | None:
+def keep(project: Project) -> dict[str, Any] | None:
     """Copy the latest snapshot of the source's DuckLake catalog into `.fdl/ducklake.db`."""
     settings = project.settings()
     dl_val = ducklake.working_config(project.root, settings)
     if dl_val is None:
         return None
     cfg = ducklake.config(dl_val)
-    url = host.url if host is not None else host_mod.default_url(settings)
-    if url is not None and url.startswith("file://"):
-        url = None
-    if hosted_only and url is None:
-        return None
     to = _draft_path(project)
     to.parent.mkdir(parents=True, exist_ok=True)
     if to.exists():
         to.unlink()
     src_db = project.root / cfg.catalog
-    data_url = f"{url}{cfg.path}" if url is not None else None
-    data_path = data_url if data_url is not None else cfg.path
-
     try:
-        reason = _copy_latest(src_db, to, data_path)
+        reason = _copy_latest(src_db, to, cfg.path)
     except FdlError:
         raise
     except Exception as exc:
@@ -86,8 +144,6 @@ def keep(project: Project, host: Host | None, *, hosted_only: bool = False) -> d
         "bytes": to.stat().st_size,
         "hash": f"sha256:{sha256_file(to)}",
     }
-    if data_url is not None:
-        entry[DATA_PATH] = data_url
     return entry
 
 
@@ -279,6 +335,7 @@ def pushed_manifest(host: Host, commit_id: str) -> dict[str, Any] | None:
         return None
     if desc.get("fdl:commit") != commit_id:
         raise FdlError(f"the manifest of commit {commit_id} is of another commit")
+    attach_remote(host, desc)
     return desc
 
 

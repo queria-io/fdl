@@ -475,7 +475,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
 - Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes. The first REST update may reuse the namespace check for the same commit.
 - Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
-- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. Serialize identical REST responses once for the two paths. See #91 for opt-in sharing.
+- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. Serialize identical REST responses once for the two paths. See #92 for opt-in sharing.
 - Read back Iceberg and pinned REST table objects by default. Only with `FDL_VERIFY_CATALOG_PUT=1` on S3, for tables without delete files or geometry, allow the same validation under one lock to use sent bytes when a successful conditional create returns their full SHA-256. Read back existing objects, unsupported responses and objects beyond the budget. Fail on a mismatched full digest.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
@@ -725,13 +725,25 @@ This supersedes earlier CLI and listing decisions, including the temporary migra
 
 Check declarations against pins locally with `check` or `list --json`. Use `lock --verify` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
 
-### 91. Share unchanged Iceberg tables across commits (experimental proposal)
+### 91. Separate package releases, physical tables and writer recovery
+
+Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
+
+Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
+
+The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
+
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
+
+Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
+
+### 92. Share unchanged Iceberg tables across commits (experimental proposal)
 
 Each commit has its own REST responses but may return the same Iceberg snapshot. No new descriptor or dependency lock fields are needed. The shared directory uses the creating UUIDv7 so snapshot IDs and timestamps survive reuse. Reading it requires no access to the originating commit.
 
 Compare with the latest release only. This avoids searching history on push or maintaining mutable reference counts. Expiration verifies retained references instead. Never share a commit directory because expiration removes it as a unit. The first opt-in push creates a separate shared location. Older readers may reject it, so writing requires explicit opt-in.
 
-### 92. Separate the local change comparison from publication validation
+### 93. Separate the local change comparison from publication validation
 
 Only with `FDL_REUSE_LOCAL_SNAPSHOT=1`, a full publication comparison may use a validated local catalog when HEAD matches the latest release. Always read the list, check history and verify the remote descriptor against the listing digest and local bytes. This trusts local state, so a no-change run can miss damage to published tables. Validate remote tables under the writer lock for a new publication. Reuse push verification only on the first publication attempt under that same lock. Repeat validation on a conflict. No new wire fields are required.
 

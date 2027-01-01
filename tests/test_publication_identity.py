@@ -77,7 +77,7 @@ def test_two_first_pushes_cannot_mix_ids(tmp_path: Path) -> None:
     assert not (site / "datapackage.json").exists()
     assert not (site / f"datapackage-{commits[1 - winner]}.json").exists()
     root = projects[winner]
-    assert (site / "commits/ID").read_text().strip() == read_json(root / "datapackage.json")["id"]
+    assert read_json(site / "commits/ID") == {"id": read_json(root / "datapackage.json")["id"], "name": "analysis"}
     fdl(root, ["publish", commits[winner]])
     assert read_json(site / "datapackage.json")["id"] == read_json(root / "datapackage.json")["id"]
 
@@ -101,3 +101,50 @@ def test_index_id_cannot_override_the_latest_manifest_or_reservation(tmp_path: P
     failed = run(a, ["publish", first])
     assert failed.returncode != 0 and "first push" in failed.stderr
     assert contents(site) == before
+
+
+def test_name_bound_before_publication_and_through_repair(tmp_path: Path) -> None:
+    root, site = tmp_path / "a", tmp_path / "site"
+    first = package(root)
+    fdl(root, ["push"])
+    source = root / "datapackage.json"
+    original = read_json(source)
+    write_json(source, {**original, "name": "other"})
+    (root / "model.sql").write_text("SELECT 2", encoding="utf-8")
+    renamed = fdl(root, ["commit", "-m", "rename"]).strip()
+    before = contents(site)
+    assert "name mismatch" in run(root, ["push", renamed]).stderr
+    assert contents(site) == before
+    write_json(source, original)
+    fdl(root, ["publish", first])
+    (site / "datapackage.json").unlink()
+    fdl(root, ["host", "repair"])
+    before = contents(site)
+    assert "name mismatch" in run(root, ["publish", renamed]).stderr
+    assert contents(site) == before
+
+
+def test_recorded_release_cannot_be_rebound(tmp_path: Path) -> None:
+    root, site = tmp_path / "a", tmp_path / "site"
+    first = package(root)
+    fdl(root, ["publish", first])
+    (root / "model.sql").write_text("SELECT 2", encoding="utf-8")
+    fdl(root, ["publish"])
+    path = site / "datapackage.json"
+    index = read_json(path)
+    older, current = index["resources"]
+    for key in ("path", "hash", "fdl:commit"):
+        older[key], current[key] = current[key], older[key]
+    write_json(path, index)
+    before = contents(site)
+    for args in (["push"], ["publish", first], ["host", "expire", "1.0.0", "--yes"]):
+        assert "conflicts with" in run(root, args).stderr
+        assert contents(site) == before
+    fdl(root, ["host", "repair"])
+    assert read_json(path)["resources"][0]["fdl:commit"] == first
+    for field in ("fdl:version", "fdl:commit"):
+        index = read_json(path)
+        index["resources"][1][field] = index["resources"][0][field]
+        write_json(path, index)
+        assert "duplicate" in run(root, ["url"]).stderr
+        fdl(root, ["host", "repair"])

@@ -100,7 +100,8 @@ def test_hash_check_is_not_a_size_check(draft):
     assert push.missing(target, cid, snap, verified_sizes=sizes) == [file.path]
 
 
-def test_latest_snapshot_reused_only_for_same_entry(draft, monkeypatch):
+@pytest.mark.parametrize("change_record", [False, True])
+def test_latest_snapshot_reused_only_for_same_entry(draft, monkeypatch, change_record):
     import json
     project, target, site = draft
     first = project.head()
@@ -125,7 +126,12 @@ def test_latest_snapshot_reused_only_for_same_entry(draft, monkeypatch):
         data["resources"][-1]["hash"] = "sha256:" + "0" * 64
         path.write_text(json.dumps(data))
 
-    with pytest.raises(FdlError, match="SHA-256 mismatch"):
+        if change_record:
+            # If both history sources agree, the descriptor must still fail.
+            (site / "releases/1.0.1.json").write_text(json.dumps(data["resources"][-1]))
+
+    error = "SHA-256 mismatch" if change_record else "conflicts with releases"
+    with pytest.raises(FdlError, match=error):
         publish.publish(project, target, project.head(), on_push=change_digest)
 
 

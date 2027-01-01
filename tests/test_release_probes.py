@@ -31,6 +31,13 @@ class History(S3Store):
         self.records = [f"releases/1.0.{i}.json" for i in range(count)]
 
     def read(self, key):
+        if key.startswith("releases/"):
+            if key not in self.records:
+                return None
+            index = int(key.removesuffix(".json").split(".")[-1])
+            return Object(json.dumps({
+                "fdl:version": f"1.0.{index}", "fdl:commit": str(index), "path": f"{index}.json",
+            }).encode())
         assert key == "datapackage.json"
         return self.current
 
@@ -142,6 +149,43 @@ def test_reuse_individual_probes_requires_identical_list():
     assert releases.current(store, probed=previous).etag == "fresh-etag"
     assert not store.heads
     store.current = listing(2)
+    store.records.append("releases/1.0.1.expired.json")
+    with pytest.raises(FdlError, match="lost"):
+        releases.current(store, probed=previous)
+
+
+def test_listing_cannot_hide_a_reassigned_version(monkeypatch):
+    monkeypatch.setenv("FDL_LIST_RELEASES", "1")
+    store = History(1)
+    read = store.read
+
+    def replaced(key):
+        if key == "releases/1.0.0.json":
+            return Object(b'{"fdl:version":"1.0.0","fdl:commit":"other","path":"0.json"}')
+        return read(key)
+
+    monkeypatch.setattr(store, "read", replaced)
+    with pytest.raises(FdlError, match="conflicts with releases"):
+        releases.current(store)
+    assert store.pages == [None]
+
+
+def test_checked_records_do_not_replace_a_fresh_marker_listing(monkeypatch):
+    monkeypatch.setenv("FDL_LIST_RELEASES", "1")
+    store = History(2)
+    reads = []
+    read = store.read
+
+    def capture(key):
+        reads.append(key)
+        return read(key)
+
+    monkeypatch.setattr(store, "read", capture)
+    previous = releases.current(store)
+    reads.clear()
+    assert releases.current(store, probed=previous) == previous
+    assert reads == ["datapackage.json"]
+    assert store.pages == [None, None]
     store.records.append("releases/1.0.1.expired.json")
     with pytest.raises(FdlError, match="lost"):
         releases.current(store, probed=previous)

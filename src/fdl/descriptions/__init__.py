@@ -892,6 +892,7 @@ def _load_with(
 
     from fdl import file_resources
 
+    dataset.setdefault("resources", [])
     named_files = file_resources.split(root, dataset)
     source = copy.deepcopy(dataset)
     settings = project.settings()
@@ -959,10 +960,12 @@ def _load_with(
             resource["schema"] = {"fields": [{"name": col, "type": "any"} for col in names]}
 
     # An automatically included README must not turn a missing table build into a release.
-    documents_only = ducklake_cfg is None and bool(named_files or _array(dataset.get("documents")))
-    if not meta_only and not _array(dataset.get("resources")) and not documents_only:
+    non_tabular = ducklake_cfg is None and bool(
+        named_files or _array(dataset.get("documents")) or dataset.get(DEPENDENCIES)
+    )
+    if not meta_only and not _array(dataset.get("resources")) and not non_tabular:
         sources.report.errors.append(
-            f"{SOURCE}/resources: nothing to commit: add a table or explicitly list documents"
+            f"{SOURCE}/resources: nothing to commit: add a table, a file or a dependency"
         )
 
     input_tables = merged if (published is None and not meta_only) else None

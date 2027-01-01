@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import json
 from typing import Any
 
-from fdl import checksum, local, manifest, releases, rest, shared, table
+from fdl import checksum, fetch, local, manifest, releases, rest, shared, table
 from fdl import store as store_mod, versions as versions_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
@@ -26,6 +26,7 @@ class Plan:
 
 
 def _delete_catalog(store: Store, commit_id: str, manifest_path: str) -> None:
+    store.delete(fetch.recovery_key(commit_id))
     store.delete_dir(catalog_dir(commit_id))
     if isinstance(store, S3Store):
         desc = versions_mod.stored_manifest_at(store, manifest_path)
@@ -77,6 +78,8 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
             if not ds_id:
                 raise FdlError("missing dataset ID")
 
+        versions_mod.reservation(store, ds_id, vlist.get("name", ""))
+        releases.check_records(store, listed)
         p = _plan(host, ds_id, listed, targets)
         if not delete or not p.versions:
             return p
@@ -279,6 +282,7 @@ def _plan(
         marker = f"expiration/{cid}.json"
         if is_target:
             check_local_path(store, marker)
+            check_local_path(store, fetch.recovery_key(cid))
             check_local_path(store, f"catalog/{cid}")
             check_local_path(store, f"rest/{cid}")
             check_local_path(store, f"rest/v1/{cid}")
@@ -339,6 +343,10 @@ def _plan(
         if ckpt is not None:
             return (is_target, _resume_shared(host, cid, desc, ckpt["shared"]), None, [])
         snap = local.remote(host, desc)
+        if not is_target and manifest.tables(desc) and manifest.KEPT not in snap.descriptor:
+            # Without the writer record this commit may still share another
+            # commit's catalog. Protect every candidate until it is repaired.
+            unknown_recovery.set()
         paths_set = all_paths(snap)
         for key in paths_set:
             check_shared(store, key)
@@ -367,6 +375,9 @@ def _plan(
         ):
             raise FdlError(f"inconsistent shared REST alias at {key}")
 
+    from threading import Event
+
+    unknown_recovery = Event()
     old_paths: set[str] = set()
     needed_paths: set[str] = set()
     private_aliases: list[str] = []
@@ -380,6 +391,8 @@ def _plan(
                 needed_paths.update(paths_set)
                 private_aliases.extend(aliases)
 
+        if unknown_recovery.is_set():
+            needed_paths.update(key for key in old_paths if key.startswith("commits/"))
         plan.kept = len(old_paths & needed_paths)
         plan.delete = old_paths - needed_paths
         if any(key.startswith("catalog/shared/") for key in plan.delete):

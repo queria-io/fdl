@@ -147,7 +147,7 @@ FROM read_json('<url>/' || getvariable('profile_path'));
 
 For numbers, text, dates, and times, `values` lists each distinct value and its count. Above 2,000 distinct values it lists only the 10 most common. In that case, `distinct_count` is an estimate for tables with more than a million rows.
 
-`fdl commit` reuses the profile when the files and columns stay the same. It skips hidden tables and warns if it cannot generate a profile. Check for `fdl:profile` before using it in a reader.
+`fdl commit` reuses the profile when the files and columns stay the same. It warns if it cannot generate a profile. Check for `fdl:profile` before using it in a reader.
 
 ## Geometry columns
 
@@ -155,10 +155,10 @@ Geometry columns are published as Iceberg v3 geometry. With the DuckDB `iceberg`
 
 ## Attach the DuckLake catalog
 
-For a dataset built with DuckLake, check the commit manifest for `fdl:ducklakeCatalog`. It names the copy of the catalog for that commit (`commits/<commit>.db`), holding only the latest snapshot.
+Use the pinned Iceberg REST catalog to query tables. To resume editing, run `fdl ducklake fetch` against a trusted, configured host. The public manifest hash does not cover writer recovery records. FDL verifies the catalog against the SHA-256 in `commits/<commit>/ducklake.json` and sets the data path for this checkout.
 
 ```sql
-ATTACH 'ducklake:<url>/commits/<commit>.db' AS lake (READ_ONLY);
+ATTACH 'ducklake:.fdl/metadata.db' AS lake (READ_ONLY);
 ```
 
-DuckDB 1.5 and later can open the copy of a catalog in version 1.0 of the DuckLake format, also when DuckDB 2.0 wrote the catalog. A catalog that DuckDB 2.0 created has version 1.1, and reading it needs DuckDB 2.0.
+This example uses the managed catalog. For an external DuckLake input, use its configured file.

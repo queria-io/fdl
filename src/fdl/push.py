@@ -75,7 +75,7 @@ def push_locked(
         _verify(existing.bytes)
 
     current_list = releases.current(host.store)
-    if checks is not None and os.environ.get("FDL_LIST_RELEASES") != "1":
+    if checks is not None:
         checks.probed = current_list
     index = versions.parse_list(current_list.bytes) if current_list is not None else {}
     listed = versions.Listed.read(index) if current_list is not None else []
@@ -90,7 +90,7 @@ def push_locked(
     distribution = manifest.parse_manifest(bytes_to_write)
     if dataset_id(distribution) != did:
         raise FdlError("dataset id mismatch between frozen and distribution manifests")
-    latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair)
+    latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair, snap.descriptor["name"])
     ns = parse_uuid(did)
     resources = manifest.tables(snap.descriptor)
     previous = None
@@ -149,6 +149,9 @@ def push_locked(
     # Independent objects can share one bounded pool. Keep the checks for
     # distinct references even when a document also occurs in a table.
     _place_all(host, entries, doc_entries, checked, verified_sizes)
+
+    if manifest.KEPT not in distribution:
+        fetch.push_recovery(host, commit_id, snap.descriptor)
 
     # A new S3 catalog uses conditional creation throughout. A partial tree
     # left by an interrupted push is verified on conflict and never replaced.
@@ -234,13 +237,8 @@ def push_locked(
             # and shared aliases still go through their semantic checks.
             checks.read_keys.update(k for k in uploads.confirmed if k.startswith("rest/"))
 
-    desc_for_check = (
-        manifest.parse_manifest(existing.bytes)
-        if existing is not None
-        else snap.descriptor
-    )
     uploaded = local.remote(
-        host, desc_for_check, read_keys=checks.read_keys if checks is not None else None,
+        host, distribution, read_keys=checks.read_keys if checks is not None else None,
         confirmed=uploads.confirmed if uploads else None, reuse=previous,
     )
     tables_match = uploaded.tables == snap.tables or (

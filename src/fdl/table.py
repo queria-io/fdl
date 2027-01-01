@@ -1133,6 +1133,63 @@ def _text(described: dict[str, Any], language: str) -> str | None:
     return "\n".join(parts) if parts else None
 
 
+def restore_schema(resource: dict[str, Any], iceberg: dict[str, Any], last_id: Any) -> None:
+    """Join logical descriptions to the snapshot's physical schema in memory."""
+    if type(last_id) is not int or not 0 <= last_id <= 2_147_483_647:
+        raise FdlError("invalid Iceberg last-column-id")
+    seen: set[int] = set()
+
+    def node(fid: Any, raw: Any) -> dict[str, Any]:
+        if type(fid) is not int or not 1 <= fid <= last_id or fid in seen:
+            raise FdlError(f"invalid or duplicate Iceberg field ID {fid!r}")
+        seen.add(fid)
+        result: dict[str, Any] = {"fdl:id": fid}
+        if isinstance(raw, str):
+            if raw.startswith("geometry("):
+                raw = "geometry"
+            elif raw.startswith("decimal("):
+                raw = raw.replace(", ", ",")
+            result["fdl:type"] = raw
+            return result
+        if not isinstance(raw, dict):
+            raise FdlError("invalid Iceberg type")
+        kind = raw.get("type")
+        result["fdl:type"] = kind
+        if kind == "struct":
+            children = raw.get("fields")
+            if not isinstance(children, list) or not children:
+                raise FdlError("missing Iceberg struct fields")
+            result["fdl:fields"] = [named(field) for field in children]
+        elif kind in ("list", "map"):
+            for key in (("element",) if kind == "list" else ("key", "value")):
+                result["fdl:" + key] = node(raw.get(key + "-id"), raw.get(key))
+        else:
+            raise FdlError("invalid nested Iceberg type")
+        return result
+
+    def named(field: Any) -> dict[str, Any]:
+        if not isinstance(field, dict) or not isinstance(field.get("name"), str) or not field["name"]:
+            raise FdlError("missing Iceberg field name")
+        return {"name": field["name"], **node(field.get("id"), field.get("type"))}
+
+    logical = resource.get("schema")
+    fields = logical.get("fields") if isinstance(logical, dict) else None
+    columns = iceberg.get("fields")
+    if not isinstance(fields, list) or not isinstance(columns, list) or len(fields) != len(columns):
+        raise FdlError("Iceberg schema mismatch")
+    for field, column in zip(fields, columns):
+        physical = named(column)
+        if not isinstance(field, dict) or field.get("name") != physical["name"]:
+            raise FdlError("Iceberg schema mismatch")
+        for key, value in physical.items():
+            if key in field and field[key] != value:
+                raise FdlError(f"Iceberg schema mismatch for {physical['name']}")
+        field.update(physical)
+    if resource.get("fdl:lastColumnId", last_id) != last_id:
+        raise FdlError("Iceberg last-column-id mismatch")
+    resource["fdl:lastColumnId"] = last_id
+
+
 def schema(resource: dict[str, Any], language: str) -> dict[str, Any]:
     """Build the Iceberg v3 schema JSON dict for a resource."""
     res_schema = resource.get("schema")
