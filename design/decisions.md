@@ -475,7 +475,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
 - Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes.
 - Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/` and `rest/<commit>/v1/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
-- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. See #94 for opt-in sharing.
+- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. See #95 for opt-in sharing.
 - Read back Iceberg and pinned REST table objects by default. Only with `FDL_VERIFY_CATALOG_PUT=1` on S3, for tables without delete files or geometry, allow the same validation under one lock to use sent bytes when a successful conditional create returns their full SHA-256. Read back existing objects, unsupported responses and objects beyond the budget. Fail on a mismatched full digest.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
@@ -729,7 +729,7 @@ Check declarations against pins locally with `check` or `list --json`. Use `lock
 
 Package names and HTTP URLs are designed separately. The CLI and the JavaScript reader keep the npm form `owner/name@1.2.0`. In a URL the version is a segment of its own, `<dataset URL>/@1.2.0/`, with the manifest, Iceberg and other interfaces below it. The dataset URL then stays a prefix of every version, and relative paths resolve inside one version.
 
-Reserve a leading `@` for versions. Start with complete version numbers and `@latest`.
+Reserve a leading `@` for versions. Accept complete version numbers, a major version (`@1`, the newest 1.x release) and `@latest`. A connection saved in another application can use `@1` to receive updates without breaking changes. `@1.2` and named aliases are not defined.
 
 The host layout does not change. Files stay under commit IDs and content hashes, and a gateway maps the version to a commit. A static host needs no gateway because `datapackage.json` and the commit paths remain.
 
@@ -761,17 +761,23 @@ Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "
 
 This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
 
-### 94. Share unchanged Iceberg tables across commits (experimental proposal)
+### 94. Pass the build environment to a child process
+
+`fdl run -- COMMAND [ARGS...]` lets Python and dbt share the same workspace and pins. Reuse path resolution from `fdl table add` and local checks from `fdl list --json`. Projects without declared inputs need no lock. Remote validation remains explicit through `fdl lock --verify`.
+
+Start the command directly in the project root and propagate its exit code. Pass absolute `FDL_WORKING` and `FDL_DATA_PATH` paths, derive `FDL_DEP_<NAME>` and `_MANIFEST` URLs from the pinned commit, and expose the pinned `_VERSION`. Keep stored credentials private. Build steps and tool configuration stay outside the public protocol.
+
+### 95. Share unchanged Iceberg tables across commits (experimental proposal)
 
 Each commit has its own REST responses but may return the same Iceberg snapshot. No new descriptor or dependency lock fields are needed. The shared directory uses the creating UUIDv7 so snapshot IDs and timestamps survive reuse. Reading it requires no access to the originating commit.
 
 Compare with the latest release only. This avoids searching history on push or maintaining mutable reference counts. Expiration verifies retained references instead. Never share a commit directory because expiration removes it as a unit. The first opt-in push creates a separate shared location. Older readers may reject it, so writing requires explicit opt-in.
 
-### 95. Separate the local change comparison from publication validation
+### 96. Separate the local change comparison from publication validation
 
 Only with `FDL_REUSE_LOCAL_SNAPSHOT=1`, a full publication comparison may use a validated local catalog when HEAD matches the latest release. Always read the list, check history and verify the remote descriptor against the listing digest and local bytes. This trusts local state, so a no-change run can miss damage to published tables. Validate remote tables under the writer lock for a new publication. Reuse push verification only on the first publication attempt under that same lock. Repeat validation on a conflict. No new wire fields are required.
 
-### 96. Reuse release checks only with explicit storage and checkout trust
+### 97. Reuse release checks only with explicit storage and checkout trust
 
 Keep the writer records from #93 unchanged. When both `FDL_LIST_RELEASES=1` and `FDL_CACHE_RELEASES=1` are set, push and publish may store local fingerprints of verified assignments and reuse them after a fresh list with matching ETags and sizes. Scope each check to the S3 destination and package. A list alone does not establish an assignment. Do not use this evidence on conflict retries or during expiration. Include the previous version and full index entry in each check. For an expired release, also match the expiration marker and check cleanup progress every time. The cache can be discarded at any time.
 

@@ -118,6 +118,21 @@ def catalog(project: Project) -> Catalog | None:
     )
 
 
+def writable_catalog(project: Project) -> Catalog:
+    """Resolve the same writable paths for imports and external builds."""
+    project.source()  # Reject legacy inputs before changing the working catalog.
+    target = catalog(project) or Catalog(
+        project.root / MANAGED, project.root / "tables"
+    )
+    root = project.root.resolve()
+    # The standard tables/ directory can be a mount or link to a data disk.
+    if not target.path.resolve().is_relative_to(root):
+        raise FdlError(f"cannot edit DuckLake outside the project: {target.path}")
+    if target.data != project.root / "tables" and not target.data.resolve().is_relative_to(root):
+        raise FdlError(f"cannot edit DuckLake outside the project: {target.data}")
+    return target
+
+
 @contextmanager
 def pinned(project: Project) -> Iterator[None]:
     """Keep a shared file lock across inspection and saving the editable copy."""

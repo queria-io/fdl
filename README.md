@@ -86,6 +86,21 @@ stay in 0.x until you publish a new commit with `--major`.
 
 Run `fdl url` to print the fixed manifest and catalog URLs as JSON. Serve the folder at the configured URL with HTTP Range support.
 
+## Run a build
+
+`fdl run` passes the DuckLake catalog (`FDL_WORKING`), data directory
+(`FDL_DATA_PATH`) and locked inputs to a command in the project directory.
+For example, after `fdl add queria/calendar`, a script can read
+`FDL_DEP_CALENDAR` for the fixed Iceberg REST catalog URL.
+
+```sh
+fdl run -- python build.py
+fdl run -- dbt build
+```
+
+Use your own script or dbt profile to read the variables. Projects without
+dependencies can run directly without a lockfile.
+
 ## Incremental builds from Python
 
 Use `fdl.build` when multiple writers need a SQLite DuckLake catalog. Start in a fresh
@@ -134,6 +149,7 @@ Run `fdl config show` to inspect destinations and external DuckLake settings in 
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized FDL metadata (with `--meta-only` for data-less catalogs) |
 | `fdl add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
+| `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
 | `fdl list --json` | Check local pins against declarations and print the lock |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |
 | `fdl update [NAME...]` | Update locked dependency versions within their declared SemVer ranges |

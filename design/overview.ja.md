@@ -84,7 +84,7 @@ commits/<ID>/recovery.json       作成者向けの復旧情報
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
-catalog/shared/<origin>/…        変更のない表の共有用メタデータ（試験中、決定94）
+catalog/shared/<origin>/…        変更のない表の共有用メタデータ（試験中、決定95）
 rest/<ID>/v1/…                   静的な Iceberg REST Catalog
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
@@ -93,11 +93,11 @@ assets/…                         名前付きファイル、文書、表の行
 
 `latest` は `fdl url` またはバージョン一覧で一度だけ解決し、同じ版の全テーブルを `<url>/rest/<commit>` から読みます。表がある場合に限り、コミットごとに固定版の Iceberg REST カタログを 1 つ作成します。
 
-Iceberg メタデータには公開先の絶対 URL が含まれます。共有する表の場所も固定 REST 応答の `metadata-location` から取得します（決定94）。
+Iceberg メタデータには公開先の絶対 URL が含まれます。共有する表の場所も固定 REST 応答の `metadata-location` から取得します（決定95）。
 
 ## バージョン
 
-書き手は明示的に有効にした場合だけ、変更判定に手元のスナップショットを使い（決定95）、S3 の最新の一覧と照合して検証済みの公開記録を再利用できます（決定96）。
+書き手は明示的に有効にした場合だけ、変更判定に手元のスナップショットを使い（決定96）、S3 の最新の一覧と照合して検証済みの公開記録を再利用できます（決定97）。
 
 SemVer は `name` だけに記録します。`fdl log` は版番号、コミット ID、公開日時を表示します。失効は `fdl:expired` で示し、失効した版の目録が残っていれば書き手が削除途中と判断します。この決定は旧レイアウト、公開順序、互換性に関する従来の決定に優先します。
 
@@ -134,6 +134,7 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 | `fdl table add` | 単一のファイルを表として取り込む |
 | `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
 | `fdl lock` | ビルドの入力を固定する |
+| `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
 | `fdl lock --verify` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |

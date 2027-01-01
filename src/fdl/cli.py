@@ -198,6 +198,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "remove", help="Remove a dependency from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
+    runner = sub.add_parser("run", help="Run a command with DuckLake paths and locked dependencies.",
+                            usage="fdl run -- COMMAND [ARG ...]")
+    runner.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
+
     listing = sub.add_parser("list", help="List dependencies and their locked versions.")
     listing.add_argument("--json", action="store_true", help="Print the verified local lock as JSON.")
 
@@ -350,6 +354,11 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             args.from_url = resolve(args.from_url, args.registry)
         elif args.registry is not None:
             raise FdlError("--registry requires --from OWNER/DATASET")
+    if cmd == "run":
+        from fdl.runner import run
+
+        return run(Project.open(work_dir.resolve()), args.argv[1:])
+
     if cmd == "mirror":
         import json
         from fdl.registry import resolve
@@ -769,6 +778,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = _build_parser()
 
     args = parser.parse_args(cleaned)
+    if args.command == "run" and (len(args.argv) < 2 or args.argv[0] != "--"):
+        parser.error("expected fdl run -- COMMAND [ARG ...]")
     _validate_conflicts(parser, args)
 
     try:

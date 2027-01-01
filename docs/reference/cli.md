@@ -58,7 +58,22 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | `fdl list` | Lists declared dependencies with their ranges and locked versions |
 | `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
+| `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
 | `fdl list --json` | Check pins offline and print the lock as JSON. |
+
+## Build environment
+
+`fdl -C DIR run -- COMMAND [ARGS...]` starts the command directly in DIR without a shell and returns its exit code. FDL checks declared dependencies against the local lock before launch. No lockfile is needed without dependencies.
+
+| Variable | Value passed to the child |
+| --- | --- |
+| `FDL_WORKING` | Absolute DuckLake catalog path (default `.fdl/metadata.db`) |
+| `FDL_DATA_PATH` | Absolute data directory ending in `/` (default `tables/`) |
+| `FDL_DEP_<NAME>` | `<url>rest/<commit>`. A package without tables may have no catalog. |
+| `FDL_DEP_<NAME>_MANIFEST` | `<url>datapackage-<commit>.json` |
+| `FDL_DEP_<NAME>_VERSION` | Locked version |
+
+`fdl config ducklake` overrides the defaults. FDL creates directories and leaves catalog creation to the child. `<NAME>` is the uppercase dependency alias. FDL clears inherited `FDL_DEP_*` values except explicit `FDL_DEP_<NAME>_TOKEN` variables. Run trusted commands only, as they inherit the rest of your environment. FDL leaves the credential store untouched. [Build examples](/guides/upstreams)
 
 ## Work with versions
 

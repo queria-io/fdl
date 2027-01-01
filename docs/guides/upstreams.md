@@ -57,12 +57,26 @@ Dependency names must match `[a-z_][a-z0-9_]*` and cannot end with `_version`, `
 
 ## Run a build with locked inputs
 
-Read the lock offline. Use each dependency’s url and commit to locate its fixed catalog.
+`fdl run` checks the lock offline. To verify the upstream host as well, run `fdl lock --verify` first.
 
 ```sh
-fdl check
-fdl list --json | jq -r '.dependencies.shop | .url + "rest/" + .commit'
+fdl run -- python build.py
+fdl run -- dbt build
 ```
+
+In `build.py`, read the pinned `shop` input and local output paths.
+
+```python
+import os
+from pathlib import Path
+
+catalog = Path(os.environ["FDL_WORKING"])
+data_path = os.environ["FDL_DATA_PATH"]
+shop = os.environ["FDL_DEP_SHOP"]
+manifest = os.environ["FDL_DEP_SHOP_MANIFEST"]
+```
+
+Use `env_var('FDL_WORKING')`, `env_var('FDL_DATA_PATH')` and `env_var('FDL_DEP_SHOP')` in your dbt profile or models. Your build tool opens connections and creates tables. [Environment variables](/reference/cli)
 
 ## Update and verify locked versions
 
