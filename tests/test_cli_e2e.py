@@ -30,8 +30,11 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
 
 
 def test_unknown_commands_use_the_parser(tmp_path: Path) -> None:
+    help_text = run_fdl(tmp_path, "--help").stdout
     for command in ("add", "remove", "preview", "fetch", "unknown"):
-        res = run_fdl(tmp_path, command, "--help", check=False)
+        assert not any(line.lstrip().startswith(command + " ") for line in help_text.splitlines())
+    for args in ("add sales.csv --name foo", "remove sales", "preview", "fetch --pushed", "unknown --help"):
+        res = run_fdl(tmp_path, *args.split(), check=False)
         assert res.returncode == 2
         assert "fdl [-h]" in res.stderr
     assert not list(tmp_path.iterdir())
