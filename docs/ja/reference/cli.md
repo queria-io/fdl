@@ -58,9 +58,9 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | コマンド | すること |
 | --- | --- |
 | `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
-| `fdl add NAME URL [--version RANGE] [--definitions]` | `datapackage.json` に依存関係（または `--definitions`）を宣言し、`fdl-lock.json` に解決結果を書き込みます |
-| `fdl remove NAME [--definitions]` | `datapackage.json` と `fdl-lock.json` から依存関係（または定義）を削除します |
-| `fdl list` | 宣言した依存関係と定義について、バージョン範囲とロック済みバージョンを一覧にします |
+| `fdl add NAME URL [--version RANGE]` | `datapackage.json` に依存関係を宣言し、`fdl-lock.json` に解決結果を書き込みます |
+| `fdl remove NAME` | `datapackage.json` と `fdl-lock.json` から依存関係を削除します |
+| `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
 | `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
 | `fdl env` | `fdl-lock.json` から `FDL_DEP_<NAME>`・`FDL_DEP_<NAME>_MANIFEST`・`FDL_DEP_<NAME>_VERSION` を出力します（オフライン動作） |
@@ -99,5 +99,5 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
 | `FDL_REGISTRY` | `OWNER/DATASET` を解決する基点の URL です。既定は Queria です。`--registry` を優先します。URL 直指定と既存の依存には影響しません |
 | `FDL_TOKEN` | `--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
-| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字） |
+| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係 `<name>` に送る Bearer トークン（大文字） |
 | `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |

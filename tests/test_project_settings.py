@@ -58,7 +58,7 @@ def test_migration_preserves_declarations_and_refuses_conflicts(tmp_path: Path) 
     project.init_project(tmp_path, "shop")
     source = tmp_path / project.SOURCE
     original = read_object(source)
-    original["fdl:dependencies"] = {"dates": "queria/calendar@^1.2.1"}
+    original["dependencies"] = {"dates": "queria/calendar@^1.2.1"}
     old = {
         "fdl:publish": {"site": {"store": "out", "url": "https://example.org/shop/"}},
         "fdl:ducklake": {"catalog": "metadata.db", "path": "tables/"},
@@ -143,3 +143,43 @@ def test_migrate_id_only_and_conflicts(tmp_path: Path) -> None:
         with pytest.raises(FdlError):
             proj.migrate_settings()
         assert saved == [(tmp_path / f).read_bytes() for f in (project.SOURCE, project.SETTINGS)]
+
+
+def test_merge_dependencies_without_network_or_repinning(tmp_path: Path) -> None:
+    project.init_project(tmp_path, "shop")
+    proj = project.Project(tmp_path)
+    dep = {"url": "https://example.org/vocab/", "version": "^1.0.0"}
+    pin = dict(url=dep["url"], requested=dep, version="1.0.0", id=proj.source()["id"],
+               commit="019b57a1-0000-7000-8000-000000000001", hash="sha256:" + "a" * 64)
+    source = {**proj.source(), "fdl:dependencies": {"both": dep}, "fdl:definitions": {"both": dep, "terms": dep}}
+    lock = {"lockfileVersion": 2, "dependencies": {"both": pin},
+            "definitions": {name: {**pin, "entities": ["jp.city"]} for name in ("both", "terms")}}
+    path = tmp_path / project.LOCKFILE
+    write_json(path, lock)
+    proj.write_source(source)
+    assert "config migrate" in run(tmp_path, "lock", fails=True)
+    assert proj.migrate_settings()
+    assert proj.source()["dependencies"] == {"both": dep, "terms": dep}
+    assert read_object(path) == {"lockfileVersion": 2, "dependencies": {"both": pin, "terms": pin}}
+    assert not proj.migrate_settings()
+    assert "FDL_DEP_TERMS_VERSION" in run(tmp_path, "env")
+    proj.write_source(source)
+    lock["definitions"]["both"]["version"] = "1.0.1"
+    write_json(path, lock)
+    with pytest.raises(FdlError, match="conflicting dependency"):
+        proj.migrate_settings()
+    assert read_object(path) == lock
+    assert read_object(tmp_path / project.SOURCE) == source
+
+
+def test_legacy_manifest_unifies_root_pins_and_table_lineage() -> None:
+    from fdl.manifest import MANIFEST_SCHEMA, normalize_manifest
+
+    pin = {"name": "terms", "id": "old-id", "version": "1.0.0", "commit": "old-commit"}
+    legacy = {"$schema": MANIFEST_SCHEMA, "fdl:dependencies": [dict(pin)],
+              "fdl:definitions": [{**pin, "entities": ["jp.city"]}],
+              "resources": [{"fdl:dependencies": ["terms.main.city"]}]}
+    converted = normalize_manifest(legacy)
+    assert converted["dependencies"] == [pin]
+    assert converted["resources"][0]["dependencies"] == ["terms.main.city"]
+    assert "fdl:definitions" not in converted and "fdl:dependencies" not in converted

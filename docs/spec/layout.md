@@ -157,8 +157,7 @@ A resource without `type: "table"` is a document or asset under `assets/<SHA-256
 | `fdl:restored` | Commit whose content was restored, if any |
 | `fdl:base` | Commit from which the other part was taken for `--data-only` / `--meta-only` |
 | `fdl:ducklakeCatalog` | Optional copy of the DuckLake catalog (`commits/<commit>.db`) |
-| `fdl:dependencies` | Locked versions of upstream datasets used to build the data |
-| `fdl:definitions` | Locked versions of datasets providing column entity definitions |
+| `dependencies` | Locked versions of upstream datasets used to build the data |
 
 ## Iceberg metadata and static REST catalog
 

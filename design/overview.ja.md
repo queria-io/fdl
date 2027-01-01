@@ -59,7 +59,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 公開先、外部 DuckLake、dbt の設定は CLI が作業場所ごとに `.fdl/config.json` に保存する。認証情報は環境変数から渡す。設定はパッケージやロックに含めない（決定82）。データセットの識別子は `id`、説明のない表の表示方針は作業環境ごとの設定とします（決定83）。全データセットの移行後に `fdl config migrate` を削除します（決定84）。
 
-入力は `fdl:dependencies`、識別子の定義は `fdl:definitions` に宣言し、ビルド前に `fdl lock` で固定します。
+データと語彙はどちらも `dependencies` に宣言します。ロックには入力ごとに同じ6項目を記録します。列の `entity` とパッケージの `entities` は保持します。識別子の解決、定義の重複や未定義の検査は利用側で行います。
 
 ## commit の目録
 
@@ -68,7 +68,7 @@ CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力�
 - 表ごとに resource を1つ立てる
 - 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
 - 列 ID と親コミットは `fdl:` で始まる項目に記録します。
-- 置き場所の URL を書かない。上流は `fdl:dependencies` に URL とともに記録する（決定60）
+- 置き場所の URL を書かない。上流は `dependencies` に URL とともに記録する（決定60）
 
 説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 

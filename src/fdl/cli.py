@@ -162,7 +162,7 @@ def _build_parser() -> argparse.ArgumentParser:
     config = sub.add_parser("config", help="Configure inputs in this checkout.")
     actions = config.add_subparsers(dest="config_action", required=True)
     actions.add_parser("show", help="Show local settings.")
-    actions.add_parser("migrate", help="Normalize the dataset ID and move legacy settings out of datapackage.json.")
+    actions.add_parser("migrate", help="Normalize the dataset ID, merge dependencies and move legacy settings.")
     clear = actions.add_parser("unset", help="Stop using an external input.")
     clear.add_argument("section", choices=("ducklake", "dbt", "listing"))
     lake = actions.add_parser("ducklake", help="Use a prebuilt DuckLake catalog.")
@@ -178,17 +178,15 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # Dependencies
     p_dadd = sub.add_parser(
-        "add", help="Add or update a dependency or definition dataset and lock it in fdl-lock.json."
+        "add", help="Add or update a dependency and lock it in fdl-lock.json."
     )
     p_dadd.add_argument("name", nargs="?", metavar="NAME", help="Local alias, required for a URL.")
     p_dadd.add_argument("source", metavar="SOURCE", help="OWNER/DATASET[@REQ] or a dataset URL.")
     p_dadd.add_argument("--version", default=None)
-    p_dadd.add_argument("--definitions", action="store_true")
     p_drem = sub.add_parser(
-        "remove", help="Remove a dependency or definition dataset from datapackage.json and fdl-lock.json."
+        "remove", help="Remove a dependency from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
-    p_drem.add_argument("--definitions", action="store_true")
     sub.add_parser("list", help="List declared dependencies and their locked versions.")
 
     # lock
@@ -457,13 +455,13 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
             name, url, version = dependency(args.name, args.source, args.version, args.registry)
             req, resolved = upstream.dep_add(
-                proj, name, url, version, args.definitions,
+                proj, name, url, version,
                 package=None if "://" in args.source else args.source.partition("@")[0],
             )
             print(f"added {name} ({req}, locked at {resolved})")
             return 0
         if cmd == "remove":
-            upstream.dep_remove(proj, args.name, args.definitions)
+            upstream.dep_remove(proj, args.name)
             print(f"removed {args.name}")
             return 0
         if cmd == "list":

@@ -257,7 +257,7 @@ Only `name` is required. Start it with a name of your own, such as that of your 
 
 To use identifiers that another dataset defines, such as a shared list of municipality codes, [refer to its definitions](/guides/upstreams#entity-definitions-from-another-dataset). If your dataset has the table that lists such an identifier, give only its `name` and `register` here. The other dataset still describes it.
 
-`fdl check` lists the identifiers that neither your dataset nor a dataset under `fdl:definitions` defines. This does not stop a commit.
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
 
 ### Column roles
 

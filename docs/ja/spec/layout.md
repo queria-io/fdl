@@ -157,8 +157,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 | `fdl:restored` | 内容を復元した元のコミット（ある場合） |
 | `fdl:base` | `--data-only` / `--meta-only` で、もう一方の部分を取った元のコミット |
 | `fdl:ducklakeCatalog` | DuckLake カタログのコピー（`commits/<commit>.db`、任意） |
-| `fdl:dependencies` | データの作成に使った上流データセットの固定バージョン |
-| `fdl:definitions` | 列の識別子定義を参照したデータセットの固定バージョン |
+| `dependencies` | データの作成に使った上流データセットの固定バージョン |
 
 ## Iceberg メタデータと静的 REST カタログ
 

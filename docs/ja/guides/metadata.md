@@ -170,7 +170,7 @@ columns:
 ### カタログ UI と検索のための列属性
 
 - **`role`**: 列の役割を `entity`・`time`・`category`・`measure` から 1 つ指定します。`entity` のように、ほかの項目から役割が決まる場合は省略できます。詳しくは[列の役割](/ja/guides/publishing#列の役割)を参照してください。
-- **`entity`**: `example.store` のように、値が何を識別するかを表す名前を指定します。同じ `entity` を持つ列は、別のテーブルやデータセットの列とも結合できます。独自の識別子は `datapackage.json` の `entities` で定義し、ほかのデータセットの識別子は [`fdl:definitions`](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う) で参照します。
+- **`entity`**: `example.store` のように、値が何を識別するかを表す名前を指定します。同じ `entity` を持つ列は、別のテーブルやデータセットの列とも結合できます。独自の識別子は `datapackage.json` の `entities` で定義し、ほかのデータセットの識別子は [`dependencies`](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う) で参照します。
 - **`granularity`**: `time` の列の時間粒度（`nanosecond` から `year` まで）を指定します。
 - **`unit`** と **`aggregate`**: `measure` の列について、値の単位と集計方法を指定します。
 - **`asset: true`**: 添付アセット（`assets/` 配下）の小文字 SHA-256 を格納する列であることを示します。詳しくは[ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets)を参照してください。

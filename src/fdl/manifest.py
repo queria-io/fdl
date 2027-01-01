@@ -28,8 +28,7 @@ DATA_PATH = "dataPath"
 
 PROFILE = "fdl:profile"
 UNCHECKED = "fdl:unchecked"
-DEPENDENCIES = "fdl:dependencies"
-DEFINITIONS = "fdl:definitions"
+DEPENDENCIES = "dependencies"
 DEPENDS_ON = "fdl:dependsOn"
 SQL = "fdl:sql"
 HIDDEN = "fdl:hidden"
@@ -323,6 +322,22 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
     """Normalize a parsed commit manifest dict into canonical FDL 2.0 form."""
     if WITHDRAWN in obj and "resources" not in obj:
         return obj
+    # Normalize old pins in memory, never change the bytes used for verification.
+    for resource in obj.get("resources") or []:
+        if isinstance(resource, dict) and "fdl:dependencies" in resource:
+            resource.setdefault(DEPENDENCIES, resource.pop("fdl:dependencies"))
+    for key in ("fdl:dependencies", "fdl:upstreams", "fdl:definitions"):
+        for item in obj.pop(key, None) or []:
+            if not isinstance(item, dict):
+                raise FdlError(f"invalid dependency in {key}")
+            for field in ("id", "version", "commit"):
+                old = item.pop("fdl:" + field, None)
+                if old is not None:
+                    item.setdefault(field, old)
+            item.pop("entities", None)
+            entries = obj.setdefault(DEPENDENCIES, [])
+            if item not in entries:
+                entries.append(item)
     if obj.get("$schema") == MANIFEST_SCHEMA:
         for res in obj.get("resources") or []:
             if isinstance(res, dict):
@@ -428,19 +443,6 @@ def normalize_manifest(obj: dict[str, Any]) -> dict[str, Any]:
             reg = entity.get("register")
             if isinstance(reg, dict) and isinstance(reg.get("table"), str):
                 reg["table"] = qualified(reg["table"])
-
-    if DEPENDENCIES not in obj:
-        _rename_key(obj, "fdl:upstreams", DEPENDENCIES)
-    else:
-        obj.pop("fdl:upstreams", None)
-    for key in (DEPENDENCIES, DEFINITIONS):
-        for item in obj.get(key) or []:
-            if isinstance(item, dict):
-                for src_k, dst_k in (("fdl:id", "id"), ("fdl:version", "version"), ("fdl:commit", "commit")):
-                    if dst_k not in item:
-                        _rename_key(item, src_k, dst_k)
-                    else:
-                        item.pop(src_k, None)
 
     for schema_obj in obj.get(SCHEMAS) or []:
         if isinstance(schema_obj, dict):

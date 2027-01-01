@@ -59,7 +59,7 @@ The whole dataset is described in the source datapackage.json (#30). Each table 
 
 The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82). Use `id` for dataset identity and a local listing default for undescribed tables (#83). Remove `fdl config migrate` after all datasets have migrated (#84).
 
-Declare inputs in `fdl:dependencies` and identifier definitions in `fdl:definitions`. Use `fdl lock` before building.
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
 
 ## Commit manifest
 
@@ -68,7 +68,7 @@ The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema
 - Each table is one resource
 - Iceberg tracks table files both locally and on the host (#74).
 - Column IDs and the parent commit use extension properties prefixed with `fdl:`.
-- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:dependencies` (#60)
+- It does not contain the URL of the host. Upstreams are recorded with their URLs in `dependencies` (#60)
 
 Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 

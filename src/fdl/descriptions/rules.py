@@ -359,16 +359,6 @@ def roles(table: Any) -> list[str]:
     return errors
 
 
-def entities(value: Any) -> dict[str, int]:
-    """The identifiers of the columns, each with the number of columns that have it."""
-    out: dict[str, int] = {}
-    for col in _items(value, "columns"):
-        if isinstance(col, dict) and isinstance(col.get("entity"), str):
-            name = col["entity"]
-            out[name] = out.get(name, 0) + 1
-    return dict(sorted(out.items()))
-
-
 def describes(entity: Any) -> bool:
     """Whether an entity says what the identifier is, rather than only which table lists it."""
     if not isinstance(entity, dict):

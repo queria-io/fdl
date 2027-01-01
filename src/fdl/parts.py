@@ -10,7 +10,6 @@ from fdl import manifest as manifest_mod
 from fdl.manifest import (
     ABOUT,
     ASSET_FIELD,
-    DEFINITIONS,
     ENTITIES,
     HIDDEN,
     LANGUAGE,
@@ -294,14 +293,6 @@ def with_descriptions(
 
     manifest["resources"] = resources
 
-    # Columns that are gone use no definition.
-    raw_definers = new.get(DEFINITIONS)
-    definers = [
-        copy.deepcopy(d)
-        for d in (raw_definers if isinstance(raw_definers, list) else [])
-        if isinstance(d, dict)
-    ]
-    upstream.write_definitions(manifest, definers)
     return manifest
 
 

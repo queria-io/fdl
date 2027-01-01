@@ -6,6 +6,8 @@ DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into
 
 The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
 
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.

@@ -20,7 +20,6 @@ from fdl.manifest import (
     BASE,
     CIRCUMSTANCES,
     DATA_PATH,
-    DEFINITIONS,
     DEPENDENCIES,
     KEPT,
     MANIFEST_SCHEMA,
@@ -497,8 +496,7 @@ def _content(desc: dict[str, Any]) -> dict[str, Any]:
     m = copy.deepcopy(desc)
     for k in CIRCUMSTANCES:
         m.pop(k, None)
-    for k in (DEPENDENCIES, DEFINITIONS):
-        m[k] = upstream.identities(desc, k)
+    m[DEPENDENCIES] = upstream.identities(desc, DEPENDENCIES)
     for res in m.get("resources") or []:
         if not isinstance(res, dict):
             continue

@@ -58,9 +58,9 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | Command | What it does |
 | --- | --- |
 | `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | Resolve a name and lock the resulting URL dependency |
-| `fdl add NAME URL [--version RANGE] [--definitions]` | Declares a dependency (or `--definitions` entry) in `datapackage.json` and resolves it into `fdl-lock.json` |
-| `fdl remove NAME [--definitions]` | Removes a dependency (or definition) from `datapackage.json` and `fdl-lock.json` |
-| `fdl list` | Lists declared dependencies and definitions with their ranges and locked versions |
+| `fdl add NAME URL [--version RANGE]` | Declares a dependency in `datapackage.json` and resolves it into `fdl-lock.json` |
+| `fdl remove NAME` | Removes a dependency from `datapackage.json` and `fdl-lock.json` |
+| `fdl list` | Lists declared dependencies with their ranges and locked versions |
 | `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
 | `fdl env` | Prints `FDL_DEP_<NAME>`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_VERSION` from `fdl-lock.json` (offline) |
@@ -99,5 +99,5 @@ Use version numbers for `expire`. `fdl expire` prints what it would delete until
 | `FDL_AUTHOR_NAME`, `FDL_AUTHOR_EMAIL` | Author recorded in a commit. The name falls back to Git's `user.name`; the email is recorded only when set |
 | `FDL_REGISTRY` | Base URL for `OWNER/DATASET`. Defaults to Queria. Overridden by `--registry`. Direct URLs and saved dependencies ignore it. |
 | `FDL_TOKEN` | Bearer token sent only to the host named by `--from` or `fdl mirror` (never to dependencies) |
-| `FDL_DEP_<NAME>_TOKEN` | Bearer token for a specific dependency or definition named `<name>` (uppercase) |
+| `FDL_DEP_<NAME>_TOKEN` | Bearer token for a specific dependency named `<name>` (uppercase) |
 | `FDL_CREDENTIALS_FILE` | Path to the HTTP credentials file (default `~/.config/fdl/credentials.toml`, permissions `0600` on Unix) |

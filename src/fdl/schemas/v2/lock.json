@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/lock.json",
   "title": "FDL v2 lockfile (fdl-lock.json)",
-  "description": "Resolved versions and hashes of dataset dependencies and entity definitions. Committed to version control for reproducible builds.",
+  "description": "Resolved versions and hashes of dataset dependencies.",
   "type": "object",
   "required": [
     "lockfileVersion"
   ],
-  "additionalProperties": true,
+  "additionalProperties": false,
   "properties": {
     "$schema": {
       "const": "https://fdl.queria.io/schemas/v2/lock.json"
@@ -22,15 +22,6 @@
       },
       "additionalProperties": {
         "$ref": "#/$defs/lockedDependency"
-      }
-    },
-    "definitions": {
-      "type": "object",
-      "propertyNames": {
-        "$ref": "#/$defs/dependencyName"
-      },
-      "additionalProperties": {
-        "$ref": "#/$defs/lockedDefinition"
       }
     }
   },
@@ -107,30 +98,6 @@
       "allOf": [
         {
           "$ref": "#/$defs/lockedBase"
-        }
-      ],
-      "unevaluatedProperties": false
-    },
-    "lockedDefinition": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/lockedBase"
-        },
-        {
-          "required": [
-            "entities"
-          ],
-          "properties": {
-            "entities": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Cached entity names and former names defined by this version, used for offline fdl check."
-            }
-          }
         }
       ],
       "unevaluatedProperties": false

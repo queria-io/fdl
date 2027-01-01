@@ -12,19 +12,9 @@
     "^[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
   },
   "propertyNames": {
-    "anyOf": [
-      {
-        "not": {
-          "pattern": "^fdl:"
-        }
-      },
-      {
-        "enum": [
-          "fdl:dependencies",
-          "fdl:definitions"
-        ]
-      }
-    ]
+    "not": {
+      "pattern": "^fdl:"
+    }
   },
   "allOf": [
     {
@@ -124,13 +114,9 @@
         "type": "object"
       }
     },
-    "fdl:dependencies": {
+    "dependencies": {
       "$ref": "#/$defs/dependencyMap",
       "description": "Published FDL datasets that this dataset is built from, with SemVer version ranges."
-    },
-    "fdl:definitions": {
-      "$ref": "#/$defs/dependencyMap",
-      "description": "Published FDL datasets that define column entities used here, with SemVer version ranges."
     }
   },
   "$defs": {

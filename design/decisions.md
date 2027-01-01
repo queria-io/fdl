@@ -674,7 +674,13 @@ Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config l
 
 `fdl config migrate` is a temporary command for converting existing checkouts once. Keep it out of routine builds and CI.
 
-Check every dataset's source and regenerated descriptor for the absence of the root keys `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Once fresh checkouts build without migration and preserve UUIDs and listing visibility, remove the command, its conversion code, instructions and dedicated tests. Keep validation against obsolete source keys and support for reading previously published versions.
+Check every dataset's source and regenerated descriptor for the absence of the root keys `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Also verify that no source uses `fdl:dependencies` or `fdl:definitions` and no lock uses `definitions`. Once fresh checkouts build without migration and preserve UUIDs and listing visibility, remove the command, its conversion code, instructions and dedicated tests. Keep validation against obsolete source keys and support for reading previously published versions.
+
+### 85. One dependency map
+
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+
+Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
 ## Open questions
 

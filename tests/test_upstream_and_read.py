@@ -561,15 +561,7 @@ def test_export_published_json_and_static_bundle(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_upstream_validation_and_location() -> None:
-    shop = "https://data.example.com/datasets/acme/shop/"
-    assert upstream.location(shop, "https://data.example.com") == "s3://datasets/acme/shop/"
-    assert upstream.location(shop, "https://data.example.com/") == "s3://datasets/acme/shop/"
-    assert upstream.location(shop, "https://data.example.co") is None
-    assert upstream.location(shop, "http://data.example.com") is None
-    assert upstream.location("https://data.example.com/", "https://data.example.com") is None
-    assert upstream.location(shop, None) is None
-
+def test_upstream_validation() -> None:
     ok = upstream.declared(
         {manifest.DEPENDENCIES: {"shop": {"url": "https://example.com/shop", "version": "^2.0.0"}}},
         manifest.DEPENDENCIES,
@@ -639,7 +631,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         assert req_str == "^1.2.0"
         assert str(ver) == "1.2.0"
 
-        req_def, ver_def = upstream.dep_add(proj, "geo", defs_url, version="^1.0.0", is_definition=True)
+        req_def, ver_def = upstream.dep_add(proj, "geo", defs_url, version="^1.0.0")
         assert req_def == "^1.0.0"
         assert str(ver_def) == "1.0.0"
 
@@ -648,12 +640,12 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         assert lock_obj is not None
         assert lock_obj["dependencies"]["shop"]["version"] == "1.2.0"
         assert "catalog" not in lock_obj["dependencies"]["shop"]
-        assert lock_obj["definitions"]["geo"]["entities"] == ["country_code", "iso_country"]
+        assert "entities" not in lock_obj["dependencies"]["geo"]
 
         # list.
         listed = upstream.dep_list(proj)
         assert f"dependency\tshop\t^1.2.0\t1.2.0\t{shop_url}" in listed
-        assert f"definition\tgeo\t^1.0.0\t1.0.0\t{defs_url}" in listed
+        assert f"dependency\tgeo\t^1.0.0\t1.0.0\t{defs_url}" in listed
 
         # lock --verify succeeds online.
         assert upstream.lock(proj, verify=True) == []
@@ -686,7 +678,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         )
         assert rc == 0
 
-        # attach attaches dependencies and filtered definitions to a commit manifest.
+        # Attach all pinned dependencies to a commit manifest.
         commit_manifest: dict[str, Any] = {
             "resources": [
                 {
@@ -697,16 +689,15 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
             ]
         }
         upstream.attach(proj, commit_manifest)
-        assert len(commit_manifest[manifest.DEPENDENCIES]) == 1
-        assert commit_manifest[manifest.DEPENDENCIES][0]["version"] == "1.3.0"
-        assert commit_manifest[manifest.DEFINITIONS][0]["entities"] == ["country_code"]
+        assert len(commit_manifest[manifest.DEPENDENCIES]) == 2
+        assert {d["name"]: d["version"] for d in commit_manifest["dependencies"]} == {"shop": "1.3.0", "geo": "1.0.0"}
+        assert "fdl:definitions" not in commit_manifest
 
         # remove cleans both datapackage.json and fdl-lock.json.
         upstream.dep_remove(proj, "shop")
         lock_after = upstream.read_lock(proj)
         assert lock_after is not None
-        assert "dependencies" not in lock_after
-        assert "geo" in lock_after["definitions"]
+        assert set(lock_after["dependencies"]) == {"geo"}
     finally:
         stop_shop.set()
         stop_defs.set()

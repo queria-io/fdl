@@ -155,13 +155,13 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     )
     assert run_out == "1.0.1"
 
-    # Commit embeds `fdl:dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
+    # Commit embeds `dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
     down_csv = down / "summary.csv"
     down_csv.write_text("k,v\na,1\n", encoding="utf-8")
     fdl(down, ["table", "add", str(down_csv)])
     down_commit = fdl(down, ["commit", "-m", "Build from places"])
     manifest = read_json(down / ".fdl" / "commits" / down_commit / "datapackage.json")
-    dep = manifest["fdl:dependencies"][0]
+    dep = manifest["dependencies"][0]
     assert dep["name"] == "places"
     assert dep["version"] == "1.0.1"
     assert dep["commit"] == c2

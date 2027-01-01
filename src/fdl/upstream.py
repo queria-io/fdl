@@ -1,4 +1,4 @@
-"""Dataset dependencies, entity definitions, and `fdl-lock.json` lockfile management."""
+"""Dataset dependencies and `fdl-lock.json` lockfile management."""
 
 from __future__ import annotations
 
@@ -12,14 +12,11 @@ from typing import TYPE_CHECKING, Any
 
 from fdl import http_auth
 from fdl.disk import read_object, sha256_bytes, write_json
-from fdl.errors import FdlError, HttpStatusError
+from fdl.errors import FdlError
 from fdl.http_auth import Scope
 from fdl.manifest import (
-    DEFINITIONS,
     DEPENDENCIES,
     DEPENDS_ON,
-    ENTITIES as MANIFEST_ENTITIES,
-    ENTITY,
     LOCK_SCHEMA,
     SQL,
     Part,
@@ -31,7 +28,6 @@ from fdl.manifest import (
 )
 from fdl.project import LOCKFILE, SOURCE, Project, dependency_name
 from fdl.semver import Version, VersionReq
-from fdl.store import Store, check_location
 from fdl.uuidv7 import parse_uuid
 from fdl.versions import Listed
 
@@ -39,15 +35,13 @@ if TYPE_CHECKING:
     from jsonschema import Draft202012Validator
 
 
-ENTITIES_KEY = "entities"
-
 _LOCK_SCHEMA_PATH = Path(__file__).parent / "schemas" / "v2" / "lock.json"
 _LOCK_VALIDATOR: Draft202012Validator | None = None
 
 
 @dataclass
 class DeclaredDep:
-    """A dependency or definition declared in `datapackage.json`."""
+    """A dependency declared in `datapackage.json`."""
 
     url: str
     version: str
@@ -94,15 +88,6 @@ def check_lockfile(lock_obj: dict[str, Any]) -> None:
         raise FdlError("\n".join(messages))
 
 
-def _describes(entity: Any) -> bool:
-    """Whether an entity defines what the identifier is, rather than only its register."""
-    if not isinstance(entity, dict):
-        return True
-    if entity.get("register") is None:
-        return True
-    return any(k not in ("name", "register") for k in entity)
-
-
 def _lockfile_path(project: Project) -> Path:
     return project.root / LOCKFILE
 
@@ -142,10 +127,12 @@ def _requirement(value: str, at: str) -> VersionReq:
 
 
 def declared(source: dict[str, Any], key: str) -> dict[str, DeclaredDep]:
-    """Parse and validate declared dependencies or definitions from `datapackage.json`."""
+    """Parse and validate declared dependencies from `datapackage.json`."""
     raw = source.get(key)
-    if not isinstance(raw, dict):
+    if key not in source:
         return {}
+    if not isinstance(raw, dict):
+        raise FdlError(f"{SOURCE}/{key}: expected an object")
     out: dict[str, DeclaredDep] = {}
     for name in sorted(raw.keys()):
         spec = raw[name]
@@ -175,52 +162,8 @@ def declared(source: dict[str, Any], key: str) -> dict[str, DeclaredDep]:
     return out
 
 
-def location(url: str, endpoint: str | None) -> str | None:
-    """Return the `s3://` location when `url` lives under `endpoint`, else None."""
-    if not endpoint:
-        return None
-    prefix = endpoint.rstrip("/") + "/"
-    if not url.startswith(prefix):
-        return None
-    rest = url[len(prefix) :]
-    loc = f"s3://{rest}"
-    try:
-        check_location(loc)
-    except FdlError:
-        return None
-    return loc
-
-
-def _get(url: str, key: str, name: str, with_data: bool) -> bytes:
-    scope = Scope.dependency(name)
-    refused = False
-    found: bytes | None = None
-    orig_err: Exception | None = None
-    try:
-        found = http_auth.fetch(url, key, scope)
-        if found is None:
-            refused = True
-    except HttpStatusError as exc:
-        if exc.status in (401, 403):
-            refused = True
-            orig_err = exc
-        else:
-            raise
-
-    if refused and not with_data:
-        loc = location(url, os.environ.get("AWS_ENDPOINT_URL") or None)
-        if loc is not None:
-            try:
-                obj = Store.open(Path("."), loc).read(key)
-            except FdlError as exc:
-                raise FdlError(
-                    f"cannot read {url}{key} with the S3 credentials: {exc}"
-                ) from exc
-            found = obj.bytes if obj is not None else None
-            orig_err = None
-
-    if orig_err is not None:
-        raise orig_err
+def _get(url: str, key: str, name: str) -> bytes:
+    found = http_auth.fetch(url, key, Scope.dependency(name))
     if found is None:
         raise FdlError(f"{url}{key} not found")
     return found
@@ -267,12 +210,11 @@ def read_lock(project: Project) -> dict[str, Any] | None:
     if not path.is_file():
         return None
     obj = read_object(path)
+    if "definitions" in obj:
+        raise FdlError(f"{LOCKFILE}: run `fdl config migrate` before reading legacy definitions")
     check_lockfile(obj)
-    for section in ("dependencies", "definitions"):
-        entries = obj.get(section)
-        if isinstance(entries, dict):
-            for name, entry in entries.items():
-                validate_lock_entry(section, name, entry)
+    for name, entry in obj.get(DEPENDENCIES, {}).items():
+        validate_lock_entry(DEPENDENCIES, name, entry)
     return obj
 
 
@@ -289,9 +231,9 @@ def _empty_lock() -> dict[str, Any]:
     }
 
 
-def _read_list(url: str, name: str, is_definition: bool) -> dict[str, Any]:
+def _read_list(url: str, name: str) -> dict[str, Any]:
     try:
-        obj = json.loads(_get(url, SOURCE, name, not is_definition).decode("utf-8"))
+        obj = json.loads(_get(url, SOURCE, name).decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise FdlError(f"invalid version list: {exc}") from exc
     if not isinstance(obj, dict):
@@ -308,11 +250,10 @@ def _manifest_key(release: Listed) -> str:
 def _resolve_one(
     name: str,
     dep: DeclaredDep,
-    is_definition: bool,
     catalog: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], Version]:
     if catalog is None:
-        catalog = _read_list(dep.url, name, is_definition)
+        catalog = _read_list(dep.url, name)
     versions = Listed.read(catalog)
     matching = [v for v in versions if v.is_active() and dep.req.matches(v.number)]
     if not matching:
@@ -325,7 +266,7 @@ def _resolve_one(
     except ValueError as exc:
         raise FdlError("invalid commit ID") from exc
 
-    manifest_bytes = _get(dep.url, _manifest_key(chosen), name, not is_definition)
+    manifest_bytes = _get(dep.url, _manifest_key(chosen), name)
     manifest = chosen.verified(manifest_bytes)
     ds_id = dataset_id(manifest)
     if ds_id is None:
@@ -343,24 +284,6 @@ def _resolve_one(
         "commit": chosen.commit,
         "hash": chosen.hash,
     }
-
-    if is_definition:
-        names_set: set[str] = set()
-        raw_entities = manifest.get(MANIFEST_ENTITIES)
-        if isinstance(raw_entities, list):
-            for ent in raw_entities:
-                if not _describes(ent):
-                    continue
-                if isinstance(ent, dict):
-                    ent_name = ent.get("name")
-                    if isinstance(ent_name, str):
-                        names_set.add(ent_name)
-                    formers = ent.get("fdl:formerNames")
-                    if isinstance(formers, list):
-                        for f in formers:
-                            if isinstance(f, str):
-                                names_set.add(f)
-        entry[ENTITIES_KEY] = sorted(names_set)
 
     return entry, chosen.number
 
@@ -385,12 +308,11 @@ def dep_add(
     name: str,
     url: str,
     version: str | None = None,
-    is_definition: bool = False,
     *,
     package: str | None = None,
 ) -> tuple[str, Version]:
-    """`fdl add <name> <url> [--version <req>] [--definitions]`."""
-    section_key = DEFINITIONS if is_definition else DEPENDENCIES
+    """`fdl add <name> <url> [--version <req>]`."""
+    section_key = DEPENDENCIES
     at = f"{SOURCE}/{section_key}/{name}"
     if not dependency_name(name):
         raise FdlError(
@@ -404,7 +326,7 @@ def dep_add(
     if not isinstance(section, dict):
         raise FdlError(f"{SOURCE}/{section_key} must be an object")
     lock_obj = read_lock(project) or _empty_lock()
-    lock_section = "definitions" if is_definition else "dependencies"
+    lock_section = DEPENDENCIES
     entries = lock_obj.setdefault(lock_section, {})
     previous = entries.get(name)
     if package is not None:
@@ -416,7 +338,7 @@ def dep_add(
     if version is not None:
         req_str = version
     else:
-        catalog = _read_list(norm_url, name, is_definition)
+        catalog = _read_list(norm_url, name)
         versions = Listed.read(catalog)
         newest = Listed.latest([v for v in versions if not v.number.pre])
         req_str = f"^{newest.number}"
@@ -428,7 +350,7 @@ def dep_add(
     else:
         section[name] = {"url": norm_url, "version": req_str}
     dep = declared(source, section_key)[name]
-    locked_entry, resolved_ver = _resolve_one(name, dep, is_definition, catalog)
+    locked_entry, resolved_ver = _resolve_one(name, dep, catalog)
 
     if previous is not None and previous.get("id") != locked_entry["id"]:
         raise FdlError(f"{at}: dataset ID changed, remove the dependency before rebinding")
@@ -439,9 +361,9 @@ def dep_add(
     return req_str, resolved_ver
 
 
-def dep_remove(project: Project, name: str, is_definition: bool = False) -> None:
-    """`fdl remove <name> [--definitions]`."""
-    section_key = DEFINITIONS if is_definition else DEPENDENCIES
+def dep_remove(project: Project, name: str) -> None:
+    """`fdl remove <name>`."""
+    section_key = DEPENDENCIES
     source = project.source()
     section = source.get(section_key)
     if not isinstance(section, dict) or name not in section:
@@ -449,11 +371,10 @@ def dep_remove(project: Project, name: str, is_definition: bool = False) -> None
     section.pop(name)
     if not section:
         source.pop(section_key, None)
-    project.write_source(source)
-
     lock_obj = read_lock(project)
+    project.write_source(source)
     if lock_obj is not None:
-        lock_section = "definitions" if is_definition else "dependencies"
+        lock_section = DEPENDENCIES
         entries = lock_obj.get(lock_section)
         if isinstance(entries, dict):
             entries.pop(name, None)
@@ -463,26 +384,17 @@ def dep_remove(project: Project, name: str, is_definition: bool = False) -> None
 
 
 def dep_list(project: Project) -> list[str]:
-    """`fdl list`: tab-separated summary of declared dependencies and definitions."""
+    """`fdl list`: tab-separated summary of declared dependencies."""
     source = project.source()
     lock_obj = read_lock(project) or _empty_lock()
     lines: list[str] = []
-    for kind, src_key, lock_key in (
-        ("dependency", DEPENDENCIES, "dependencies"),
-        ("definition", DEFINITIONS, "definitions"),
-    ):
-        lock_section = lock_obj.get(lock_key)
-        for name, dep in declared(source, src_key).items():
-            locked = "unlocked"
-            if isinstance(lock_section, dict):
-                entry = lock_section.get(name)
-                if isinstance(entry, dict) and isinstance(entry.get("version"), str):
-                    locked = entry["version"]
-            lines.append(f"{kind}\t{name}\t{dep.version}\t{locked}\t{dep.url}")
+    for name, dep in declared(source, DEPENDENCIES).items():
+        locked = lock_obj.get(DEPENDENCIES, {}).get(name, {}).get("version", "unlocked")
+        lines.append(f"dependency\t{name}\t{dep.version}\t{locked}\t{dep.url}")
     return lines
 
 
-def _verify_locked(name: str, entry: dict[str, Any], is_def: bool) -> None:
+def _verify_locked(name: str, entry: dict[str, Any]) -> None:
     for field_name in ("url", "hash", "version", "commit", "id"):
         if not isinstance(entry.get(field_name), str):
             raise FdlError(f"locked entry missing {field_name}")
@@ -492,7 +404,7 @@ def _verify_locked(name: str, entry: dict[str, Any], is_def: bool) -> None:
     expected_commit: str = entry["commit"]
     expected_id: str = entry["id"]
 
-    list_obj = _read_list(url, name, is_def)
+    list_obj = _read_list(url, name)
     if list_obj.get("id", expected_id) != expected_id:
         raise FdlError(f"dataset id mismatch for locked {name}@{expected_ver}")
     versions = Listed.read(list_obj)
@@ -506,75 +418,65 @@ def _verify_locked(name: str, entry: dict[str, Any], is_def: bool) -> None:
         raise FdlError(
             f"locked commit for {name}@{expected_ver} does not match host catalog"
         )
-    manifest_bytes = _get(url, _manifest_key(found), name, not is_def)
+    manifest_bytes = _get(url, _manifest_key(found), name)
     actual_hash = f"sha256:{sha256_bytes(manifest_bytes)}"
     if actual_hash != expected_hash or found.hash != expected_hash:
         raise FdlError(f"hash mismatch for locked {name}@{expected_ver}")
     manifest = found.verified(manifest_bytes)
     if dataset_id(manifest) != expected_id:
         raise FdlError(f"dataset id mismatch for locked {name}@{expected_ver}")
-    if not is_def and list_obj["resources"][found.position].get("fdl:catalog"):
+    if list_obj["resources"][found.position].get("fdl:catalog"):
         rest_cfg = f"rest/{expected_commit}/v1/config"
         if http_auth.fetch(url, rest_cfg, Scope.dependency(name)) is None:
             raise FdlError(f"locked catalog endpoint {url}rest/{expected_commit} is unavailable")
 
 
 def _check_declarations(source: dict[str, Any], existing: dict[str, Any]) -> None:
-    for key, section in ((DEPENDENCIES, "dependencies"), (DEFINITIONS, "definitions")):
-        if key in source and not isinstance(source[key], dict):
-            raise FdlError(f"{SOURCE}/{key}: expected an object")
-        declarations = declared(source, key)
-        entries = existing.get(section, {})
-        for name, dep in declarations.items():
-            if not _lock_entry_satisfies(entries.get(name), dep):
-                raise FdlError(f"{LOCKFILE}/{section}/{name} is missing or out of date: run `fdl lock`")
-        for name in entries:
-            if name not in declarations:
-                raise FdlError(f"{LOCKFILE}/{section}/{name} is not declared in {SOURCE}: run `fdl lock`")
+    declarations = declared(source, DEPENDENCIES)
+    entries = existing.get(DEPENDENCIES, {})
+    for name, dep in declarations.items():
+        if not _lock_entry_satisfies(entries.get(name), dep):
+            raise FdlError(f"{LOCKFILE}/{DEPENDENCIES}/{name} is missing or out of date: run `fdl lock`")
+    for name in entries:
+        if name not in declarations:
+            raise FdlError(f"{LOCKFILE}/{DEPENDENCIES}/{name} is not declared in {SOURCE}: run `fdl lock`")
 
 
 def lock(project: Project, verify: bool = False) -> list[str]:
     """`fdl lock [--verify]`: resolve unlocked/changed declarations, preserving existing locks."""
     source = project.source()
     deps = declared(source, DEPENDENCIES)
-    defs = declared(source, DEFINITIONS)
     existing = read_lock(project)
     if verify:
         if existing is None:
             raise FdlError(f"missing {LOCKFILE}: run `fdl lock` before verification")
         _check_declarations(source, existing)
-        for section in ("dependencies", "definitions"):
-            for name, entry in existing.get(section, {}).items():
-                _verify_locked(name, entry, section == "definitions")
+        for name, entry in existing.get(DEPENDENCIES, {}).items():
+            _verify_locked(name, entry)
         return []
     existing = existing or _empty_lock()
     next_lock = _empty_lock()
     messages: list[str] = []
 
-    for src_map, lock_key, is_def in (
-        (deps, "dependencies", False),
-        (defs, "definitions", True),
-    ):
-        if not src_map:
-            continue
-        existing_section = existing.get(lock_key)
+    if deps:
+        existing_section = existing.get(DEPENDENCIES)
         out: dict[str, Any] = {}
-        for name, dep in src_map.items():
+        for name, dep in deps.items():
             prev = existing_section.get(name) if isinstance(existing_section, dict) else None
             if prev is not None and _lock_entry_satisfies(prev, dep):
                 out[name] = _copy.deepcopy(prev)
             else:
                 try:
-                    entry, ver = _resolve_one(name, dep, is_def)
+                    entry, ver = _resolve_one(name, dep)
                 except FdlError as exc:
                     raise FdlError(f"resolving {name}: {exc}") from exc
                 if prev is not None and prev["id"] != entry["id"]:
                     raise FdlError(f"{name} changed dataset id: remove and re-add it if intentional")
                 messages.append(f"locked {name} at {ver}")
                 out[name] = entry
-        next_lock[lock_key] = out
+        next_lock[DEPENDENCIES] = out
 
-    if deps or defs or _lockfile_path(project).is_file():
+    if deps or _lockfile_path(project).is_file():
         write_lock(project, next_lock)
     return messages
 
@@ -584,30 +486,24 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
     target_list = list(targets or [])
     source = project.source()
     deps = declared(source, DEPENDENCIES)
-    defs = declared(source, DEFINITIONS)
     for target in target_list:
-        if target not in deps and target not in defs:
-            raise FdlError(f"unknown dependency or definition {target!r}")
+        if target not in deps:
+            raise FdlError(f"unknown dependency {target!r}")
     existing = read_lock(project) or _empty_lock()
     next_lock = _empty_lock()
     messages: list[str] = []
 
-    for src_map, lock_key, is_def in (
-        (deps, "dependencies", False),
-        (defs, "definitions", True),
-    ):
-        if not src_map:
-            continue
-        existing_section = existing.get(lock_key)
+    if deps:
+        existing_section = existing.get(DEPENDENCIES)
         out: dict[str, Any] = {}
-        for name, dep in src_map.items():
+        for name, dep in deps.items():
             should_update = not target_list or name in target_list
             old = existing_section.get(name) if isinstance(existing_section, dict) else None
             if not should_update and old is not None and _lock_entry_satisfies(old, dep):
                 out[name] = _copy.deepcopy(old)
                 continue
             try:
-                entry, ver = _resolve_one(name, dep, is_def)
+                entry, ver = _resolve_one(name, dep)
             except FdlError as exc:
                 raise FdlError(f"updating {name}: {exc}") from exc
             if isinstance(old, dict):
@@ -627,7 +523,7 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
                 else:
                     messages.append(f"locked {name} at {ver}")
             out[name] = entry
-        next_lock[lock_key] = out
+        next_lock[DEPENDENCIES] = out
 
     write_lock(project, next_lock)
     return messages
@@ -667,132 +563,13 @@ def run_command(project: Project, command: list[str]) -> int:
 
 
 def _to_manifest_entry(
-    name: str, locked: dict[str, Any], include_entities: bool
+    name: str, locked: dict[str, Any]
 ) -> dict[str, Any]:
     obj: dict[str, Any] = {"name": name}
     for key in ("url", "id", "version", "commit", "hash"):
         if key in locked:
             obj[key] = _copy.deepcopy(locked[key])
-    if include_entities and ENTITIES_KEY in locked:
-        obj[ENTITIES_KEY] = _copy.deepcopy(locked[ENTITIES_KEY])
     return obj
-
-
-def _definers(
-    project: Project,
-    source: dict[str, Any],
-    published: dict[str, Any] | None,
-) -> tuple[list[dict[str, Any]], list[str]]:
-    lock_obj = read_lock(project)
-    earlier = published.get(DEFINITIONS) if isinstance(published, dict) else None
-    earlier_list = earlier if isinstance(earlier, list) else []
-    lock_defs = lock_obj.get("definitions") if isinstance(lock_obj, dict) else None
-    found: list[dict[str, Any]] = []
-    unknown: list[str] = []
-    for name, dep in declared(source, DEFINITIONS).items():
-        locked = lock_defs.get(name) if isinstance(lock_defs, dict) else None
-        if locked is not None and _lock_entry_satisfies(locked, dep):
-            found.append(_to_manifest_entry(name, locked, True))
-        else:
-            prev = next(
-                (
-                    e
-                    for e in earlier_list
-                    if isinstance(e, dict)
-                    and e.get("name") == name
-                    and e.get("url") == dep.url
-                ),
-                None,
-            )
-            if prev is not None:
-                found.append(_copy.deepcopy(prev))
-            else:
-                unknown.append(name)
-    return found, unknown
-
-
-def _definer_names(definer: dict[str, Any]) -> list[str]:
-    raw = definer.get(ENTITIES_KEY)
-    if not isinstance(raw, list):
-        return []
-    return [x for x in raw if isinstance(x, str)]
-
-
-def defined(
-    project: Project,
-    source: dict[str, Any],
-    published: dict[str, Any] | None = None,
-) -> dict[str, list[str]]:
-    """Return entity identifiers defined by upstream datasets -> list of defining dataset names."""
-    out: dict[str, list[str]] = {}
-    definers, _ = _definers(project, source, published)
-    for definer in definers:
-        dataset_name = definer.get("name")
-        ds = dataset_name if isinstance(dataset_name, str) else ""
-        for ent_name in sorted(set(_definer_names(definer))):
-            out.setdefault(ent_name, []).append(ds)
-    return dict(sorted(out.items()))
-
-
-def _define(
-    project: Project,
-    source: dict[str, Any],
-    manifest: dict[str, Any],
-    part: Part | None,
-    published: dict[str, Any] | None,
-) -> None:
-    if part == Part.DATA:
-        raw = published.get(DEFINITIONS) if isinstance(published, dict) else None
-        definers = [_copy.deepcopy(e) for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
-    elif part == Part.META:
-        definers, _ = _definers(project, source, published)
-    else:
-        definers, unknown = _definers(project, source, None)
-        if unknown:
-            raise FdlError(
-                "fdl-lock.json is missing or out of date for definitions "
-                f"{', '.join(unknown)}: run `fdl lock`"
-            )
-    write_definitions(manifest, definers)
-
-
-def write_definitions(manifest: dict[str, Any], definers: list[dict[str, Any]]) -> None:
-    """Keep only the upstream definitions whose entity names are referenced by `manifest`."""
-    used: set[str] = set()
-    for table in manifest.get("resources") or []:
-        if not isinstance(table, dict):
-            continue
-        schema = table.get("schema")
-        if not isinstance(schema, dict):
-            continue
-        for fld in schema.get("fields") or []:
-            if not isinstance(fld, dict):
-                continue
-            ent = fld.get(ENTITY) or fld.get("entity")
-            if isinstance(ent, str):
-                used.add(ent)
-
-    own_entities = manifest.get(MANIFEST_ENTITIES)
-    if not isinstance(own_entities, list):
-        own_entities = manifest.get(ENTITIES_KEY)
-    if isinstance(own_entities, list):
-        for ent in own_entities:
-            if _describes(ent) and isinstance(ent, dict):
-                ent_name = ent.get("name")
-                if isinstance(ent_name, str):
-                    used.discard(ent_name)
-
-    entries: list[dict[str, Any]] = []
-    for definer in definers:
-        item = _copy.deepcopy(definer)
-        kept = sorted({n for n in _definer_names(item) if n in used})
-        if kept:
-            item[ENTITIES_KEY] = kept
-            entries.append(item)
-
-    manifest.pop(DEFINITIONS, None)
-    if entries:
-        manifest[DEFINITIONS] = entries
 
 
 def attach(
@@ -803,13 +580,11 @@ def attach(
 ) -> None:
     """Verify `fdl-lock.json` against `datapackage.json` and attach locked info to `manifest`."""
     source = project.source()
-    _define(project, source, manifest, part, published)
     if part == Part.META:
         copy(published, manifest)
         return
 
     deps = declared(source, DEPENDENCIES)
-    defs = declared(source, DEFINITIONS)
     lock_obj = read_lock(project)
 
     if lock_obj is not None:
@@ -820,13 +595,6 @@ def attach(
                     raise FdlError(
                         f"fdl-lock.json has stale dependency {name!r} not in {SOURCE}: run `fdl lock`"
                     )
-        locked_defs = lock_obj.get("definitions")
-        if isinstance(locked_defs, dict):
-            for name in locked_defs:
-                if name not in defs:
-                    raise FdlError(
-                        f"fdl-lock.json has stale definition {name!r} not in {SOURCE}: run `fdl lock`"
-                    )
 
     lock_deps = lock_obj.get("dependencies") if isinstance(lock_obj, dict) else None
     entries: list[dict[str, Any]] = []
@@ -836,7 +604,7 @@ def attach(
             raise FdlError(
                 f"fdl-lock.json is missing or out of date for dependency {name!r}: run `fdl lock`"
             )
-        entries.append(_to_manifest_entry(name, locked, False))
+        entries.append(_to_manifest_entry(name, locked))
 
     manifest.pop(DEPENDENCIES, None)
     if entries:
@@ -882,7 +650,7 @@ def attach(
 def copy(
     from_manifest: dict[str, Any] | None, to_manifest: dict[str, Any]
 ) -> None:
-    """Copy `fdl:dependencies` from `from_manifest` into `to_manifest`."""
+    """Copy `dependencies` from `from_manifest` into `to_manifest`."""
     to_manifest.pop(DEPENDENCIES, None)
     if isinstance(from_manifest, dict) and DEPENDENCIES in from_manifest:
         to_manifest[DEPENDENCIES] = _copy.deepcopy(from_manifest[DEPENDENCIES])
@@ -968,7 +736,7 @@ def read_tables(
 
 
 def identities(manifest: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    """Return identity projections of dependency/definition entries for diffing."""
+    """Return identity projections of dependency entries for diffing."""
     entries = manifest.get(key)
     if not isinstance(entries, list):
         return []
@@ -981,7 +749,6 @@ def identities(manifest: dict[str, Any], key: str) -> list[dict[str, Any]]:
             {
                 "name": e.get("name"),
                 "id": ds_id,
-                ENTITIES_KEY: e.get(ENTITIES_KEY),
             }
         )
     return out

@@ -14,9 +14,22 @@ LOCKFILE = "fdl-lock.json"
 STATE_DIR = ".fdl"
 SETTINGS = f"{STATE_DIR}/config.json"
 LEGACY_SETTINGS = {"fdl:publish": "hosts", "fdl:ducklake": "ducklake", "fdl:dbt": "dbt"}
-LEGACY_KEYS = set(LEGACY_SETTINGS) | {"fdl:id", "fdl:undescribed"}
+OLD_DEPENDENCIES = ("fdl:dependencies", "fdl:definitions")
+LEGACY_KEYS = set(LEGACY_SETTINGS).union(OLD_DEPENDENCIES) | {"fdl:id", "fdl:undescribed"}
 OLD_DATASET_SCHEMA = "https://fdl.queria.io/schemas/dataset/v1.json"
 DATASET_SCHEMA = "https://fdl.queria.io/schemas/v2/dataset.json"
+
+
+def _merge_entries(doc: dict[str, Any], key: str, path: str) -> None:
+    old = doc.pop(key)
+    deps = doc.setdefault("dependencies", {})
+    if not isinstance(old, dict) or not isinstance(deps, dict):
+        raise FdlError(f"{path}: invalid dependency declarations")
+    for name, value in old.items():
+        if path == LOCKFILE and isinstance(value, dict):
+            value.pop("entities", None)
+        if deps.setdefault(name, value) != value:
+            raise FdlError(f"{path}: conflicting dependency {name!r}, choose distinct aliases")
 
 
 class Project:
@@ -59,10 +72,20 @@ class Project:
         """Write settings first. A retry after interruption is safe."""
         source = read_object(self.root / SOURCE)
         settings = self.settings()
+        lock_path = self.root / LOCKFILE
+        lock = read_object(lock_path) if lock_path.exists() else {}
         if source.get("$schema") == OLD_DATASET_SCHEMA:
             source["$schema"] = DATASET_SCHEMA
-        elif LEGACY_KEYS.isdisjoint(source):
+        elif LEGACY_KEYS.isdisjoint(source) and "definitions" not in lock:
             return False
+        for key in OLD_DEPENDENCIES:
+            if key in source:
+                _merge_entries(source, key, SOURCE)
+        migrate_lock = "definitions" in lock
+        if migrate_lock:
+            from fdl.upstream import check_lockfile
+            _merge_entries(lock, "definitions", LOCKFILE)
+            check_lockfile(lock)
         if "fdl:id" in source:
             identity = source.pop("fdl:id")
             if not isinstance(identity, str):
@@ -96,6 +119,8 @@ class Project:
                 settings[section] = incoming
         if settings:
             self.write_settings(settings)
+        if migrate_lock:
+            write_json(lock_path, lock)
         self.write_source(source)
         return True
 

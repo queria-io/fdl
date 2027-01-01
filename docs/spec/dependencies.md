@@ -7,14 +7,16 @@ FDL treats datasets as versioned packages. A dataset declares its upstream datas
 
 ## Declaring dependencies
 
-Declare data dependencies under `fdl:dependencies` and external entity-definition datasets under `fdl:definitions` in the source `datapackage.json`:
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+
+Source and lock files use alias maps. In a published commit, the root `dependencies` array records pinned inputs. Each table’s `dependencies` array lists the aliases used to build it.
+
+Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
 ```json
 {
-  "fdl:dependencies": {
-    "places": "city/places@^2.0.0"
-  },
-  "fdl:definitions": {
+  "dependencies": {
+    "places": "city/places@^2.0.0",
     "acme": {
       "url": "https://data.example.org/acme/",
       "version": "^1.0.0"
@@ -44,17 +46,14 @@ Declare data dependencies under `fdl:dependencies` and external entity-definitio
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
       "hash": "sha256:..."
-    }
-  },
-  "definitions": {
+    },
     "acme": {
       "url": "https://data.example.org/acme/",
       "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
       "id": "0198a000-0000-7000-8000-000000000001",
       "version": "1.0.0",
       "commit": "019a0000-0000-7000-8000-000000000001",
-      "hash": "sha256:...",
-      "entities": ["acme.customer"]
+      "hash": "sha256:..."
     }
   }
 }
@@ -63,7 +62,6 @@ Declare data dependencies under `fdl:dependencies` and external entity-definitio
 - Each dependency in lock format 2 contains exactly `requested`, `url`, `id`, `version`, `commit` and `hash`. The original declaration is stored as `requested`. Use separate aliases for different releases of a package.
 - `fdl env` and `fdl run` check both files offline. `fdl lock --verify` follows the manifest path in the version list, verifies the hash and identity online, and never writes the lock.
 - To replace an older lock, record the pinned releases first. Select the same versions explicitly and compare commits and hashes. Recreating a lock from ranges can select newer releases.
-- `definitions.<name>.entities` caches the entity names (and `former_names`) defined by that version so `fdl check` runs offline.
 - Resolution skips versions marked `fdl:expired` or `fdl:withdrawn` and picks the highest remaining version matching `requested`.
 
 ## Commands
@@ -72,8 +70,8 @@ Dependency resolution, update and build execution are separate operations:
 
 | Command | Behavior |
 | --- | --- |
-| `fdl add <name> <url> [--version <req>] [--definitions]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
-| `fdl remove <name> [--definitions]` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
+| `fdl add <name> <url> [--version <req>]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
+| `fdl remove <name>` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
 | `fdl list` | Lists declared dependencies and their locked versions |
 | `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online |
 | `fdl update [name...]` | Re-resolves named (or all) declarations to the highest version matching their SemVer ranges and updates `fdl-lock.json` |
@@ -96,11 +94,11 @@ Builds read data directly over HTTP using these pinned endpoints; FDL does not m
 
 ## Commit integrity and CI workflows
 
-- `fdl commit` verifies that `fdl-lock.json` matches every entry in `datapackage.json` (same URLs, locked version satisfies `version`, no missing or stale lock entries) and copies the resolved versions into `fdl:dependencies` and `fdl:definitions` of the commit manifest using the same `version` and `commit` keys as `fdl-lock.json` (not `fdl:version` or `fdl:commit`):
+- `fdl commit` verifies that `fdl-lock.json` matches every entry in `datapackage.json` (same URLs, locked version satisfies `version`, no missing or stale lock entries) and copies the resolved versions into `dependencies` of the commit manifest using the same `version` and `commit` keys as `fdl-lock.json` (not `fdl:version` or `fdl:commit`):
 
 ```json
 {
-  "fdl:dependencies": [
+  "dependencies": [
     {
       "name": "places",
       "url": "https://data.queria.io/datasets/city/places/",

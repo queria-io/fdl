@@ -170,7 +170,7 @@ columns:
 ### Column roles for catalog UIs and search
 
 - **`role`**: Says what the column is for: `entity`, `time`, `category` or `measure`. A column has one role. You can leave it out where another property tells it, such as `entity`. See [Column roles](/guides/publishing#column-roles).
-- **`entity`**: Names what the values identify, such as `example.store`. Columns sharing an `entity` can be joined across tables and datasets. Define your own identifiers under `entities` in `datapackage.json`, and use those of another dataset through [`fdl:definitions`](/guides/upstreams#entity-definitions-from-another-dataset).
+- **`entity`**: Names what the values identify, such as `example.store`. Columns sharing an `entity` can be joined across tables and datasets. Define your own identifiers under `entities` in `datapackage.json`, and use those of another dataset through [`dependencies`](/guides/upstreams#entity-definitions-from-another-dataset).
 - **`granularity`**: Specifies the time resolution of a `time` column (`nanosecond` through `year`).
 - **`unit`** and **`aggregate`**: Describe a `measure` column: the unit of its values and how to total them.
 - **`asset: true`**: Marks a column whose values are lowercase SHA-256 hashes of attached asset files under `assets/`. See [Geometry and asset columns](/guides/geometry-and-assets).

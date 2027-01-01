@@ -2622,7 +2622,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
         down = project(tmp_path)
         (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
         url = f"{endpoint}/datasets/shop/"
-        edit(down, "fdl:definitions", {"shop": {"url": url, "version": "^1.0.0"}})
+        edit(down, "dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
 
         def lock_with(token: str | None) -> subprocess.CompletedProcess[str]:
             extra = {
@@ -2635,7 +2635,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
 
         assert lock_with(None).returncode != 0
         assert lock_with("theirs").returncode != 0
-        assert "unknown entity" in run(down, ["check"]).stderr
+        assert "unknown entity" not in run(down, ["check"]).stderr
         out = lock_with("ours")
         assert out.returncode == 0, out.stderr
         assert "unknown entity" not in run(down, ["check"]).stderr
@@ -2643,7 +2643,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
         server.shutdown()
 
 
-def test_48_private_definitions_are_read_with_the_credentials_of_the_store(tmp_path: Path) -> None:
+def test_48_dependencies_do_not_inherit_store_credentials(tmp_path: Path) -> None:
     def edit(root: Path, key: str, value: Any) -> None:
         source = root / "datapackage.json"
         doc = read_json(source)
@@ -2662,7 +2662,7 @@ def test_48_private_definitions_are_read_with_the_credentials_of_the_store(tmp_p
         down = project(tmp_path)
         (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
         url = f"{endpoint}/datasets/shop/"
-        edit(down, "fdl:definitions", {"shop": {"url": url, "version": "^1.0.0"}})
+        edit(down, "dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
 
         def lock_s3(ep: str, token: str) -> subprocess.CompletedProcess[str]:
             return run(
@@ -2682,12 +2682,7 @@ def test_48_private_definitions_are_read_with_the_credentials_of_the_store(tmp_p
         for bad in [lock_s3(endpoint, "theirs"), lock_s3("https://example.com", "ours")]:
             assert bad.returncode != 0
             assert "resolving shop" in bad.stderr, bad.stderr
-        assert "unknown entity" in run(down, ["check"]).stderr
-        out = lock_s3(endpoint, "ours")
-        assert out.returncode == 0, out.stderr
         assert "unknown entity" not in run(down, ["check"]).stderr
-
-        edit(down, "fdl:dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
         assert lock_s3(endpoint, "ours").returncode != 0
     finally:
         server.shutdown()
@@ -2742,114 +2737,28 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
     edit_source(
         down,
         lambda doc: doc.__setitem__(
-            "fdl:definitions",
+            "dependencies",
             {
                 "shop": {"url": url_of("shop"), "version": "^1.0.0"},
                 "other": {"url": url_of("other"), "version": "^1.0.0"},
             },
         ),
     )
-    assert "info: unknown entity acme.customer (1 column)" in run(down, ["check"]).stderr
+    assert "unknown entity" not in fdl(down, ["check"])
     assert "run `fdl lock`" in run(down, ["commit"]).stderr
     fdl(down, ["lock"])
-    assert "other and shop define the entity acme.customer" in run(down, ["commit"]).stderr
-
-    edit_source(
-        down,
-        lambda doc: doc.__setitem__("fdl:definitions", {"shop": {"url": url_of("shop"), "version": "^1.0.0"}}),
-    )
-    fdl(down, ["lock"])
-    assert "unknown entity" not in run(down, ["check"]).stderr
     _, one = release(down, ["commit"])
-    assert "fdl:dependencies" not in one
-    entry = one["fdl:definitions"][0]
-    assert entry["entities"] == ["acme.customer"]
-    assert entry["commit"] == first["fdl:commit"]
-    assert len(one["fdl:definitions"]) == 1
-
-    edit_source(
-        shop,
-        lambda doc: doc.__setitem__("entities", [{"name": "acme.client", "former_names": ["acme.customer"]}]),
-    )
-    version, second = release(shop, ["commit"])
-    assert version == "1.1.0"
-    fdl(down, ["update"])
+    assert "fdl:definitions" not in one
+    assert {d["name"] for d in one["dependencies"]} == {"shop", "other"}
+    assert all("entities" not in d for d in one["dependencies"])
+    # Both upstreams can define the same term. The CLI only pins packages.
+    assert resource(one, "main.t")["schema"]["fields"][0]["fdl:entity"] == "acme.customer"
     assert fdl(down, ["commit"]).strip() == "nothing to commit"
-    csv = tmp_path / "down/t.csv"
-    csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(csv)])
-    saved_lock = (down / "fdl-lock.json").read_bytes()
-    (down / "fdl-lock.json").unlink()
-    version, data = release(down, ["commit", "--data-only"])
-    (down / "fdl-lock.json").write_bytes(saved_lock)
-    assert version == "1.0.1"
-    assert data["fdl:definitions"] == one["fdl:definitions"]
-    edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
+    set_column("acme.client")
     _, meta = release(down, ["commit", "--meta-only"])
-    assert meta["fdl:definitions"][0]["commit"] == second["fdl:commit"]
-    diff_out = fdl(down, ["diff", "1.0.1", "1.1.0"])
-    assert "patch  definitions of shop: version 1.0.0 to 1.1.0" in diff_out, diff_out
-
-    (down / "fdl-lock.json").unlink()
-    edit_source(down, lambda doc: doc.__setitem__("title", "Elsewhere"))
-    _, kept = release(down, ["commit", "--meta-only"])
-    assert kept["fdl:definitions"] == meta["fdl:definitions"]
-
-    edit_source(
-        down,
-        lambda doc: doc.__setitem__(
-            "entities",
-            [{"name": "acme.customer", "register": {"table": "main.t", "column": "a"}}],
-        ),
-    )
-    _, listed = release(down, ["commit", "--meta-only"])
-    assert listed["fdl:definitions"] == meta["fdl:definitions"]
-
-    (tmp_path / "last").mkdir()
-    last = project(tmp_path / "last")
-    (last / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
-    edit_source(
-        last,
-        lambda doc: doc.__setitem__(
-            "fdl:definitions",
-            {
-                "shop": {"url": url_of("shop"), "version": "^1.0.0"},
-                "down": {"url": url_of("down"), "version": "^1.0.0"},
-            },
-        ),
-    )
-    fdl(last, ["lock"])
-    _, from_m = release(last, ["commit"])
-    assert len(from_m["fdl:definitions"]) == 1
-    assert from_m["fdl:definitions"][0]["name"] == "shop"
-
-    csv.write_text("a,b\n1,1\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(csv)])
-    (down / "t.fdl.yml").write_text(
-        "table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n  - {name: b, entity: acme.customer}\n",
-        encoding="utf-8",
-    )
-    edit_source(
-        down,
-        lambda doc: doc.__setitem__(
-            "entities",
-            [{"name": "acme.customer", "register": {"table": "main.t", "column": "b"}}],
-        ),
-    )
-    (down / "fdl-lock.json").write_bytes(saved_lock)
-    release(down, ["commit"])
-    _, back = release(down, ["restore", "1.0.1", "--data-only", "-m", "Wrong column"])
-    assert "fdl:entities" not in back
-    assert back["fdl:definitions"][0]["entities"] == ["acme.customer"]
-    csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(csv)])
-    set_column("acme.customer")
-
-    edit_source(down, lambda doc: doc.__setitem__("entities", [{"name": "acme.customer"}]))
-    _, own = release(down, ["commit", "--meta-only"])
-    assert "fdl:definitions" not in own
-    _, back2 = release(down, ["restore", "1.0.1", "--data-only", "-m", "Wrong rows"])
-    assert "fdl:definitions" not in back2
+    assert meta["dependencies"] == one["dependencies"]
+    _, restored = release(down, ["restore", "1.0.0", "-m", "restore"])
+    assert restored["dependencies"] == one["dependencies"]
 
 
 def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
@@ -2878,7 +2787,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     _, first = release(up, ["commit"])
     version, before = release(down, ["commit"])
     assert version == "1.0.0"
-    assert "fdl:dependencies" not in before
+    assert "dependencies" not in before
 
     url = file_url(tmp_path / "up/site")
     src_node = {"database": "shop", "schema": "main", "identifier": "t"}
@@ -2902,7 +2811,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     dbt = {"nodes": {"model.t": model, "model.u": reader}, "sources": {"source.up.t": src_node}}
     add(down, "u.csv", "a\n1\n")
     write_json(down / "dbt.json", dbt)
-    edit_source(down, lambda doc: doc.__setitem__("fdl:dependencies", {"shop": {"url": url, "version": "^1.0.0"}}))
+    edit_source(down, lambda doc: doc.__setitem__("dependencies", {"shop": {"url": url, "version": "^1.0.0"}}))
     configure(down, dbt={"manifest": "dbt.json", "sql": True})
     out = run(down, ["commit"])
     assert out.returncode != 0
@@ -2915,13 +2824,13 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     assert "FDL_DEP_SHOP_VERSION=1.0.0\n" in env_out, env_out
     version, one = release(down, ["commit"])
     assert version == "1.1.0"
-    entry = one["fdl:dependencies"][0]
+    entry = one["dependencies"][0]
     assert entry["name"] == "shop"
     assert entry["url"] == url
     assert entry["id"] == first["id"]
     assert entry["version"] == "1.0.0"
     assert entry["commit"] == first["fdl:commit"]
-    assert resource(one, "main.t")["fdl:dependencies"] == ["shop.main.t"]
+    assert resource(one, "main.t")["dependencies"] == ["shop.main.t"]
     assert "fdl:dependsOn" not in resource(one, "main.t")
     assert resource(one, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert "fdl:sql" not in resource(one, "main.t")
@@ -2948,22 +2857,22 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
     version, meta = release(down, ["commit", "--meta-only"])
     assert version == "1.2.0"
-    assert meta["fdl:dependencies"] == one["fdl:dependencies"]
+    assert meta["dependencies"] == one["dependencies"]
     assert resource(meta, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert resource(meta, "main.u")["fdl:sql"] == "SELECT * FROM t"
-    assert resource(meta, "main.t")["fdl:dependencies"] == ["shop.main.t"]
+    assert resource(meta, "main.t")["dependencies"] == ["shop.main.t"]
 
     add(down, "t.csv", "a\n1\n2\n3\n")
     version, data = release(down, ["commit", "--data-only"])
     assert version == "1.2.1"
-    assert data["fdl:dependencies"][0]["version"] == "1.0.1"
-    assert resource(data, "main.t")["fdl:dependencies"] == ["shop.main.t"]
+    assert data["dependencies"][0]["version"] == "1.0.1"
+    assert resource(data, "main.t")["dependencies"] == ["shop.main.t"]
     diff_out = fdl(down, ["diff", "1.2.0", "1.2.1"])
     assert "patch  dependency shop: version 1.0.0 to 1.0.1" in diff_out, diff_out
 
     _, restored = release(down, ["restore", "1.1.0", "--data-only", "-m", "Wrong rows"])
     assert restored["title"] == "Down"
-    assert restored["fdl:dependencies"] == one["fdl:dependencies"]
+    assert restored["dependencies"] == one["dependencies"]
     assert resource(restored, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert resource(restored, "main.u")["fdl:sql"] == "SELECT * FROM t"
 
@@ -3275,13 +3184,13 @@ def test_56_upstreams_are_read_over_http(tmp_path: Path) -> None:
     try:
         source = root / "datapackage.json"
         doc = read_json(source)
-        doc["fdl:dependencies"] = {"shop": {"url": f"{url}/site/", "version": "^1.0.0"}}
+        doc["dependencies"] = {"shop": {"url": f"{url}/site/", "version": "^1.0.0"}}
         write_json(source, doc)
         fdl(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
         env_out = fdl(root, ["env"])
         assert f"FDL_DEP_SHOP={url}/site/rest/{cid}\n" in env_out, env_out
 
-        doc["fdl:dependencies"] = {"shop": {"url": f"{url}/gone/", "version": "^1.0.0"}}
+        doc["dependencies"] = {"shop": {"url": f"{url}/gone/", "version": "^1.0.0"}}
         write_json(source, doc)
         out = run(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
         assert "/gone/datapackage.json not found" in out.stderr, out.stderr

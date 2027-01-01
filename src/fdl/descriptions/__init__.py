@@ -21,7 +21,6 @@ from fdl.disk import slashed
 from fdl.errors import FdlError
 from fdl.manifest import (
     ASSET_FIELD,
-    DEFINITIONS,
     DEPENDENCIES,
     ENTITIES,
     ENTITY,
@@ -272,7 +271,6 @@ class Checked:
             "documents",
             "fdl:upstreams",
             DEPENDENCIES,
-            DEFINITIONS,
         ):
             root.pop(key, None)
         _split_multilingual(root, default_lang, "keywords")
@@ -1275,45 +1273,11 @@ def _load_with(
     language = dataset["language"] if isinstance(dataset.get("language"), str) else "und"
     rules.normalize("dataset", dataset, language)
 
-    # Whether each entity of the dataset has a description here.
-    own: dict[str, bool] = {
-        e["name"]: rules.describes(e)
-        for e in _array(dataset.get("entities"))
-        if isinstance(e, dict) and isinstance(e.get("name"), str)
-    }
-
-    elsewhere: dict[str, list[str]] = {}
-    try:
-        from fdl import upstream
-
-        elsewhere = upstream.defined(project, source, published)
-    except Exception as exc:
-        report.errors.append(str(exc))
-
-    unknown: dict[str, int] = {}
-    clashes: dict[str, list[str]] = {}
     for kind, recs in (("schema", schemas), ("table", tables)):
         for name, v in sorted(recs.items()):
             rules.normalize(kind, v, language)
             role_errors = rules.roles(v)
             report.errors.extend(f"{name}{e}" for e in role_errors)
-            for entity, col_count in rules.entities(v).items():
-                if entity not in elsewhere:
-                    if entity not in own:
-                        unknown[entity] = unknown.get(entity, 0) + col_count
-                else:
-                    datasets = elsewhere[entity]
-                    if len(datasets) > 1 and own.get(entity) is not True:
-                        clashes[entity] = datasets
-
-    # Entities need no definition, so this only helps to find a misspelling.
-    for entity, col_count in sorted(unknown.items()):
-        suffix = "" if col_count == 1 else "s"
-        print(f"info: unknown entity {entity} ({col_count} column{suffix})", file=sys.stderr)
-    for entity, datasets in sorted(clashes.items()):
-        report.errors.append(
-            f"{SOURCE}/fdl:definitions: {' and '.join(datasets)} define the entity {entity}: keep one of them"
-        )
 
     for key in ("licenses", "sources"):
         records_list: list[tuple[str, dict[str, Any]]] = [(SOURCE, dataset)]

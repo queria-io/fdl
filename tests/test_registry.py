@@ -35,7 +35,7 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
     assert entries["sales"]["commit"] == commits[0] == entries["direct"]["commit"]
     assert entries["other"]["commit"] == commits[1]
     assert entries["sales"]["id"] != entries["other"]["id"]
-    assert read_json(source)["fdl:dependencies"]["other"]["url"] == file_url(sites[1])
+    assert read_json(source)["dependencies"]["other"]["url"] == file_url(sites[1])
 
     switched = {"FDL_REGISTRY": b}
     result = run(consumer, ["add", "city/sales"], switched)

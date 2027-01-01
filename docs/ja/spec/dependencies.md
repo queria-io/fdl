@@ -7,14 +7,16 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 ## 依存関係の宣言
 
-ソースの `datapackage.json` で、データ依存を `fdl:dependencies`、外部の識別子定義の参照を `fdl:definitions` に宣言します。
+データと語彙はどちらも `dependencies` に宣言します。ロックには入力ごとに同じ6項目を記録します。列の `entity` とパッケージの `entities` は保持します。識別子の解決、定義の重複や未定義の検査は利用側で行います。
+
+手元の宣言とロックでは別名をキーにします。公開コミットでは、ルートの `dependencies` に固定した依存先の配列を、各表の `dependencies` にその表の作成に使った別名の配列を記録します。
+
+既存の宣言とバージョン2のロックは `fdl config migrate` で統合できます。別名が同じで宣言や固定版が異なる場合は停止します。別々の名前を付けてから再実行してください。非公開の依存先には依存先ごとの認証情報を設定してください。
 
 ```json
 {
-  "fdl:dependencies": {
-    "places": "city/places@^2.0.0"
-  },
-  "fdl:definitions": {
+  "dependencies": {
+    "places": "city/places@^2.0.0",
     "acme": {
       "url": "https://data.example.org/acme/",
       "version": "^1.0.0"
@@ -44,17 +46,14 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
       "hash": "sha256:..."
-    }
-  },
-  "definitions": {
+    },
     "acme": {
       "url": "https://data.example.org/acme/",
       "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
       "id": "0198a000-0000-7000-8000-000000000001",
       "version": "1.0.0",
       "commit": "019a0000-0000-7000-8000-000000000001",
-      "hash": "sha256:...",
-      "entities": ["acme.customer"]
+      "hash": "sha256:..."
     }
   }
 }
@@ -63,7 +62,6 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 - ロック形式 2 の各データ依存は `requested`、`url`、`id`、`version`、`commit`、`hash` の6項目です。`requested` には元の宣言をそのまま保存します。別名をキーとし、同じ名前の別の版を別名で追加できます。
 - `fdl env`、`fdl run` は通信せずに宣言との一致を検査します。`fdl lock --verify` は公開先の版一覧から目録の位置を確認し、内容のハッシュと ID を照合します。ロックを変更しません。
 - 旧形式のロックを置き換える場合は確定版を控え、同じ版を明示して再作成し、コミットとハッシュを照合してください。範囲指定から作り直すと、より新しい版を選ぶことがあります。
-- `definitions.<name>.entities` は、そのバージョンが定義する識別子名（および `former_names`）をキャッシュします。これにより `fdl check` がオフラインで動作します。
 - バージョン解決では `fdl:expired` または `fdl:withdrawn` が付いたバージョンを除き、`requested` を満たす最も大きいバージョンを選びます。
 
 ## コマンド
@@ -72,8 +70,8 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 | コマンド | 動作 |
 | --- | --- |
-| `fdl add <name> <url> [--version <req>] [--definitions]` | `datapackage.json` に宣言を追加・更新し、`fdl-lock.json` へ解決結果を記録します |
-| `fdl remove <name> [--definitions]` | `datapackage.json` と `fdl-lock.json` から宣言を削除します |
+| `fdl add <name> <url> [--version <req>]` | `datapackage.json` に宣言を追加・更新し、`fdl-lock.json` へ解決結果を記録します |
+| `fdl remove <name>` | `datapackage.json` と `fdl-lock.json` から宣言を削除します |
 | `fdl list` | 宣言されている依存とロック済みバージョンを一覧表示します |
 | `fdl lock [--verify]` | 未解決または変更された宣言だけを解決して `fdl-lock.json` を更新し、既存のロックは保ちます。`--verify` はロック済みハッシュと有効性をオンラインで検査します |
 | `fdl update [name...]` | 指定した依存（省略時はすべて）を SemVer 範囲内の最新バージョンへ解決し直して `fdl-lock.json` を更新します |
@@ -96,11 +94,11 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 ## コミット時の整合性検査と CI 運用
 
-- `fdl commit` は `datapackage.json` の全宣言と `fdl-lock.json` が一致すること（URL の一致、ロック済みバージョンが `version` 範囲を満たすこと、未ロックや余分な項目がないこと）を検証し、解決済みバージョンを目録の `fdl:dependencies`・`fdl:definitions` に記録します。目録内でも `fdl-lock.json` と同じ `version` と `commit` を使います（`fdl:version` や `fdl:commit` は使いません）。
+- `fdl commit` は `datapackage.json` の全宣言と `fdl-lock.json` が一致すること（URL の一致、ロック済みバージョンが `version` 範囲を満たすこと、未ロックや余分な項目がないこと）を検証し、解決済みバージョンを目録の `dependencies` に記録します。目録内でも `fdl-lock.json` と同じ `version` と `commit` を使います（`fdl:version` や `fdl:commit` は使いません）。
 
 ```json
 {
-  "fdl:dependencies": [
+  "dependencies": [
     {
       "name": "places",
       "url": "https://data.queria.io/datasets/city/places/",

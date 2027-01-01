@@ -111,10 +111,8 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
         "title": {"en": "Shop", "ja": "店舗"},
         "keywords": ["retail"],
         "licenses": ["CC-BY-4.0"],
-        "fdl:dependencies": {
-            "places": {"url": "https://data.example.org/places/", "version": "^2.0.0"}
-        },
-        "fdl:definitions": {
+        "dependencies": {
+            "places": {"url": "https://data.example.org/places/", "version": "^2.0.0"},
             "acme": {"url": "https://data.example.org/acme/", "version": "^1.0.0"}
         },
         "myorg:owner": "data-team",
@@ -226,8 +224,6 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "commit": "019b57a1-0000-7000-8000-000000000002",
                 "hash": f"sha256:{sha}",
             },
-        },
-        "definitions": {
             "acme": {
                 "url": "https://data.example.org/acme/",
                 "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
@@ -235,7 +231,6 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "version": "1.0.0",
                 "commit": "019a0000-0000-7000-8000-000000000001",
                 "hash": f"sha256:{sha}",
-                "entities": ["acme.customer"],
             }
         },
     }
@@ -452,7 +447,7 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
     sha = "b" * 64
 
     valid = sample_manifest()
-    valid["fdl:dependencies"] = [
+    valid["dependencies"] = [
         {
             "name": "places",
             "url": "https://data.example.org/places/",
@@ -462,6 +457,7 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
             "hash": f"sha256:{sha}",
         }
     ]
+    assert manifest.is_valid(valid)
     valid["fdl:definitions"] = [
         {
             "name": "acme",
@@ -473,11 +469,11 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
             "entities": ["acme.customer"],
         }
     ]
-    assert manifest.is_valid(valid), list(manifest.iter_errors(valid))
+    assert not manifest.is_valid(valid)
 
     # Legacy fdl:version / fdl:commit without version / commit must fail.
     legacy_dep = sample_manifest()
-    legacy_dep["fdl:dependencies"] = [
+    legacy_dep["dependencies"] = [
         {
             "name": "places",
             "url": "https://data.example.org/places/",
@@ -538,15 +534,13 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         assert dataset.is_valid(
             {
                 "name": "shop",
-                "fdl:dependencies": {ok_name: dep},
-                "fdl:definitions": {ok_name: dep},
+                "dependencies": {ok_name: dep},
             }
         ), f"dataset should accept dependency name {ok_name}"
         assert lock.is_valid(
             {
                 "lockfileVersion": 2,
                 "dependencies": {ok_name: locked_dep},
-                "definitions": {ok_name: locked_def},
             }
         ), f"lock should accept dependency name {ok_name}"
 
@@ -560,8 +554,8 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         "_token",
     ):
         assert not dataset.is_valid(
-            {"name": "shop", "fdl:dependencies": {bad_name: dep}}
-        ), f"dataset fdl:dependencies should reject {bad_name}"
+            {"name": "shop", "dependencies": {bad_name: dep}}
+        ), f"dataset dependencies should reject {bad_name}"
         assert not dataset.is_valid(
             {"name": "shop", "fdl:definitions": {bad_name: dep}}
         ), f"dataset fdl:definitions should reject {bad_name}"

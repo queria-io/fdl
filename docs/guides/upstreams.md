@@ -23,7 +23,7 @@ fdl add shop http://localhost:8000/ --version "^1.0.0"
 
 ```json
 {
-  "fdl:dependencies": {
+  "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "version": "^1.0.0"
@@ -96,7 +96,7 @@ Ueno,1750
 
 Stop `fdl serve` with Ctrl+C in the first terminal.
 
-The commit manifest records each dependency's `name`, `url`, `id`, `version`, `commit`, and `hash` under `fdl:dependencies`.
+The commit manifest records each dependency's `name`, `url`, `id`, `version`, `commit`, and `hash` under `dependencies`.
 
 ## Update and verify locked versions
 
@@ -110,13 +110,13 @@ A lockfile update alone produces `nothing to commit`; the new upstream version i
 
 ## Entity definitions from another dataset
 
-To reuse entity identifiers defined in another dataset without depending on its table data, pass `--definitions`:
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
 
 ```sh
-fdl add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+fdl add entities https://data.example.org/entities/ --version "^1.0.0"
 ```
 
-This writes to `fdl:definitions` in `datapackage.json` and `definitions` in `fdl-lock.json`. You can list a dataset under both `fdl:dependencies` and `fdl:definitions` if you use both its data and its entity definitions.
+Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
 ## Authenticated dependencies
 

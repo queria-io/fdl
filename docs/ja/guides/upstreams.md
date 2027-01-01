@@ -23,7 +23,7 @@ fdl add shop http://localhost:8000/ --version "^1.0.0"
 
 ```json
 {
-  "fdl:dependencies": {
+  "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "version": "^1.0.0"
@@ -96,7 +96,7 @@ Ueno,1750
 
 最初のターミナルで Ctrl+C を押して `fdl serve` を停止します。
 
-コミットの目録の `fdl:dependencies` に、各依存関係の `name`・`url`・`id`・`version`・`commit`・`hash` が記録されます。
+コミットの目録の `dependencies` に、各依存関係の `name`・`url`・`id`・`version`・`commit`・`hash` が記録されます。
 
 ## ロック済みバージョンを更新・検証する
 
@@ -110,13 +110,13 @@ Ueno,1750
 
 ## ほかのデータセットの識別子定義を使う
 
-テーブルのデータではなく、ほかのデータセットで定義した識別子（`entities`）だけを参照する場合は、`--definitions` を付けて登録します。
+データと語彙はどちらも `dependencies` に宣言します。ロックには入力ごとに同じ6項目を記録します。列の `entity` とパッケージの `entities` は保持します。識別子の解決、定義の重複や未定義の検査は利用側で行います。
 
 ```sh
-fdl add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+fdl add entities https://data.example.org/entities/ --version "^1.0.0"
 ```
 
-`datapackage.json` の `fdl:definitions` と `fdl-lock.json` の `definitions` に書き込まれます。データと識別子定義の両方を使う場合は、両方に登録できます。
+既存の宣言とバージョン2のロックは `fdl config migrate` で統合できます。別名が同じで宣言や固定版が異なる場合は停止します。別々の名前を付けてから再実行してください。非公開の依存先には依存先ごとの認証情報を設定してください。
 
 ## 認証が必要な依存先
 

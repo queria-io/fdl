@@ -27,7 +27,6 @@ from fdl.descriptions import (
     constraints,
     dbt,
     dbt_keys,
-    describes,
     load,
     load_meta_only,
     read,
@@ -385,13 +384,6 @@ def test_rules_columns_have_one_role() -> None:
         errs = _role(col)[1]
         assert len(errs) == 1, errs
         assert errs[0].startswith(prefix), errs
-
-
-def test_rules_register_alone_does_not_describe_entity() -> None:
-    reg = {"table": "s.t", "column": "id"}
-    assert describes({"name": "a"})
-    assert describes({"name": "a", "title": "A", "register": reg})
-    assert not describes({"name": "a", "register": reg})
 
 
 def test_rules_expands_ids_and_warns_on_known_license_override() -> None:
