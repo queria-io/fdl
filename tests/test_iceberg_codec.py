@@ -13,6 +13,8 @@ from fdl import local, table
     ("string", "東京", "東京".encode()),
     ("float", "1.5", struct.pack("<f", 1.5)),
     ("double", "-1.5", struct.pack("<d", -1.5)),
+    ("date", "0000-01-01", struct.pack("<i", -719528)),
+    ("date", "0000-02-29", struct.pack("<i", -719469)),
     ("date", "1969-12-31", struct.pack("<i", -1)),
     ("time", "00:00:00.000001", struct.pack("<q", 1)),
     ("timestamp", "1969-12-31T23:59:59.999999", struct.pack("<q", -1)),
