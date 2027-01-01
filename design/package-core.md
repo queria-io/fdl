@@ -21,6 +21,8 @@ FDL makes one release out of related tables, documents and locked inputs. It own
 
 The logical entry has no table path or file list. It does not meet the [Data Resource](https://datapackage.org/standard/data-resource/) requirement for path or data. Do not advertise full Data Package 2.0 compliance. Document paths and release references have different jobs and stay usable. If a consumer needs a portable tabular export, materialize the visible rows with the current schema and validate both the descriptor and its data. A metadata JSON file cannot substitute for the rows.
 
+Offline readers can use the local Iceberg metadata from `fdl mirror` (#79). Copy the original files and keep the local references separate from the published metadata. Timing and version selection follow the same single-release contract.
+
 ## Publisher contract and remaining work
 
 - Freeze local Iceberg snapshots before advancing the local commit pointer. In-memory inputs are temporary. Do not introduce a second persistent inventory or rely on a legacy reader. Carry the highest assigned column ID across drops, nested changes and restores.

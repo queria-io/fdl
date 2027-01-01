@@ -134,6 +134,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl log` | 公開したバージョンを並べる |
+| `fdl mirror` | オフラインで Iceberg を読むために公開済みの版を 1 件保存する（#79） |
 | `fdl url` | バージョンを読む場所、または DuckDB で読む SQL を表示する |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |

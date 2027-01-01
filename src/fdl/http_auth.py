@@ -338,6 +338,18 @@ def _auth_headers(auth: ResolvedAuth) -> dict[str, str]:
     return {}
 
 
+def request_headers(root: str, key: str) -> dict[str, str]:
+    """Resolve credentials for a single request that must not follow redirects."""
+    check_url_key(key)
+    url = root + key
+    if match_prefix(url, root) is None:
+        raise FdlError("path outside dataset")
+    auth, prefix = _resolve_with_prefix(url, root, Scope.from_host())
+    if not prefix or match_prefix(url, prefix) is None or not is_transport_safe(url):
+        return {}
+    return _auth_headers(auth)
+
+
 def get_with_auth(
     origin_url: str, auth: ResolvedAuth, allowed_prefix: str | None
 ) -> bytes | None:

@@ -134,6 +134,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |
+| `fdl mirror` | Save one release for offline Iceberg queries (#79) |
 | `fdl url` | Show where to read a version, or the SQL that reads it with DuckDB |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
