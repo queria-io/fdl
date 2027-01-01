@@ -197,7 +197,7 @@ A gateway in front of a host may accept a version as one path segment that start
 
 - The segment is `@` and a complete version number, or `@latest`. The gateway finds the commit in the version list and ignores withdrawn and expired versions. Files are not copied for each version.
 - For `@latest/iceberg/v1/config`, the gateway sets `overrides.prefix` to the selected commit and serves `@latest/iceberg/v1/<commit>/…` from `rest/v1/<commit>/…`. A client then reads one version even if another is published while it is connected.
-- Responses for `@latest/datapackage.json` and `@latest/iceberg/v1/config` change with each publication and need a short cache (for example `max-age=60`).
+- Responses for `@latest/datapackage.json`, and for `@latest/iceberg/…` paths without a commit, change with each publication and need a short cache (for example `max-age=60`).
 - A first path segment that starts with `@` is reserved for versions. Nothing under a host root uses such a name.
 - Package names keep the version after the name, as in `owner/name@1.2.0`. The URL of the same version is `<dataset URL>/@1.2.0/`.
 
