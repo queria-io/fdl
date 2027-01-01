@@ -135,7 +135,7 @@ def test_uploads_are_plain_puts(tmp_path: Path) -> None:
         assert not {"expect", "transfer-encoding", "content-encoding", "x-amz-trailer"} & set(headers)
 
 
-def test_a_connection_dropped_in_the_body_is_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_connection_dropped_in_the_body_is_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(store_mod.time, "sleep", lambda _: None)
     calls: list[str] = []
 
@@ -173,8 +173,80 @@ def test_a_connection_dropped_in_the_body_is_retried(monkeypatch: pytest.MonkeyP
         )
         obj = s3.read("a")
         assert obj is not None and obj.bytes == b"0123456789"
-        assert s3.hash("a") == f"sha256:{hashlib.sha256(b'0123456789').hexdigest()}"
+        assert s3.stream_hash("a", 10, tmp_path) == f"sha256:{hashlib.sha256(b'0123456789').hexdigest()}"
+        assert (tmp_path / "a").read_bytes() == b"0123456789"
     finally:
         server.shutdown()
         server.server_close()
     assert len(calls) == 4
+
+
+def test_commit_scan_mirror(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+    from fdl.commit import _add_hashes
+    from fdl.host import Host
+    from fdl.manifest import DataFile, StoredFile
+    from fdl.profile import Sources
+    from fdl.project import Project
+    from fdl.store import LocalStore
+
+    s3 = _s3()
+    host = Host("test", "https://example.org/", s3)
+    project = Project(tmp_path)
+    source = Sources(project, store=s3)
+    source.mirror = tmp_path / "scratch"
+    source.mirror.mkdir()
+    payload = b"z" * (2**20 + 1)
+    calls = []
+
+    def get(**kwargs: Any) -> dict[str, Any]:
+        assert kwargs["IfMatch"] == '"fixed"'
+        assert "Range" not in kwargs
+        calls.append(kwargs["Key"])
+        return {"Body": BytesIO(payload)}
+
+    monkeypatch.setattr(s3.client, "get_object", get)
+    monkeypatch.setattr(s3.client, "head_object", lambda **kw: {
+        "ETag": '"fixed"', "ContentLength": len(payload)
+    })
+    with pytest.raises(FdlError, match="another size"):
+        s3.stream_hash("bad", 1, source.mirror)
+    with pytest.raises(FdlError, match="invalid relative"):
+        s3.stream_hash("../bad", len(payload), source.mirror)
+    assert calls == []
+    data = DataFile(StoredFile("lake/data", len(payload)))
+    data.deletes = DataFile(StoredFile("lake/delete", len(payload)))
+    assert _add_hashes(project, {"t": [data]}, None, host, source) == 0
+    assert isinstance(source._store, LocalStore)
+    assert len(calls) == 2
+    for item in (data, data.deletes):
+        assert item.file.hash == "sha256:" + hashlib.sha256(payload).hexdigest()
+        assert (source.mirror / item.file.path).read_bytes() == payload
+
+    partial = Sources(project, store=s3)
+    partial.mirror = source.mirror
+    data.deletes.file.hash = None
+    assert _add_hashes(project, {"t": [data]}, None, host, partial) == 0
+    assert partial._store is s3
+
+
+def test_commit_cleans_scan_directory_on_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from fdl import commit, ducklake
+    from fdl.host import Host
+    from fdl.project import Project
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("FDL_SCAN_TEMP_DIR", str(scratch))
+    monkeypatch.setattr(ducklake, "catalog", lambda project: ducklake.Catalog(tmp_path / "db", tmp_path))
+
+    def fail(*args: Any) -> None:
+        directory = args[-1].mirror
+        assert directory.parent == scratch.resolve()
+        (directory / "data").write_bytes(b"temporary")
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(commit, "_draft", fail)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        commit.commit(Project(tmp_path), None, None, Host("test", "https://example.org/", _s3()), None, None)
+    assert not list(scratch.iterdir())

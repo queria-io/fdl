@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
@@ -900,6 +900,12 @@ class S3Store(Store):
         return int(meta.get("ContentLength", -1)) == expected_bytes
 
     def hash(self, key: str) -> str | None:
+        return self.stream_hash(key)
+
+    def stream_hash(
+        self, key: str, expected_bytes: int | None = None, mirror: Path | None = None
+    ) -> str | None:
+        """Read a single object version, optionally retaining it for the current scan."""
         check_key(key)
         full = self.full_key(key)
 
@@ -918,23 +924,31 @@ class S3Store(Store):
         if not etag:
             raise FdlError("missing data ETag")
         length = int(meta.get("ContentLength", 0))
-        sha = hashlib.sha256()
-        start = 0
-        while start < length:
-            end = min(length, start + CHUNK)
-            byte_range = f"bytes={start}-{end - 1}"
+        if expected_bytes is not None and expected_bytes != length:
+            raise FdlError(f"{key} on the host has another size than the DuckLake catalog says")
+        target = mirror / key if mirror is not None else None
+        if target is not None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") if target is not None else nullcontext() as output:
+            def _get() -> str:
+                # A retry must not append to the previous attempt or mix object versions.
+                if output is not None:
+                    output.seek(0)
+                    output.truncate()
+                sha = hashlib.sha256()
+                received = 0
+                response = self.client.get_object(Bucket=self.bucket, Key=full, IfMatch=etag)
+                with closing(response["Body"]) as body:
+                    while chunk := body.read(1024 * 1024):
+                        received += len(chunk)
+                        sha.update(chunk)
+                        if output is not None:
+                            output.write(chunk)
+                if received != length:
+                    raise FdlError(f"incomplete object for {key}")
+                return f"sha256:{sha.hexdigest()}"
 
-            def _get():
-                return self.client.get_object(
-                    Bucket=self.bucket, Key=full, IfMatch=etag, Range=byte_range
-                )["Body"].read()
-
-            chunk = self.retry_s3(_get)
-            if len(chunk) != end - start:
-                raise FdlError(f"incomplete range for {key}")
-            sha.update(chunk)
-            start = end
-        return f"sha256:{sha.hexdigest()}"
+            return self.retry_s3(_get)
 
     def upload(self, key: str, path: Path, mediatype: str | None = None) -> bool:
         check_key(key)
