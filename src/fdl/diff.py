@@ -295,13 +295,14 @@ def compare_with(
     for dname in sorted({n for n, _ in old_docs} | {n for n, _ in new_docs}):
         da = _find(old_docs, dname)
         db = _find(new_docs, dname)
+        label = "resource" if manifest.SOURCE_PATH in (db or da or {}) else "document"
         if da is not None and db is not None:
             if da != db:
-                add(Level.MINOR, f"document {dname}", "changed")
+                add(Level.MINOR, f"{label} {dname}", "changed")
         elif da is None:
-            add(Level.MINOR, f"document {dname}", "added")
+            add(Level.MINOR, f"{label} {dname}", "added")
         else:
-            add(Level.MINOR, f"document {dname}", "removed")
+            add(Level.MINOR, f"{label} {dname}", "removed")
 
     old_tables = _tables(before)
     new_tables = _tables(after)

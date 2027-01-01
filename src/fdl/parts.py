@@ -301,6 +301,7 @@ def _merged_documents(
         for d in (*latest, *own)
         if ABOUT in d and isinstance(d.get("name"), str)
     ]
+    pending.extend(d["name"] for d in latest if manifest_mod.SOURCE_PATH in d)
     documents: list[dict[str, Any]] = []
     seen_names: set[str] = set()
 

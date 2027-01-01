@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path
 import shutil
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory, mkdtemp
 from typing import TYPE_CHECKING
 
 from fdl import disk, ducklake, fetch, manifest
@@ -138,6 +138,12 @@ def _prepare(
             raise FdlError(f"missing table {min(restored)} in the restored DuckLake catalog")
 
 
+def file_only(snapshot: manifest.Snapshot) -> bool:
+    return not manifest.tables(snapshot.descriptor) and any(
+        manifest.SOURCE_PATH in doc for doc in manifest.documents(snapshot.descriptor)
+    )
+
+
 @contextmanager
 def restoring(
     project: Project, host: Host, target: manifest.Snapshot, latest: manifest.Snapshot
@@ -147,6 +153,20 @@ def restoring(
     if working.is_symlink() or working.with_suffix(".db.wal").exists():
         raise FdlError("cannot replace a linked or uncheckpointed DuckLake catalog")
     working.parent.mkdir(parents=True, exist_ok=True)
+    if manifest.KEPT not in target.descriptor and file_only(target):
+        # A file-only release may predate the first table. Retain the entire
+        # managed database, including history omitted from compact snapshots.
+        with ducklake.pinned(project):
+            check_clean(project)
+        backup = Path(mkdtemp(prefix=f"restore-{project.head()}-", dir=working.parent)) / working.name
+        os.replace(working, backup)
+        try:
+            yield
+        except BaseException:
+            os.replace(backup, working)
+            backup.parent.rmdir()
+            raise
+        return
     lineage = working.parent / "lineage.json"
     with TemporaryDirectory(dir=working.parent) as directory:
         staged = Path(directory) / "target.db"

@@ -3,7 +3,7 @@ title: Metadata and catalog authoring
 description: Author dataset, schema, table, and column metadata, validate with fdl check, and export a manifest with fdl export.
 ---
 
-FDL reuses [Data Package 2.0](https://datapackage.org/) properties. Commits and exports validate metadata against the [JSON schemas](/reference/descriptions). For a document-only package, explicitly list files in `documents`. An automatically included README alone cannot be committed.
+FDL reuses [Data Package 2.0](https://datapackage.org/) properties. Commits and exports validate metadata against the [JSON schemas](/reference/descriptions). For a package without tables, declare at least one [named file](/guides/publishing#named-files) in `resources` or list a document in `documents`. An automatically included README alone cannot be committed.
 
 ## Source files
 

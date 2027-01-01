@@ -8,7 +8,7 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 | 手順 | コマンド | 変更するもの |
 | --- | --- | --- |
 | データセットを作る | `fdl init` | データセットのディレクトリ |
-| テーブルを追加するか作る | `fdl table add`、または DuckLake でのビルド | データセットのディレクトリ |
+| ファイルやテーブルを追加する | `resources` にファイルを指定する、`fdl table add` を実行する、または DuckLake でビルドする | データセットのディレクトリ |
 | バージョンを公開する | `fdl publish -m "..."` | `.fdl/` にコミットを固定し、公開先へ push してバージョンの一覧を更新 |
 
 公開前に差分を確認したい場合や、データとメタデータを分けて公開したい場合は、単独の `fdl commit` と `fdl push` を先に実行します。
@@ -28,6 +28,34 @@ fdl init --name shop
 `datapackage.json` はデータセットのソースです。名前、変わらない ID（`id`）、説明を持ちます。`id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
 
 `.fdl/` は、このディレクトリで作ったコミットを持ちます。`.gitignore` が、これをバージョン管理の対象から外します。
+
+## 名前付きファイル
+
+[ほかのデータセット](/ja/guides/upstreams)を使う分析モデルは、テーブルを作らずに依存先のバージョンを固定して公開できます。モデルを `semantic/financials.ossie.yml` に保存し、`fdl init` が作った `datapackage.json` に次の項目を追加します。データセットの `id`、`name`、`dependencies` は残してください。
+
+```json
+{
+  "resources": [
+    { "name": "financials", "path": "semantic/financials.ossie.yml" }
+  ]
+}
+```
+
+- `name` にはパッケージ内で一意の名前を `[a-z0-9_][a-z0-9_.-]*` の形式で指定します。ファイルを移動して `path` を書き換えても、利用者は引き続き `financials` で参照できます。
+- `path` にはデータセットのディレクトリからの相対パスを 1 つ指定します。同じファイルの宣言は `resources` か `documents` のいずれか一方に書いてください。`tables/` 配下、隠しファイルや隠しディレクトリ、シンボリックリンク、ルートの `README.md`・`datapackage.json`・`fdl-lock.json` は指定できません。
+- `title`、`description`、`format`、`mediatype` を指定するときは、空でない文字列にします。FDL はファイルをそのまま保存します。内容の検証にはモデルに対応したツールを使ってください。
+
+依存先と公開先を設定したら、通常の手順で公開します。
+
+```sh
+fdl lock
+fdl check
+fdl commit -m "Add the financial model"
+fdl push
+fdl publish
+```
+
+ルートの `README.md` からは `[モデル](semantic/financials.ossie.yml)` のような相対パスでリンクできます。明示したファイルは Git の管理対象外でも配布されます。[コミットの目録](/ja/spec/layout#名前付きファイルのリソース)には、ファイルの元の相対パスも記録されます。公開前にファイルの内容とパスの両方を確認してください。`fdl diff` で名前ごとに変更を確認できます。
 
 ## テーブル
 

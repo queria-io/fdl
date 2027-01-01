@@ -15,7 +15,7 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
                                     Apache Iceberg v3 metadata
   rest/                             static Iceberg REST catalog endpoints
   tables/…                          Parquet data files (shared across versions)
-  assets/<sha256>                   documents and row-referenced asset files
+  assets/<sha256>                   named files, guides and row-referenced files
   profiles/<sha256>.json            table summary profiles
 ```
 
@@ -25,6 +25,12 @@ The full documentation and FDL specification are at [fdl.queria.io](https://fdl.
 - [Getting started](https://fdl.queria.io/getting-started) & [Publishing guide](https://fdl.queria.io/guides/publishing)
 - [Metadata and catalog authoring](https://fdl.queria.io/guides/metadata) & [Private hosts and authentication](https://fdl.queria.io/guides/authentication)
 - [Reading (DuckDB, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
+
+Packages can publish named files and locked dependencies without any local tables.
+For example, add `{"name":"financials","path":"semantic/financials.ossie.yml"}`
+to the `resources` array in `datapackage.json`. FDL snapshots the bytes at commit
+time. Keep the name when moving the file. Readers use the published path, and
+`fdl restore` uses the original relative path.
 
 ## Key concepts
 

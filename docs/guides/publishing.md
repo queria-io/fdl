@@ -8,7 +8,7 @@ Publishing takes three steps in the dataset directory:
 | Step | Command | What it changes |
 | --- | --- | --- |
 | Make the dataset | `fdl init` | The dataset directory |
-| Add or build tables | `fdl table add`, or a build with DuckLake | The dataset directory |
+| Add files or tables | Declare files in `resources`, run `fdl table add` or build in DuckLake | The dataset directory |
 | Publish a version | `fdl publish -m "..."` | Freezes a commit in `.fdl/`, uploads to the host, and updates the version list |
 
 When you want to inspect changes before publishing, or publish data and metadata separately, run `fdl commit` and `fdl push` on their own before `fdl publish`.
@@ -28,6 +28,34 @@ fdl init --name shop
 `datapackage.json` is the source of the dataset: its name, its permanent ID (`id`), and its descriptions. Keep `id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
 
 `.fdl/` holds the commits made in this directory. `.gitignore` leaves it out of version control.
+
+## Named files
+
+To distribute an analysis model that uses [other datasets](/guides/upstreams), you can publish the model and its pinned inputs without creating any tables. Put the model in `semantic/financials.ossie.yml` and add this entry to the `datapackage.json` created by `fdl init`. Keep the dataset's `id`, `name` and `dependencies`.
+
+```json
+{
+  "resources": [
+    { "name": "financials", "path": "semantic/financials.ossie.yml" }
+  ]
+}
+```
+
+- Give each file a unique `name` matching `[a-z0-9_][a-z0-9_.-]*`. Readers can keep using `financials` when you move the file and update `path`.
+- Use one path relative to the dataset directory. Declare the file once, either in `resources` or in `documents`. Keep it out of `tables/` and hidden directories. Hidden files, symlinks and the root files `README.md`, `datapackage.json` and `fdl-lock.json` are reserved or excluded.
+- Optionally supply `title`, `description`, `format` and `mediatype` as nonempty strings. FDL copies the file as bytes. Use the model's own tools to check its contents.
+
+After adding the dependencies and configuring a host, publish the package as usual.
+
+```sh
+fdl lock
+fdl check
+fdl commit -m "Add the financial model"
+fdl push
+fdl publish
+```
+
+A guide can link to the file with a relative path such as `[Model](semantic/financials.ossie.yml)` in the root `README.md`. Explicitly listed files are distributed even if Git ignores them. The [commit manifest](/spec/layout#named-file-resources) exposes the original relative path as well as the file. Check both before publishing. Use `fdl diff` to compare changes by name.
 
 ## Tables
 

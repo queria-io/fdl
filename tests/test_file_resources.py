@@ -1,0 +1,184 @@
+"""A package can publish a model over a locked input without copying its tables."""
+
+from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+from test_lifecycle_full import (
+    V2_MANIFEST_SCHEMA, fdl, file_url, read_json, run, sha256_hex, write_json,
+)
+
+
+MODEL = b"""version: 0.3.0.dev0
+name: financials
+datasets:
+  - name: sales
+    source:
+      kind: table
+      identifier: [shop, main, sales]
+    metrics:
+      - name: revenue
+        expression: {sql: 'SUM(source.amount)'}
+"""
+
+
+def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
+    shop = tmp_path / "shop"
+    sales = tmp_path / "sales.csv"
+    sales.write_text("amount\n10\n", encoding="utf-8")
+    fdl(shop, ["init"])
+    fdl(shop, ["host", "add", "../input"])
+    fdl(shop, ["table", "add", str(sales)])
+    fdl(shop, ["publish"])
+    upstream = tmp_path / "input"
+    release = read_json(upstream / "datapackage.json")["resources"][0]
+
+    root = tmp_path / "analysis"
+    site = tmp_path / "site"
+    fdl(root, ["init"])
+    (root / "README.md").unlink()
+    fdl(root, ["host", "add", "../site"])
+    fdl(root, ["add", "shop", file_url(upstream), "--version", "^1.0.0"])
+    fdl(root, ["lock"])
+    pin = read_json(root / "fdl-lock.json")["dependencies"]["shop"]
+    assert pin["commit"] == release["fdl:commit"]
+    source = root / "datapackage.json"
+    model = root / "semantic/financials.ossie.yml"
+    model.parent.mkdir()
+    model.write_bytes(MODEL)
+    package = read_json(source)
+    item = {"name": "financials", "path": "semantic/financials.ossie.yml"}
+    package["resources"] = [item]
+    write_json(source, package)
+
+    def publish(cid: str, path: str, content: bytes, expected_pin: dict) -> str:
+        fdl(root, ["push"])
+        descriptor = read_json(site / f"datapackage-{cid}.json")
+        Draft202012Validator(read_json(V2_MANIFEST_SCHEMA)).validate(descriptor)
+        assert descriptor["dependencies"] == [
+            {"name": "shop", **{k: expected_pin[k] for k in ("url", "id", "version", "commit", "hash")}}
+        ]
+        res, = descriptor["resources"]
+        digest = sha256_hex(content)
+        assert res["name"] == "financials"
+        assert res["fdl:sourcePath"] == path
+        assert res["path"] == f"assets/{digest}"
+        assert res["hash"] == f"sha256:{digest}"
+        assert res["bytes"] == len(content)
+        assert res["mediatype"] == "application/yaml"
+        assert res["format"] == "yaml"
+        assert (site / res["path"]).read_bytes() == content
+        assert not (site / "tables").exists()
+        fdl(root, ["publish"])
+        latest = read_json(site / "datapackage.json")["resources"][-1]
+        assert latest["fdl:commit"] == cid
+        return latest["fdl:version"]
+
+    fdl(root, ["check"])
+    first = fdl(root, ["commit"]).strip()
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
+    # Push must use the snapshot, even after the original file has moved.
+    moved = root / "moved.yml"
+    model.rename(moved)
+    first_version = publish(first, item["path"], MODEL, pin)
+    package["resources"] = [{**item, "path": moved.name}]
+    write_json(source, package)
+    second = fdl(root, ["commit"]).strip()
+    assert "resource financials: changed" in fdl(root, ["diff", first, second])
+    second_version = publish(second, moved.name, MODEL, pin)
+    # Change the pinned input too. A restore must not re-resolve the range to latest.
+    sales.write_text("amount\n20\n", encoding="utf-8")
+    fdl(shop, ["table", "add", str(sales)])
+    fdl(shop, ["publish"])
+    fdl(root, ["update"])
+    updated = read_json(root / "fdl-lock.json")["dependencies"]["shop"]
+    assert updated["commit"] != pin["commit"]
+    changed = MODEL.replace(b"SUM", b"MAX")
+    moved.write_bytes(changed)
+    third = fdl(root, ["commit"]).strip()
+    third_version = publish(third, moved.name, changed, updated)
+    assert "resource financials: changed" in fdl(root, ["diff", second_version, third_version])
+
+    # Discard the local blob to require recovery from the published copy.
+    (root / ".fdl/assets" / sha256_hex(MODEL)).unlink()
+    restore = ["restore", first_version, "-m", "Recover sum"]
+    model.write_bytes(b"untracked")
+    assert run(root, restore).returncode != 0
+    assert model.read_bytes() == b"untracked"
+    assert moved.read_bytes() == changed
+    model.unlink()
+    restored = fdl(root, restore).strip()
+    assert model.read_bytes() == MODEL
+    assert not moved.exists()
+    assert read_json(source)["resources"] == [item]
+    assert read_json(root / "fdl-lock.json")["dependencies"]["shop"] == pin
+    # Keep the sole remaining reference in a pushed, unpublished commit.
+    fdl(root, ["push"])
+    fdl(root, ["expire", first_version, second_version, "--yes"])
+    assert (site / "assets" / sha256_hex(MODEL)).read_bytes() == MODEL
+    publish(restored, item["path"], MODEL, pin)
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
+
+    fdl(root, ["expire", third_version, "--yes"])
+    assert not (site / "assets" / sha256_hex(changed)).exists()
+    assert (site / "assets" / sha256_hex(MODEL)).read_bytes() == MODEL
+    assert (site / f"datapackage-{restored}.json").is_file()
+    assert (upstream / release["path"]).is_file()
+
+
+def test_files_share_bytes_but_not_names_with_a_working_table(tmp_path: Path) -> None:
+    root = tmp_path / "mixed"
+    site = tmp_path / "site"
+    fdl(root, ["init"])
+    fdl(root, ["host", "add", "../site"])
+    sales = tmp_path / "sales.csv"
+    sales.write_text("amount\n10\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(sales)])
+    content = b"\x00\xff\r\n"
+    source = root / "datapackage.json"
+    package = read_json(source)
+    for name in ("one", "two"):
+        path = f"{name}.bin"
+        (root / path).write_bytes(content)
+        package["resources"].append({"name": name, "path": path, "title": name.upper()})
+    write_json(source, package)
+    cid = fdl(root, ["commit"]).strip()
+    fdl(root, ["push"])
+    fdl(root, ["publish"])
+    items = {r["name"]: r for r in read_json(site / f"datapackage-{cid}.json")["resources"]}
+    assert items["main.sales"]["type"] == "table"
+    assert items["one"]["path"] == items["two"]["path"] == f"assets/{sha256_hex(content)}"
+    assert (site / items["one"]["path"]).read_bytes() == content
+    for name in ("one", "two"):
+        assert items[name]["fdl:sourcePath"] == f"{name}.bin"
+        assert items[name]["title"] == name.upper()
+
+
+def test_restore_across_first_working_table(tmp_path: Path) -> None:
+    root = tmp_path / "analysis"
+    fdl(root, ["init"])
+    fdl(root, ["host", "add", "../site"])
+    package = read_json(root / "datapackage.json")
+    package["resources"] = [{"name": "financials", "path": "sales.ossie.yml"}]
+    write_json(root / "datapackage.json", package)
+    model = root / "sales.ossie.yml"
+    model.write_bytes(MODEL)
+    initial = fdl(root, ["publish"]).split()[-1]
+    sales = tmp_path / "sales.csv"
+    sales.write_text("amount\n10\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(sales)])
+    model.write_bytes(MODEL.replace(b"SUM", b"MAX"))
+    mixed = fdl(root, ["publish"]).split()[-1]
+    db = root / ".fdl/metadata.db"
+    before = sha256_hex(db.read_bytes())
+    fdl(root, ["restore", initial, "-m", "Return to external inputs"])
+    assert not db.exists()
+    saved, = (root / ".fdl").glob("restore-*/metadata.db")
+    assert sha256_hex(saved.read_bytes()) == before
+    assert model.read_bytes() == MODEL
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"
+    fdl(root, ["publish"])
+    fdl(root, ["restore", mixed, "-m", "Resume local sales"])
+    assert db.is_file()
+    assert model.read_bytes() == MODEL.replace(b"SUM", b"MAX")
+    assert fdl(root, ["commit"]).strip() == "nothing to commit"

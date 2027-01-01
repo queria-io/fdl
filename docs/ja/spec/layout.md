@@ -20,7 +20,7 @@ description: FDL が公開先に書くファイル、Data Package 2.0 と Iceber
 | `rest/v1/<commit>/…` | 最新のバージョンを読む人への静的 REST 応答 |
 | `rest/<commit>/v1/…` | 固定した 1 つのコミットを読む人への静的 REST 応答 |
 | `tables/…` | Parquet データファイル |
-| `assets/<SHA-256>` | 文書、ガイド、アセット列が参照するファイル |
+| `assets/<SHA-256>` | 名前付きファイル、文書、ガイド、アセット列が参照するファイル |
 | `profiles/<SHA-256>.json` | 1 つのテーブルの統計要約と先頭の行 |
 
 `<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付ける SemVer ラベルです。
@@ -85,7 +85,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 `datapackage-<commit>.json` を公開先のルートに置くことで、目録内のすべての相対 `path`（`tables/…` や `assets/…`）が、Data Package 2.0 仕様に従って上位ディレクトリ参照なしで直接解決できます。
 
-コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` と Data Package 2.0 に準拠します。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
+コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` に従い、Data Package 2.0 のプロパティを使います。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
 
 ### テーブルの resource
 
@@ -125,9 +125,25 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 `fdl:unchecked` には、コミット時に検証できなかった制約の種類（`primary_key`・`unique_keys`・`foreign_keys`）を記録します。空配列の場合は、宣言されたすべてのキーが検査を通過したことを意味します。
 
+### 名前付きファイルのリソース
+
+手元で [`resources` に宣言したファイル](/ja/guides/publishing#名前付きファイル)には `type` を付けません。読み手は指定したバージョンのコミットの目録で `name` を探し、公開先のルートから `path` をたどります。`fdl:sourcePath` は作成者がファイルを復元するための相対パスです。内容が同じファイルは保存先を共有します。例の `<SHA-256>` には小文字の 16 進数 64 桁が入ります。
+
+```json
+{
+  "name": "financials",
+  "path": "assets/<SHA-256>",
+  "fdl:sourcePath": "semantic/financials.ossie.yml",
+  "bytes": 2048,
+  "hash": "sha256:<SHA-256>",
+  "format": "yaml",
+  "mediatype": "application/yaml"
+}
+```
+
 ### 文書とアセットの resource
 
-`type: "table"` を持たない resource は、`assets/<SHA-256>` の下にある文書またはアセットです。
+ガイドと表の行が参照するファイルも `assets/<SHA-256>` に保存します。ガイドの名前には元のパスを使います。
 
 ```json
 {

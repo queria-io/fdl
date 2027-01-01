@@ -65,7 +65,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。
 
-- 表ごとに resource を1つ立てる
+- 表ごとにリソースを 1 つ作ります。表を持たずに、依存先を固定して `resources` に宣言したファイルを名前付きで公開することもできます（決定87）。
 - 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
 - 列 ID と親コミットは `fdl:` で始まる項目に記録します。
 - 置き場所の URL を書かない。上流は `dependencies` に URL とともに記録する（決定60）
@@ -85,7 +85,7 @@ catalog/<ID>/…                   その置き場所の URL で書いた Iceber
 rest/v1/…, rest/<ID>/v1/…       静的な Iceberg REST Catalog
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
-assets/…                         共有する文書と、表の列が指すファイル（1ファイルを1つの resource として載せる。決定59・64）
+assets/…                         名前付きファイル、文書、表の行が参照するファイル（決定59・64・87）
 ```
 
 目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。

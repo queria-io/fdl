@@ -664,6 +664,12 @@
           "type": "string",
           "minLength": 1
         },
+        "fdl:sourcePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original package-relative path of a named file for restore."
+        },
+        "format": {"type": "string"},
         "path": {
           "type": "string",
           "pattern": "^assets/[0-9a-f]{64}$"

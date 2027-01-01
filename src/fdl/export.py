@@ -193,6 +193,8 @@ def _doc_resource(doc: Any, rel_path: str, data: bytes) -> dict[str, Any]:
     mt = mediatype(doc_path)
     if mt is not None:
         resource["mediatype"] = mt
+    if getattr(doc, "resource", None):
+        resource.update(doc.resource)
     about = getattr(doc, "about", None)
     if about:
         resource[ABOUT] = list(about)

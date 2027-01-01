@@ -3,7 +3,7 @@ title: メタデータとカタログの作成
 description: データセット・スキーマ・テーブル・列の説明を記述し、fdl check で検証して、fdl export で目録を出力する手順を説明します。
 ---
 
-FDL は [Data Package 2.0](https://datapackage.org/) のプロパティを利用します。コミットやエクスポート時に [JSON Schema](/ja/reference/descriptions) で説明ファイルを検査します。表を含まないパッケージは、配布する文書を `documents` に明記してください。自動で含まれる README だけではコミットできません。
+FDL は [Data Package 2.0](https://datapackage.org/) のプロパティを利用します。コミットやエクスポート時に [JSON Schema](/ja/reference/descriptions) で説明ファイルを検査します。表がない場合は、`resources` に[名前付きファイル](/ja/guides/publishing#名前付きファイル)を指定するか、`documents` に文書を明記してください。自動で含まれる README だけではコミットできません。
 
 ## ソースファイルの種類
 

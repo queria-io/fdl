@@ -1031,6 +1031,9 @@ def _load_with(
         sources.documents.guide("", Path("README.md"), None, "README.md", sources.report)
     sources.documents.list("", dataset, SOURCE, sources.report)
 
+    from fdl import file_resources
+
+    named_files = file_resources.split(root, dataset)
     source = copy.deepcopy(dataset)
     settings = project.settings()
     merged: Tables = {}
@@ -1103,7 +1106,7 @@ def _load_with(
             )
 
     # An automatically included README must not turn a missing table build into a release.
-    documents_only = ducklake_cfg is None and bool(_array(dataset.get("documents")))
+    documents_only = ducklake_cfg is None and bool(named_files or _array(dataset.get("documents")))
     if not meta_only and not _array(dataset.get("resources")) and not documents_only:
         sources.report.errors.append(
             f"{SOURCE}/resources: nothing to commit: add a table or explicitly list documents"
@@ -1123,7 +1126,14 @@ def _load_with(
         root,
         [*sorted(schemas.keys()), *sorted(tables.keys())],
         report,
+        files=named_files,
     )
+    names = set(tables)
+    for doc in documents:
+        name = doc.resource["name"] if doc.resource else doc.path.as_posix()
+        if name in names:
+            report.errors.append(f"duplicate resource name: {name}")
+        names.add(name)
 
     language = dataset["language"] if isinstance(dataset.get("language"), str) else "und"
     rules.normalize("dataset", dataset, language)

@@ -690,6 +690,14 @@ When a build needs a specific vocabulary release, pin the package in `dependenci
 
 Keep dataset metadata in `datapackage.json`. Use namespaced extensions in `*.fdl.yml` or `*.fdl.md` for table-specific registers and relations. This supersedes identifier declarations and role inference in #67, #68 and #85. Consumers define terms, map identifiers and check references. Preserve old releases without guessing URIs. A document-only package must explicitly list `documents` so a default README cannot mask a missing build.
 
+### 87. Name file resources independently of their paths (revises #59 and #86)
+
+Declare a file in the source `datapackage.json` under `resources` with a unique `name` and one relative `path`. A package can publish a file such as an analysis model and pin its dependencies without owning any tables. An explicit file or a document in `documents` is sufficient. An automatically included README alone still cannot stand in for a missing build.
+
+Readers identify the file by name, even after a move. Commit freezes the bytes and records the original path as `fdl:sourcePath` for restore. The published `path` is `assets/<SHA-256>`. Equal contents share storage across releases. Expiration keeps files referenced by retained releases or unpublished pushed commits. Changes count as document changes for versioning. Existing guides, `documents` and row-referenced files (#64) keep their conventions.
+
+FDL treats these files as bytes. The consuming application interprets the model and handles access to each dependency.
+
 ## Open questions
 
 - Partition specs of DuckLake tables
