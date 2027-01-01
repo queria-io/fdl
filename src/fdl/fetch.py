@@ -52,8 +52,8 @@ def _write_lineage(project: Project, lineage: dict[str, str | None]) -> None:
 
 def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
     """Copy the latest snapshot of the source's DuckLake catalog into `.fdl/ducklake.db`."""
-    source = project.source()
-    dl_val = source.get("fdl:ducklake")
+    settings = project.settings()
+    dl_val = ducklake.working_config(project.root, settings)
     if dl_val is None:
         return None
     cfg = ducklake.config(dl_val)
@@ -62,7 +62,7 @@ def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
     if to.exists():
         to.unlink()
     src_db = project.root / cfg.catalog
-    url = host.url if host is not None else host_mod.default_url(source)
+    url = host.url if host is not None else host_mod.default_url(settings)
     if url is not None and url.startswith("file://"):
         url = None
     data_url = f"{url}{cfg.path}" if url is not None else None
@@ -183,6 +183,9 @@ def _copy_latest(src: Path, dst: Path, data_path: str) -> str | None:
             ident = sql_ident(tname)
             con.execute(f"INSERT INTO c.{ident} SELECT * FROM m.{ident} WHERE {keep_sql}")
 
+        from fdl import resume
+
+        resume.keep_column_ids(con)
         con.execute(
             "UPDATE c.ducklake_table_column_stats "
             "SET min_value = NULL, max_value = NULL, extra_stats = NULL"
@@ -328,9 +331,9 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     import duckdb
 
     source = project.source()
-    dl_val = source.get("fdl:ducklake")
+    dl_val = ducklake.working_config(project.root, project.settings())
     if dl_val is None:
-        raise FdlError('datapackage.json has no "fdl:ducklake"')
+        dl_val = {"catalog": ducklake.MANAGED}
     cfg = ducklake.config(dl_val)
     to = project.root / cfg.catalog
     wal = project.root / f"{cfg.catalog}.wal"
@@ -356,7 +359,7 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
         desc = ver.manifest(host).descriptor
         label = str(ver.number)
 
-    raw_id = source.get("id") if "id" in source else source.get("fdl:id")
+    raw_id = source.get("id")
     src_id = raw_id if isinstance(raw_id, str) else None
     if dataset_id(desc) != src_id:
         raise FdlError(f"{label} has another dataset id")
@@ -373,6 +376,16 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     if entry.get("hash") != digest:
         raise FdlError(f"{rel} differs from what was pushed (SHA-256 mismatch)")
 
+    data_path = cfg.path
+    if cfg.catalog == ducklake.MANAGED:
+        from fdl import resume
+
+        data_path = disk.slashed((project.root / cfg.path).resolve()) + "/"
+
+        if commit_pair is None and ver.commit != versions_mod.Listed.latest(listed).commit:
+            raise FdlError("use fdl restore for an older version to preserve column IDs")
+        resume.materialize_tables(project, host, local_mod.remote(host, desc))
+
     if commit_pair is not None:
         _adopt(project, host, commit_pair[0])
 
@@ -383,7 +396,7 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     try:
         con.execute(
             "UPDATE ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
-            [cfg.path],
+            [data_path],
         )
     finally:
         con.close()

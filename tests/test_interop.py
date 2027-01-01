@@ -39,7 +39,7 @@ def test_python_to_rust_full_lifecycle(tmp_path: Path) -> None:
     _run(PY_FDL, work, "init", "--name", "interop")
     _run(PY_FDL, work, "host", "add", str(site), "--url", "https://example.org/interop/")
     dp = json.loads((work / "datapackage.json").read_text())
-    dp["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    _run(PY_FDL, work, "config", "ducklake", "metadata.db")
     dp["licenses"] = ["CC0-1.0"]
     (work / "datapackage.json").write_text(json.dumps(dp))
 
@@ -68,6 +68,11 @@ def test_python_to_rust_full_lifecycle(tmp_path: Path) -> None:
     c2 = _run(PY_FDL, work, "commit", "-m", "v2 by python")
     _run(PY_FDL, work, "publish", c2)
 
+    # Rust reads its writer settings from the source package. Only adapt the
+    # checkout when switching CLIs. Leave the published descriptors untouched.
+    dp["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    (work / "datapackage.json").write_text(json.dumps(dp))
+    _run(RS_FDL, work, "host", "add", str(site), "--url", "https://example.org/interop/")
     assert "1.0.1" in _run(RS_FDL, work, "status")
     assert "1.0.1" in _run(RS_FDL, work, "log")
     assert "https://example.org/interop/rest" in _run(RS_FDL, work, "url")
@@ -80,6 +85,7 @@ def test_python_to_rust_full_lifecycle(tmp_path: Path) -> None:
 
     (site / "datapackage.json").unlink()
     assert "made the list of 3 versions again" in _run(RS_FDL, work, "repair")
+    _run(PY_FDL, work, "config", "migrate")
     assert "1.0.2" in _run(PY_FDL, work, "log")
 
 
@@ -109,6 +115,7 @@ def test_rust_to_python_continuation(tmp_path: Path) -> None:
     _run(RS_FDL, work, "publish", c1)
 
     orig_bytes = (site / f"datapackage-{c1}.json").read_bytes()
+    _run(PY_FDL, work, "config", "migrate")
     # Python CLI repeats push & publish of Rust-published commit preserving exact bytes
     _run(PY_FDL, work, "push", c1)
     _run(PY_FDL, work, "publish", c1)
@@ -127,6 +134,7 @@ def test_rust_to_python_continuation(tmp_path: Path) -> None:
     c2 = _run(PY_FDL, work, "commit", "-m", "v2 by python")
     assert "1.0.1" in _run(PY_FDL, work, "publish", c2)
     assert "2 to 1 rows" in _run(PY_FDL, work, "diff", "1.0.0", "1.0.1")
+    (work / "datapackage.json").write_text(json.dumps(dp))
     assert "2 to 1 rows" in _run(RS_FDL, work, "diff", "1.0.0", "1.0.1")
 
 
@@ -152,6 +160,8 @@ def test_both_commands_publish_the_same_manifest(tmp_path: Path) -> None:
             _run(PY_FDL, work, "host", "add", "../site", "--url", "https://example.org/same/")
             commit = _run(PY_FDL, work, "commit", "-m", "first")
             shutil.copytree(base, tmp_path / "rust")
+        else:
+            _run(RS_FDL, work, "host", "add", "../site", "--url", "https://example.org/same/")
         _run(binary, work, "push")
         published.append((base / "site" / f"datapackage-{commit}.json").read_bytes())
     assert published[0] == published[1]

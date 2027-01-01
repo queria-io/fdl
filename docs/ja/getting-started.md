@@ -9,12 +9,14 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 FDL は Linux、macOS、Windows で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。Python 3.11 以降がないときは、uv が用意します。
 
+`FDL_REF` には `fdl config migrate` を含む `queria-io/fdl` のコミット SHA を省略せず指定します。この例では開発版を使います。
+
 ```sh
-uv tool install 'fdl-cli==0.52.0'
+uv tool install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
 fdl --version
 ```
 
-uv を使わないときは `pipx install 'fdl-cli==0.52.0'` を実行します。依存ライブラリがプロジェクトのものと混ざらないように、FDL は専用の環境にインストールします。
+uv を使わないときは `pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"` を実行します。依存ライブラリがプロジェクトのものと混ざらないように、FDL は専用の環境にインストールします。
 
 FDL 0.50.x のコマンドを使い続ける場合は `fdl-cli==0.50.2` を指定してください。以前のプレビュー版 `2.0.0rc1` が選ばれるのを避けるため、バージョンを指定しています。CLI のバージョンが変わっても、目録のスキーマ URL は `schemas/v2/` のままです。
 
@@ -71,7 +73,7 @@ fdl host add
 added host default: files in site, read at http://localhost:8000/
 ```
 
-FDL は公開先を `datapackage.json` に書き、フォルダを `.gitignore` に足します。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
+FDL は公開先を `.fdl/config.json` に書き、フォルダを `.gitignore` に足します。インターネットに公開するときは、読む人がファイルを取得する URL を `--url` で渡します。詳しくは[公開先](/ja/guides/publishing#公開先)を読んでください。
 
 ## 公開する
 

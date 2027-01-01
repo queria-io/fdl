@@ -28,7 +28,7 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 
 | Scope | Source authoring form | Normalized manifest form |
 | --- | --- | --- |
-| Dataset ID | `id` (UUID; legacy alias `fdl:id` is also accepted, specifying both is an error) | `id` |
+| Dataset ID | `id` (UUID) | `id` |
 | Languages | `language: "en"` + multilingual maps `{ "en": "…", "ja": "…" }` | `languages: ["en", "ja"]` ([Language Support recipe](https://datapackage.org/recipes/language-support/)); `languages[0]` is the default language |
 | Multilingual text | `title: { "en": "Shop", "ja": "店舗" }` | `title: "Shop"` (default language string) + `fdl:translations: { "ja": { "title": "店舗" } }` |
 | Dataset keywords | `keywords: ["retail"]` or multilingual map (legacy alias `topics` is also accepted, specifying both is an error) | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |
@@ -38,8 +38,9 @@ Authors write concise source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`,
 | Contributors | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
 | Table name | Always `<schema>.<table>` (e.g., `main.sales`) in source files (`table.json`); omitting `main.` is accepted only in CLI arguments | Always `<schema>.<table>` (e.g., `main.sales`) |
 | Keys | `primary_key`, `unique_keys`, `foreign_keys` | `schema.primaryKey`, `schema.uniqueKeys`, `schema.foreignKeys` |
-| Column role | `role`, or `dimension: categorical` / `time` in the legacy form | `fdl:role`: `entity`, `time`, `category` or `measure`. `fdl:dimension` is not written |
-| Other metadata | `synonyms`, `repository`, `update_frequency`, `temporal_coverage`, `spatial_coverage`, `entities`, `hidden`, `relations`, `metrics`, `entity`, `form`, `granularity`, `unit`, `aggregate`, `asset`, `annotations` | `fdl:synonyms`, `fdl:repository`, `fdl:updateFrequency`, `fdl:temporalCoverage`, `fdl:spatialCoverage`, `fdl:entities`, `fdl:hidden`, `fdl:relations`, `fdl:metrics`, `fdl:entity`, `fdl:form`, `fdl:granularity`, `fdl:unit`, `fdl:aggregate`, `fdl:asset`, `fdl:annotations` |
+| Column role | `role`, or `dimension: categorical` / `time` in the legacy form | `fdl:role`: `time`, `category` or `measure`. `fdl:dimension` is not written |
+| Column semantics | `rdfType` | `rdfType` |
+| Other metadata | `synonyms`, `repository`, `update_frequency`, `temporal_coverage`, `spatial_coverage`, `hidden`, `metrics`, `granularity`, `unit`, `aggregate`, `asset`, `annotations` | `fdl:synonyms`, `fdl:repository`, `fdl:updateFrequency`, `fdl:temporalCoverage`, `fdl:spatialCoverage`, `fdl:hidden`, `fdl:metrics`, `fdl:granularity`, `fdl:unit`, `fdl:aggregate`, `fdl:asset`, `fdl:annotations` |
 
 ## Standalone metadata export (`fdl export`)
 
@@ -51,11 +52,11 @@ fdl export -o metadata.json        # Write normalized JSON to a file
 fdl export --meta-only             # Validate and export from description files (+ dbt) without data files
 fdl export --out-dir dist-meta     # Write a self-contained bundle matching the published host layout
 fdl export --from <URL> [VERSION]  # Fetch, hash-verify and output a published commit manifest
-fdl export --to <HOST> [VERSION]   # Same as --from, using a configured host in fdl:publish
+fdl export --to <HOST> [VERSION]   # Same as --from, using a configured host in fdl host add
 ```
 
 ### Modes and guarantees
 
 - **Single-JSON output (stdout or `-o`)**: Emits the normalized Data Package 2.0 JSON. For uncommitted local projects, `fdl:commit` and `created` are omitted, and document resources reference their workspace paths.
 - **`--meta-only`**: Allows authoring, checking and exporting metadata before data files or a DuckLake catalog exist. Format validation, duplicate checks, document link checks and cross-table references run as usual; physical Parquet type checks and data-level key checks are skipped.
-- **Bundle output (`--out-dir <DIR>`)**: Writes `datapackage.json` (the normalized manifest) together with `assets/<SHA-256>` (guide Markdown bodies stripped of YAML front matter, translations, linked images and attached documents). The directory structure matches a published host, so external static-site or documentation generators can use identical reader code for both local previews and published datasets.
+- **Bundle output (`--out-dir <DIR>`)**: Writes `datapackage.json` (the normalized manifest) together with `assets/<SHA-256>` (guide Markdown bodies stripped of YAML front matter, translations, linked images, attached documents and named files). The directory structure matches a published host, so external static-site or documentation generators can use identical reader code for both local previews and published datasets.

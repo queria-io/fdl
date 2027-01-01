@@ -16,14 +16,14 @@ Create a new dataset of sales totals and add `shop` as a dependency with a SemVe
 ```sh
 mkdir totals && cd totals
 fdl init
-fdl dep add shop http://localhost:8000/ --version "^1.0.0"
+fdl add shop http://localhost:8000/ --version "^1.0.0"
 ```
 
-`fdl dep add` updates `datapackage.json`:
+`fdl add` updates `datapackage.json`:
 
 ```json
 {
-  "fdl:dependencies": {
+  "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "version": "^1.0.0"
@@ -32,21 +32,20 @@ fdl dep add shop http://localhost:8000/ --version "^1.0.0"
 }
 ```
 
-And writes `fdl-lock.json` pinning the exact version, commit ID, manifest path, SHA-256 hash, and REST catalog endpoint:
+FDL writes the declaration, resolved URL, dataset ID, version, commit ID and manifest SHA-256 to `fdl-lock.json`.
 
 ```json
 {
   "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "id": "…",
       "version": "1.1.1",
       "commit": "01a2ab74-…",
-      "path": "datapackage-01a2ab74-….json",
-      "hash": "sha256:…",
-      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+      "requested": {"url": "http://localhost:8000/", "version": "^1.0.0"},
+      "hash": "sha256:…"
     }
   }
 }
@@ -97,27 +96,27 @@ Ueno,1750
 
 Stop `fdl serve` with Ctrl+C in the first terminal.
 
-The commit manifest records each dependency's `name`, `url`, `id`, `version`, `commit`, and `hash` under `fdl:dependencies`.
+The commit manifest records each dependency's `name`, `url`, `id`, `version`, `commit`, and `hash` under `dependencies`.
 
 ## Update and verify locked versions
 
-- `fdl dep list` shows each declared dependency, its range, and its locked version
+- `fdl list` shows each declared dependency, its range, and its locked version
 - `fdl lock` resolves only unlocked or changed declarations without upgrading already-locked versions
 - `fdl lock --verify` checks that `fdl-lock.json` matches `datapackage.json` and that the pinned manifests on the remote hosts still match their recorded SHA-256 hashes (useful in CI)
 - `fdl update` (or `fdl update shop`) upgrades locked versions to the newest published version matching each declared SemVer range
-- `fdl dep remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
+- `fdl remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 
 A lockfile update alone produces `nothing to commit`; the new upstream version is recorded with the next change to your data or descriptions.
 
 ## Entity definitions from another dataset
 
-To reuse entity identifiers defined in another dataset without depending on its table data, pass `--definitions`:
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
 
 ```sh
-fdl dep add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+fdl add entities https://data.example.org/entities/ --version "^1.0.0"
 ```
 
-This writes to `fdl:definitions` in `datapackage.json` and `definitions` in `fdl-lock.json`. You can list a dataset under both `fdl:dependencies` and `fdl:definitions` if you use both its data and its entity definitions.
+Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
 ## Authenticated dependencies
 

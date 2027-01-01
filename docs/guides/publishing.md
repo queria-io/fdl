@@ -8,7 +8,7 @@ Publishing takes three steps in the dataset directory:
 | Step | Command | What it changes |
 | --- | --- | --- |
 | Make the dataset | `fdl init` | The dataset directory |
-| Add or build tables | `fdl table add`, or a build with DuckLake | The dataset directory |
+| Add files or tables | Declare files in `resources`, run `fdl table add` or build in DuckLake | The dataset directory |
 | Publish a version | `fdl publish -m "..."` | Freezes a commit in `.fdl/`, uploads to the host, and updates the version list |
 
 When you want to inspect changes before publishing, or publish data and metadata separately, run `fdl commit` and `fdl push` on their own before `fdl publish`.
@@ -25,11 +25,43 @@ fdl init --name shop
 
 `fdl init` writes `datapackage.json`, `README.md` and `.gitignore`. Keep the directory in version control.
 
-`datapackage.json` is the source of the dataset: its name, its permanent ID (`id`), its tables, and the hosts to publish to. Keep `id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
+`datapackage.json` is the source of the dataset: its name, its permanent ID (`id`), and its descriptions. Keep `id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
 
 `.fdl/` holds the commits made in this directory. `.gitignore` leaves it out of version control.
 
+## Named files
+
+To distribute an analysis model that uses [other datasets](/guides/upstreams), you can publish the model and its pinned inputs without creating any tables. Put the model in `semantic/financials.ossie.yml` and add this entry to the `datapackage.json` created by `fdl init`. Keep the dataset's `id`, `name` and `dependencies`.
+
+```json
+{
+  "resources": [
+    { "name": "financials", "path": "semantic/financials.ossie.yml" }
+  ]
+}
+```
+
+- Give each file a unique `name` matching `[a-z0-9_][a-z0-9_.-]*`. Readers can keep using `financials` when you move the file and update `path`.
+- Use one path relative to the dataset directory. Declare the file once, either in `resources` or in `documents`. Keep it out of `tables/` and hidden directories. Hidden files, symlinks and the root files `README.md`, `datapackage.json` and `fdl-lock.json` are reserved or excluded.
+- Optionally supply `title`, `description`, `format` and `mediatype` as nonempty strings. FDL copies the file as bytes. Use the model's own tools to check its contents.
+
+After adding the dependencies and configuring a host, publish the package as usual.
+
+```sh
+fdl lock
+fdl check
+fdl commit -m "Add the financial model"
+fdl push
+fdl publish
+```
+
+A guide can link to the file with a relative path such as `[Model](semantic/financials.ossie.yml)` in the root `README.md`. Explicitly listed files are distributed even if Git ignores them. The [commit manifest](/spec/layout#named-file-resources) exposes the original relative path as well as the file. Check both before publishing. Use `fdl diff` to compare changes by name.
+
 ## Tables
+
+On first import FDL loads the DuckLake extension, creates a working catalog in `.fdl/metadata.db` and stores data under `tables/`. Import leaves the source `datapackage.json` unchanged. Keep both directories while you have unpublished changes. In a fresh checkout, configure the host with `fdl host add` and run `fdl ducklake fetch` before importing to download the latest editable catalog and its files. Projects configured with an external catalog use that catalog.
+
+Reimport updates the existing table. Columns with unchanged names retain their IDs. Incompatible type changes roll back the import. Rename columns explicitly with DuckLake `ALTER TABLE` to keep their IDs. Changing a header in a file drops one column and adds another. Avoid independent DuckLake file cleanup because earlier commits may still reference those files.
 
 `fdl table add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
@@ -51,7 +83,7 @@ You can [commit DuckLake tables directly](/guides/publishing#build-on-a-ducklake
 
 ## Hosts
 
-A host is where a dataset is published. Each one has a reader URL and a writable store. `fdl host add` writes them under `fdl:publish` in `datapackage.json`:
+A host pairs a reader URL with a writable store. `fdl host add` saves it in `.fdl/config.json` for this checkout. Keep the setup commands in your build script so CI can repeat them.
 
 ```sh
 fdl host add site --name local
@@ -63,17 +95,9 @@ The second host is optional. For S3, replace the bucket, prefix and reader URL w
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
-With both hosts, this part of `datapackage.json` looks like this:
+Run `fdl config show` to inspect `hosts`, `ducklake` and `dbt`. Remove a local entry with `fdl host remove local`. Published files stay in place.
 
-```json
-"fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "site" },
-  "remote": {
-    "url": "https://data.example.org/samples/shop/",
-    "store": "s3://example-bucket/samples/shop/"
-  }
-}
-```
+If your source `datapackage.json` contains `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` or `fdl:dbt`, run `fdl config migrate` once before other commands. Review the result with `fdl config show`. Commit the cleaned source and the setup script to Git. Keep `.fdl/` and credentials out of Git.
 
 - `url` is where readers get the files. A folder that you add without `--url` gets `http://localhost:8000/`, for reading it on your computer with `fdl serve`. It is written into the Iceberg metadata, so the store must be served from exactly this URL, with HTTP GET and Range requests
 - `store` is where FDL writes. A relative folder is resolved from the dataset directory
@@ -156,7 +180,7 @@ fdl push --to local "$id"
 fdl publish --to local "$id"
 ```
 
-- `fdl commit` freezes the tables and descriptions and prints the commit ID (or `nothing to commit` when unchanged). Pass `--to HOST` in a fresh checkout without `.fdl/` so the commit continues from that host's latest version
+- `fdl commit` freezes the tables and descriptions and prints the commit ID (or `nothing to commit` when unchanged). Pass `--to HOST` after `fdl host add` in a fresh checkout so the commit continues from that host's latest version
 - `fdl push` uploads the data, Iceberg v3 metadata, and commit manifest without assigning a version number, so readers of the latest version do not see it yet
 - Running `fdl publish` without `-m`, `--data-only`, `--meta-only`, or a `COMMIT` ID publishes an unpublished local `HEAD` commit (such as one from `fdl commit` or `fdl restore`) and warns on stderr if the source has uncommitted changes
 - You can pass `--data-only` or `--meta-only` directly to either `fdl publish` or `fdl commit` to publish data and descriptions separately
@@ -212,7 +236,9 @@ fdl check
 
 `fdl check` reports conflicting definitions, unknown tables and columns, and invalid values, then lists the documents, tables, guides, and keys that readers will get. Errors stop a commit. Warnings do not. The command changes nothing.
 
-Tables without descriptions are listed by default. To leave them out of listings, add `"fdl:undescribed": "hidden"` to `datapackage.json`. Hidden tables can still be queried.
+Set `hidden: true` in a table or schema description to omit it from listings. A hidden schema wins, followed by the table setting and then an explicit visible schema. Otherwise even undescribed tables are listed by default.
+
+Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config listing --hide-undescribed` before publishing in each fresh checkout and CI job. This covers future tables too. A table guide or a column description counts. A list of column names alone does not. Use `fdl config unset listing` to restore the default. Hidden tables remain queryable.
 
 ### Licenses
 
@@ -240,26 +266,18 @@ C000002,South,C000001
 fdl table add companies.csv
 ```
 
-`entity` on a column names what its values identify. Columns with the same `entity` can be joined, in any dataset. Define an identifier of your own in `datapackage.json`:
+An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
 
-```json
-{
-  "entities": [
-    {
-      "name": "example.company",
-      "title": "Company",
-      "pattern": "C[0-9]{6}",
-      "register": { "table": "main.companies", "column": "company_id", "label": "name" }
-    }
-  ]
-}
+Save this in `companies.fdl.yml`.
+
+```yaml
+table: main.companies
+columns:
+  - name: company_id
+    rdfType: https://schema.org/Organization
+  - name: parent_id
+    rdfType: https://schema.org/Organization
 ```
-
-Only `name` is required. Start it with a name of your own, such as that of your organization. `register` is the table that lists the identifiers, and `label` is its column with the name of each. The register's column must have this `entity`. `pattern` is a regular expression that a whole value matches. FDL does not check the data against it.
-
-To use identifiers that another dataset defines, such as a shared list of municipality codes, [refer to its definitions](/guides/upstreams#entity-definitions-from-another-dataset). If your dataset has the table that lists such an identifier, give only its `name` and `register` here. The other dataset still describes it.
-
-`fdl check` lists the identifiers that neither your dataset nor a dataset under `fdl:definitions` defines. This does not stop a commit.
 
 ### Column roles
 
@@ -267,7 +285,6 @@ To use identifiers that another dataset defines, such as a shared list of munici
 
 | `role` | Values | Properties to add |
 | --- | --- | --- |
-| `entity` | Identifiers, or their names | `entity` (required). `form: name` if the values are names |
 | `time` | Years, dates, times | `granularity`, such as `year`, `month` or `day` |
 | `category` | A limited set of values, such as an industry | |
 | `measure` | Quantities | `unit`, and `aggregate`: `sum`, `average`, `min`, `max`, or `none` if rows cannot be combined |
@@ -275,35 +292,16 @@ To use identifiers that another dataset defines, such as a shared list of munici
 ```yaml
 table: main.sales
 columns:
-  - { name: city_code, role: entity, entity: example.city }
-  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: city_code, rdfType: https://schema.org/City }
+  - { name: city_name }
   - { name: year, role: time, granularity: year }
   - { name: industry, role: category }
   - { name: sales, role: measure, unit: JPY, aggregate: sum }
 ```
 
-You can leave out `role` if one of the properties above tells it, as in `entity: example.city`. `fdl check` reports a column whose properties belong to different roles. Columns with `form: name` do not hold identifiers, so do not join on them.
+You can omit `role` when a property such as `unit` implies it.
 
 A `unit` can have a text for each language, such as `{ en: people, ja: 人 }`. Write calculations over several columns, such as ratios, in `metrics`.
-
-### Relations
-
-`relations` says how two columns with an `entity` relate, in the same table:
-
-Save this as `docs/companies.fdl.yml` to assign the identifier to both columns:
-
-```yaml
-table: main.companies
-columns:
-  - { name: company_id, entity: example.company }
-  - { name: parent_id, entity: example.company }
-relations:
-  - { subject: company_id, property: parentOrganization, object: parent_id }
-```
-
-In each row where both columns have a value, the company in `company_id` has the parent organization in `parent_id`.
-
-`subject` and `object` are one column each, of the same table, and both need an `entity`. FDL does not check `property` against a list. Prefer a term of a public vocabulary, such as [schema.org](https://schema.org/).
 
 ### Coverage
 
@@ -367,7 +365,7 @@ descriptions checked
 
 ### Descriptions from dbt
 
-To import descriptions from dbt, add `"fdl:dbt": {"manifest": "target/manifest.json"}` to `datapackage.json` and generate the manifest before `fdl check`. FDL matches models by schema and alias, and imports model and column descriptions and primary keys. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
+To import descriptions from dbt, run `fdl config dbt target/manifest.json` and generate the manifest before `fdl check`. FDL matches models by schema and alias, and imports model and column descriptions and primary keys. Add `*.fdl.yml` to `.dbtignore` if those files are under dbt model paths.
 
 ## Build on a DuckLake catalog
 
@@ -378,10 +376,10 @@ fdl init --name orders
 fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
 ```
 
-A dataset built with [DuckLake](https://ducklake.select/) can be committed as it is. In `datapackage.json`, point `fdl:ducklake` at the catalog database and say where DuckLake's data path is on the host:
+For an existing [DuckLake](https://ducklake.select/) dataset, select the external catalog and the data prefix relative to the host root.
 
-```json
-"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
+```sh
+fdl config ducklake metadata.db --path tables/
 ```
 
 `fdl commit` reads the latest snapshot of the catalog and makes one table per DuckLake table, named `<schema>.<table>`. The data files are referenced where DuckLake wrote them, so they must already be on the host or in the dataset directory.
@@ -407,9 +405,11 @@ fdl publish --to remote
 
 A build that only adds or replaces some rows needs the DuckLake catalog that the last build left. Each commit can keep a copy of the catalog on the host. The copy is as public as the data, including the SQL of views and macros.
 
-`fdl ducklake fetch` puts the copy where `fdl:ducklake` names the catalog, so a fresh checkout, such as one in CI, can continue the build. For this example, copy `datapackage.json` and `README.md` to another empty folder and run this there:
+In a fresh checkout or CI job, repeat the setup before fetching the catalog. For this example, copy `datapackage.json` and `README.md` to an empty folder and run these commands there.
 
 ```sh
+fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
+fdl config ducklake metadata.db --path tables/
 fdl ducklake fetch --to remote
 ```
 

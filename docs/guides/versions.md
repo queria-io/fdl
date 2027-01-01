@@ -14,10 +14,16 @@ Run the commands in the dataset directory with version numbers from your host. T
 | Number | Goes up when | For readers |
 | --- | --- | --- |
 | Major | A table or column was removed, or a type changed | Queries need a review |
-| Minor | A table or column was added, or a description or document changed | Queries keep working |
+| Minor | A table or column was added, or a description, document or named file changed | Queries keep working |
 | Patch | Only the data changed | Queries keep working |
 
-The first version is `1.0.0`. `--minor` and `--major` can only raise the number. If the meaning of a column changes but its type stays the same, publish the new commit with `fdl publish --major`.
+The default first version is `1.0.0`. After the first release, `--minor` and `--major` can only raise the number. If the meaning of a column changes but its type stays the same, publish the new commit with `fdl publish --major`.
+
+## Publish a dataset during development
+
+Use `fdl publish --minor` on the first release to start at `0.1.0` on that host. Subsequent runs of `fdl publish` stay on 0.x. A data-only update gives `0.1.1`. Removing a column next gives `0.2.0`. Both `fdl diff` and `fdl status` still identify breaking changes as `major`. Readers requesting `^0.1.0` will not automatically pick up `0.2.0`.
+
+To release a stable version, publish a new commit with `fdl publish --major`. This assigns `1.0.0` and restores the usual numbering rules. Publishing an already released commit returns its existing number. Dataset versions are independent of the FDL CLI version.
 
 ## List the versions
 
@@ -69,8 +75,11 @@ fdl publish
 `fdl restore` makes a commit that reuses the data files on the host. It needs a reason, and records the restored commit as `fdl:restored`. `fdl publish` copies both to the version list, so readers and catalog UIs can see the correction history.
 
 - The example publishes `1.1.2` with the three rows of `1.1.0`
-- With `--data-only`, the descriptions stay those of the latest version
-- The dataset directory does not change. Fix the source before the next `fdl commit`, which would otherwise bring the bad content back
+- Restore writes named files to their original `fdl:sourcePath` locations and restores their declarations in `datapackage.json`. Commit local file edits first. When restoring these files, FDL recovers pinned inputs from the manifest. If the current dependency range still accepts the restored version at the same URL, FDL keeps the range. Otherwise it records the restored URL and version.
+- With `--data-only`, descriptions and named files come from the latest version.
+- With managed DuckLake, restore stops on uncommitted edits. To resume editing tables, FDL uses the saved catalog for the selected version and downloads missing data and deletion files. Before rebuilding, check the separately maintained table descriptions, import sources and external catalogs.
+
+When you restore a version with named files, no tables and no saved catalog, FDL moves the current managed DuckLake database to `.fdl/restore-<HEAD>-<random>/metadata.db`. This preserves its history and keeps the current tables out of the restored package.
 
 ## Retire old versions or remove mistaken data
 

@@ -478,9 +478,12 @@ def test_add_imports_json_csv_encoding_and_remove(tmp_path: Path) -> None:
     lines = add.add(proj, json_input)
     assert "main.items" in lines[0]
     src = proj.source()
+    assert src["resources"] == []
+    scans: manifest.Tables = {}
+    ducklake.merge(tmp_path, {"catalog": ".fdl/metadata.db"}, src, scans)
     res = src["resources"][0]
     assert res["name"] == "main.items"
-    info = add.file_info(tmp_path / res["path"][0], res["schema"]["fields"])
+    info = add.file_info(tmp_path / scans["main.items"][0].file.path, res["schema"]["fields"])
     assert info.rows == 2
     id_key = str(res["schema"]["fields"][0]["fdl:id"])
     assert info.lower[id_key] == "1"
@@ -492,6 +495,7 @@ def test_add_imports_json_csv_encoding_and_remove(tmp_path: Path) -> None:
     lines2 = add.add(proj, sjis_csv, encoding="shift_jis")
     assert "main.codes" in lines2[0]
     src2 = proj.source()
+    ducklake.merge(tmp_path, {"catalog": ".fdl/metadata.db"}, src2, scans)
     codes_res = next(r for r in src2["resources"] if r["name"] == "main.codes")
     assert codes_res["schema"]["fields"][0]["type"] == "string"
 

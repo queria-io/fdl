@@ -20,7 +20,7 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 | `rest/v1/<commit>/…` | Static REST responses for readers of the latest version |
 | `rest/<commit>/v1/…` | Static REST responses for readers of one pinned commit |
 | `tables/…` | Parquet data files |
-| `assets/<SHA-256>` | Documents, guides and files referenced by asset columns |
+| `assets/<SHA-256>` | Named files, documents, guides and files referenced by asset columns |
 | `profiles/<SHA-256>.json` | Statistical summary and sample rows of one table |
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a SemVer label that the version list assigns to a commit.
@@ -85,7 +85,7 @@ Every other published object — including `datapackage-<commit>.json`, `release
 
 `datapackage-<commit>.json` sits at the host root so that every relative `path` (`tables/…`, `assets/…`) resolves directly from the manifest's directory under the Data Package 2.0 specification without parent-directory traversal.
 
-A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json` and Data Package 2.0. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
+A commit manifest follows `https://fdl.queria.io/schemas/v2/manifest.json` and reuses Data Package 2.0 properties. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
 
 ### Table resources
 
@@ -125,9 +125,25 @@ Table constraints follow Table Schema 2.0 under `schema`:
 
 `fdl:unchecked` lists any constraint kinds (`primary_key`, `unique_keys`, `foreign_keys`) that could not be verified at commit time. An empty array means all declared keys were checked and passed.
 
+### Named file resources
+
+A [file declared in the source `resources`](/guides/publishing#named-files) has no `type`. Readers find its `name` in the selected commit manifest and resolve `path` from the host root. Authors use `fdl:sourcePath` to restore the file. Files with identical bytes share one object. Each `<SHA-256>` below stands for the same 64 lowercase hexadecimal digits.
+
+```json
+{
+  "name": "financials",
+  "path": "assets/<SHA-256>",
+  "fdl:sourcePath": "semantic/financials.ossie.yml",
+  "bytes": 2048,
+  "hash": "sha256:<SHA-256>",
+  "format": "yaml",
+  "mediatype": "application/yaml"
+}
+```
+
 ### Document and asset resources
 
-A resource without `type: "table"` is a document or asset under `assets/<SHA-256>`:
+Guides and row-referenced files also use `assets/<SHA-256>`. A guide uses its original path as its name.
 
 ```json
 {
@@ -157,8 +173,7 @@ A resource without `type: "table"` is a document or asset under `assets/<SHA-256
 | `fdl:restored` | Commit whose content was restored, if any |
 | `fdl:base` | Commit from which the other part was taken for `--data-only` / `--meta-only` |
 | `fdl:ducklakeCatalog` | Optional copy of the DuckLake catalog (`commits/<commit>.db`) |
-| `fdl:dependencies` | Locked versions of upstream datasets used to build the data |
-| `fdl:definitions` | Locked versions of datasets providing column entity definitions |
+| `dependencies` | Locked versions of upstream datasets used to build the data |
 
 ## Iceberg metadata and static REST catalog
 
@@ -187,7 +202,7 @@ The commit manifest provides package information such as licenses, sources and d
 
 ## Data files
 
-Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl:ducklake.path`.
+Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl config ducklake --path`.
 
 ## What the host must do
 

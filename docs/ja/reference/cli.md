@@ -10,10 +10,11 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl help [COMMAND]` | FDL または指定したコマンドの使い方を表示します |
 | `fdl table help [COMMAND]` | テーブルを操作するコマンドの使い方を表示します |
 | `fdl host help [COMMAND]` | 公開先を操作するコマンドの使い方を表示します |
-| `fdl dep help [COMMAND]` | 依存関係を操作するコマンドの使い方を表示します |
 | `fdl ducklake help [COMMAND]` | DuckLake カタログを操作するコマンドの使い方を表示します |
 
-`--to HOST` で `fdl:publish` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
+`--to HOST` で `.fdl/config.json` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
+
+依存を追加するには `fdl add queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl table add` で取り込みます。
 
 ## データセットを作る
 
@@ -34,6 +35,13 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl host` | 公開先の追加と一覧表示に使うコマンドをまとめています |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスで、省くと `site` です。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は公開先が複数あるときに `--to` で選ぶための名前です |
 | `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
+| `fdl host remove NAME` | 手元の登録を解除します。公開したファイルは残ります |
+| `fdl config show` | この作業環境の設定を JSON で表示します |
+| `fdl config ducklake CATALOG [--path PREFIX]` | 外部の DuckLake カタログを指定します。公開先のデータのプレフィックスは既定で `tables/` です |
+| `fdl config dbt MANIFEST [--sql] [--import-constraints]` | dbt マニフェストとオプションを設定し直します。使い続けるオプションは毎回指定してください |
+| `fdl config unset ducklake` / `fdl config unset dbt` | 指定した設定を解除します。入力ファイルは残ります |
+| `fdl config listing --hide-undescribed` / `fdl config unset listing` | 説明のない表の一覧表示をオフにするか、既定に戻します |
+| `fdl config migrate` | 移行期間限定。既存の作業場所で一度だけ実行します。UUID を維持して `fdl:id` を `id` に統一し、公開先・DuckLake・dbt・一覧の設定を手元に移します。ID が衝突すると停止します。ビルドや CI には組み込まないでください。 |
 | `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します（公開前に `fdl diff` で確認する場合や、データとメタデータを分けて公開する場合に使います）。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |
@@ -41,7 +49,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl ducklake` | DuckLake カタログを扱うコマンドをまとめています |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最新のバージョンを基に最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 
-`fdl publish` に `-m`・`--data-only`・`--meta-only` を付けると、公開先の最新バージョンの続きとしてソースからコミットし、push して公開します。これらも `COMMIT` も指定しない場合は、手元の最後のコミットが公開先の一覧に無ければそのコミットを公開し（ソースに未コミットの変更があれば標準エラーに警告します）、そうでなければソースからコミットして公開します。`COMMIT` と `-m`・`--data-only`・`--meta-only` は同時に指定できません。`--data-only` は最新のバージョンの説明を引き継ぎ、`--meta-only` はデータを引き継ぎます。`publish --minor` は少なくともマイナーバージョンを、`--major` はメジャーバージョンを上げます。
+`fdl publish` に `-m`・`--data-only`・`--meta-only` を付けると、公開先の最新バージョンの続きとしてソースからコミットし、push して公開します。これらも `COMMIT` も指定しない場合は、手元の最後のコミットが公開先の一覧に無ければそのコミットを公開し（ソースに未コミットの変更があれば標準エラーに警告します）、そうでなければソースからコミットして公開します。`COMMIT` と `-m`・`--data-only`・`--meta-only` は同時に指定できません。`--data-only` は最新のバージョンの説明を引き継ぎ、`--meta-only` はデータを引き継ぎます。`publish --minor` は少なくともマイナーバージョンを、`--major` はメジャーバージョンを上げます。初回の `publish --minor` で `0.1.0` から始めると、破壊的変更もマイナー更新にとどめます。新しいコミットを `--major` で公開すると `1.0.0` に上がります。
 
 ## 依存関係
 
@@ -49,9 +57,10 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 | コマンド | すること |
 | --- | --- |
-| `fdl dep add NAME URL [--version RANGE] [--definitions]` | `datapackage.json` に依存関係（または `--definitions`）を宣言し、`fdl-lock.json` に解決結果を書き込みます |
-| `fdl dep remove NAME [--definitions]` | `datapackage.json` と `fdl-lock.json` から依存関係（または定義）を削除します |
-| `fdl dep list` | 宣言した依存関係と定義について、バージョン範囲とロック済みバージョンを一覧にします |
+| `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
+| `fdl add NAME URL [--version RANGE]` | `datapackage.json` に依存関係を宣言し、`fdl-lock.json` に解決結果を書き込みます |
+| `fdl remove NAME` | `datapackage.json` と `fdl-lock.json` から依存関係を削除します |
+| `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
 | `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
 | `fdl env` | `fdl-lock.json` から `FDL_DEP_<NAME>`・`FDL_DEP_<NAME>_MANIFEST`・`FDL_DEP_<NAME>_VERSION` を出力します（オフライン動作） |
@@ -88,6 +97,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `AWS_REGION` | ストアのリージョン。Cloudflare R2 では `auto` |
 | `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
+| `FDL_REGISTRY` | `OWNER/DATASET` を解決する基点の URL です。既定は Queria です。`--registry` を優先します。URL 直指定と既存の依存には影響しません |
 | `FDL_TOKEN` | `--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
-| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字） |
+| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係 `<name>` に送る Bearer トークン（大文字） |
 | `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |

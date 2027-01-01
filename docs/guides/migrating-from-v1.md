@@ -42,17 +42,15 @@ For a dataset on S3-compatible storage, download the same two files with the too
 
 ## 3. Name the catalog and the host
 
-Add both to `datapackage.json`:
+Set up this checkout. Repeat these two commands in CI.
 
-```json
-"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" },
-"fdl:publish": {
-  "local": { "url": "http://localhost:8001/", "store": "../towns" }
-}
+```sh
+fdl config ducklake metadata.db --path tables/
+fdl host add ../towns --url http://localhost:8001/ --name local
 ```
 
-- `path` is where the data files are under the dataset root. FDL 0.50.x writes them to `tables/`
-- `store` is the place of the existing dataset, and `url` is the URL that serves it
+- `--path` points to the data prefix relative to the dataset root. FDL 0.50.x writes to `tables/`
+- `../towns` is the place of the existing dataset, and `--url` is the URL that serves it
 
 ## 4. Commit, push and publish
 

@@ -180,40 +180,6 @@
         }
       }
     },
-    "fdl:dependencies": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "$ref": "#/$defs/dependency"
-      }
-    },
-    "fdl:definitions": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "allOf": [
-          {
-            "$ref": "#/$defs/dependency"
-          },
-          {
-            "required": [
-              "entities"
-            ],
-            "properties": {
-              "entities": {
-                "type": "array",
-                "minItems": 1,
-                "uniqueItems": true,
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
     "fdl:schemas": {
       "type": "array",
       "items": {
@@ -286,7 +252,16 @@
           "$ref": "#/$defs/documentResource"
         }
       }
-    }
+    },
+    "dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/dependency"
+      }
+    },
+    "fdl:dependencies": false,
+    "fdl:definitions": false
   },
   "$defs": {
     "columnNames": {
@@ -689,6 +664,12 @@
           "type": "string",
           "minLength": 1
         },
+        "fdl:sourcePath": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Original package-relative path of a named file for restore."
+        },
+        "format": {"type": "string"},
         "path": {
           "type": "string",
           "pattern": "^assets/[0-9a-f]{64}$"
@@ -842,7 +823,8 @@
         "fdl:annotations": {
           "$ref": "#/$defs/annotations"
         },
-        "fdl:dependencies": {
+        "fdl:dependencies": false,
+        "dependencies": {
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
@@ -1053,6 +1035,11 @@
                   },
                   "fdl:annotations": {
                     "$ref": "#/$defs/annotations"
+                  },
+                  "rdfType": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Absolute URI of an RDF class describing the values of this column (Table Schema)."
                   }
                 }
               }

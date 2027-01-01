@@ -120,13 +120,6 @@
         "$ref": "#/$defs/metric"
       }
     },
-    "relations": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/relation"
-      },
-      "minItems": 1
-    },
     "annotations": {
       "$ref": "./dataset.json#/$defs/annotations"
     }
@@ -141,19 +134,13 @@
       "minItems": 1,
       "uniqueItems": true
     },
-    "entity": {
-      "type": "string",
-      "minLength": 1,
-      "description": "Code system or identifier name, such as jp.legal_entity or jp.city."
-    },
     "role": {
       "enum": [
-        "entity",
         "time",
         "category",
         "measure"
       ],
-      "description": "What the values of the column are: the identifiers or names of an entity, points in time, categories, or quantities."
+      "description": "Time, category or measure."
     },
     "aggregate": {
       "enum": [
@@ -248,13 +235,6 @@
         "role": {
           "$ref": "#/$defs/role"
         },
-        "entity": {
-          "$ref": "#/$defs/entity"
-        },
-        "form": {
-          "const": "name",
-          "description": "Set to name when the values are names of the entity rather than its identifiers."
-        },
         "unit": {
           "$ref": "./dataset.json#/$defs/text",
           "description": "Unit of a measure, such as JPY or %."
@@ -270,29 +250,11 @@
         },
         "annotations": {
           "$ref": "./dataset.json#/$defs/annotations"
-        }
-      }
-    },
-    "relation": {
-      "type": "object",
-      "required": [
-        "subject",
-        "property",
-        "object"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "subject": {
-          "type": "string",
-          "minLength": 1
         },
-        "property": {
+        "rdfType": {
           "type": "string",
-          "minLength": 1
-        },
-        "object": {
-          "type": "string",
-          "minLength": 1
+          "format": "uri",
+          "description": "Absolute URI of an RDF class describing the values of this column (Table Schema)."
         }
       }
     },

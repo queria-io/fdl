@@ -6,6 +6,8 @@
 
 FDL CLI 0.51 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
+データセットの初版は既定で 1.0.0、`publish --minor` で 0.1.0 です。0 系では破壊的変更もマイナー更新になり、`publish --major` で 1.0.0 に移ります（#81）。
+
 CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がなければ 1.0.0 に上げます。破壊的変更を公開した場合は、その公開日から改めて1か月を数えます（#76）。
 
 ## 目的と目標
@@ -38,7 +40,7 @@ CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がな�
 
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
-1. 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込みます（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
+1. 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl table add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。大きなデータは置き場所に直接書いてかまいません（決定16）
 2. `fdl commit` は説明と主キーを検査し、プロファイルを計算し、親を記録した目録と各表の Iceberg スナップショットを手元に保存します。未 push の2コミットを `fdl diff` で比較できます（決定73）。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
@@ -55,18 +57,18 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` は commit せずに同じことをします（決定29）。
 
-置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に置き場所の URL は残りません（決定17）。
+公開先、外部 DuckLake、dbt の設定は CLI が作業場所ごとに `.fdl/config.json` に保存する。認証情報は環境変数から渡す。設定はパッケージやロックに含めない（決定82）。データセットの識別子は `id`、説明のない表の表示方針は作業環境ごとの設定とします（決定83）。全データセットの移行後に `fdl config migrate` を削除します（決定84）。
 
-入力は `fdl:dependencies`、識別子の定義は `fdl:definitions` に宣言し、ビルド前に `fdl lock` で固定します。
+語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。 列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
 
 ## commit の目録
 
 CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。
 
-- 表ごとに resource を1つ立てる
+- 表ごとにリソースを 1 つ作ります。表を持たずに、依存先を固定して `resources` に宣言したファイルを名前付きで公開することもできます（決定87）。
 - 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
 - 列 ID と親コミットは `fdl:` で始まる項目に記録します。
-- 置き場所の URL を書かない。上流は `fdl:dependencies` に URL とともに記録する（決定60）
+- 置き場所の URL を書かない。上流は `dependencies` に URL とともに記録する（決定60）
 
 説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
 
@@ -83,7 +85,7 @@ catalog/<ID>/…                   その置き場所の URL で書いた Iceber
 rest/v1/…, rest/<ID>/v1/…       静的な Iceberg REST Catalog
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
-assets/…                         共有する文書と、表の列が指すファイル（1ファイルを1つの resource として載せる。決定59・64）
+assets/…                         名前付きファイル、文書、表の行が参照するファイル（決定59・64・87）
 ```
 
 目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
@@ -116,12 +118,9 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 
 ## フェデレーション
 
-レジストリは、データセットをバージョン一覧の URL で載せ、データを複製しません。レジストリとカタログは同じもので、載るデータセットはすべて静的なデータベースとして読めるものに限ります（決定20）。
+依存関係は `fdl add`、`fdl remove`、`fdl list` で操作する。表と公開先の操作は `fdl table` と `fdl host` に分ける。依存の追加で版を省略した場合は、解決した版 V に対して ^V を宣言し、V をロックする。
 
-- 更新の検出: 読む側がバージョン一覧を ETag 付きで読み、`hash` を比べる。FDL は通知の機能を持たない
-- ping（任意）: レジストリは `POST <レジストリ>/ping` でバージョン一覧の URL を受け付けてよい。登録済みの URL だけを受け付け、自分で読み直す。`fdl:publish` に `registries` を書くと、`fdl publish` が ping を送る。失敗しても publish は成功のまま
-- Harvesting: FDL 互換のレジストリ同士に限る
-- 識別子: `handle/dataset@version` はレジストリを経由し、`./`、`../`、`/`、URL のスキームで始まるものはパスとして読む
+既定は Queria です。--registry または FDL_REGISTRY を指定した場合は、その基点だけを使います。名前は指定した基点の下の `owner/dataset/` に解決します。既定の登録先は `owner/dataset@範囲`、他の登録先は URL と範囲を宣言します。ロック形式 2 は各入力の宣言、URL、データセット ID、版、コミット ID、目録ハッシュを固定します。複数のレジストリの依存を一緒に使えます。公開時の ping は行いません。詳しくは[依存関係の仕様](../docs/ja/spec/dependencies.md)を参照してください。
 
 ## コマンド
 

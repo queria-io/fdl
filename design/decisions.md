@@ -125,11 +125,13 @@ assets/…                         shared attachments
 
 A pushed commit has no version number yet, so directories are named by commit ID. The version list at the root uses `profile: data-package-catalog`. Each resource is one published version with `path` to the commit manifest, `hash` (SHA-256 of its bytes), `fdl:version`, and the optional flags `fdl:default` (latest) and `fdl:withdrawn`. `fdl publish` rewrites only this file. The write order and the other rules in #10 stay.
 
-### 20. Federation (2026-12-20)
+### 20. Federation (updated 2027-01-01)
 
-A registry lists datasets by the URL of their version list and does not copy data. Every dataset in a registry must be readable as a static database. Readers detect updates by reading the version list (with ETag) and comparing `hash`. FDL has no notification feature. A registry may offer its own way to request a recheck, outside FDL. Harvesting is limited to FDL-compatible registries. Identifiers of the form `handle/dataset@version` go through a registry, and those starting with `./`, `../`, `/` or a URL scheme are read as paths.
+Each host maintains the authoritative version list. Registries may offer their own discovery and notification services.
 
-The registry protocol defines an optional ping. A registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs, reads the version list again itself and does not trust the request body, so no authentication is needed; requests are rate-limited per URL. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping to each of them. A failed ping prints a warning and does not fail the publish.
+Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
+
+Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ### 21. Manifests at the host root (2026-12-20, replaces the layout in #19; manifest location replaced by #42)
 
@@ -292,7 +294,7 @@ A dataset distributed with v1 is moved to v2 by adding the v2 files under the sa
 
 Readers name a dataset and a version. They never build paths such as `catalog/<ID>/<table>/metadata/v1.metadata.json` or `tables/`.
 
-- A lock file fixes the dataset, the resolved version, the commit ID and the manifest hash. Catalog URLs in it are a cache: when they fail, FDL resolves the same commit again from the dataset root. If the commit is gone, it is an error; FDL never switches to another version
+- A lock file fixes the dataset, the resolved version, the commit ID and the manifest hash. Derive catalog URLs from the dataset root and commit. If the commit is gone, it is an error; FDL never switches to another version
 - On hosts that can serve it (object storage such as R2 and S3), push writes a static Iceberg REST catalog per commit at `rest/<ID>/v1/…`: `config`, `namespaces`, `namespaces/<schema>`, `namespaces/<schema>/tables` and `namespaces/<schema>/tables/<table>`. `config` lists only these read endpoints. Namespaces have one level, the schema. Folders and GitHub Pages cannot hold a file and a folder with the same name (`namespaces` and `namespaces/…`), so there FDL readers resolve tables instead. Readers who pin a version connect to `<url>/rest/<ID>`
 - Readers who follow the latest version connect to `<url>/rest`. Push also writes the same responses under `rest/v1/<ID>/…`, and publish rewrites `rest/v1/config`, whose `overrides.prefix` is the default version's commit, with a conditional write after the version list. It is the only catalog file that changes, so a reader never sees tables from two versions. The REST specification places `prefix` after `<endpoint>/v1/`, so the two entry points cannot share files
 - Each table keeps one Iceberg table UUID across commits, derived from the dataset and the table name. Each commit adds a snapshot whose ID and sequence number increase with commits. Metadata holds only the current snapshot; choosing an earlier version stays with FDL
@@ -644,9 +646,60 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 `fdl mirror` selects one listed release and reuses verified objects across runs. Preserve the published descriptor and table objects. Generate separate local Iceberg metadata with local paths for offline readers, including empty tables and deleted rows. Keep the version list as the last write. The mirror is a reader cache. Moving a publishing host, updating a writer catalog and deleting old files remain outside its scope.
 
+### 80. Edit all working tables in DuckLake
+
+Create `.fdl/metadata.db` on first import unless the project selects an external DuckLake. Importing tables writes no file list, physical schema or field IDs into the source datapackage.json. Hold the managed catalog open read-only across the Iceberg freeze and the copy for the next edit.
+
+Replace rows transactionally in the same table. Rename fields explicitly with ALTER TABLE. Preserve the highest issued column ID even after dropping it and compacting the editable copy. Restore carries the highest issued ID forward and stops if the working database has uncommitted changes. Readers can open a release without DuckLake.
+
+### 81. Development releases of datasets
+
+Start at 0.1.0 with `fdl publish --minor`. While the highest version is 0.x, even breaking changes automatically increment the minor version. Keep their severity in the diff. Publish a new commit with `--major` to reach 1.0.0. Decision #76 still governs the CLI itself.
+
+### 82. Checkout settings
+
+The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
+
+Run `fdl config migrate` to move `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Stop on conflicting settings. In fresh checkouts and CI, run `fdl host add`, `fdl config ducklake` and `fdl config dbt` as needed. Each new dbt configuration requires an explicit `--sql` to publish SQL.
+
+### 83. Dataset identity and listings
+
+Use `id` for the dataset UUID. `fdl config migrate` preserves the value of the old `fdl:id` and stops on conflicting IDs.
+
+Set `hidden: true` in a table or schema description to omit it from listings. A hidden schema wins, followed by the table setting and then an explicit visible schema. Otherwise even undescribed tables are listed by default.
+
+Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config listing --hide-undescribed` before publishing in each fresh checkout and CI job. This covers future tables too. A table guide or a column description counts. A list of column names alone does not. Use `fdl config unset listing` to restore the default. Hidden tables remain queryable.
+
+### 84. Remove the migration command after the transition
+
+`fdl config migrate` is a temporary command for converting existing checkouts once. Keep it out of routine builds and CI.
+
+Check every dataset's source and regenerated descriptor for the absence of the root keys `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Also verify that no source uses `fdl:dependencies` or `fdl:definitions` and no lock uses `definitions`. Once fresh checkouts build without migration and preserve UUIDs and listing visibility, remove the command, its conversion code, instructions and dedicated tests. Keep validation against obsolete source keys and support for reading previously published versions.
+
+### 85. One dependency map
+
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+
+Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
+
+### 86. Use Table Schema rdfType for column semantics
+
+An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
+
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
+
+Keep dataset metadata in `datapackage.json`. Use namespaced extensions in `*.fdl.yml` or `*.fdl.md` for table-specific registers and relations. This supersedes identifier declarations and role inference in #67, #68 and #85. Consumers define terms, map identifiers and check references. Preserve old releases without guessing URIs. A document-only package must explicitly list `documents` so a default README cannot mask a missing build.
+
+### 87. Name file resources independently of their paths (revises #59 and #86)
+
+Declare a file in the source `datapackage.json` under `resources` with a unique `name` and one relative `path`. A package can publish a file such as an analysis model and pin its dependencies without owning any tables. An explicit file or a document in `documents` is sufficient. An automatically included README alone still cannot stand in for a missing build.
+
+Readers identify the file by name, even after a move. Commit freezes the bytes and records the original path as `fdl:sourcePath` for restore. The published `path` is `assets/<SHA-256>`. Equal contents share storage across releases. Expiration keeps files referenced by retained releases or unpublished pushed commits. Changes count as document changes for versioning. Existing guides, `documents` and row-referenced files (#64) keep their conventions.
+
+FDL treats these files as bytes. The consuming application interprets the model and handles access to each dependency.
+
 ## Open questions
 
-- The registry that maps a dataset name to its current root URL, and the format of the lock file
 - Partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`

@@ -73,13 +73,15 @@ models:
 ```json
 {
   "language": "en",
-  "licenses": ["CC-BY-4.0"],
-  "fdl:dbt": { "manifest": "target/manifest.json" }
+  "licenses": ["CC-BY-4.0"]
 }
 ```
 
+新しい作業環境や CI でも、公開先を `fdl host add` で登録し、公開済みなら `fdl ducklake fetch` で作業カタログを取得してから、次の手順を実行します。
+
 ```sh
 dbt build --profiles-dir .
+fdl config dbt target/manifest.json
 fdl table add sales.parquet
 fdl check
 ```
@@ -92,9 +94,9 @@ fdl check
 fdl publish
 ```
 
-変更するたびにビルド、取り込み、検査を繰り返します。[DuckLake のテーブル](/ja/guides/publishing#ducklake-カタログの続きをビルドする)を作るプロジェクトでは `fdl:ducklake` を設定し、`fdl table add` を省きます。
+変更するたびにビルド、取り込み、検査を繰り返します。[DuckLake のテーブル](/ja/guides/publishing#ducklake-カタログの続きをビルドする)を作るプロジェクトでは `fdl config ducklake metadata.db` を実行し、`fdl table add` を省きます。
 
-FDL は公開したモデルどうしの依存関係を `fdl:dependsOn` に記録します。コンパイルした SQL を含める場合は、先にマニフェストの `compiled_code` を確認します。パスや変数の値が入ることがあります。`fdl:dbt` の中に `"sql": true` を設定すると、次にデータや説明を変えたときに `fdl:sql` として公開します。
+FDL は公開したモデルどうしの依存関係を `fdl:dependsOn` に記録します。コンパイルした SQL を含める場合は、先にマニフェストの `compiled_code` を確認します。パスや変数の値が入ることがあります。`fdl config dbt target/manifest.json --sql` を実行すると、次にデータや説明を変えたときに `fdl:sql` として公開します。
 
 ## キーを確認して取り込む
 
@@ -102,15 +104,10 @@ FDL は公開したモデルどうしの依存関係を `fdl:dependsOn` に記�
 
 列に指定した `unique` と `relationships` のテストから候補を探します。条件付きのテスト、式、標準と異なる失敗条件は除きます。`relationships` だけでは参照先が一意かどうか分かりません。テストから宣言を自動で追加することはありません。増分更新の設定 `unique_key` もキーの宣言には使いません。
 
-モデルと列の制約から `unique` と `foreign_key` を取り込むには、`datapackage.json` に次の設定を加えます。
+モデルと列の制約から `unique` と `foreign_key` を取り込むには、次のコマンドを実行します。SQL も公開する場合は、同じコマンドに `--sql` を付けます。
 
-```json
-{
-  "fdl:dbt": {
-    "manifest": "target/manifest.json",
-    "import_constraints": true
-  }
-}
+```sh
+fdl config dbt target/manifest.json --import-constraints
 ```
 
 外部キーには `to` と `to_columns` を使います。FDL はモデルの依存先を調べ、モデル名を直接書いた参照か、コンパイル後の完全なテーブル名と照合します。対応していない式や、参照先が決まらない制約は理由を表示します。両方のテーブルを同じデータセットに含めてください。モデルを変えたらマニフェストを作り直します。

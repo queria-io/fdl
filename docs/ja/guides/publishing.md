@@ -8,7 +8,7 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 | 手順 | コマンド | 変更するもの |
 | --- | --- | --- |
 | データセットを作る | `fdl init` | データセットのディレクトリ |
-| テーブルを追加するか作る | `fdl table add`、または DuckLake でのビルド | データセットのディレクトリ |
+| ファイルやテーブルを追加する | `resources` にファイルを指定する、`fdl table add` を実行する、または DuckLake でビルドする | データセットのディレクトリ |
 | バージョンを公開する | `fdl publish -m "..."` | `.fdl/` にコミットを固定し、公開先へ push してバージョンの一覧を更新 |
 
 公開前に差分を確認したい場合や、データとメタデータを分けて公開したい場合は、単独の `fdl commit` と `fdl push` を先に実行します。
@@ -25,11 +25,43 @@ fdl init --name shop
 
 `fdl init` は `datapackage.json`・`README.md`・`.gitignore` を書きます。このディレクトリをバージョン管理に入れてください。
 
-`datapackage.json` はデータセットのソースです。名前、変わらない ID（`id`）、テーブル、公開先を持ちます。`id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
+`datapackage.json` はデータセットのソースです。名前、変わらない ID（`id`）、説明を持ちます。`id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
 
 `.fdl/` は、このディレクトリで作ったコミットを持ちます。`.gitignore` が、これをバージョン管理の対象から外します。
 
+## 名前付きファイル
+
+[ほかのデータセット](/ja/guides/upstreams)を使う分析モデルは、テーブルを作らずに依存先のバージョンを固定して公開できます。モデルを `semantic/financials.ossie.yml` に保存し、`fdl init` が作った `datapackage.json` に次の項目を追加します。データセットの `id`、`name`、`dependencies` は残してください。
+
+```json
+{
+  "resources": [
+    { "name": "financials", "path": "semantic/financials.ossie.yml" }
+  ]
+}
+```
+
+- `name` にはパッケージ内で一意の名前を `[a-z0-9_][a-z0-9_.-]*` の形式で指定します。ファイルを移動して `path` を書き換えても、利用者は引き続き `financials` で参照できます。
+- `path` にはデータセットのディレクトリからの相対パスを 1 つ指定します。同じファイルの宣言は `resources` か `documents` のいずれか一方に書いてください。`tables/` 配下、隠しファイルや隠しディレクトリ、シンボリックリンク、ルートの `README.md`・`datapackage.json`・`fdl-lock.json` は指定できません。
+- `title`、`description`、`format`、`mediatype` を指定するときは、空でない文字列にします。FDL はファイルをそのまま保存します。内容の検証にはモデルに対応したツールを使ってください。
+
+依存先と公開先を設定したら、通常の手順で公開します。
+
+```sh
+fdl lock
+fdl check
+fdl commit -m "Add the financial model"
+fdl push
+fdl publish
+```
+
+ルートの `README.md` からは `[モデル](semantic/financials.ossie.yml)` のような相対パスでリンクできます。明示したファイルは Git の管理対象外でも配布されます。[コミットの目録](/ja/spec/layout#名前付きファイルのリソース)には、ファイルの元の相対パスも記録されます。公開前にファイルの内容とパスの両方を確認してください。`fdl diff` で名前ごとに変更を確認できます。
+
 ## テーブル
+
+初回の取り込みで DuckLake 拡張を読み込み、`.fdl/metadata.db` に作業カタログ、`tables/` にデータを作ります。取り込みで手元の `datapackage.json` は変わりません。両ディレクトリには未公開の作業内容があるので、公開前に削除しないでください。新しい作業環境では `fdl host add` で公開先を登録し、取り込みの前に `fdl ducklake fetch` で最新の作業カタログと必要なファイルを取得します。外部カタログの設定がある場合はそちらを使います。
+
+再取り込みでは既存の表を更新します。同じ列名は ID を維持し、列の追加・削除に対応します。互換性のない型変更は失敗し、表は元のままです。改名時に ID を維持するには DuckLake で `ALTER TABLE` を実行します。ファイルで列名だけを変えると列の削除と追加として扱います。古いコミットの参照先を保つため、DuckLake 側でファイルを独自に削除しないでください。
 
 `fdl table add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。名前や型を指定せずに取り込めます。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
 
@@ -51,7 +83,7 @@ DuckLake のテーブルは[カタログから直接コミットできます](/j
 
 ## 公開先
 
-公開先は、データセットを公開する場所です。それぞれ、読み取り用の URL と書き込めるストアを持ちます。`fdl host add` が、`datapackage.json` の `fdl:publish` の下に書きます。
+公開先には読み取り用 URL と書き込み用ストアを指定します。`fdl host add` はこの作業環境の `.fdl/config.json` に保存します。CI でも設定できるよう、コマンドをビルドスクリプトに残してください。
 
 ```sh
 fdl host add site --name local
@@ -63,17 +95,9 @@ fdl host add site --name local
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
-両方を追加すると、`datapackage.json` の該当部分は次のようになります。
+`fdl config show` で `hosts`・`ducklake`・`dbt` の設定を確認できます。`fdl host remove local` は手元の登録だけを解除し、公開したファイルは残します。
 
-```json
-"fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "site" },
-  "remote": {
-    "url": "https://data.example.org/samples/shop/",
-    "store": "s3://example-bucket/samples/shop/"
-  }
-}
-```
+手元の `datapackage.json` に `fdl:id`・`fdl:undescribed`・`fdl:publish`・`fdl:ducklake`・`fdl:dbt` が残っている場合は、最初に一度 `fdl config migrate` で移します。`fdl config show` で確認し、設定を除いたソースと設定用スクリプトを Git に登録します。`.fdl/` と認証情報は Git に登録しません。
 
 - `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで `fdl serve` を使って読むためのものです
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
@@ -157,7 +181,7 @@ fdl push --to local "$id"
 fdl publish --to local "$id"
 ```
 
-- `fdl commit` はテーブルと説明を固定してコミット ID を出力します（変更が無ければ `nothing to commit`）。`.fdl/` の無い新しいチェックアウトでは `--to HOST` を指定して公開先の最新バージョンの続きにします
+- `fdl commit` はテーブルと説明を固定してコミット ID を出力します（変更が無ければ `nothing to commit`）。新しいチェックアウトでは `fdl host add` で公開先を登録し、 `--to HOST` を指定して公開先の最新バージョンの続きにします
 - `fdl push` はデータ・Iceberg v3 メタデータ・コミットの目録を公開先へコピーします。バージョン番号はまだ付かないため、最新のバージョンを読む人には見えません
 - `fdl publish` を `-m`・`--data-only`・`--meta-only`・`COMMIT` 無しで実行すると、手元の最後のコミット（`fdl commit` や `fdl restore` で作ったもの）が公開先の一覧に無ければそのコミットを公開します。ソースに未コミットの変更がある場合は標準エラーに警告します
 - データと説明を分けて公開するときは、`--data-only` または `--meta-only` を `fdl publish` でも `fdl commit` でも使えます
@@ -213,7 +237,9 @@ fdl check
 
 `fdl check` は、重複した定義、存在しないテーブルと列、不正な値を報告したうえで、読む人に届く文書、テーブル、ガイド、キーを一覧にします。エラーがあるとコミットは止まります。警告では止まりません。このコマンドは何も変更しません。
 
-説明の無いテーブルも、既定では一覧に表示されます。一覧から外すには、`datapackage.json` に `"fdl:undescribed": "hidden"` を追加します。非表示のテーブルにも問い合わせはできます。
+一覧から外す表やスキーマには `hidden: true` を指定します。非表示のスキーマが最優先で、次に表の指定、スキーマの表示指定の順です。どれもない場合、説明のない表も既定では一覧に載ります。
+
+旧 `fdl:undescribed` が `hidden` の場合、移行時に手元の設定に引き継ぎます。新しい作業場所や CI でも公開前に `fdl config listing --hide-undescribed` を実行してください。以後追加する表にも適用されます。表のガイドや列の説明があれば一覧に表示します。dbt が列名を列挙しただけの表は説明なしと扱います。`fdl config unset listing` で既定に戻せます。非表示の表にも直接問い合わせられます。
 
 ### ライセンス
 
@@ -241,26 +267,18 @@ C000002,South,C000001
 fdl table add companies.csv
 ```
 
-列の `entity` は、値が何を識別するかを表す名前です。`entity` が同じ列は、別のデータセットの列とも結合できます。独自の識別子は `datapackage.json` で定義します。
+列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
 
-```json
-{
-  "entities": [
-    {
-      "name": "example.company",
-      "title": "Company",
-      "pattern": "C[0-9]{6}",
-      "register": { "table": "main.companies", "column": "company_id", "label": "name" }
-    }
-  ]
-}
+次の内容を `companies.fdl.yml` に記載します。
+
+```yaml
+table: main.companies
+columns:
+  - name: company_id
+    rdfType: https://schema.org/Organization
+  - name: parent_id
+    rdfType: https://schema.org/Organization
 ```
-
-必須の項目は `name` だけです。組織の名前など、自分の名前で始めてください。`register` は識別子の一覧を持つテーブルで、`label` はそれぞれの名前が入った列です。`register` の `column` に書く列には、この `entity` が必要です。`pattern` は、値の全体が一致する正規表現です。FDL はデータと照合しません。
-
-市区町村コードの共通の一覧など、ほかのデータセットで定義した識別子を使うときは、[そのデータセットの定義を参照します](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う)。その識別子の一覧を持つテーブルが自分のデータセットにある場合は、ここに `name` と `register` だけを書きます。説明は参照先のデータセットのものを使います。
-
-自分のデータセットにも `fdl:definitions` のデータセットにも定義が無い識別子は、`fdl check` が一覧で表示します。定義が無くてもコミットできます。
 
 ### 列の役割
 
@@ -268,7 +286,6 @@ fdl table add companies.csv
 
 | `role` | 値 | 一緒に書く項目 |
 | --- | --- | --- |
-| `entity` | 識別子、またはその名前 | `entity`（必須）。値が名前なら `form: name` |
 | `time` | 年、日付、時刻 | `granularity`。`year`・`month`・`day` など |
 | `category` | 業種など、限られた種類の値 | |
 | `measure` | 数量 | `unit` と `aggregate`。`aggregate` は `sum`・`average`・`min`・`max` のどれかで、行をまとめられない値は `none` |
@@ -276,35 +293,16 @@ fdl table add companies.csv
 ```yaml
 table: main.sales
 columns:
-  - { name: city_code, role: entity, entity: example.city }
-  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: city_code, rdfType: https://schema.org/City }
+  - { name: city_name }
   - { name: year, role: time, granularity: year }
   - { name: industry, role: category }
   - { name: sales, role: measure, unit: JPY, aggregate: sum }
 ```
 
-`entity: example.city` のように、上の項目から役割が決まる場合は `role` を省略できます。1 つの列に別々の役割の項目があると、`fdl check` がエラーにします。`form: name` の列の値は識別子ではないので、結合には使わないでください。
+`unit` から役割が決まる場合などは `role` を省略できます。
 
 `unit` は `{ en: people, ja: 人 }` のように、言語ごとに書けます。比率など、複数の列を使う計算は `metrics` に書きます。
-
-### 列どうしの関係
-
-`relations` は、同じテーブルにある、`entity` を持つ 2 つの列の関係を表します。
-
-次の内容を `docs/companies.fdl.yml` に保存して、両方の列に識別子を設定します。
-
-```yaml
-table: main.companies
-columns:
-  - { name: company_id, entity: example.company }
-  - { name: parent_id, entity: example.company }
-relations:
-  - { subject: company_id, property: parentOrganization, object: parent_id }
-```
-
-両方の列に値がある行では、`company_id` の会社の親組織が `parent_id` の会社です。
-
-`subject` と `object` には、同じテーブルの列を 1 つずつ書きます。どちらの列にも `entity` が必要です。FDL は `property` の名前を一覧と照合しません。[schema.org](https://schema.org/) など、公開された語彙の名前を使ってください。
 
 ### 範囲
 
@@ -368,7 +366,7 @@ descriptions checked
 
 ### dbt の説明
 
-dbt から説明を取り込むには、`datapackage.json` に `"fdl:dbt": {"manifest": "target/manifest.json"}` を追加し、`fdl check` の前に manifest を生成します。FDL は、スキーマとエイリアスでモデルを対応させ、モデルと列の説明、主キーを取り込みます。`*.fdl.yml` のファイルが dbt のモデルのパスの下にある場合は、`.dbtignore` に `*.fdl.yml` を追加してください。
+dbt から説明を取り込むには、`fdl config dbt target/manifest.json` を実行し、`fdl check` の前に manifest を生成します。FDL は、スキーマとエイリアスでモデルを対応させ、モデルと列の説明、主キーを取り込みます。`*.fdl.yml` のファイルが dbt のモデルのパスの下にある場合は、`.dbtignore` に `*.fdl.yml` を追加してください。
 
 ## DuckLake カタログの続きをビルドする
 
@@ -379,10 +377,10 @@ fdl init --name orders
 fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
 ```
 
-[DuckLake](https://ducklake.select/) で作ったデータセットは、そのままコミットできます。`datapackage.json` の `fdl:ducklake` にカタログのデータベースと、DuckLake のデータパスの公開先での場所を書きます。
+既存の [DuckLake](https://ducklake.select/) データセットを使う場合は、外部カタログと、公開先のルートから見たデータの保存場所を指定します。
 
-```json
-"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
+```sh
+fdl config ducklake metadata.db --path tables/
 ```
 
 `fdl commit` はカタログの最新のスナップショットを読み、DuckLake のテーブルごとに `<schema>.<table>` という名前のテーブルを作ります。データファイルは DuckLake が書いた場所のまま参照するので、公開先かデータセットのディレクトリに、すでにある必要があります。
@@ -408,9 +406,11 @@ fdl publish --to remote
 
 一部の行だけを追加または置き換えるビルドには、前のビルドが残した DuckLake カタログが必要です。各コミットはカタログのコピーを公開先に保存できます。コピーは、ビューとマクロの SQL を含め、データと同じ範囲に公開されます。
 
-`fdl ducklake fetch` は、コピーを `fdl:ducklake` が指すカタログの場所に置くので、CI などの新しいチェックアウトから続きを書けます。この例では `datapackage.json` と `README.md` を別の空のフォルダにコピーし、そこで次のコマンドを実行します。
+新しい作業環境や CI では、カタログの取得前に公開先と外部カタログを設定し直します。この例では `datapackage.json` と `README.md` を別の空のフォルダにコピーし、そこで次のコマンドを実行します。
 
 ```sh
+fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
+fdl config ducklake metadata.db --path tables/
 fdl ducklake fetch --to remote
 ```
 

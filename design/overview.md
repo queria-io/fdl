@@ -6,6 +6,8 @@
 
 FDL CLI 0.51 distributes datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
+A dataset starts at 1.0.0 by default or 0.1.0 with `publish --minor`. In 0.x, breaking changes automatically raise the minor version until an explicit `publish --major` (#81).
+
 The CLI moves to 1.0.0 after one calendar month without a breaking public API change, starting with 0.51.0. Each published breaking change restarts that month (#76).
 
 ## Goals
@@ -38,7 +40,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
-1. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add` (#3). Large files may be written directly to the host (#16)
+1. DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80). Large files may be written directly to the host (#16)
 2. `fdl commit` checks descriptions and keys, computes profiles and saves the descriptor with its parent and local Iceberg snapshots. Use `fdl diff` to compare two unpushed commits (#73).
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
@@ -55,18 +57,18 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` does the same without committing (#29).
 
-Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
+The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82). Use `id` for dataset identity and a local listing default for undescribed tables (#83). Remove `fdl config migrate` after all datasets have migrated (#84).
 
-Declare inputs in `fdl:dependencies` and identifier definitions in `fdl:definitions`. Use `fdl lock` before building.
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency. An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
 
 ## Commit manifest
 
 The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema`.
 
-- Each table is one resource
+- Each table is one resource. A package can also publish named files from `resources` with locked dependencies and no tables (#87).
 - Iceberg tracks table files both locally and on the host (#74).
 - Column IDs and the parent commit use extension properties prefixed with `fdl:`.
-- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:dependencies` (#60)
+- It does not contain the URL of the host. Upstreams are recorded with their URLs in `dependencies` (#60)
 
 Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
 
@@ -83,7 +85,7 @@ catalog/<ID>/…                   Iceberg metadata written with this host's URL
 rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
-assets/…                         shared documents and files that tables name, one resource per file (#59, #64)
+assets/…                         named files, documents and files referenced by rows (#59, #64, #87)
 ```
 
 Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
@@ -116,12 +118,9 @@ Authors can only raise the level. Users choose an exact version (`@1.4.27`), a c
 
 ## Federation
 
-A registry lists datasets by the URL of their version list and does not copy data. The registry and the catalog are the same thing, and every listed dataset must be readable as a static database (#20).
+Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
 
-- Update detection: readers fetch the version list with ETag and compare `hash`. FDL has no notification feature
-- Ping (optional): a registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs and reads them again itself. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping. A failed ping does not fail the publish
-- Harvesting: only between FDL-compatible registries
-- Identifiers: `handle/dataset@version` goes through a registry. Identifiers starting with `./`, `../`, `/` or a URL scheme are read as paths
+Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ## Commands
 

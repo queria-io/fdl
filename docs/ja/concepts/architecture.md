@@ -10,7 +10,7 @@ FDL は、分析用のデータセットを HTTP で配信できる静的ファ�
 FDL は独自のバイナリ形式を作らず、既存のオープン標準の上にレイアウトを組み立てています。
 
 - **[Apache Iceberg](https://iceberg.apache.org/) v3**: 各テーブルのスキーマ、不変のフィールド ID、Parquet ファイル一覧、削除ファイル（position deletes）を記録します。FDL は読み取り専用の Iceberg REST Catalog エンドポイントの応答を `rest/` 配下に静的 JSON ファイルとして事前に書き出すため、DuckDB などの Iceberg クライアントが HTTP 経由でそのまま接続できます。
-- **[Data Package 2.0](https://datapackage.org/)**: バージョン一覧（`datapackage.json`）、コミット目録（`datapackage-<commit>.json`）、列の説明、ライセンス、多言語翻訳、エンティティ、リレーション、添付文書を記述します。
+- **[Data Package 2.0](https://datapackage.org/)**: バージョン一覧（`datapackage.json`）、コミット目録（`datapackage-<commit>.json`）、列の説明、ライセンス、多言語翻訳、列のクラス URI、添付文書を記述します。
 - **Apache Parquet**: テーブルの行データを格納します。変更がないデータファイルはバージョン間で共有し、重複してコピーしません。
 
 ```
@@ -55,7 +55,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
 
 ## 自己記述メタデータとカタログ描画の分離
 
-データセットやテーブル・列の説明、ライセンス、エンティティ定義、リレーション、多言語翻訳は、ビルドスクリプトと同じ Git リポジトリ内のソースファイル（`datapackage.json`・`*.fdl.yml`・`*.fdl.md`）で管理します。
+データセットやテーブル・列の説明、ライセンス、列のクラス URI、多言語翻訳は、ビルドスクリプトと同じ Git リポジトリ内のソースファイル（`datapackage.json`・`*.fdl.yml`・`*.fdl.md`）で管理します。
 
 - `fdl check` が公開前にスキーマ検証、列名の照合、文書リンクの検証、テーブル間参照の整合性を確認します。
 - `fdl export` は正規化した Data Package 2.0 JSON（または `datapackage.json` と `assets/<sha256>` の一式）を単体で出力します。データファイルを作る前でも `--meta-only` でメタデータだけを検証・出力できます。

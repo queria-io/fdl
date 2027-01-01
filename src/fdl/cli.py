@@ -16,8 +16,6 @@ from fdl.semver import Version
 from fdl.uuidv7 import parse_uuid
 
 _MOVED_COMMANDS: dict[str, str] = {
-    "add": "error: `fdl add` was moved to `fdl table add`",
-    "remove": "error: `fdl remove` was moved to `fdl table remove`",
     "preview": "error: `fdl preview` was merged into `fdl check`",
     "fetch": "error: `fdl fetch` was moved to `fdl ducklake fetch`",
 }
@@ -32,11 +30,13 @@ _VALUE_OPTIONS: frozenset[str] = frozenset(
         "--output",
         "--out-dir",
         "--to",
+        "--registry",
         "--from",
         "--name",
         "--url",
         "--type",
         "--encoding",
+        "--path",
         "--interval-ms",
         "--version",
         "--stopped-owner",
@@ -157,24 +157,41 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hadd.add_argument("--name", default="default")
     sub_host.add_parser("list", help="List the hosts.")
 
-    # dep
-    p_dep = sub.add_parser(
-        "dep", help="Manage dataset dependencies and entity definitions in datapackage.json and fdl-lock.json."
+    sub_host.add_parser("remove", help="Forget a local destination without deleting files.").add_argument("name")
+
+    config = sub.add_parser("config", help="Configure inputs in this checkout.")
+    actions = config.add_subparsers(dest="config_action", required=True)
+    actions.add_parser("show", help="Show local settings.")
+    actions.add_parser(
+        "migrate",
+        help="Normalize the dataset ID, merge dependencies and move legacy settings.",
+        description="Migrate package settings. Convert legacy column declarations to rdfType separately.",
     )
-    sub_dep = p_dep.add_subparsers(dest="dep_action", required=True)
-    p_dadd = sub_dep.add_parser(
-        "add", help="Add or update a dependency or definition dataset and lock it in fdl-lock.json."
+    clear = actions.add_parser("unset", help="Stop using an external input.")
+    clear.add_argument("section", choices=("ducklake", "dbt", "listing"))
+    lake = actions.add_parser("ducklake", help="Use a prebuilt DuckLake catalog.")
+    lake.add_argument("catalog")
+    lake.add_argument("--path", default="tables/", help="Relative data prefix at the host.")
+    listing = actions.add_parser("listing", help="Set the default for tables without descriptions.")
+    listing.add_argument("--hide-undescribed", action="store_true", required=True,
+                         help="Omit undescribed tables from listings. They remain queryable.")
+    dbt = actions.add_parser("dbt", help="Read model descriptions from a dbt manifest.")
+    dbt.add_argument("manifest")
+    dbt.add_argument("--sql", action="store_true", help="Include compiled model SQL in releases.")
+    dbt.add_argument("--import-constraints", action="store_true", help="Read model key constraints.")
+
+    # Dependencies
+    p_dadd = sub.add_parser(
+        "add", help="Add or update a dependency and lock it in fdl-lock.json."
     )
-    p_dadd.add_argument("name")
-    p_dadd.add_argument("url")
+    p_dadd.add_argument("name", nargs="?", metavar="NAME", help="Local alias, required for a URL.")
+    p_dadd.add_argument("source", metavar="SOURCE", help="OWNER/DATASET[@REQ] or a dataset URL.")
     p_dadd.add_argument("--version", default=None)
-    p_dadd.add_argument("--definitions", action="store_true")
-    p_drem = sub_dep.add_parser(
-        "remove", help="Remove a dependency or definition dataset from datapackage.json and fdl-lock.json."
+    p_drem = sub.add_parser(
+        "remove", help="Remove a dependency from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
-    p_drem.add_argument("--definitions", action="store_true")
-    sub_dep.add_parser("list", help="List declared dependencies and their locked versions.")
+    sub.add_parser("list", help="List declared dependencies and their locked versions.")
 
     # lock
     p_lock = sub.add_parser("lock", help="Resolve unlocked or changed dependencies into fdl-lock.json.")
@@ -241,8 +258,8 @@ def _build_parser() -> argparse.ArgumentParser:
     grp_pub_part.add_argument("--data-only", action="store_true")
     grp_pub_part.add_argument("--meta-only", action="store_true")
     grp_pub_lvl = p_pub.add_mutually_exclusive_group()
-    grp_pub_lvl.add_argument("--minor", action="store_true")
-    grp_pub_lvl.add_argument("--major", action="store_true")
+    grp_pub_lvl.add_argument("--minor", action="store_true", help="Start at 0.1.0 or raise by at least a minor version.")
+    grp_pub_lvl.add_argument("--major", action="store_true", help="Raise the major version, promoting 0.x to 1.0.0.")
 
     # serve
     p_srv = sub.add_parser("serve", help="Serve the local folder of a host at its URL, to read it on this computer.")
@@ -277,6 +294,12 @@ def _build_parser() -> argparse.ArgumentParser:
     grp_diff.add_argument("--from", dest="from_url", metavar="URL", default=None)
     p_diff.add_argument("before", metavar="OLD")
     p_diff.add_argument("after", metavar="NEW")
+
+    for reader in (p_log, p_url, p_diff, p_exp, p_mirror, p_dadd):
+        reader.add_argument(
+            "--registry", metavar="BASE",
+            help="Resolve OWNER/DATASET under this base URL (default: FDL_REGISTRY or Queria).",
+        )
 
     # repackage
     p_rep = sub.add_parser(
@@ -345,11 +368,21 @@ def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespac
 
 def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
     cmd = args.command
+    if hasattr(args, "from_url"):
+        if args.from_url is not None:
+            from fdl.registry import resolve
+
+            args.from_url = resolve(args.from_url, args.registry)
+        elif args.registry is not None:
+            raise FdlError("--registry requires --from OWNER/DATASET")
     if cmd == "mirror":
         import json
+        from fdl.registry import resolve
         from fdl.mirror import mirror
 
-        result = mirror(args.url, work_dir / args.directory, args.version, args.interval_ms)
+        result = mirror(
+            resolve(args.url, args.registry), work_dir / args.directory, args.version, args.interval_ms
+        )
         print(json.dumps(result))
         return 0
 
@@ -358,6 +391,33 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
         project_mod.init_project(work_dir, args.name)
         print(f"created {work_dir / SOURCE}")
+        return 0
+
+    if cmd == "config":
+        import json
+
+        proj = Project.open(work_dir)
+        action = args.config_action
+        if action == "migrate":
+            print("migrated datapackage.json" if proj.migrate_settings() else "nothing to migrate")
+            return 0
+        proj.source()
+        settings = proj.settings()
+        if action == "show":
+            print(json.dumps(settings, ensure_ascii=False, indent=2))
+            return 0
+        if action == "unset":
+            settings.pop(args.section, None)
+        elif action == "ducklake":
+            settings["ducklake"] = {"catalog": args.catalog, "path": args.path}
+        elif action == "listing":
+            settings["listing"] = {"hideUndescribed": args.hide_undescribed}
+        elif action == "dbt":
+            settings["dbt"] = {"manifest": args.manifest}
+            for key in ("sql", "import_constraints"):
+                if getattr(args, key):
+                    settings["dbt"][key] = True
+        proj.write_settings(settings)
         return 0
 
     if cmd == "table":
@@ -377,6 +437,10 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         from fdl import host as host_mod
 
         proj = Project.open(work_dir)
+        proj.source()
+        if args.host_action == "remove":
+            host_mod.remove_host(proj, args.name)
+            return 0
         if args.host_action == "add":
             url = host_mod.add_host(proj, args.name, args.url, args.store)
             print(f"added host {args.name}: files in {args.store}, read at {url}")
@@ -386,19 +450,25 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 print(f"{name}\t{url}\t{store_val}")
             return 0
 
-    if cmd == "dep":
+    if cmd in {"add", "remove", "list"}:
         from fdl import upstream
 
         proj = Project.open(work_dir)
-        if args.dep_action == "add":
-            req, resolved = upstream.dep_add(proj, args.name, args.url, args.version, args.definitions)
-            print(f"added {args.name} ({req}, locked at {resolved})")
+        if cmd == "add":
+            from fdl.registry import dependency
+
+            name, url, version = dependency(args.name, args.source, args.version, args.registry)
+            req, resolved = upstream.dep_add(
+                proj, name, url, version,
+                package=None if "://" in args.source else args.source.partition("@")[0],
+            )
+            print(f"added {name} ({req}, locked at {resolved})")
             return 0
-        if args.dep_action == "remove":
-            upstream.dep_remove(proj, args.name, args.definitions)
+        if cmd == "remove":
+            upstream.dep_remove(proj, args.name)
             print(f"removed {args.name}")
             return 0
-        if args.dep_action == "list":
+        if cmd == "list":
             for line in upstream.dep_list(proj):
                 print(line)
             return 0
@@ -588,6 +658,13 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 else None
             )
             latest = versions_mod.latest_from(target_host, listed) if cur_list else None
+            # The working catalog now follows a restore. Compare a subsequent
+            # full edit with that local commit so -m cannot erase its provenance.
+            if (
+                part is None and unpublished_head is not None
+                and manifest.RESTORED in proj.commit_manifest(unpublished_head).descriptor
+            ):
+                latest = None
             with add_mod.file_info_reader() as read_info:
                 cid = commit_mod.commit(
                     proj,

@@ -111,25 +111,26 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     c1, v1 = publish_sample(up_root, up_site, "id,amount\n1,100\n", "v1")
     assert v1 == "1.0.0"
 
-    # Consumer dataset declares dependency via `fdl dep add`.
+    # Consumer dataset declares dependency via `fdl add`.
     down = base / "down"
     down.mkdir()
     fdl(down, ["init", "--name", "downstream"])
     up_url = file_url(up_site)
-    added = fdl(down, ["dep", "add", "places", up_url, "--version", "^1.0.0"])
+    added = fdl(down, ["add", "places", up_url, "--version", "^1.0.0"])
     assert "1.0.0" in added, added
 
     # Reserved suffixes must be rejected.
     for bad in ("places_version", "places_manifest", "places_token"):
-        out = run(down, ["dep", "add", bad, up_url])
+        out = run(down, ["add", bad, up_url])
         assert out.returncode != 0, f"{bad} should be rejected"
 
     # Lockfile conforms to v2/lock.json and records 1.0.0.
     lock = read_json(down / "fdl-lock.json")
-    assert lock["lockfileVersion"] == 1
+    assert lock["lockfileVersion"] == 2
     assert lock["dependencies"]["places"]["version"] == "1.0.0"
     assert lock["dependencies"]["places"]["commit"] == c1
-    assert lock["dependencies"]["places"]["path"] == f"datapackage-{c1}.json"
+    assert set(lock["dependencies"]["places"]) == {"url", "requested", "version", "commit", "hash", "id"}
+    assert lock["dependencies"]["places"]["requested"] == {"url": up_url, "version": "^1.0.0"}
 
     # Publish 1.0.1 upstream: `fdl lock` keeps 1.0.0; `fdl update` bumps to 1.0.1.
     c2, v2 = publish_sample(up_root, up_site, "id,amount\n1,100\n2,200\n", "v1.0.1")
@@ -154,23 +155,23 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     )
     assert run_out == "1.0.1"
 
-    # Commit embeds `fdl:dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
+    # Commit embeds `dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
     down_csv = down / "summary.csv"
     down_csv.write_text("k,v\na,1\n", encoding="utf-8")
     fdl(down, ["table", "add", str(down_csv)])
     down_commit = fdl(down, ["commit", "-m", "Build from places"])
     manifest = read_json(down / ".fdl" / "commits" / down_commit / "datapackage.json")
-    dep = manifest["fdl:dependencies"][0]
+    dep = manifest["dependencies"][0]
     assert dep["name"] == "places"
     assert dep["version"] == "1.0.1"
     assert dep["commit"] == c2
     assert "fdl:version" not in dep
     assert "fdl:commit" not in dep
 
-    # `fdl dep list` and `fdl dep remove`.
-    listed = fdl(down, ["dep", "list"])
+    # `fdl list` and `fdl remove`.
+    listed = fdl(down, ["list"])
     assert "places" in listed and "1.0.1" in listed, listed
-    fdl(down, ["dep", "remove", "places"])
+    fdl(down, ["remove", "places"])
     assert "dependencies" not in read_json(down / "fdl-lock.json")
 
 
@@ -401,14 +402,14 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
         assert "secret-a" not in sql, f"raw token leaked in SQL: {sql}"
         assert "BEARER_TOKEN '<FDL_TOKEN>'" in sql, sql
 
-        # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl dep add`),
+        # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl add`),
         # whereas `FDL_DEP_PRIV_TOKEN` IS sent.
         consumer = base / "consumer"
         consumer.mkdir()
         fdl(consumer, ["init", "--name", "consumer"])
         fdl(
             consumer,
-            ["dep", "add", "priv", url_ab, "--version", "^1.0.0"],
+            ["add", "priv", url_ab, "--version", "^1.0.0"],
             {"FDL_TOKEN": "from-only-token", "FDL_CREDENTIALS_FILE": str(creds)},
         )
         fdl(
@@ -444,9 +445,7 @@ def test_direct_paths_require_compatible_files(tmp_path: Path) -> None:
     fdl(root, ["init", "--name", "dl_safe"])
     url = file_url(site)
     fdl(root, ["host", "add", str(site), "--url", url])
-    dp = read_json(root / "datapackage.json")
-    dp["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(root / "datapackage.json", dp)
+    fdl(root, ["config", "ducklake", "metadata.db"])
 
     with duckdb.connect() as db:
         try:
@@ -618,14 +617,6 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
             "roles": ["author"],
         }
     ]
-    src["entities"] = [
-        {
-            "name": "acme.sale",
-            "title": {"en": "Sale", "ja": "売上"},
-            "former_names": ["acme.order"],
-            "register": {"table": "main.sales", "column": "id"},
-        }
-    ]
     write_json(root / "datapackage.json", src)
     (root / "sales.fdl.yml").write_text(
         "table: main.sales\n"
@@ -633,7 +624,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
         "primary_key: [id]\n"
         "keywords: [orders]\n"
         "columns:\n"
-        "  - name: id\n    entity: acme.sale\n    description: Sale ID\n"
+        "  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
         "  - name: flag\n    dimension: categorical\n"
         "  - name: amount\n    granularity: year\n",
         encoding="utf-8",
@@ -643,6 +634,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     fdl(root, ["publish"])
     cat = read_json(site / "datapackage.json")
     shutil.rmtree(root / ".fdl")
+    fdl(root, ["host", "add", str(site), "--url", site_url])
 
     exported_text = fdl(base, ["export", "--from", site_url])
     exported = json.loads(exported_text)
@@ -653,7 +645,10 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     errs = [str(e) for e in validator.iter_errors(exported)]
     assert not errs, f"exported manifest failed v2/manifest.json: {errs}"
 
-    # 2. Identical source produces `nothing to commit` (zero phantom diff).
+    # 2. Recover the managed working catalog in a fresh checkout.
+    fdl(root, ["ducklake", "fetch", "--to", "default"])
+    assert (root / ".fdl" / "metadata.db").is_file()
+    # Identical source produces `nothing to commit` (zero phantom diff).
     assert fdl(root, ["commit", "--to", "default"]) == "nothing to commit"
 
     # 3. Adding 1 row publishes as PATCH `1.0.1` (NOT minor).
@@ -672,6 +667,9 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     # Reset to the original publication before testing partial commits.
     write_json(site / "datapackage.json", cat)
     (site / "releases" / "1.0.1.json").unlink()
+    assert fdl(root, ["commit", "--to", "default"]) == "nothing to commit"
+    # Both restores also reverted DuckLake. Reapply the edit before the data-only commit.
+    fdl(root, ["table", "add", str(csv)])
     d_only = fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"])
     assert d_only != "nothing to commit"
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
@@ -717,8 +715,8 @@ def test_columns_are_published_with_one_role(tmp_path: Path) -> None:
         text = (
             "table: main.sales\n"
             "columns:\n"
-            "  - {name: city, entity: jp.city}\n"
-            "  - {name: city_name, role: entity, entity: jp.city, form: name}\n"
+            "  - {name: city, rdfType: https://example.org/City}\n"
+            "  - {name: city_name, example:form: name}\n"
             "  - {name: year, role: time, granularity: year}\n"
             f"  - {{name: kind, {kind}}}\n"
             "  - {name: amount, role: measure, unit: {en: people, ja: 人}, aggregate: sum}\n"
@@ -733,14 +731,16 @@ def test_columns_are_published_with_one_role(tmp_path: Path) -> None:
     describe("dimension: categorical")
     manifest = json.loads(fdl(root, ["export"]))
     table = next(r for r in manifest["resources"] if r["name"] == "main.sales")
+    assert table["schema"]["fields"][0]["rdfType"] == "https://example.org/City"
+    assert table["schema"]["fields"][1]["example:form"] == "name"
     keep = ("entity", "form", "granularity", "unit", "aggregate", "dimension", "role")
     marks = [
         {f"fdl:{k}": f[f"fdl:{k}"] for k in keep if f"fdl:{k}" in f}
         for f in table["schema"]["fields"]
     ]
     assert marks == [
-        {"fdl:role": "entity", "fdl:entity": "jp.city"},
-        {"fdl:role": "entity", "fdl:entity": "jp.city", "fdl:form": "name"},
+        {},
+        {},
         {"fdl:role": "time", "fdl:granularity": "year"},
         {"fdl:role": "category"},
         {"fdl:role": "measure", "fdl:unit": "people", "fdl:aggregate": "sum"},
@@ -915,7 +915,7 @@ def test_lockfile_validates_catalog_tampering_newlines_and_dataset_id_change(
     down.mkdir()
     fdl(down, ["init", "--name", "down"])
     up_url = file_url(up_site)
-    fdl(down, ["dep", "add", "up", up_url, "--version", "^1.0.0"])
+    fdl(down, ["add", "up", up_url, "--version", "^1.0.0"])
 
     lock_path = down / "fdl-lock.json"
     orig_lock = read_json(lock_path)
@@ -1079,16 +1079,13 @@ def test_renamed_commands_exit_with_code_2_and_are_hidden_from_help(
     help_text = fdl(base, ["--help"])
     for line in help_text.splitlines():
         trimmed = line.lstrip()
-        for old in ("add ", "remove ", "preview ", "fetch "):
+        for old in ("dep ", "preview ", "fetch "):
             assert not trimmed.startswith(
                 old
             ), f"old command {old!r} must not appear in --help:\n{help_text}"
     assert "table" in help_text and "ducklake" in help_text and "check" in help_text
 
     for args, expected in (
-        (["add"], "fdl table add"),
-        (["add", "sales.csv", "--name", "foo"], "fdl table add"),
-        (["remove", "sales"], "fdl table remove"),
         (["preview"], "fdl check"),
         (["fetch"], "fdl ducklake fetch"),
         (["fetch", "--pushed"], "fdl ducklake fetch"),
@@ -1143,8 +1140,8 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
         out = run(root, bad)
         assert out.returncode == 2, f"expected conflict (exit 2) for {bad!r}, got {out.returncode}"
 
-    # 5. Rule 3 (`restore` -> `publish`): publishes restored 1.0.0 content (1 row), not 2-row source,
-    # and warns on stderr that uncommitted changes are not included.
+    # 5. Rule 3 (`restore` -> `publish`): managed DuckLake now matches the restored
+    # commit. Keep the original restore provenance and avoid a spurious warning.
     c_restore = fdl(root, ["restore", "1.0.0", "-m", "Rollback to 1.0.0"])
     out_source = run(root, ["publish", "-m", "Rollback"])
     assert out_source.returncode == 0, out_source.stderr
@@ -1154,10 +1151,9 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     out_restore = run(root, ["publish"])
     assert out_restore.returncode == 0, out_restore.stderr
     assert f"published {c_restore} as 1.0.2" in out_restore.stdout, out_restore.stdout
-    assert (
-        "not included" in out_restore.stderr
-    ), f"expected uncommitted changes warning: {out_restore.stderr}"
+    assert "not included" not in out_restore.stderr, out_restore.stderr
     m_restore = read_json(site / f"datapackage-{c_restore}.json")
+    assert m_restore["fdl:restored"] == c1
     sales_res = next(r for r in m_restore["resources"] if r["name"] == "main.sales")
     assert sales_res["path"] == [f["path"] for f in sales_res["fdl:files"]]
     entries = read_avro_entries(

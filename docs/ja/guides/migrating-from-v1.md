@@ -42,17 +42,15 @@ S3 互換ストレージのデータセットでは、バケットに使って�
 
 ## 3. カタログと公開先を書く
 
-どちらも `datapackage.json` に追加します。
+この作業環境の設定を保存します。CI でも同じ 2 行を実行してください。
 
-```json
-"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" },
-"fdl:publish": {
-  "local": { "url": "http://localhost:8001/", "store": "../towns" }
-}
+```sh
+fdl config ducklake metadata.db --path tables/
+fdl host add ../towns --url http://localhost:8001/ --name local
 ```
 
-- `path` は、データセットのルートから見たデータファイルの場所です。FDL 0.50.x は `tables/` に書きます
-- `store` は既存のデータセットの場所、`url` はそれを配信している URL です
+- `--path` には、データセットのルートから見たデータファイルの場所を指定します。FDL 0.50.x は `tables/` に書きます
+- `../towns` は既存のデータセットの場所、`--url` はそれを配信している URL です
 
 ## 4. commit・push・publish
 

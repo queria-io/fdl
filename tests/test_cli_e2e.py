@@ -31,8 +31,6 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
 
 def test_moved_commands_exit_2(tmp_path: Path) -> None:
     for old_cmd, expected in [
-        ("add", "fdl table add"),
-        ("remove", "fdl table remove"),
         ("preview", "fdl check"),
         ("fetch", "fdl ducklake fetch"),
     ]:
@@ -137,7 +135,7 @@ def test_ducklake_incremental_fetch_and_deletes(tmp_path: Path) -> None:
     run_fdl(work, "init", "--name", "lake-test")
     run_fdl(work, "host", "add", str(site), "--url", "https://example.org/lake/")
     dp = json.loads((work / "datapackage.json").read_text())
-    dp["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    run_fdl(work, "config", "ducklake", "metadata.db")
     dp["licenses"] = ["CC0-1.0"]
     (work / "datapackage.json").write_text(json.dumps(dp, indent=2))
 

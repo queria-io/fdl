@@ -27,7 +27,6 @@ from fdl.descriptions import (
     constraints,
     dbt,
     dbt_keys,
-    describes,
     load,
     load_meta_only,
     read,
@@ -71,9 +70,15 @@ def _fixture(tmp_path: Path) -> Project:
 
 
 def _errors(project: Project) -> str:
+    settings = project.root / ".fdl/config.json"
+    before = settings.read_bytes() if settings.exists() else None
     with pytest.raises(FdlError) as exc_info:
         read(project, None)
-    assert not (project.root / ".fdl").exists()
+    if before is None:
+        assert not settings.parent.exists()
+    else:
+        assert list(settings.parent.iterdir()) == [settings]
+        assert settings.read_bytes() == before
     return str(exc_info.value)
 
 
@@ -115,9 +120,17 @@ def test_rules_language_tags_and_calendar_dates() -> None:
     )
 
 
-def test_rules_undescribed_accepts_only_hidden() -> None:
-    for bad in ("visible", True, None, []):
-        _check_cases("dataset", {"name": "sample"}, [("fdl:undescribed", "hidden", bad)])
+def test_listing_settings_require_boolean(tmp_path: Path) -> None:
+    project = _fixture(tmp_path)
+    for bad in ("hidden", "visible", None, []):
+        with pytest.raises(FdlError, match="listing/hideUndescribed"):
+            project.write_settings({"listing": {"hideUndescribed": bad}})
+
+
+def test_dbt_sql_option_requires_boolean(tmp_path: Path) -> None:
+    project = _fixture(tmp_path)
+    with pytest.raises(FdlError, match="dbt/sql"):
+        project.write_settings({"dbt": {"manifest": "manifest.json", "sql": "yes"}})
 
 
 def test_rules_dataset_vocabulary() -> None:
@@ -153,33 +166,8 @@ def test_rules_dataset_vocabulary() -> None:
             ("spatial_coverage", ["419"], ["199"]),
             ("temporal_coverage", {"start": 2020, "end": "2023-01-31"}, {"end": "2023-01-32"}),
             ("temporal_coverage", {"start": "2020-11", "end": None}, {"start": "2020-13"}),
-            (
-                "entities",
-                [{"name": "a.b", "title": "B", "former_names": ["b"], "pattern": "[0-9]{3}"}],
-                [{"title": "B"}],
-            ),
-            (
-                "entities",
-                [{"name": "a"}, {"name": "b"}],
-                [{"name": "a"}, {"name": "b", "former_names": ["a"]}],
-            ),
-            (
-                "entities",
-                [{"name": "a", "register": {"table": "s.t", "column": "id"}}],
-                [{"name": "a", "register": {"table": "t", "column": "id"}}],
-            ),
-            (
-                "entities",
-                [{"name": "a", "pattern": "[0-9]"}],
-                [{"name": "a", "pattern": "[0-9"}],
-            ),
             ("documents", ["a.md"], [""]),
             ("image", "a.png", ""),
-            (
-                "fdl:dbt",
-                {"manifest": "target/manifest.json", "sql": True},
-                {"manifest": "target/manifest.json", "sql": "yes"},
-            ),
         ],
     )
 
@@ -241,7 +229,7 @@ def test_rules_schema_and_table_vocabulary() -> None:
         [
             ("$schema", "https://fdl.queria.io/schemas/v2/table.json", "wrong"),
             ("primary_key", ["id", "type"], ["id", "id"]),
-            ("columns", [{"name": "a", "entity": "jp.city"}], [{"name": "a", "entity": ""}]),
+            ("columns", [{"name": "a", "rdfType": "https://example.org/City"}], [{"name": "a", "rdfType": "jp.city"}]),
             (
                 "columns",
                 [{"name": "date", "dimension": "time"}],
@@ -254,11 +242,6 @@ def test_rules_schema_and_table_vocabulary() -> None:
             ),
             (
                 "columns",
-                [{"name": "a", "role": "entity", "entity": "jp.city", "form": "name"}],
-                [{"name": "a", "role": "entity", "entity": "jp.city", "form": "code"}],
-            ),
-            (
-                "columns",
                 [{"name": "date", "granularity": "year"}],
                 [{"name": "date", "granularity": "annual"}],
             ),
@@ -266,21 +249,6 @@ def test_rules_schema_and_table_vocabulary() -> None:
                 "columns",
                 [{"name": "a", "description": "x"}],
                 [{"name": "a", "title_reading": "x"}],
-            ),
-            (
-                "relations",
-                [{"subject": "a", "property": "p", "object": "b"}],
-                [],
-            ),
-            (
-                "relations",
-                [{"subject": "a", "property": "p", "object": "b"}],
-                [{"subject": "a", "property": "p", "object": "b", "note": "x"}],
-            ),
-            (
-                "relations",
-                [{"subject": "a", "property": "p", "object": "b"}],
-                [{"subject": "a", "object": "b"}],
             ),
             ("metrics", [{"name": "n", "agg": "count"}], [{"name": "n", "agg": "avg"}]),
             (
@@ -333,8 +301,8 @@ def test_rules_diagnostics_keep_warnings_nonfatal() -> None:
         "table": "s.t",
         "metrics": [{"name": "metric"}],
         "columns": [
-            {"name": "a", "entity": "custom"},
-            {"name": "b", "entity": "jp.prefecture"},
+            {"name": "a", "rdfType": "urn:example:custom"},
+            {"name": "b", "rdfType": "https://example.org/Prefecture"},
         ],
         "primary_key": ["id"],
     }
@@ -355,34 +323,23 @@ def test_rules_columns_have_one_role() -> None:
 
     for col, expected in (
         ({"name": "a"}, None),
-        ({"name": "a", "entity": "x"}, "entity"),
+        ({"name": "a", "rdfType": "https://example.org/X"}, None),
         ({"name": "a", "dimension": "categorical"}, "category"),
         ({"name": "a", "dimension": "time", "granularity": "year"}, "time"),
         ({"name": "a", "unit": "JPY"}, "measure"),
         ({"name": "a", "role": "category"}, "category"),
         ({"name": "a", "role": "time", "dimension": "time"}, "time"),
-        ({"name": "a", "entity": "x", "dimension": "categorical"}, "entity"),
+        ({"name": "a", "rdfType": "urn:example:X", "dimension": "categorical"}, "category"),
     ):
         assert _role(col) == (expected, [])
 
     for col, prefix in (
-        ({"name": "a", "role": "category", "entity": "x"}, "/columns/0/entity:"),
         ({"name": "a", "role": "measure", "dimension": "categorical"}, "/columns/0/dimension:"),
         ({"name": "a", "role": "category", "granularity": "year"}, "/columns/0/granularity:"),
-        ({"name": "a", "entity": "x", "aggregate": "sum"}, "/columns/0/aggregate:"),
-        ({"name": "a", "entity": "x", "dimension": "time"}, "/columns/0/dimension:"),
-        ({"name": "a", "role": "entity"}, "/columns/0/entity:"),
     ):
         errs = _role(col)[1]
         assert len(errs) == 1, errs
         assert errs[0].startswith(prefix), errs
-
-
-def test_rules_register_alone_does_not_describe_entity() -> None:
-    reg = {"table": "s.t", "column": "id"}
-    assert describes({"name": "a"})
-    assert describes({"name": "a", "title": "A", "register": reg})
-    assert not describes({"name": "a", "register": reg})
 
 
 def test_rules_expands_ids_and_warns_on_known_license_override() -> None:
@@ -508,7 +465,7 @@ def _dbt_model_node() -> dict[str, Any]:
             "id": {
                 "name": "id",
                 "description": "",
-                "config": {"meta": {"title": "ID", "asset": False}},
+                "config": {"meta": {"title": "ID", "asset": False, "rdfType": "https://example.org/City"}},
                 "entity": {"name": "jp.city"},
                 "constraints": [{"type": "primary_key"}],
             },
@@ -532,7 +489,7 @@ def test_dbt_reads_model_column_and_constraint_properties() -> None:
         "description": "Orders by item",
         "primary_key": ["id"],
         "columns": [
-            {"name": "id", "title": "ID", "asset": False, "entity": "jp.city"},
+            {"name": "id", "title": "ID", "asset": False, "rdfType": "https://example.org/City"},
             {"name": "month", "dimension": "time", "granularity": "month"},
             {"name": "kind", "dimension": "categorical", "description": "Item type"},
         ],
@@ -970,18 +927,19 @@ def test_explicit_visibility_takes_precedence() -> None:
     undescribed = {"materialized": "table", "source_path": "t.sql"}
     visible = {"hidden": False}
     private = {"hidden": True}
-    by_default = {"fdl:undescribed": "hidden"}
-    for dataset, schema, table, guide, expected in (
-        ({}, None, undescribed, False, False),
-        (by_default, None, undescribed, False, True),
-        (by_default, None, undescribed, True, False),
-        (by_default, None, {"hidden": False}, False, False),
-        (by_default, None, {"title": {"en": "T"}}, False, False),
-        (by_default, private, visible, False, True),
-        (by_default, visible, undescribed, False, False),
-        (by_default, visible, private, False, True),
+    for hide_undescribed, schema, table, guide, expected in (
+        (False, None, undescribed, False, False),
+        (True, None, undescribed, False, True),
+        (True, None, undescribed, True, False),
+        (True, None, {**undescribed, "columns": [{"name": "date"}]}, False, True),
+        (True, None, {"columns": [{"name": "date", "description": "Day"}]}, False, False),
+        (True, None, {"hidden": False}, False, False),
+        (True, None, {"title": {"en": "T"}}, False, False),
+        (True, private, visible, False, True),
+        (True, visible, undescribed, False, False),
+        (True, visible, private, False, True),
     ):
-        assert hidden(dataset, schema, table, guide) is expected
+        assert hidden(hide_undescribed, schema, table, guide) is expected
 
 
 def test_unlicensed_visible_table_is_named() -> None:
@@ -1086,67 +1044,12 @@ def test_manifest_has_only_what_source_gives(tmp_path: Path) -> None:
     assert set(manifest.keys()) == set(source.keys())
 
 
-def test_register_and_relations_validation(tmp_path: Path) -> None:
-    p = _fixture(tmp_path)
-    (p.root / "t.fdl.yml").write_text(
-        "table: main.t\ncolumns: [{name: id, entity: a.item}]",
-        encoding="utf-8",
-    )
-
-    def _write_reg(reg: dict[str, Any]) -> None:
-        src = p.source()
-        src["entities"] = [{"name": "a.item", "title": "Item", "register": reg}]
-        p.write_source(src)
-
-    _write_reg({"table": "main.t", "column": "id", "label": "file"})
-    entity = read(p, None).dataset["entities"][0]
-    assert entity["title"] == {"und": "Item"}
-    _write_reg({"table": "main.t", "column": "ID", "label": "File"})
-    assert read(p, None).dataset["entities"][0] == entity
-
-    for reg, err_fragment in (
-        ({"table": "main.x", "column": "id"}, "/table: unknown table main.x"),
-        ({"table": "main.t", "column": "id", "label": "x"}, "/label: unknown column main.t.x"),
-        (
-            {"table": "main.t", "column": "file"},
-            "/column: column main.t.file does not have the identifiers of a.item",
-        ),
-    ):
-        _write_reg(reg)
-        assert f"entities/0/register{err_fragment}" in _errors(p)
-
-    # Clear entities and test relations.
-    src = p.source()
-    src.pop("entities", None)
-    p.write_source(src)
-    path = p.root / "t.fdl.yml"
-    cols = "table: main.t\ncolumns: [{name: id, entity: a}, {name: file, entity: b}]\n"
-    path.write_text(
-        f"{cols}relations: [{{subject: ID, property: owner, object: File}}]",
-        encoding="utf-8",
-    )
-    assert read(p, None).table_descriptions["main.t"]["relations"] == [
-        {"subject": "id", "property": "owner", "object": "file"}
-    ]
-
-    path.write_text(
-        f"{cols}relations: ["
-        "{subject: id, property: owner, object: oops}, "
-        "{subject: id, property: owner, object: id}, "
-        "{subject: id, property: owner, object: id}]",
-        encoding="utf-8",
-    )
-    err = _errors(p)
-    assert "t.fdl.yml/relations/0/object: unknown column main.t.oops" in err
-    assert "t.fdl.yml/relations/1: subject and object are the same column" in err
-    assert "t.fdl.yml/relations/2: duplicate relation (also /relations/1)" in err
-
 
 def test_merges_disjoint_keys_and_reports_all_conflicts(tmp_path: Path) -> None:
     p = _fixture(tmp_path)
     doc = p.source()
     doc["resources"][0]["schema"]["fields"][0]["title"] = "Code"
-    doc["fdl:dbt"] = {"manifest": "manifest.json"}
+    p.write_settings({"dbt": {"manifest": "manifest.json"}})
     p.write_source(doc)
     path = p.root / "t.fdl.yml"
     path.write_text("table: main.t\ncolumns: [{name: ID, description: Key}]", encoding="utf-8")
@@ -1175,7 +1078,7 @@ def test_merges_disjoint_keys_and_reports_all_conflicts(tmp_path: Path) -> None:
     ):
         assert token in err, err
 
-    doc.pop("fdl:dbt")
+    p.write_settings({})
     doc["sources"] = [{"id": "missing", "title": "Resolved"}]
     p.write_source(doc)
     path.write_text(
@@ -1341,3 +1244,30 @@ def test_assets_local_and_attach(tmp_path: Path) -> None:
     resources4 = [copy.deepcopy(resources[0])]
     with pytest.raises(FdlError, match="the SHA-256 of"):
         assets_mod.attach(p, resources4, [], None, sources)
+
+
+def test_rdf_type_is_a_class_uri_and_does_not_imply_a_join() -> None:
+    for uri in ("jp.city", "/City", "https://", "https://example.org/bad%2", "urn:", "https://[invalid"):
+        assert _check_rules("table", {"table": "main.t", "columns": [{"name": "c", "rdfType": uri}]})
+    for uri in ("https://schema.org/Country", "https://example.org/ns#City", "urn:example:class"):
+        table = {"table": "main.t", "columns": [{"name": "c", "rdfType": uri}]}
+        assert not _check_rules("table", table)
+        assert not rules.roles(table)
+        assert table["columns"] == [{"name": "c", "rdfType": uri}]
+    assert _check_rules("dataset", {"name": "d", "entities": [{"name": "example.id"}]})
+    assert _check_rules("table", {"table": "main.t", "relations": []})
+    for old in ({"entity": "example.id"}, {"role": "entity"}, {"form": "name"}):
+        assert _check_rules("table", {"table": "main.t", "columns": [{"name": "id", **old}]})
+
+
+def test_legacy_terms_survive_reading_without_inventing_class_uris() -> None:
+    from fdl.manifest import normalize_manifest
+
+    legacy = normalize_manifest({
+        "name": "example",
+        "entities": [{"name": "example.id", "register": {"table": "t", "column": "id"}}],
+        "resources": [{"name": "t", "schema": {"fields": [{"name": "id", "entity": "example.id"}]}}],
+    })
+    assert legacy["fdl:entities"][0]["register"]["table"] == "main.t"
+    field = legacy["resources"][0]["schema"]["fields"][0]
+    assert field["fdl:entity"] == "example.id" and "rdfType" not in field

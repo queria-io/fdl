@@ -111,10 +111,8 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
         "title": {"en": "Shop", "ja": "店舗"},
         "keywords": ["retail"],
         "licenses": ["CC-BY-4.0"],
-        "fdl:dependencies": {
-            "places": {"url": "https://data.example.org/places/", "version": "^2.0.0"}
-        },
-        "fdl:definitions": {
+        "dependencies": {
+            "places": {"url": "https://data.example.org/places/", "version": "^2.0.0"},
             "acme": {"url": "https://data.example.org/acme/", "version": "^1.0.0"}
         },
         "myorg:owner": "data-team",
@@ -208,43 +206,36 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
 
     valid_lock = {
         "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-        "lockfileVersion": 1,
+        "lockfileVersion": 2,
         "dependencies": {
             "places": {
                 "url": "https://data.example.org/places/",
-                "requested": "^2.0.0",
+                "requested": {"url": "https://data.example.org/places/", "version": "^2.0.0"},
                 "id": "0199a000-0000-7000-8000-000000000001",
                 "version": "2.1.3",
                 "commit": "019b57a1-0000-7000-8000-000000000001",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
-                "catalog": "https://data.example.org/places/rest/019b57a1-0000-7000-8000-000000000001",
             },
             "dp_only": {
                 "url": "https://data.example.org/dp/",
-                "requested": "^1.0.0",
+                "requested": {"url": "https://data.example.org/dp/", "version": "^1.0.0"},
                 "id": "0199a000-0000-7000-8000-000000000002",
                 "version": "1.0.0",
                 "commit": "019b57a1-0000-7000-8000-000000000002",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000002.json",
                 "hash": f"sha256:{sha}",
             },
-        },
-        "definitions": {
             "acme": {
                 "url": "https://data.example.org/acme/",
-                "requested": "^1.0.0",
+                "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
                 "id": "0198a000-0000-7000-8000-000000000001",
                 "version": "1.0.0",
                 "commit": "019a0000-0000-7000-8000-000000000001",
-                "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
-                "entities": ["acme.customer"],
             }
         },
     }
     assert lock.is_valid(valid_lock), list(lock.iter_errors(valid_lock))
-    assert not lock.is_valid({"lockfileVersion": 2})
+    assert not lock.is_valid({"lockfileVersion": 1})
 
 
 def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
@@ -253,9 +244,11 @@ def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
     table = compile_schema(TABLE)
     uid = "019a3c4e-7b2a-7000-8000-000000000001"
 
-    # dataset.json: canonical id/keywords and legacy fdl:id/topics are accepted individually.
+    # Only id is accepted for the dataset, regardless of keyword spelling.
     assert dataset.is_valid({"name": "shop", "id": uid, "keywords": ["retail"]})
-    assert dataset.is_valid({"name": "shop", "fdl:id": uid, "topics": ["retail"]})
+    assert dataset.is_valid({"name": "shop", "id": uid, "topics": ["retail"]})
+    assert not dataset.is_valid({"name": "shop", "fdl:id": uid})
+    assert not dataset.is_valid({"name": "shop", "fdl:undescribed": "hidden"})
     # dataset.json: specifying both id and fdl:id is rejected.
     assert not dataset.is_valid({"name": "shop", "id": uid, "fdl:id": uid})
     # dataset.json: specifying both keywords and topics is rejected.
@@ -454,7 +447,7 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
     sha = "b" * 64
 
     valid = sample_manifest()
-    valid["fdl:dependencies"] = [
+    valid["dependencies"] = [
         {
             "name": "places",
             "url": "https://data.example.org/places/",
@@ -464,6 +457,7 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
             "hash": f"sha256:{sha}",
         }
     ]
+    assert manifest.is_valid(valid)
     valid["fdl:definitions"] = [
         {
             "name": "acme",
@@ -475,11 +469,11 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
             "entities": ["acme.customer"],
         }
     ]
-    assert manifest.is_valid(valid), list(manifest.iter_errors(valid))
+    assert not manifest.is_valid(valid)
 
     # Legacy fdl:version / fdl:commit without version / commit must fail.
     legacy_dep = sample_manifest()
-    legacy_dep["fdl:dependencies"] = [
+    legacy_dep["dependencies"] = [
         {
             "name": "places",
             "url": "https://data.example.org/places/",
@@ -513,20 +507,18 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
     dep = {"url": "https://data.example.org/x/", "version": "^1.0.0"}
     locked_dep = {
         "url": "https://data.example.org/x/",
-        "requested": "^1.0.0",
+        "requested": {"url": "https://data.example.org/x/", "version": "^1.0.0"},
         "id": "0199a000-0000-7000-8000-000000000001",
         "version": "1.0.0",
         "commit": "019b57a1-0000-7000-8000-000000000001",
-        "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
         "hash": f"sha256:{sha}",
     }
     locked_def = {
         "url": "https://data.example.org/x/",
-        "requested": "^1.0.0",
+        "requested": {"url": "https://data.example.org/x/", "version": "^1.0.0"},
         "id": "0198a000-0000-7000-8000-000000000001",
         "version": "1.0.0",
         "commit": "019a0000-0000-7000-8000-000000000001",
-        "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
         "hash": f"sha256:{sha}",
         "entities": ["x.id"],
     }
@@ -542,15 +534,13 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         assert dataset.is_valid(
             {
                 "name": "shop",
-                "fdl:dependencies": {ok_name: dep},
-                "fdl:definitions": {ok_name: dep},
+                "dependencies": {ok_name: dep},
             }
         ), f"dataset should accept dependency name {ok_name}"
         assert lock.is_valid(
             {
-                "lockfileVersion": 1,
+                "lockfileVersion": 2,
                 "dependencies": {ok_name: locked_dep},
-                "definitions": {ok_name: locked_def},
             }
         ), f"lock should accept dependency name {ok_name}"
 
@@ -564,14 +554,14 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         "_token",
     ):
         assert not dataset.is_valid(
-            {"name": "shop", "fdl:dependencies": {bad_name: dep}}
-        ), f"dataset fdl:dependencies should reject {bad_name}"
+            {"name": "shop", "dependencies": {bad_name: dep}}
+        ), f"dataset dependencies should reject {bad_name}"
         assert not dataset.is_valid(
             {"name": "shop", "fdl:definitions": {bad_name: dep}}
         ), f"dataset fdl:definitions should reject {bad_name}"
         assert not lock.is_valid(
-            {"lockfileVersion": 1, "dependencies": {bad_name: locked_dep}}
+            {"lockfileVersion": 2, "dependencies": {bad_name: locked_dep}}
         ), f"lock dependencies should reject {bad_name}"
         assert not lock.is_valid(
-            {"lockfileVersion": 1, "definitions": {bad_name: locked_def}}
+            {"lockfileVersion": 2, "definitions": {bad_name: locked_def}}
         ), f"lock definitions should reject {bad_name}"

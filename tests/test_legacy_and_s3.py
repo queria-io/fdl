@@ -57,17 +57,12 @@ def _stage_legacy_host(tmp_path: Path, variant: str) -> tuple[Path, Path]:
                 "$schema": manifest.DATASET_SCHEMA,
                 "id": ds_id,
                 "name": m_raw.get("name", "shop"),
-                "fdl:publish": {
-                    "default": {
-                        "url": "https://example.com/shop/",
-                        "store": str(site),
-                    }
-                },
                 "resources": [],
             },
             indent=2,
         )
     )
+    run_fdl(work, "host", "add", str(site), "--url", "https://example.com/shop/")
     return work, site
 
 

@@ -11,7 +11,6 @@ from typing import Any
 from fdl import manifest
 from fdl.manifest import (
     CIRCUMSTANCES,
-    DEFINITIONS,
     DEPENDENCIES,
     DEPENDS_ON,
     PROFILE,
@@ -256,7 +255,7 @@ def compare_with(
             if _find(before_f, fname) is None:
                 add(Level.MINOR, f"{at}.{fname}", "column added")
 
-    root_skip = set(CIRCUMSTANCES) | {"$schema", "resources", "fdl:schemas", DEPENDENCIES, DEFINITIONS}
+    root_skip = set(CIRCUMSTANCES) | {"$schema", "resources", "fdl:schemas", DEPENDENCIES}
     diff_descriptions("", before, after, root_skip)
 
     old_schemas = _named(before.get("fdl:schemas"))
@@ -266,26 +265,23 @@ def compare_with(
         sb = _find(new_schemas, sname) or {}
         diff_descriptions(f"schema {sname}", sa, sb, {"name"})
 
-    for key, kind in ((DEPENDENCIES, "dependency"), (DEFINITIONS, "definitions of")):
-        old_deps = _named(before.get(key))
-        new_deps = _named(after.get(key))
-        for dname in sorted({n for n, _ in old_deps} | {n for n, _ in new_deps}):
-            at = f"{kind} {dname}"
-            da = _find(old_deps, dname)
-            db = _find(new_deps, dname)
-            if da is not None and db is not None:
-                if da.get("id", _MISSING) != db.get("id", _MISSING):
-                    add(Level.MINOR, at, "another dataset")
-                elif da.get("entities", _MISSING) != db.get("entities", _MISSING):
-                    add(Level.MINOR, at, "entities changed")
-                elif da.get("commit", _MISSING) != db.get("commit", _MISSING):
-                    va = da.get("version") if isinstance(da.get("version"), str) else ""
-                    vb = db.get("version") if isinstance(db.get("version"), str) else ""
-                    add(Level.PATCH, at, f"version {va} to {vb}")
-            elif da is None:
-                add(Level.MINOR, at, "added")
-            else:
-                add(Level.MINOR, at, "removed")
+    old_deps = _named(before.get(DEPENDENCIES))
+    new_deps = _named(after.get(DEPENDENCIES))
+    for dname in sorted({n for n, _ in old_deps} | {n for n, _ in new_deps}):
+        at = f"dependency {dname}"
+        da = _find(old_deps, dname)
+        db = _find(new_deps, dname)
+        if da is not None and db is not None:
+            if da.get("id", _MISSING) != db.get("id", _MISSING):
+                add(Level.MINOR, at, "another dataset")
+            elif da.get("commit", _MISSING) != db.get("commit", _MISSING):
+                va = da.get("version") if isinstance(da.get("version"), str) else ""
+                vb = db.get("version") if isinstance(db.get("version"), str) else ""
+                add(Level.PATCH, at, f"version {va} to {vb}")
+        elif da is None:
+            add(Level.MINOR, at, "added")
+        else:
+            add(Level.MINOR, at, "removed")
 
     def _non_asset_docs(m: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         return [
@@ -299,13 +295,14 @@ def compare_with(
     for dname in sorted({n for n, _ in old_docs} | {n for n, _ in new_docs}):
         da = _find(old_docs, dname)
         db = _find(new_docs, dname)
+        label = "resource" if manifest.SOURCE_PATH in (db or da or {}) else "document"
         if da is not None and db is not None:
             if da != db:
-                add(Level.MINOR, f"document {dname}", "changed")
+                add(Level.MINOR, f"{label} {dname}", "changed")
         elif da is None:
-            add(Level.MINOR, f"document {dname}", "added")
+            add(Level.MINOR, f"{label} {dname}", "added")
         else:
-            add(Level.MINOR, f"document {dname}", "removed")
+            add(Level.MINOR, f"{label} {dname}", "removed")
 
     old_tables = _tables(before)
     new_tables = _tables(after)

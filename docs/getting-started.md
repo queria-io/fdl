@@ -7,14 +7,16 @@ This page makes a dataset from a CSV file, publishes it to a local folder and re
 
 ## Install
 
-Install FDL with [uv](https://docs.astral.sh/uv/) on Linux, macOS or Windows. uv also gets Python 3.11 or later when the machine has none:
+Install FDL with [uv](https://docs.astral.sh/uv/) on Linux, macOS or Windows. uv also gets Python 3.11 or later when the machine has none.
+
+Set `FDL_REF` to the full commit SHA from `queria-io/fdl` that includes `fdl config migrate`. The examples use this development version.
 
 ```sh
-uv tool install 'fdl-cli==0.52.0'
+uv tool install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
 fdl --version
 ```
 
-Without uv, use `pipx install 'fdl-cli==0.52.0'`. Keep FDL in an environment of its own, so that its dependencies do not change those of your project.
+Without uv, use `pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"`. Keep FDL in an environment of its own, so that its dependencies do not change those of your project.
 
 Pin `fdl-cli==0.50.2` if you use the commands of FDL 0.50.x. Installing with unrestricted prereleases can select an older preview numbered `2.0.0rc1`. The CLI version is independent of the `schemas/v2/` URLs in dataset metadata.
 
@@ -71,7 +73,7 @@ fdl host add
 added host default: files in site, read at http://localhost:8000/
 ```
 
-FDL writes the host to `datapackage.json` and adds the folder to `.gitignore`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
+FDL writes the host to `.fdl/config.json` and adds the folder to `.gitignore`. To publish on the internet, add `--url` with the address where readers will get the files: see [Hosts](/guides/publishing#hosts).
 
 ## Publish
 

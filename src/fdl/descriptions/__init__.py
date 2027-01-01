@@ -16,18 +16,13 @@ import yaml
 from fdl.descriptions import constraints, dbt, rules
 from fdl.descriptions.constraints import drop_unfit_keys, validate_keys
 from fdl.descriptions.documents import Document, Documents
-from fdl.descriptions.rules import describes
 from fdl.disk import slashed
 from fdl.errors import FdlError
 from fdl.manifest import (
     ASSET_FIELD,
-    DEFINITIONS,
     DEPENDENCIES,
-    ENTITIES,
-    ENTITY,
     HIDDEN,
     KEYWORDS,
-    RELATIONS,
     ROLE,
     SCHEMAS,
     SOURCE_PATH,
@@ -44,7 +39,6 @@ __all__ = [
     "Document",
     "check_lockfile",
     "check_manifest",
-    "describes",
     "drop_unfit_keys",
     "load",
     "load_meta_only",
@@ -154,6 +148,7 @@ class Checked:
     documents: list[Document]
     # Data files that the source names and that are not here, as in a checkout from Git.
     missing: list[str]
+    hide_undescribed: bool = False
 
     def preview(self) -> None:
         print("table\ttitle\tcolumns\tdescribed\tguide")
@@ -188,7 +183,7 @@ class Checked:
         for name, table in self.table_descriptions.items():
             schema_name = name.split(".", 1)[0] if "." in name else None
             schema = self.schemas.get(schema_name) if schema_name is not None else None
-            if not _hidden(self.dataset, schema, table, name in self.guides):
+            if not _hidden(self.hide_undescribed, schema, table, name in self.guides):
                 out.add(name)
         return out
 
@@ -235,8 +230,6 @@ class Checked:
                             all_tags.add(lang)
 
         _scan_obj(dataset)
-        for entity in _array(dataset.get("entities")):
-            _scan_obj(entity)
         for s in schemas_map.values():
             _scan_obj(s)
         for t in tables.values():
@@ -264,18 +257,13 @@ class Checked:
             languages = sorted_tags
 
         root = dataset
-        # Canonicalize legacy fdl:id -> id.
-        if "id" not in root and "fdl:id" in root:
-            root["id"] = root.pop("fdl:id")
         # Documents and source-only keys do not belong in the manifest root.
         for key in (
             "language",
-            "fdl:undescribed",
             "image",
             "documents",
             "fdl:upstreams",
             DEPENDENCIES,
-            DEFINITIONS,
         ):
             root.pop(key, None)
         _split_multilingual(root, default_lang, "keywords")
@@ -292,14 +280,6 @@ class Checked:
             root["sources"] = _normalize_sources(root.pop("sources"))
         if "contributors" in root:
             root["contributors"] = _normalize_contributors(root.pop("contributors"))
-        if "entities" in root:
-            entities_val = root.pop("entities")
-            if isinstance(entities_val, list):
-                for entity in entities_val:
-                    if isinstance(entity, dict):
-                        _split_multilingual(entity, default_lang, KEYWORDS)
-                        _rename_key(entity, "former_names", "fdl:formerNames")
-            root[ENTITIES] = entities_val
 
         schemas_list = [
             _described_schema(name, copy.deepcopy(record), default_lang)
@@ -349,7 +329,6 @@ class Checked:
                 r["sources"] = _normalize_sources(r.pop("sources"))
             _rename_key(r, "temporal_coverage", "fdl:temporalCoverage")
             _rename_key(r, "spatial_coverage", "fdl:spatialCoverage")
-            _rename_key(r, "relations", RELATIONS)
             _rename_key(r, "metrics", "fdl:metrics")
             _rename_key(r, "annotations", "fdl:annotations")
             _rename_key(r, "source_path", SOURCE_PATH)
@@ -393,9 +372,7 @@ def _split_multilingual(obj: dict[str, Any], default_lang: str, keywords_key: st
 
 def _normalize_field_object(f: dict[str, Any], default_lang: str) -> None:
     _split_multilingual(f, default_lang, KEYWORDS)
-    _rename_key(f, "entity", ENTITY)
     _rename_key(f, "role", ROLE)
-    _rename_key(f, "form", "fdl:form")
     _rename_key(f, "aggregate", "fdl:aggregate")
     _rename_key(f, "granularity", "fdl:granularity")
     _rename_key(f, "asset", ASSET_FIELD)
@@ -494,7 +471,7 @@ def _described_schema(name: str, record: dict[str, Any], default_lang: str) -> d
 
 
 def _hidden(
-    dataset: dict[str, Any],
+    hide_undescribed: bool,
     schema: dict[str, Any] | None,
     table: dict[str, Any],
     guide: bool,
@@ -505,10 +482,6 @@ def _hidden(
         if isinstance(schema, dict) and isinstance(schema.get("hidden"), bool)
         else None
     )
-    # Physical relations without an author description stay queryable.
-    described = guide or any(
-        k not in ("table", "materialized", "source_path") for k in table
-    )
     # A hidden schema hides every table, even an explicitly visible one.
     if schema_hidden is True:
         return True
@@ -517,7 +490,14 @@ def _hidden(
         return table_hidden
     if schema_hidden is not None:
         return schema_hidden
-    return dataset.get("fdl:undescribed") == "hidden" and not described
+    if not hide_undescribed or guide:
+        return False
+    # dbt can list every column name even when the author supplied no metadata.
+    if table.keys() - {"table", "materialized", "source_path", "columns"}:
+        return False
+    return not any(
+        isinstance(col, dict) and col.keys() - {"name"} for col in _array(table.get("columns"))
+    )
 
 
 def _described_file(path: Path) -> bool:
@@ -699,17 +679,6 @@ class _Sources:
                         if actual is not None:
                             pks[i] = actual
             constraints.normalize(value, name, self.spelling)
-            rels = value.get("relations")
-            if isinstance(rels, list):
-                for relation in rels:
-                    if not isinstance(relation, dict):
-                        continue
-                    for end in ("subject", "object"):
-                        c = relation.get(end)
-                        if isinstance(c, str):
-                            actual = self.spelling.get(f"{name}.{c}".lower())
-                            if actual is not None:
-                                relation[end] = actual
 
         validation = copy.deepcopy(value)
         if is_dbt:
@@ -833,7 +802,7 @@ class _Sources:
                 raise FdlError("manifest outside project")
             manifest = json.loads(full.read_bytes().decode("utf-8"))
         except Exception as exc:
-            self.report.errors.append(f"{SOURCE}/fdl:dbt/manifest: {path}: {exc}")
+            self.report.errors.append(f".fdl/config.json/dbt/manifest: {path}: {exc}")
             return None
 
         errors: list[str] = []
@@ -924,97 +893,6 @@ class _Sources:
                     at = self.origins[(name, "primary_key")]
                     self.report.errors.append(
                         f"{at}/{j}: unknown primary key column {_json_compact(key)} on {name}"
-                    )
-
-            relations = _array(table.get("relations"))
-            for j, relation in enumerate(relations):
-                at = f"{self.origins[(name, 'relations')]}/{j}"
-                first_idx = next((idx for idx, prev in enumerate(relations[:j]) if prev == relation), None)
-                if first_idx is not None:
-                    self.report.errors.append(
-                        f"{at}: duplicate relation (also /relations/{first_idx})"
-                    )
-                if not isinstance(relation, dict):
-                    continue
-                for end in ("subject", "object"):
-                    column = relation.get(end)
-                    if not isinstance(column, str):
-                        continue
-                    if not any(isinstance(f, dict) and f.get("name") == column for f in fields):
-                        self.report.errors.append(
-                            f"{at}/{end}: unknown column {name}.{column}"
-                        )
-                    elif not any(
-                        isinstance(c, dict)
-                        and c.get("name") == column
-                        and isinstance(c.get("entity"), str)
-                        for c in _array(table.get("columns"))
-                    ):
-                        self.report.errors.append(
-                            f"{at}/{end}: column {name}.{column} has no entity"
-                        )
-                if isinstance(relation.get("subject"), str) and relation.get("subject") == relation.get("object"):
-                    self.report.errors.append(
-                        f"{at}: subject and object are the same column"
-                    )
-
-        for i, entity in enumerate(_array(dataset.get("entities"))):
-            if not isinstance(entity, dict):
-                continue
-            register = entity.get("register")
-            if not isinstance(register, dict):
-                continue
-            at = f"{SOURCE}/entities/{i}/register"
-            tname = register.get("table")
-            if not isinstance(tname, str):
-                continue
-            resource = next(
-                (
-                    r
-                    for r in resources
-                    if isinstance(r, dict)
-                    and isinstance(r.get("name"), str)
-                    and qualified(r["name"]) == tname
-                ),
-                None,
-            )
-            if resource is None:
-                self.report.errors.append(f"{at}/table: unknown table {tname}")
-                continue
-            fields = _array(
-                resource.get("schema", {}).get("fields")
-                if isinstance(resource.get("schema"), dict)
-                else None
-            )
-            for key in ("column", "label"):
-                column = register.get(key)
-                if isinstance(column, str) and not any(
-                    isinstance(f, dict) and f.get("name") == column for f in fields
-                ):
-                    self.report.errors.append(
-                        f"{at}/{key}: unknown column {tname}.{column}"
-                    )
-            reg_col = next(
-                (
-                    f
-                    for f in fields
-                    if isinstance(f, dict) and f.get("name") == register.get("column")
-                ),
-                None,
-            )
-            if reg_col is not None:
-                has_match = any(
-                    isinstance(c, dict)
-                    and c.get("name") == reg_col.get("name")
-                    and c.get("entity") == entity.get("name")
-                    and c.get("form") is None
-                    for c in _array(self.tables.get(tname, {}).get("columns"))
-                )
-                if not has_match:
-                    col_name = reg_col.get("name") if isinstance(reg_col.get("name"), str) else ""
-                    ent_name = entity.get("name") if isinstance(entity.get("name"), str) else ""
-                    self.report.errors.append(
-                        f"{at}/column: column {tname}.{col_name} does not have the identifiers of {ent_name}"
                     )
 
         for kind, recs, actual in (
@@ -1153,21 +1031,30 @@ def _load_with(
         sources.documents.guide("", Path("README.md"), None, "README.md", sources.report)
     sources.documents.list("", dataset, SOURCE, sources.report)
 
+    from fdl import file_resources
+
+    named_files = file_resources.split(root, dataset)
     source = copy.deepcopy(dataset)
-    dataset.pop("fdl:publish", None)
+    settings = project.settings()
     merged: Tables = {}
-    ducklake_cfg = dataset.pop("fdl:ducklake", None)
+    from fdl import ducklake
+
+    ducklake_cfg = ducklake.working_config(root, settings)
     if published is not None:
         from fdl import parts
 
         parts.use_tables(dataset, published)
     elif not meta_only and ducklake_cfg is not None:
-        from fdl import ducklake
-
         try:
             ducklake.merge(root, ducklake_cfg, dataset, merged)
+            if preview and ducklake.managed(root):
+                for files in merged.values():
+                    for data in files:
+                        for item in (data, data.deletes):
+                            if item is not None and not (root / item.file.path).is_file():
+                                sources.missing.append(f"missing file {item.file.path}")
         except Exception as exc:
-            sources.report.errors.append(f"{SOURCE}/fdl:ducklake: {exc}")
+            sources.report.errors.append(f".fdl/config.json/ducklake: {exc}")
 
     for r in _array(dataset.get("resources")):
         if isinstance(r, dict) and isinstance(r.get("name"), str):
@@ -1181,31 +1068,11 @@ def _load_with(
                     col = f["name"]
                     sources.spelling[f"{name}.{col}".lower()] = col
 
-    for entity in _array(dataset.get("entities")):
-        if not isinstance(entity, dict):
-            continue
-        register = entity.get("register")
-        if not isinstance(register, dict):
-            continue
-        raw_table = register.get("table")
-        if not isinstance(raw_table, str):
-            continue
-        table = sources.spelling.get(raw_table.lower())
-        if table is None:
-            continue
-        for key in ("column", "label"):
-            raw_col = register.get(key)
-            if isinstance(raw_col, str):
-                actual_col = sources.spelling.get(f"{table}.{raw_col}".lower())
-                if actual_col is not None:
-                    register[key] = actual_col
-        register["table"] = table
-
     _inline(source, sources)
     sources.files(root)
 
     dbt_info: tuple[dict[str, Any], bool] | None = None
-    dbt_cfg = dataset.pop("fdl:dbt", None)
+    dbt_cfg = settings.get("dbt")
     if dbt_cfg is not None:
         manifest = sources.load_dbt(root, dbt_cfg, dataset)
         if manifest is not None and preview:
@@ -1238,16 +1105,11 @@ def _load_with(
                 }
             )
 
-    # An empty DuckLake catalog is a failed build, not a dataset of definitions.
-    # Without the README, the manifest would have no resources, which Data Packages need.
-    defines = (
-        bool(_array(dataset.get("entities")))
-        and "fdl:ducklake" not in source
-        and (root / "README.md").is_file()
-    )
-    if not meta_only and not _array(dataset.get("resources")) and not defines:
+    # An automatically included README must not turn a missing table build into a release.
+    documents_only = ducklake_cfg is None and bool(named_files or _array(dataset.get("documents")))
+    if not meta_only and not _array(dataset.get("resources")) and not documents_only:
         sources.report.errors.append(
-            f"{SOURCE}/resources: nothing to commit: add a table, or define `entities` and add README.md"
+            f"{SOURCE}/resources: nothing to commit: add a table or explicitly list documents"
         )
 
     input_tables = merged if (published is None and not meta_only) else None
@@ -1264,50 +1126,23 @@ def _load_with(
         root,
         [*sorted(schemas.keys()), *sorted(tables.keys())],
         report,
+        files=named_files,
     )
+    names = set(tables)
+    for doc in documents:
+        name = doc.resource["name"] if doc.resource else doc.path.as_posix()
+        if name in names:
+            report.errors.append(f"duplicate resource name: {name}")
+        names.add(name)
 
     language = dataset["language"] if isinstance(dataset.get("language"), str) else "und"
     rules.normalize("dataset", dataset, language)
 
-    # Whether each entity of the dataset has a description here.
-    own: dict[str, bool] = {
-        e["name"]: rules.describes(e)
-        for e in _array(dataset.get("entities"))
-        if isinstance(e, dict) and isinstance(e.get("name"), str)
-    }
-
-    elsewhere: dict[str, list[str]] = {}
-    try:
-        from fdl import upstream
-
-        elsewhere = upstream.defined(project, source, published)
-    except Exception as exc:
-        report.errors.append(str(exc))
-
-    unknown: dict[str, int] = {}
-    clashes: dict[str, list[str]] = {}
     for kind, recs in (("schema", schemas), ("table", tables)):
         for name, v in sorted(recs.items()):
             rules.normalize(kind, v, language)
             role_errors = rules.roles(v)
             report.errors.extend(f"{name}{e}" for e in role_errors)
-            for entity, col_count in rules.entities(v).items():
-                if entity not in elsewhere:
-                    if entity not in own:
-                        unknown[entity] = unknown.get(entity, 0) + col_count
-                else:
-                    datasets = elsewhere[entity]
-                    if len(datasets) > 1 and own.get(entity) is not True:
-                        clashes[entity] = datasets
-
-    # Entities need no definition, so this only helps to find a misspelling.
-    for entity, col_count in sorted(unknown.items()):
-        suffix = "" if col_count == 1 else "s"
-        print(f"info: unknown entity {entity} ({col_count} column{suffix})", file=sys.stderr)
-    for entity, datasets in sorted(clashes.items()):
-        report.errors.append(
-            f"{SOURCE}/fdl:definitions: {' and '.join(datasets)} define the entity {entity}: keep one of them"
-        )
 
     for key in ("licenses", "sources"):
         records_list: list[tuple[str, dict[str, Any]]] = [(SOURCE, dataset)]
@@ -1328,6 +1163,7 @@ def _load_with(
         guides=guides,
         documents=documents,
         missing=missing,
+        hide_undescribed=settings.get("listing", {}).get("hideUndescribed", False),
     )
     unlicensed_msg = checked._unlicensed()
     if unlicensed_msg is not None:

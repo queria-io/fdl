@@ -28,7 +28,7 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 
 | 対象 | ソース記述の形式 | 正規化後の目録形式 |
 | --- | --- | --- |
-| データセット ID | `id`（UUID。既存の `fdl:id` も受理。両方同時記載はエラー） | `id` |
+| データセット ID | `id`（UUID） | `id` |
 | 言語 | `language: "en"` + 多言語マップ `{ "en": "…", "ja": "…" }` | `languages: ["en", "ja"]`（[Language Support レシピ](https://datapackage.org/recipes/language-support/)）。先頭 `languages[0]` が既定言語 |
 | 多言語テキスト | `title: { "en": "Shop", "ja": "店舗" }` | `title: "Shop"`（既定言語の文字列） + `fdl:translations: { "ja": { "title": "店舗" } }` |
 | データセットのキーワード | `keywords: ["retail"]` または多言語マップ（既存の `topics` も受理。両方同時記載はエラー） | `keywords: ["retail"]` + `fdl:translations.<lang>.keywords` |
@@ -38,8 +38,9 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 | 作成者・貢献者 | `[{ id, title, url, roles }]` | `contributors: [{ fdl:id, title, path, roles }]` |
 | テーブル名 | ソースファイル（`table.json`）では常に `<schema>.<table>`（例：`main.sales`）。`main.` を省略できるのは CLI の引数だけ | 常に `<schema>.<table>`（例：`main.sales`） |
 | キー | `primary_key`、`unique_keys`、`foreign_keys` | `schema.primaryKey`、`schema.uniqueKeys`、`schema.foreignKeys` |
-| 列の役割 | `role`。旧形式の `dimension: categorical`・`time` も使えます | `fdl:role`（`entity`・`time`・`category`・`measure`）。`fdl:dimension` は出力しません |
-| その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`entities`、`hidden`、`relations`、`metrics`、`entity`、`form`、`granularity`、`unit`、`aggregate`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:entities`、`fdl:hidden`、`fdl:relations`、`fdl:metrics`、`fdl:entity`、`fdl:form`、`fdl:granularity`、`fdl:unit`、`fdl:aggregate`、`fdl:asset`、`fdl:annotations` |
+| 列の役割 | `role`。旧形式の `dimension: categorical`・`time` も使えます | `fdl:role`（`time`・`category`・`measure`）。`fdl:dimension` は出力しません |
+| 列の意味 | `rdfType` | `rdfType` |
+| その他のメタデータ | `synonyms`、`repository`、`update_frequency`、`temporal_coverage`、`spatial_coverage`、`hidden`、`metrics`、`granularity`、`unit`、`aggregate`、`asset`、`annotations` | `fdl:synonyms`、`fdl:repository`、`fdl:updateFrequency`、`fdl:temporalCoverage`、`fdl:spatialCoverage`、`fdl:hidden`、`fdl:metrics`、`fdl:granularity`、`fdl:unit`、`fdl:aggregate`、`fdl:asset`、`fdl:annotations` |
 
 ## 単体メタデータ出力（`fdl export`）
 
@@ -51,11 +52,11 @@ fdl export -o metadata.json        # 正規化 JSON をファイルへ出力
 fdl export --meta-only             # データファイル無しで記述ファイル（+あれば dbt）だけを検証・出力
 fdl export --out-dir dist-meta     # 公開先と同じ構造のバンドルをディレクトリへ出力
 fdl export --from <URL> [VERSION]  # 公開済みコミット目録を取得・ハッシュ検証して出力
-fdl export --to <HOST> [VERSION]   # fdl:publish に登録した公開先から取得して出力
+fdl export --to <HOST> [VERSION]   # fdl host add に登録した公開先から取得して出力
 ```
 
 ### 出力モードと保証
 
 - **単一 JSON 出力（標準出力または `-o`）**：正規化 Data Package 2.0 JSON を出力します。未コミットのローカルプロジェクトでは `fdl:commit` と `created` を省略し、文書 resource の `path` にはワークスペース内の相対パスが入ります。
 - **`--meta-only`**：データファイルや DuckLake カタログが手元にない段階でも、メタデータの記述・検証・出力を単体で行えます。書式・重複・文書リンク・テーブル間参照を通常どおり検証し、物理 Parquet の型照合と実データに対するキー検査だけをスキップします。
-- **バンドル出力（`--out-dir <DIR>`）**：`datapackage.json`（正規化目録）と `assets/<SHA-256>`（YAML front matter を除いたガイド本文・翻訳・リンク画像・添付文書）を、**公開先とまったく同じディレクトリ構造**で書き出します。これにより、外部の静的サイト生成器やドキュメント生成器は、ローカルのプレビューでも公開済みデータセットでも同じ読み込みコードで動かせます。
+- **バンドル出力（`--out-dir <DIR>`）**：`datapackage.json`（正規化目録）と `assets/<SHA-256>`（YAML front matter を除いたガイド本文・翻訳・リンク画像・添付文書・名前付きファイル）を、**公開先とまったく同じディレクトリ構造**で書き出します。これにより、外部の静的サイト生成器やドキュメント生成器は、ローカルのプレビューでも公開済みデータセットでも同じ読み込みコードで動かせます。

@@ -13,8 +13,7 @@ from fdl.project import SOURCE, Project
 
 def status(project: Project, to: str | None = None) -> list[str]:
     """Return status lines; tolerate offline hosts with a warning."""
-    source = project.source()
-    configured = to is not None or "fdl:publish" in source
+    configured = to is not None or bool(project.settings().get("hosts"))
     target_host: Host | None = None
     if configured:
         try:

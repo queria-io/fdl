@@ -10,7 +10,7 @@ FDL publishes analytical datasets as static files on HTTP storage. Readers query
 FDL builds on existing open specifications rather than inventing a proprietary binary format:
 
 - **[Apache Iceberg](https://iceberg.apache.org/) v3** describes each table's schema, stable field IDs, Parquet file list, and position deletes. FDL also writes pre-rendered static JSON files under `rest/` that implement the read-only Iceberg REST Catalog endpoints, so engines such as DuckDB attach directly over HTTP.
-- **[Data Package 2.0](https://datapackage.org/)** describes the dataset catalog (`datapackage.json`), each commit manifest (`datapackage-<commit>.json`), column descriptions, licenses, multilingual translations, entities, relations, and attached documents.
+- **[Data Package 2.0](https://datapackage.org/)** describes the dataset catalog (`datapackage.json`), each commit manifest (`datapackage-<commit>.json`), column descriptions, licenses, multilingual translations, column class URIs, and attached documents.
 - **Apache Parquet** stores the table rows, shared across versions without duplicating unchanged files.
 
 ```
@@ -54,7 +54,7 @@ Data pipelines share more with software package management than with distributed
 
 ## Self-describing metadata and decoupled catalog rendering
 
-Dataset documentation, column descriptions, licenses, entities, relations, and multilingual translations live in version-controlled source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`) right next to the build scripts.
+Dataset documentation, column descriptions, licenses, column class URIs, and multilingual translations live in version-controlled source files (`datapackage.json`, `*.fdl.yml`, `*.fdl.md`) right next to the build scripts.
 
 - `fdl check` validates schemas, column names, document links, and cross-table references before publishing.
 - `fdl export` outputs normalized Data Package 2.0 JSON (or a self-contained `datapackage.json` + `assets/<sha256>` bundle) standalone, even before data files exist (`--meta-only`).

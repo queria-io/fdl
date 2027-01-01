@@ -29,6 +29,11 @@ _MEDIATYPES: dict[str, str] = {
     "webp": "image/webp",
     "svg": "image/svg+xml",
     "xml": "application/xml",
+    "yaml": "application/yaml",
+    "yml": "application/yaml",
+    "jsonld": "application/ld+json",
+    "geojson": "application/geo+json",
+    "sql": "application/sql",
     "zip": "application/zip",
     "pmtiles": "application/vnd.pmtiles",
 }
@@ -77,6 +82,8 @@ def _store_one(project: Project, document: Document) -> dict[str, Any]:
     mt = mediatype(document.path)
     if mt is not None:
         resource["mediatype"] = mt
+    if document.resource:
+        resource.update(document.resource)
     if document.about:
         resource[ABOUT] = list(document.about)
     if document.role is not None:

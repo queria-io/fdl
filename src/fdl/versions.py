@@ -29,6 +29,7 @@ T = TypeVar("T")
 
 MAX_RETRIES = 5
 FIRST = Version(1, 0, 0)
+FIRST_MINOR = Version(0, 1, 0)
 
 
 @dataclass
@@ -280,7 +281,7 @@ def bump(v: Version, level: Any) -> Version:
 def next_versions(versions: Sequence[Listed]) -> list[Version]:
     """Return the candidate version numbers for the next release."""
     if not versions:
-        return [FIRST]
+        return [FIRST, FIRST_MINOR]
     highest = max(v.number for v in versions)
     return [
         bump(highest, "patch"),

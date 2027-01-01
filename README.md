@@ -15,7 +15,7 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
                                     Apache Iceberg v3 metadata
   rest/                             static Iceberg REST catalog endpoints
   tables/…                          Parquet data files (shared across versions)
-  assets/<sha256>                   documents and row-referenced asset files
+  assets/<sha256>                   named files, guides and row-referenced files
   profiles/<sha256>.json            table summary profiles
 ```
 
@@ -26,13 +26,30 @@ The full documentation and FDL specification are at [fdl.queria.io](https://fdl.
 - [Metadata and catalog authoring](https://fdl.queria.io/guides/metadata) & [Private hosts and authentication](https://fdl.queria.io/guides/authentication)
 - [Reading (DuckDB, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
 
+Packages can publish named files and locked dependencies without any local tables.
+For example, add `{"name":"financials","path":"semantic/financials.ossie.yml"}`
+to the `resources` array in `datapackage.json`. FDL snapshots the bytes at commit
+time. Keep the name when moving the file. Readers use the published path, and
+`fdl restore` uses the original relative path.
+
 ## Key concepts
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
-- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl dep`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
-- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
+- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl add`, `fdl remove`, `fdl list`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
+- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, column class URIs, metrics, and Markdown guides live alongside your data and export as JSON (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
+
+## Read an existing package
+
+FDL resolves package names on Queria by default. To use your own static host, set `FDL_REGISTRY` to the directory above the owner and dataset names.
+
+```sh
+fdl log --from queria/calendar
+fdl url --from queria/calendar 1.2.1 --sql
+```
+
+In a project, run `fdl add queria/calendar@^1` to lock the release. The declaration stores `queria/calendar@^1`. Direct URLs and custom registries store a URL and version instead. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
 
 ## Quick start
 
@@ -55,6 +72,11 @@ fdl host add
 export FDL_AUTHOR_NAME=Alice
 fdl publish -m "First sales"
 ```
+
+In the development branch, `table add` edits DuckLake in `.fdl/metadata.db`
+and keeps data under `tables/`. Commit freezes local Iceberg metadata. Use
+`fdl publish --minor` for a first release at 0.1.0. Automatic updates then
+stay in 0.x until you publish a new commit with `--major`.
 
 Serve the folder locally and query it with DuckDB:
 
@@ -90,8 +112,18 @@ rows, call `build.same_contents(work, snapshot_id, data=data)` before freezing.
 Pass trusted connection statements in `setup` for private files. The comparison
 may read changed tables in full. Freeze returns live paths relative to `tables/`
 by table name. For tables with both old and new files, stage the new files on
-the host before committing. Configure `fdl:ducklake` with `metadata.db` and
-`tables/`, then use the usual commit, push and publish commands.
+the host before committing. Run `fdl config ducklake metadata.db --path tables/`, then use the usual commit, push and publish commands.
+
+## Local settings
+
+Use `fdl host add` to select a destination and `fdl config dbt target/manifest.json`
+to read dbt metadata. Add `--sql` to publish compiled SQL. Inspect these settings
+with `fdl config show`. The CLI keeps them in the ignored `.fdl/config.json`.
+Run `fdl config migrate` once for a checkout with settings in `datapackage.json`.
+Migration keeps the dataset UUID under `id`. For projects that hide undescribed
+tables, run `fdl config listing --hide-undescribed` in each fresh checkout and
+CI job. Hidden tables remain queryable. Use `hidden: true` in a schema or
+table description for a rule shared through Git.
 
 ## Commands
 
@@ -109,7 +141,7 @@ the host before committing. Configure `fdl:ducklake` with `metadata.db` and
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |
-| `fdl dep add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
+| `fdl add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |
 | `fdl update [NAME...]` | Update locked dependency versions within their declared SemVer ranges |
 | `fdl env` | Print `FDL_DEP_<NAME>*` environment variables from `fdl-lock.json` |

@@ -9,11 +9,7 @@ description: GitHub Actions で公開のデータセットを毎日更新し、�
 
 ## サイトを公開先にする
 
-`url` にはサイトのアドレス（`https://<owner>.github.io/<repository>/` など）、`store` にはチェックアウトの隣のフォルダを書きます。`datapackage.json` の `fdl:publish` を次の値に置き換えます。
-
-```json
-"fdl:publish": { "pages": { "url": "https://example.github.io/shop/", "store": "../site" } }
-```
+ワークフローの `https://example.github.io/shop/` を実際のサイト URL に置き換えます。実行のたびに、チェックアウトの隣の `site` フォルダをストアとして登録します。
 
 ## リポジトリを準備する
 
@@ -32,6 +28,8 @@ git switch "$default_branch"
 ## ワークフローを追加する
 
 次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、ワークフロー内の取り込みコマンドの前にダウンロードの手順を追加します。
+
+リポジトリ変数 `FDL_REF` には、`fdl config migrate` を含む、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
 
 ```yaml
 name: Publish
@@ -55,13 +53,16 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        run: pipx install 'fdl-cli==0.52.0'
+        env:
+          FDL_REF: ${{ vars.FDL_REF }}
+        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
       - name: Publish a version if the data changed
         working-directory: source
         env:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
-          # Get the data here, for example with curl.
+          fdl host add ../site --url https://example.github.io/shop/ --name pages
+          fdl ducklake fetch --to pages
           fdl table add sales.csv
           fdl publish --to pages
       - name: Save the published files
@@ -77,7 +78,7 @@ jobs:
         uses: actions/deploy-pages@v5
 ```
 
-ファイルの列が変わったときは、手元のチェックアウトでも `fdl table add` を実行し、`datapackage.json` をコミットしてください。このファイルが列の ID を持ちます。
+取り込み前に毎回作業カタログを取得すると、ビルドをまたいで列 ID を維持できます。初回は取得するカタログがないため、そのまま取り込みに進みます。
 
 ## 読む
 

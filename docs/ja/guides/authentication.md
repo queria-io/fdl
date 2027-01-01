@@ -65,6 +65,8 @@ credential_process = ["acme-auth", "print-token", "--audience", "fdl"]
 
 ### GitHub Actions で非公開の依存データセットを検証・ビルドする例
 
+リポジトリ変数 `FDL_REF` には、`fdl config migrate` を含む、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
+
 ```yaml
 jobs:
   build:
@@ -72,7 +74,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install fdl
-        run: pipx install 'fdl-cli==0.52.0'
+        env:
+          FDL_REF: ${{ vars.FDL_REF }}
+        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
       - name: 依存データセットのロックを検証してビルドする
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
@@ -86,7 +90,9 @@ jobs:
           AWS_ENDPOINT_URL: https://${{ secrets.CF_ACCOUNT_ID }}.r2.cloudflarestorage.com
           AWS_REGION: auto
           FDL_AUTHOR_NAME: github-actions
-        run: fdl publish --to production -m "定期更新"
+        run: |
+          fdl host add s3://example-bucket/shop/ --url https://data.example.org/shop/ --name production
+          fdl publish --to production -m "定期更新"
 ```
 
 読み取り用と書き込み用の認証情報は分かれています。

@@ -129,7 +129,7 @@ def _publish_once(
             return existing.number
 
     if not listed:
-        version = versions.FIRST
+        version = versions.FIRST_MINOR if at_least == Level.MINOR else versions.FIRST
     else:
         latest = versions.Listed.latest(listed)
         highest = max(v.number for v in listed)
@@ -140,7 +140,12 @@ def _publish_once(
                 f"the latest one of host {host.name}: make the commit again from that host"
             )
         changes = compare(latest.manifest(host), snap)
-        chosen = max(level(changes), at_least or Level.PATCH)
+        # Keep the breaking-change classification in diff and status. Only
+        # the automatic version increment is capped during development.
+        automatic = level(changes)
+        if highest.major == 0:
+            automatic = min(automatic, Level.MINOR)
+        chosen = max(automatic, at_least or Level.PATCH)
         version = versions.bump(highest, chosen)
 
     entry: dict[str, Any] = {

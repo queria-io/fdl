@@ -167,21 +167,32 @@ def rows(site: Path, commit: str, table: str) -> int:
     return read_iceberg(site, commit, table)[0]
 
 
-def project(tmp: Path) -> Path:
+def configure(root: Path, **values: Any) -> None:
+    """Set local writer options while preserving other settings."""
+    path = root / ".fdl/config.json"
+    path.parent.mkdir(exist_ok=True)
+    config = read_json(path) if path.exists() else {}
+    write_json(path, {**config, **values})
+
+
+def local_host(root: Path, url: str, store: str = "../site") -> None:
+    configure(root, hosts={"h": {"url": url, "store": store}})
+
+
+
+def project(tmp: Path, *, seed: bool = True) -> Path:
     root = tmp / "ds"
     csv = tmp / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
     fdl(root, ["init"])
-    fdl(root, ["table", "add", str(csv)])
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:publish"] = {"h": {"url": "https://example.com/ds/", "store": "../site"}}
-    write_json(source, doc)
+    if seed:
+        fdl(root, ["table", "add", str(csv)])
+    local_host(root, "https://example.com/ds/")
     return root
 
 
 def ducklake(tmp: Path, limit: int, sql: str) -> Path:
-    root = project(tmp)
+    root = project(tmp, seed=False)
     db = duckdb.connect()
     db.execute("LOAD ducklake")
     db.execute(
@@ -191,10 +202,7 @@ def ducklake(tmp: Path, limit: int, sql: str) -> Path:
     db.execute(sql)
     db.execute("DETACH l;")
     db.close()
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(source, doc)
+    configure(root, ducklake={"catalog": "metadata.db", "path": "tables/"})
     return root
 
 
@@ -326,12 +334,11 @@ def test_01_lifecycle(tmp_path: Path) -> None:
 
     fdl(root, ["init"])
     fdl(root, ["table", "add", str(csv)])
-    source = root / "datapackage.json"
-    doc = read_json(source)
+    original = (root / "datapackage.json").read_bytes()
     site.mkdir(parents=True, exist_ok=True)
     site = site.resolve()
-    doc["fdl:publish"] = {"local": {"url": file_url(site), "store": str(site)}}
-    write_json(source, doc)
+    fdl(root, ["host", "add", str(site), "--url", file_url(site), "--name", "local"])
+    assert (root / "datapackage.json").read_bytes() == original
 
     first = fdl(root, ["commit", "-m", "Update"]).strip()
     assert fdl(root, ["commit", "-m", "Update"]).strip() == "nothing to commit"
@@ -390,9 +397,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
         assert snapshots[0]["sequence-number"] == ver["last-sequence-number"]
         assert "parent-snapshot-id" not in snapshots[0]
 
-    source_doc = read_json(source)
-    source_doc["fdl:publish"]["mirror"] = {"url": "https://example.org/other/", "store": "../mirror"}
-    write_json(source, source_doc)
+    fdl(root, ["host", "add", "../mirror", "--url", "https://example.org/other/", "--name", "mirror"])
     fdl(root, ["push", "--to", "mirror", first])
     mirror_site = tmp_path / "mirror"
     mirror = read_json(mirror_site / f"catalog/{first}/main.sales/metadata/v1.metadata.json")
@@ -459,13 +464,15 @@ def test_04_hosts_and_tables_are_edited_with_commands(tmp_path: Path) -> None:
     assert "nope" in err(["table", "add", str(csv), "--encoding", "nope"])
     fdl(root, ["table", "add", str(csv), "--encoding", "shift_jis"])
     doc = read_json(root / "datapackage.json")
-    assert doc["resources"][0]["schema"]["fields"][0]["name"] == "番号"
+    assert doc["resources"] == []
     empty = tmp_path / "e.csv"
     empty.write_text("", encoding="utf-8")
     assert "is empty" in err(["table", "add", str(empty)])
 
     out = run(root, ["commit"])
     assert "first commit: 1 table" in out.stderr
+    schema, _ = local_data(root, out.stdout.strip(), "main.t")
+    assert schema["fields"][0]["name"] == "番号"
     fdl(root, ["table", "add", str(csv), "--encoding", "shift_jis", "--name", "u"])
     out = run(root, ["commit"])
     assert "minor  main.u: table added" in out.stderr
@@ -473,6 +480,9 @@ def test_04_hosts_and_tables_are_edited_with_commands(tmp_path: Path) -> None:
     fdl(root, ["table", "remove", "u"])
     assert "no table u" in err(["table", "remove", "u"])
 
+    # No hash for the new data can be recovered from the parent commit.
+    csv.write_text("番号,名\n2,b\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(csv)])
     shutil.rmtree(root / "tables")
     out = run(root, ["check"])
     assert out.returncode == 0
@@ -487,8 +497,9 @@ def test_05_dropped_column_ids_are_not_reused(tmp_path: Path) -> None:
     for header in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,2\n"]:
         csv.write_text(header, encoding="utf-8")
         fdl(root, ["table", "add", str(csv), "--name", "t"])
-    doc = read_json(root / "datapackage.json")
-    ids = [(f["name"], f["fdl:id"]) for f in doc["resources"][0]["schema"]["fields"]]
+    cid = fdl(root, ["commit"]).strip()
+    schema, _ = local_data(root, cid, "main.t")
+    ids = [(f["name"], f["id"]) for f in schema["fields"]]
     assert ids == [("a", 1), ("c", 3)]
 
 
@@ -497,8 +508,8 @@ def test_06_mismatched_files_block_push_and_publish(tmp_path: Path) -> None:
     site = tmp_path / "site"
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     manifest = site / f"datapackage-{cid}.json"
-    source = read_json(root / "datapackage.json")
-    rel_path = source["resources"][0]["path"][0]
+    _, entries = local_data(root, cid, "main.t")
+    rel_path = from_file_url(entries[0]["data_file"]["file_path"]).relative_to(root.resolve())
     data = site / rel_path
     data.parent.mkdir(parents=True, exist_ok=True)
 
@@ -701,8 +712,7 @@ def test_09_check_reports_all_invalid_identifiers_and_blocks_commit(tmp_path: Pa
     root = project(tmp_path)
     path = root / "datapackage.json"
     doc = read_json(path)
-    doc["resources"][0]["name"] = "Upper.bad-table"
-    doc["resources"][0]["schema"]["fields"][0]["name"] = "3d"
+    doc["resources"] = [{"name": "Upper.bad-table", "columns": [{"name": "3d"}]}]
     write_json(path, doc)
     result = run(root, ["check"])
     assert result.returncode != 0
@@ -710,6 +720,9 @@ def test_09_check_reports_all_invalid_identifiers_and_blocks_commit(tmp_path: Pa
         assert expected in result.stderr, result.stderr
     assert run(root, ["commit", "-m", "Update"]).returncode != 0
     assert not (root / ".fdl/HEAD").exists()
+    csv = tmp_path / "columns.csv"
+    csv.write_text("3d\n1\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(csv), "--name", "_one.t2"])
     doc["resources"][0]["name"] = "_one.t2"
     write_json(path, doc)
     fdl(root, ["check"])
@@ -831,19 +844,18 @@ def test_15_a_geometry_column_that_no_file_has_blocks_commit(tmp_path: Path) -> 
 
 
 def test_16_conflicting_geometry_files_block_commit(tmp_path: Path) -> None:
-    root = project(tmp_path)
-    doc = read_json(root / "datapackage.json")
-    table = doc["resources"][0]
-    table["schema"]["fields"][0]["fdl:type"] = "geometry"
-    table["path"] = ["first.parquet", "second.parquet"]
-    with duckdb.connect() as db:
+    root = ducklake(tmp_path, 0, "CREATE TABLE l.t (a GEOMETRY);"
+                    "INSERT INTO l.t VALUES ('POINT (1 2)'); INSERT INTO l.t VALUES ('POINT (3 4)')")
+    with duckdb.connect(str(root / "metadata.db")) as db:
         db.execute("LOAD spatial")
-        for fname, crs in [("first.parquet", "EPSG:4612"), ("second.parquet", "EPSG:4326")]:
+        files = list((root / "tables/main/t").glob("*.parquet"))
+        assert len(files) == 2
+        for path, crs in zip(files, ("EPSG:4612", "EPSG:4326")):
             db.execute(
                 f"COPY (SELECT 'POINT (1 2)'::GEOMETRY('{crs}') AS a) "
-                f"TO '{root / fname}' (FORMAT PARQUET, FIELD_IDS {{a: 1}}, GEOPARQUET_VERSION 'V2')"
+                f"TO '{path}' (FORMAT PARQUET, FIELD_IDS {{a: 1}}, GEOPARQUET_VERSION 'V2')"
             )
-    write_json(root / "datapackage.json", doc)
+            db.execute("UPDATE ducklake_data_file SET file_size_bytes=? WHERE path=?", [path.stat().st_size, path.name])
     out = run(root, ["commit", "-m", "Update"])
     assert out.returncode != 0 and "conflicting CRS" in out.stderr, out.stderr
     assert not (root / ".fdl/HEAD").exists()
@@ -854,10 +866,7 @@ def test_17_commits_record_author_message_and_source_commit(tmp_path: Path) -> N
     root = project(tmp_path)
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:publish"] = {"local": {"url": "http://localhost/", "store": str(site)}}
-    write_json(source, doc)
+    configure(root, hosts={"local": {"url": "http://localhost/", "store": str(site)}})
 
     def git(args: list[str]) -> str:
         out = subprocess.run(["git", "-C", str(root), *args], capture_output=True, encoding="utf-8", check=True)
@@ -1005,7 +1014,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
 
 
 def test_20_ducklake_profiles_leave_out_deleted_rows_and_sample_shapes(tmp_path: Path) -> None:
-    root = project(tmp_path)
+    root = project(tmp_path, seed=False)
     site = tmp_path / "site"
     with duckdb.connect() as db:
         db.execute("LOAD ducklake; LOAD spatial;")
@@ -1020,10 +1029,7 @@ def test_20_ducklake_profiles_leave_out_deleted_rows_and_sample_shapes(tmp_path:
             "UPDATE m.ducklake_metadata SET value = 'tables/' WHERE key = 'data_path';"
             "DETACH m;"
         )
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(source, doc)
+    configure(root, ducklake={"catalog": "metadata.db", "path": "tables/"})
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{cid}.json")
@@ -1080,12 +1086,13 @@ def test_21_profiles_keep_every_digit_and_an_unreadable_table_is_committed_witho
     b = p["columns"][2]
     assert (b["true_count"], b["null_count"]) == (0, 50)
 
-    # The file has no such column, so the statistics fail.
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    tbl = next(r for r in doc["resources"] if r["name"] == "main.digits")
-    tbl["schema"]["fields"][0]["name"] = "missing"
-    write_json(source, doc)
+    # A new, unreadable Parquet file prevents profiling. Do not alter a committed file.
+    with duckdb.connect() as db:
+        db.execute(f"ATTACH 'ducklake:{root / '.fdl/metadata.db'}' AS l (DATA_INLINING_ROW_LIMIT 0)")
+        db.execute("INSERT INTO l.digits VALUES (42, 12, NULL)")
+    old = first_key(site, cid, "main.digits")
+    new_file, = set((root / "tables/main/digits").glob("*.parquet")) - {root / old}
+    new_file.write_bytes(bytes(new_file.stat().st_size))
     out = run(root, ["commit", "-m", "Update"])
     assert out.returncode == 0
     assert "no profile for table main.digits" in out.stderr
@@ -1106,10 +1113,7 @@ def test_22_nested_columns_become_iceberg_structs_maps_and_lists(tmp_path: Path)
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
     site = site.resolve()
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:publish"]["h"]["url"] = file_url(site)
-    write_json(source, doc)
+    local_host(root, file_url(site))
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{cid}.json")
@@ -1214,9 +1218,7 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
     source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:publish"]["h"]["url"] = file_url(site)
-    write_json(source, doc)
+    local_host(root, file_url(site))
     csv = tmp_path / "v.csv"
 
     def vlist() -> list[dict[str, Any]]:
@@ -1243,10 +1245,8 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     def describe(title: str, column: str) -> str:
         d = read_json(source)
         d["title"] = title
-        for tbl in d["resources"]:
-            if tbl["name"] == "main.v":
-                tbl["description"] = title
-                tbl["columns"] = [{"name": column, "title": title}]
+        d["resources"] = [{"name": "main.v", "description": title,
+                           "columns": [{"name": column, "title": title}]}]
         write_json(source, d)
         return fdl(root, ["commit"]).strip()
 
@@ -1322,7 +1322,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
         fn(doc)
         write_json(p, doc)
 
-    edit_source(root, lambda doc: doc["fdl:publish"]["h"].__setitem__("url", file_url(site)))
+    local_host(root, file_url(site))
 
     def refused(d: Path, args: list[str]) -> str:
         out = run(d, args)
@@ -1345,7 +1345,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
 
     def set_first(doc: dict[str, Any]) -> None:
         doc["title"] = "First"
-        doc["resources"][1]["description"] = "First"
+        doc["resources"] = [{"name": "main.v", "description": "First"}]
 
     edit_source(root, set_first)
     version, first = release(root, ["commit", "--to", "h"])
@@ -1354,6 +1354,9 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
 
     # Checkout without local commits follows the latest version.
     shutil.move(str(root / ".fdl"), str(tmp_path / "state"))
+    (root / ".fdl").mkdir()
+    shutil.copy2(tmp_path / "state/metadata.db", root / ".fdl/metadata.db")
+    local_host(root, file_url(site))
     whole = ["commit", "--to", "h"]
     assert fdl(root, whole).strip() == "nothing to commit"
     edit_source(root, lambda doc: doc.__setitem__("title", "Retitled"))
@@ -1374,9 +1377,10 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     def set_editor(doc: dict[str, Any]) -> None:
         doc["title"] = "Second"
         doc["resources"] = []
-        doc["fdl:ducklake"] = {"catalog": "missing.db", "path": "tables/"}
 
     edit_source(editor, set_editor)
+    local_host(editor, file_url(site))
+    configure(editor, ducklake={"catalog": "missing.db", "path": "tables/"})
 
     def describe(column: str, more: str) -> None:
         text = (
@@ -1418,7 +1422,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert v["fdl:profile"] != new["fdl:profile"]
     assert rows(site, third["fdl:commit"], "main.v") == 2
     add("w.csv", "x\n1\n")
-    edit_source(root, lambda doc: doc["resources"][2].__setitem__("title", "New table"))
+    edit_source(root, lambda doc: doc["resources"].append({"name": "main.w", "title": "New table"}))
     version, fourth = release(root, data_args)
     assert version == "1.2.0"
     assert resource(fourth, "main.w")["title"] == "New table"
@@ -1450,7 +1454,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     )
     release(editor, descriptions)
     add("x.csv", "x\n1\n")
-    edit_source(root, lambda doc: doc["resources"][1]["schema"].__setitem__("primaryKey", ["a"]))
+    edit_source(root, lambda doc: doc["resources"][0].__setitem__("primary_key", ["a"]))
     _, sixth = release(root, data_args)
     x = resource(sixth, "main.x")
     assert x["fdl:hidden"] is True
@@ -1477,10 +1481,7 @@ def test_28_file_bounds_let_readers_skip_files(tmp_path: Path) -> None:
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
     site = site.resolve()
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:publish"] = {"h": {"url": file_url(site), "store": str(site)}}
-    write_json(source, doc)
+    local_host(root, file_url(site), str(site))
     commit = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
 
@@ -1515,7 +1516,7 @@ def test_28_file_bounds_let_readers_skip_files(tmp_path: Path) -> None:
 
 
 def test_29_ducklake_commit_keeps_only_safe_bounds(tmp_path: Path) -> None:
-    root = project(tmp_path)
+    root = project(tmp_path, seed=False)
     with duckdb.connect() as db:
         db.execute("LOAD ducklake")
         db.execute(
@@ -1526,10 +1527,7 @@ def test_29_ducklake_commit_keeps_only_safe_bounds(tmp_path: Path) -> None:
             "INSERT INTO l.x VALUES (3000000000, -1.5, 'a', '1', false, [3]);"
             "DETACH l;"
         )
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(source, doc)
+    configure(root, ducklake={"catalog": "metadata.db", "path": "tables/"})
     commit = fdl(root, ["commit", "-m", "Update"]).strip()
     schema, entries = local_data(root, commit, "main.x")
     assert len(entries) == 2
@@ -1741,6 +1739,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
         to.mkdir()
         for fname in ["datapackage.json", "README.md"]:
             shutil.copy2(root / fname, to / fname)
+        configure(to, **read_json(root / ".fdl/config.json"))
         return to
 
     first = checkout("first")
@@ -1763,6 +1762,10 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     source = read_json(nxt / "datapackage.json")
     source["fdl:id"] = source.pop("id")
     write_json(nxt / "datapackage.json", source)
+    assert "config migrate" in run(nxt, ["ducklake", "fetch"]).stderr
+    fdl(nxt, ["config", "migrate"])
+    migrated = read_json(nxt / "datapackage.json")
+    assert migrated["id"] == source["fdl:id"] and "fdl:id" not in migrated
     assert "1.0.0" in fdl(nxt, ["ducklake", "fetch"])
 
     def data_path(file: Path) -> str:
@@ -1837,6 +1840,7 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
         to.mkdir()
         for fname in ["datapackage.json", "README.md"]:
             shutil.copy2(root / fname, to / fname)
+        configure(to, **read_json(root / ".fdl/config.json"))
         return to
 
     def build(d: Path, bsql: str) -> None:
@@ -1938,12 +1942,9 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
 
 def test_35_a_catalog_that_was_not_kept_or_has_no_url_is_a_change(tmp_path: Path) -> None:
     root = ducklake(tmp_path, 0, "CREATE TABLE l.main.a AS SELECT 1 AS x")
-    source = root / "datapackage.json"
 
     def set_host(url: str) -> None:
-        doc = read_json(source)
-        doc["fdl:publish"]["h"]["url"] = url
-        write_json(source, doc)
+        local_host(root, url)
 
     def same() -> None:
         assert fdl(root, ["commit"]).strip() == "nothing to commit"
@@ -1981,10 +1982,7 @@ def test_36_the_kept_ducklake_catalog_holds_nothing_that_is_gone(tmp_path: Path)
         root = ducklake(sub, 0, sql_resolved)
         site = sub / "site"
         site.mkdir(parents=True, exist_ok=True)
-        source = root / "datapackage.json"
-        doc = read_json(source)
-        doc["fdl:publish"]["h"]["url"] = file_url(site)
-        write_json(source, doc)
+        local_host(root, file_url(site))
         out = run(root, ["commit"])
         assert out.returncode == 0, out.stderr
         cid = out.stdout.strip()
@@ -2112,7 +2110,9 @@ def test_38_wide_decimals_have_the_bounds_of_their_own_column(tmp_path: Path) ->
     # Another file at the same path says nothing about the one of the catalog.
     fpath = uri_to_path(df["file_path"])
     fpath.write_bytes(fpath.read_bytes() + b"\n")
+    settings = read_json(root / ".fdl/config.json")
     shutil.rmtree(root / ".fdl")
+    configure(root, **settings)
     _, entries2 = do_commit()
     df2 = entries2[0]["data_file"]
     assert not avro_map(df2.get("lower_bounds")) and not avro_map(df2.get("upper_bounds"))
@@ -2172,6 +2172,7 @@ def test_40_deleted_rows_are_restored_without_local_files(tmp_path: Path) -> Non
     clone = tmp_path / "clone"
     clone.mkdir()
     write_json(clone / "datapackage.json", sdoc)
+    configure(clone, **read_json(root / ".fdl/config.json"))
     back = fdl(clone, ["restore", "1.0.0", "-m", "Back"]).strip()
     fdl(clone, ["push"])
     fdl(clone, ["publish"])
@@ -2287,7 +2288,7 @@ def test_42_legacy_withdrawn_and_commits_dir_manifests_stay_readable(tmp_path: P
 
     down = tmp_path / "down"
     fdl(down, ["init", "--name", "down"])
-    fdl(down, ["dep", "add", "up", file_url(site), "--version", "^1.0.0"])
+    fdl(down, ["add", "up", file_url(site), "--version", "^1.0.0"])
     fdl(down, ["lock"])
     lock = read_json(down / "fdl-lock.json")
     assert lock["dependencies"]["up"]["version"] == "1.0.1"
@@ -2304,7 +2305,7 @@ def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
     site.mkdir(parents=True, exist_ok=True)
     source = root / "datapackage.json"
     doc = read_json(source)
-    doc["fdl:publish"]["h"]["url"] = file_url(site)
+    local_host(root, file_url(site))
     doc["image"] = "cover.png"
     write_json(source, doc)
 
@@ -2313,7 +2314,7 @@ def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
 
-    table_name = doc["resources"][0]["name"]
+    table_name = "main.t"
     write("cover.png", "cover")
     write("README.md", "![plan](img/plan.svg)\n")
     write("img/plan.svg", "<svg/>")
@@ -2386,10 +2387,7 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     root = project(tmp_path)
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    doc["fdl:publish"]["h"]["url"] = file_url(site)
-    write_json(source, doc)
+    local_host(root, file_url(site))
     asset_dir = root / "data/assets"
     asset_dir.mkdir(parents=True)
 
@@ -2458,10 +2456,15 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     assert "assets/" not in changes, changes
 
     (root / "README.md").write_text("Photos\n", encoding="utf-8")
+    saved = tmp_path / "before-change.db"
+    shutil.copy2(root / ".fdl/metadata.db", saved)
     make_table([b])
     third = release(["commit", "--meta-only"])
     assert listed(third) == sorted([a, c])
-    back = release(["restore", "1.0.0", "--data-only", "-m", "back"])
+    restore = ["restore", "1.0.0", "--data-only", "-m", "back"]
+    assert "uncommitted DuckLake changes" in run(root, restore).stderr
+    shutil.copy2(saved, root / ".fdl/metadata.db")
+    back = release(restore)
     assert listed(back) == sorted([a, b])
     assert any(r["name"] == "README.md" for r in back["resources"])
 
@@ -2567,6 +2570,7 @@ def test_46_a_build_on_the_published_version_adds_files_to_its_rows(tmp_path: Pa
 
     assert listed(release(root, ["commit"])) == sorted([a, b])
 
+    configure(nxt, **read_json(root / ".fdl/config.json"))
     fdl(nxt, ["ducklake", "fetch"])
     with duckdb.connect() as db:
         db.execute("LOAD ducklake")
@@ -2608,17 +2612,18 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
 
     shop = tmp_path / "shop"
     fdl(shop, ["init"])
-    edit(shop, "entities", [{"name": "acme.customer"}])
-    edit(shop, "fdl:publish", {"h": {"url": "https://example.com/", "store": "../served/datasets/shop"}})
+    edit(shop, "documents", ["terms.json"])
+    write_json(shop / "terms.json", [{"name": "acme.customer"}])
+    local_host(shop, "https://example.com/", "../served/datasets/shop")
     for cmd in ["commit", "push", "publish"]:
         fdl(shop, [cmd])
 
     server, endpoint = start_private_store(tmp_path / "served", "ours")
     try:
         down = project(tmp_path)
-        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
+        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, rdfType: https://example.org/acme.customer}\n", encoding="utf-8")
         url = f"{endpoint}/datasets/shop/"
-        edit(down, "fdl:definitions", {"shop": {"url": url, "version": "^1.0.0"}})
+        edit(down, "dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
 
         def lock_with(token: str | None) -> subprocess.CompletedProcess[str]:
             extra = {
@@ -2631,7 +2636,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
 
         assert lock_with(None).returncode != 0
         assert lock_with("theirs").returncode != 0
-        assert "unknown entity" in run(down, ["check"]).stderr
+        assert "unknown entity" not in run(down, ["check"]).stderr
         out = lock_with("ours")
         assert out.returncode == 0, out.stderr
         assert "unknown entity" not in run(down, ["check"]).stderr
@@ -2639,7 +2644,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
         server.shutdown()
 
 
-def test_48_private_definitions_are_read_with_the_credentials_of_the_store(tmp_path: Path) -> None:
+def test_48_dependencies_do_not_inherit_store_credentials(tmp_path: Path) -> None:
     def edit(root: Path, key: str, value: Any) -> None:
         source = root / "datapackage.json"
         doc = read_json(source)
@@ -2648,17 +2653,18 @@ def test_48_private_definitions_are_read_with_the_credentials_of_the_store(tmp_p
 
     shop = tmp_path / "shop"
     fdl(shop, ["init"])
-    edit(shop, "entities", [{"name": "acme.customer"}])
-    edit(shop, "fdl:publish", {"h": {"url": "https://example.com/", "store": "../served/datasets/shop"}})
+    edit(shop, "documents", ["terms.json"])
+    write_json(shop / "terms.json", [{"name": "acme.customer"}])
+    local_host(shop, "https://example.com/", "../served/datasets/shop")
     for cmd in ["commit", "push", "publish"]:
         fdl(shop, [cmd])
 
     server, endpoint = start_private_s3_store(tmp_path / "served", "ours")
     try:
         down = project(tmp_path)
-        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
+        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, rdfType: https://example.org/acme.customer}\n", encoding="utf-8")
         url = f"{endpoint}/datasets/shop/"
-        edit(down, "fdl:definitions", {"shop": {"url": url, "version": "^1.0.0"}})
+        edit(down, "dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
 
         def lock_s3(ep: str, token: str) -> subprocess.CompletedProcess[str]:
             return run(
@@ -2678,12 +2684,7 @@ def test_48_private_definitions_are_read_with_the_credentials_of_the_store(tmp_p
         for bad in [lock_s3(endpoint, "theirs"), lock_s3("https://example.com", "ours")]:
             assert bad.returncode != 0
             assert "resolving shop" in bad.stderr, bad.stderr
-        assert "unknown entity" in run(down, ["check"]).stderr
-        out = lock_s3(endpoint, "ours")
-        assert out.returncode == 0, out.stderr
         assert "unknown entity" not in run(down, ["check"]).stderr
-
-        edit(down, "fdl:dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
         assert lock_s3(endpoint, "ours").returncode != 0
     finally:
         server.shutdown()
@@ -2707,27 +2708,23 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
     def define(name: str, entities: list[dict[str, Any]]) -> Path:
         root = tmp_path / name / "ds"
         fdl(root, ["init"])
-        edit_source(
-            root,
-            lambda doc: (
-                doc.__setitem__("entities", entities),
-                doc.__setitem__("fdl:publish", {"h": {"url": "https://example.com/ds/", "store": "../site"}}),
-            ),
-        )
+        edit_source(root, lambda doc: doc.__setitem__("documents", ["terms.json"]))
+        write_json(root / "terms.json", entities)
+        local_host(root, "https://example.com/ds/")
         return root
 
     shop = define("shop", [{"name": "acme.customer", "title": "Client"}])
     other = define("other", [{"name": "acme.customer"}])
     version, first = release(shop, ["commit"])
     assert version == "1.0.0"
-    assert all(r["name"] == "README.md" for r in first["resources"])
+    assert {r["name"] for r in first["resources"]} == {"README.md", "terms.json"}
     assert fdl(shop, ["commit"]).strip() == "nothing to commit"
     release(other, ["commit"])
 
-    (other / "README.md").unlink()
-    assert "add README.md" in run(other, ["check"]).stderr
-    (other / "README.md").write_text("# Other", encoding="utf-8")
-    edit_source(other, lambda doc: doc.__setitem__("fdl:ducklake", {"catalog": "none.ducklake"}))
+    (other / "terms.json").unlink()
+    assert "terms.json" in run(other, ["check"]).stderr
+    write_json(other / "terms.json", [])
+    configure(other, ducklake={"catalog": "none.ducklake"})
     assert run(other, ["check"]).returncode != 0
 
     (tmp_path / "down").mkdir()
@@ -2737,120 +2734,34 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
         return file_url(tmp_path / name / "site")
 
     def set_column(entity: str) -> None:
-        (down / "t.fdl.yml").write_text(f"table: main.t\ncolumns:\n  - {{name: a, entity: {entity}}}\n", encoding="utf-8")
+        (down / "t.fdl.yml").write_text(f"table: main.t\ncolumns:\n  - {{name: a, rdfType: https://example.org/{entity}}}\n", encoding="utf-8")
 
     set_column("acme.customer")
     edit_source(
         down,
         lambda doc: doc.__setitem__(
-            "fdl:definitions",
+            "dependencies",
             {
                 "shop": {"url": url_of("shop"), "version": "^1.0.0"},
                 "other": {"url": url_of("other"), "version": "^1.0.0"},
             },
         ),
     )
-    assert "info: unknown entity acme.customer (1 column)" in run(down, ["check"]).stderr
+    assert "unknown entity" not in fdl(down, ["check"])
     assert "run `fdl lock`" in run(down, ["commit"]).stderr
     fdl(down, ["lock"])
-    assert "other and shop define the entity acme.customer" in run(down, ["commit"]).stderr
-
-    edit_source(
-        down,
-        lambda doc: doc.__setitem__("fdl:definitions", {"shop": {"url": url_of("shop"), "version": "^1.0.0"}}),
-    )
-    fdl(down, ["lock"])
-    assert "unknown entity" not in run(down, ["check"]).stderr
     _, one = release(down, ["commit"])
-    assert "fdl:dependencies" not in one
-    entry = one["fdl:definitions"][0]
-    assert entry["entities"] == ["acme.customer"]
-    assert entry["commit"] == first["fdl:commit"]
-    assert len(one["fdl:definitions"]) == 1
-
-    edit_source(
-        shop,
-        lambda doc: doc.__setitem__("entities", [{"name": "acme.client", "former_names": ["acme.customer"]}]),
-    )
-    version, second = release(shop, ["commit"])
-    assert version == "1.1.0"
-    fdl(down, ["update"])
+    assert "fdl:definitions" not in one
+    assert {d["name"] for d in one["dependencies"]} == {"shop", "other"}
+    assert all("entities" not in d for d in one["dependencies"])
+    # Both upstreams can define the same term. The CLI only pins packages.
+    assert resource(one, "main.t")["schema"]["fields"][0]["rdfType"] == "https://example.org/acme.customer"
     assert fdl(down, ["commit"]).strip() == "nothing to commit"
-    csv = tmp_path / "down/t.csv"
-    csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(csv)])
-    saved_lock = (down / "fdl-lock.json").read_bytes()
-    (down / "fdl-lock.json").unlink()
-    version, data = release(down, ["commit", "--data-only"])
-    (down / "fdl-lock.json").write_bytes(saved_lock)
-    assert version == "1.0.1"
-    assert data["fdl:definitions"] == one["fdl:definitions"]
-    edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
+    set_column("acme.client")
     _, meta = release(down, ["commit", "--meta-only"])
-    assert meta["fdl:definitions"][0]["commit"] == second["fdl:commit"]
-    diff_out = fdl(down, ["diff", "1.0.1", "1.1.0"])
-    assert "patch  definitions of shop: version 1.0.0 to 1.1.0" in diff_out, diff_out
-
-    (down / "fdl-lock.json").unlink()
-    edit_source(down, lambda doc: doc.__setitem__("title", "Elsewhere"))
-    _, kept = release(down, ["commit", "--meta-only"])
-    assert kept["fdl:definitions"] == meta["fdl:definitions"]
-
-    edit_source(
-        down,
-        lambda doc: doc.__setitem__(
-            "entities",
-            [{"name": "acme.customer", "register": {"table": "main.t", "column": "a"}}],
-        ),
-    )
-    _, listed = release(down, ["commit", "--meta-only"])
-    assert listed["fdl:definitions"] == meta["fdl:definitions"]
-
-    (tmp_path / "last").mkdir()
-    last = project(tmp_path / "last")
-    (last / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
-    edit_source(
-        last,
-        lambda doc: doc.__setitem__(
-            "fdl:definitions",
-            {
-                "shop": {"url": url_of("shop"), "version": "^1.0.0"},
-                "down": {"url": url_of("down"), "version": "^1.0.0"},
-            },
-        ),
-    )
-    fdl(last, ["lock"])
-    _, from_m = release(last, ["commit"])
-    assert len(from_m["fdl:definitions"]) == 1
-    assert from_m["fdl:definitions"][0]["name"] == "shop"
-
-    csv.write_text("a,b\n1,1\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(csv)])
-    (down / "t.fdl.yml").write_text(
-        "table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n  - {name: b, entity: acme.customer}\n",
-        encoding="utf-8",
-    )
-    edit_source(
-        down,
-        lambda doc: doc.__setitem__(
-            "entities",
-            [{"name": "acme.customer", "register": {"table": "main.t", "column": "b"}}],
-        ),
-    )
-    (down / "fdl-lock.json").write_bytes(saved_lock)
-    release(down, ["commit"])
-    _, back = release(down, ["restore", "1.0.1", "--data-only", "-m", "Wrong column"])
-    assert "fdl:entities" not in back
-    assert back["fdl:definitions"][0]["entities"] == ["acme.customer"]
-    csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(csv)])
-    set_column("acme.customer")
-
-    edit_source(down, lambda doc: doc.__setitem__("entities", [{"name": "acme.customer"}]))
-    _, own = release(down, ["commit", "--meta-only"])
-    assert "fdl:definitions" not in own
-    _, back2 = release(down, ["restore", "1.0.1", "--data-only", "-m", "Wrong rows"])
-    assert "fdl:definitions" not in back2
+    assert meta["dependencies"] == one["dependencies"]
+    _, restored = release(down, ["restore", "1.0.0", "-m", "restore"])
+    assert restored["dependencies"] == one["dependencies"]
 
 
 def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
@@ -2879,7 +2790,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     _, first = release(up, ["commit"])
     version, before = release(down, ["commit"])
     assert version == "1.0.0"
-    assert "fdl:dependencies" not in before
+    assert "dependencies" not in before
 
     url = file_url(tmp_path / "up/site")
     src_node = {"database": "shop", "schema": "main", "identifier": "t"}
@@ -2903,13 +2814,8 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     dbt = {"nodes": {"model.t": model, "model.u": reader}, "sources": {"source.up.t": src_node}}
     add(down, "u.csv", "a\n1\n")
     write_json(down / "dbt.json", dbt)
-    edit_source(
-        down,
-        lambda doc: (
-            doc.__setitem__("fdl:dependencies", {"shop": {"url": url, "version": "^1.0.0"}}),
-            doc.__setitem__("fdl:dbt", {"manifest": "dbt.json", "sql": True}),
-        ),
-    )
+    edit_source(down, lambda doc: doc.__setitem__("dependencies", {"shop": {"url": url, "version": "^1.0.0"}}))
+    configure(down, dbt={"manifest": "dbt.json", "sql": True})
     out = run(down, ["commit"])
     assert out.returncode != 0
     assert "run `fdl lock`" in out.stderr
@@ -2921,13 +2827,13 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     assert "FDL_DEP_SHOP_VERSION=1.0.0\n" in env_out, env_out
     version, one = release(down, ["commit"])
     assert version == "1.1.0"
-    entry = one["fdl:dependencies"][0]
+    entry = one["dependencies"][0]
     assert entry["name"] == "shop"
     assert entry["url"] == url
     assert entry["id"] == first["id"]
     assert entry["version"] == "1.0.0"
     assert entry["commit"] == first["fdl:commit"]
-    assert resource(one, "main.t")["fdl:dependencies"] == ["shop.main.t"]
+    assert resource(one, "main.t")["dependencies"] == ["shop.main.t"]
     assert "fdl:dependsOn" not in resource(one, "main.t")
     assert resource(one, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert "fdl:sql" not in resource(one, "main.t")
@@ -2936,13 +2842,8 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     assert fdl(down, ["commit"]).strip() == "nothing to commit"
 
     saved_src = (down / "datapackage.json").read_bytes()
-    edit_source(
-        down,
-        lambda doc: (
-            doc.__setitem__("title", "Without SQL"),
-            doc.__setitem__("fdl:dbt", {"manifest": "dbt.json"}),
-        ),
-    )
+    edit_source(down, lambda doc: doc.__setitem__("title", "Without SQL"))
+    configure(down, dbt={"manifest": "dbt.json"})
     cid = fdl(down, ["commit"]).strip()
     silent = read_json(down / f".fdl/commits/{cid}/datapackage.json")
     assert "fdl:sql" not in resource(silent, "main.u")
@@ -2959,22 +2860,22 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
     version, meta = release(down, ["commit", "--meta-only"])
     assert version == "1.2.0"
-    assert meta["fdl:dependencies"] == one["fdl:dependencies"]
+    assert meta["dependencies"] == one["dependencies"]
     assert resource(meta, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert resource(meta, "main.u")["fdl:sql"] == "SELECT * FROM t"
-    assert resource(meta, "main.t")["fdl:dependencies"] == ["shop.main.t"]
+    assert resource(meta, "main.t")["dependencies"] == ["shop.main.t"]
 
     add(down, "t.csv", "a\n1\n2\n3\n")
     version, data = release(down, ["commit", "--data-only"])
     assert version == "1.2.1"
-    assert data["fdl:dependencies"][0]["version"] == "1.0.1"
-    assert resource(data, "main.t")["fdl:dependencies"] == ["shop.main.t"]
+    assert data["dependencies"][0]["version"] == "1.0.1"
+    assert resource(data, "main.t")["dependencies"] == ["shop.main.t"]
     diff_out = fdl(down, ["diff", "1.2.0", "1.2.1"])
     assert "patch  dependency shop: version 1.0.0 to 1.0.1" in diff_out, diff_out
 
     _, restored = release(down, ["restore", "1.1.0", "--data-only", "-m", "Wrong rows"])
     assert restored["title"] == "Down"
-    assert restored["fdl:dependencies"] == one["fdl:dependencies"]
+    assert restored["dependencies"] == one["dependencies"]
     assert resource(restored, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert resource(restored, "main.u")["fdl:sql"] == "SELECT * FROM t"
 
@@ -3123,6 +3024,8 @@ def test_52_status_shows_what_is_left_to_do(tmp_path: Path) -> None:
     other.mkdir()
     for fname in ["datapackage.json", "README.md"]:
         shutil.copy2(root / fname, other / fname)
+    assert "no host" in fdl(other, ["status"])
+    fdl(other, ["host", "add", "../site"])
     said = fdl(other, ["status"])
     assert "host default: the latest version is 1.0.0\ncannot commit yet" in said, said
 
@@ -3284,13 +3187,13 @@ def test_56_upstreams_are_read_over_http(tmp_path: Path) -> None:
     try:
         source = root / "datapackage.json"
         doc = read_json(source)
-        doc["fdl:dependencies"] = {"shop": {"url": f"{url}/site/", "version": "^1.0.0"}}
+        doc["dependencies"] = {"shop": {"url": f"{url}/site/", "version": "^1.0.0"}}
         write_json(source, doc)
         fdl(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
         env_out = fdl(root, ["env"])
         assert f"FDL_DEP_SHOP={url}/site/rest/{cid}\n" in env_out, env_out
 
-        doc["fdl:dependencies"] = {"shop": {"url": f"{url}/gone/", "version": "^1.0.0"}}
+        doc["dependencies"] = {"shop": {"url": f"{url}/gone/", "version": "^1.0.0"}}
         write_json(source, doc)
         out = run(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
         assert "/gone/datapackage.json not found" in out.stderr, out.stderr
@@ -3439,6 +3342,10 @@ def test_60_importing_the_same_rows_again_is_nothing_to_commit(tmp_path: Path) -
     fdl(root, ["publish"])
     shutil.rmtree(root / ".fdl")
     shutil.rmtree(root / "tables")
+    local_host(root, "https://example.com/ds/")
+    # A fresh checkout must recover the table identity before replacing rows.
+    assert "1.0.0" in fdl(root, ["ducklake", "fetch"])
+    assert (root / ".fdl/metadata.db").is_file()
     fdl(root, add_args)
     assert fdl(root, ["commit", "--to", "h"]) == "nothing to commit\n"
     assert len(list((root / "tables/main/t").iterdir())) == 1
@@ -3448,7 +3355,7 @@ def test_60_importing_the_same_rows_again_is_nothing_to_commit(tmp_path: Path) -
 
 
 def test_61_publish_writes_no_html_page_and_export_outputs_manifest(tmp_path: Path) -> None:
-    root = project(tmp_path)
+    root = project(tmp_path, seed=False)
     page = tmp_path / "site/index.html"
     csv = tmp_path / "t.csv"
     csv.write_text("a\nfirst\n", encoding="utf-8")
@@ -3639,10 +3546,10 @@ def _continue_release(tmp_path: Path, version: str) -> None:
         "name": "shop",
         "id": ds_id,
         "resources": [],
-        "fdl:publish": {"h": {"url": "https://example.com/shop/", "store": "../site"}},
-        "fdl:ducklake": {"catalog": "metadata.db", "path": "tables/"},
     }
     write_json(source, doc)
+    local_host(root, "https://example.com/shop/")
+    configure(root, ducklake={"catalog": "metadata.db", "path": "tables/"})
 
     fdl(root, ["ducklake", "fetch", "--pushed"])
     assert fdl(root, ["commit", "--to", "h"]).strip() == "nothing to commit"
@@ -3723,9 +3630,9 @@ def test_69_push_and_publish_again_with_legacy_catalogs(tmp_path: Path) -> None:
                 "name": "shop",
                 "id": descriptor.get("id") or descriptor["fdl:id"],
                 "resources": [],
-                "fdl:publish": {"h": {"url": "https://example.com/shop/", "store": "../site"}},
             },
         )
+        local_host(root, "https://example.com/shop/")
         fdl(root, ["push", cid, "--to", "h"])
         assert "as 1.0.0" in fdl(root, ["publish", cid, "--to", "h"])
         assert read_json(index) == vlist
@@ -3775,18 +3682,10 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     ]
     src["sources"] = [{"id": "pos", "title": "POS", "url": "https://example.org/pos"}]
     src["contributors"] = [{"id": "alice", "title": "Alice", "url": "https://example.org/alice", "roles": ["author"]}]
-    src["entities"] = [
-        {
-            "name": "acme.sale",
-            "title": {"en": "Sale", "ja": "売上"},
-            "former_names": ["acme.order"],
-            "register": {"table": "main.sales", "column": "id"},
-        }
-    ]
     (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
     (root / "sales.fdl.yml").write_text(
         "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\n"
-        "columns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n"
+        "columns:\n  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
         "  - name: flag\n    dimension: categorical\n  - name: amount\n    granularity: year\n",
         encoding="utf-8",
     )
@@ -3796,7 +3695,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     v2_m = read_json(site / f"datapackage-{c1}.json")
     table_v2 = resource(v2_m, "main.sales")
     readme_v2 = resource(v2_m, "README.md")
-    rel_path = src["resources"][0]["path"][0]
+    rel_path = first_key(site, c1, "main.sales")
     raw_bytes = (root / rel_path).read_bytes()
     legacy_file = {
         "path": rel_path,
@@ -3813,6 +3712,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
         "fdl:commit": c1,
         "created": v2_m["created"],
         "fdl:author": v2_m["fdl:author"],
+        "fdl:ducklakeCatalog": v2_m["fdl:ducklakeCatalog"],
         "fdl:message": "v1",
         "language": "en",
         "title": {"en": "Legacy Shop", "ja": "旧ショップ"},
@@ -3822,7 +3722,6 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
         "licenses": src["licenses"],
         "sources": src["sources"],
         "contributors": src["contributors"],
-        "entities": src["entities"],
         "resources": [
             {
                 "name": "sales",
@@ -3836,7 +3735,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
                 "fdl:unchecked": [],
                 "schema": {
                     "fields": [
-                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "entity": "acme.sale", "description": {"en": "Sale ID"}},
+                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "rdfType": "https://example.org/Sale", "description": {"en": "Sale ID"}},
                         {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "dimension": "categorical"},
                         {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "granularity": "year"},
                     ]
@@ -3857,6 +3756,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     (site / "datapackage.json").write_text(json.dumps(cat, indent=2), encoding="utf-8")
     (site / "releases/1.0.0.json").write_text(json.dumps(cat["resources"][0], indent=2), encoding="utf-8")
     shutil.rmtree(root / ".fdl")
+    fdl(root, ["host", "add", str(site), "--url", site_url])
 
     exported_text = fdl(base, ["export", "--from", site_url])
     exported = json.loads(exported_text)
@@ -3865,6 +3765,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     errs = [e.message for e in validator.iter_errors(exported)]
     assert not errs, f"normalized legacy manifest failed v2/manifest.json: {errs}"
 
+    fdl(root, ["ducklake", "fetch"])
     assert fdl(root, ["commit", "--to", "default"]).strip() == "nothing to commit"
 
     csv.write_text("id,flag,amount\n1,true,100\n2,false,200\n", encoding="utf-8")
@@ -3879,6 +3780,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
 
     (site / "datapackage.json").write_text(json.dumps(cat, indent=2), encoding="utf-8")
     (site / "releases/1.0.1.json").unlink()
+    fdl(root, ["table", "add", str(csv)])
     assert fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"]).strip() != "nothing to commit"
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
     (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
@@ -3903,9 +3805,9 @@ def test_71_repackage_uses_only_the_latest_legacy_release(tmp_path: Path) -> Non
         "id": str(now_v7()),
         "resources": [],
         "title": "Uncommitted",
-        "fdl:publish": {"h": {"url": "https://example.com/shop/", "store": "../site"}},
     }
     write_json(source, doc)
+    local_host(root, "https://example.com/shop/")
     args = ["repackage", "--to", "h", "-m", "Upgrade descriptor"]
 
     def failed(a: list[str]) -> str:
@@ -3966,9 +3868,9 @@ def test_72_repackage_skips_current_descriptors_with_legacy_inventories(tmp_path
                 "name": "shop",
                 "id": descriptor["id"],
                 "resources": [],
-                "fdl:publish": {"h": {"url": "https://example.com/shop/", "store": "../site"}},
             },
         )
+        local_host(root, "https://example.com/shop/")
         assert fdl(root, ["repackage", "--to", "h", "-m", "Upgrade"]).strip() == "nothing to repackage"
         assert not (root / ".fdl/HEAD").exists()
 
@@ -4010,7 +3912,7 @@ def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Pa
     fdl(root, ["push", first])
     assert local_data(root, first, "main.t")[1][0]["data_file"]["record_count"] == 1
     assert (root / ".fdl" / "HEAD").read_text().strip() == latest
-    assert sorted(p.name for p in (root / ".fdl" / "commits").iterdir()) == sorted([first, latest])
+    assert sorted(p.name for p in (root / ".fdl" / "commits").iterdir()) == sorted([first, latest, first + ".db", latest + ".db"])
 
 
 def test_74_recovery_rejects_unverified_descriptors_and_partial_catalogs(tmp_path: Path) -> None:

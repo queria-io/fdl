@@ -16,14 +16,14 @@ Git の `user.name` を設定していない場合は、環境変数 `FDL_AUTHOR
 ```sh
 mkdir totals && cd totals
 fdl init
-fdl dep add shop http://localhost:8000/ --version "^1.0.0"
+fdl add shop http://localhost:8000/ --version "^1.0.0"
 ```
 
-`fdl dep add` は `datapackage.json` を更新します。
+`fdl add` は `datapackage.json` を更新します。
 
 ```json
 {
-  "fdl:dependencies": {
+  "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "version": "^1.0.0"
@@ -32,21 +32,20 @@ fdl dep add shop http://localhost:8000/ --version "^1.0.0"
 }
 ```
 
-同時に、解決したバージョン、コミット ID、目録パス、SHA-256 ハッシュ、REST カタログの URL を `fdl-lock.json` に書き込みます。
+同時に、元の宣言、解決した URL、データセット ID、版、コミット ID、目録の SHA-256 ハッシュを `fdl-lock.json` に記録します。
 
 ```json
 {
   "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "id": "…",
       "version": "1.1.1",
       "commit": "01a2ab74-…",
-      "path": "datapackage-01a2ab74-….json",
-      "hash": "sha256:…",
-      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+      "requested": {"url": "http://localhost:8000/", "version": "^1.0.0"},
+      "hash": "sha256:…"
     }
   }
 }
@@ -97,27 +96,27 @@ Ueno,1750
 
 最初のターミナルで Ctrl+C を押して `fdl serve` を停止します。
 
-コミットの目録の `fdl:dependencies` に、各依存関係の `name`・`url`・`id`・`version`・`commit`・`hash` が記録されます。
+コミットの目録の `dependencies` に、各依存関係の `name`・`url`・`id`・`version`・`commit`・`hash` が記録されます。
 
 ## ロック済みバージョンを更新・検証する
 
-- `fdl dep list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
+- `fdl list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
 - `fdl lock` は、未ロックまたは変更された宣言だけを解決します（既にロック済みのバージョンは勝手に上げません）
 - `fdl lock --verify` は、`fdl-lock.json` が `datapackage.json` と一致し、公開先の目録の SHA-256 ハッシュとも一致することを検証します（CI での検証に向いています）
 - `fdl update`（または `fdl update shop`）は、宣言した SemVer 範囲に一致する最新の公開バージョンへロックを更新します
-- `fdl dep remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
+- `fdl remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
 
 ロックファイルの更新だけでは `nothing to commit` になります。新しい上流バージョンは、次にデータや説明を変更したコミットで記録されます。
 
 ## ほかのデータセットの識別子定義を使う
 
-テーブルのデータではなく、ほかのデータセットで定義した識別子（`entities`）だけを参照する場合は、`--definitions` を付けて登録します。
+語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。
 
 ```sh
-fdl dep add entities https://data.example.org/entities/ --version "^1.0.0" --definitions
+fdl add entities https://data.example.org/entities/ --version "^1.0.0"
 ```
 
-`datapackage.json` の `fdl:definitions` と `fdl-lock.json` の `definitions` に書き込まれます。データと識別子定義の両方を使う場合は、両方に登録できます。
+既存の宣言とバージョン2のロックは `fdl config migrate` で統合できます。別名が同じで宣言や固定版が異なる場合は停止します。別々の名前を付けてから再実行してください。非公開の依存先には依存先ごとの認証情報を設定してください。
 
 ## 認証が必要な依存先
 

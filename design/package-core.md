@@ -2,6 +2,12 @@
 
 [日本語](package-core.ja.md) · [Decision 72](decisions.md) · [Reader design](https://github.com/queria-io/fdl-js)
 
+DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
+
+The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
+
+Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.
@@ -20,6 +26,8 @@ FDL makes one release out of related tables, documents and locked inputs. It own
 ```
 
 The logical entry has no table path or file list. It does not meet the [Data Resource](https://datapackage.org/standard/data-resource/) requirement for path or data. Do not advertise full Data Package 2.0 compliance. Document paths and release references have different jobs and stay usable. If a consumer needs a portable tabular export, materialize the visible rows with the current schema and validate both the descriptor and its data. A metadata JSON file cannot substitute for the rows.
+
+For a named file (#87), find its `name` in the pinned commit's `resources` and resolve `path` from the package root. Check the bytes against `hash`. The author uses `fdl:sourcePath` to restore the file. A package with only files and locked inputs needs no table lookup.
 
 Offline readers can use the local Iceberg metadata from `fdl mirror` (#79). Copy the original files and keep the local references separate from the published metadata. Timing and version selection follow the same single-release contract.
 
