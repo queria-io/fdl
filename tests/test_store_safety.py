@@ -283,3 +283,35 @@ def test_commit_cleans_scan_directory_on_error(tmp_path: Path, monkeypatch: pyte
     with pytest.raises(RuntimeError, match="interrupted"):
         commit.commit(Project(tmp_path), None, None, Host("test", "https://example.org/", _s3()), None, None)
     assert not list(scratch.iterdir())
+
+
+def test_released_writer_uses_observed_etag_without_creating_again(monkeypatch):
+    bucket = _Bucket()
+    writer = store_mod._make_writer()
+    assert bucket._claim(writer)
+    bucket._release(writer["owner"])
+    released = bucket.objects[WRITER]
+
+    def no_create(*args):
+        raise AssertionError("a released lock already exists")
+
+    monkeypatch.setattr(bucket, "_create_raw", no_create)
+    assert bucket._claim(store_mod._make_writer())
+    owner = bucket.objects[WRITER]
+    # Another writer claimed this lock after the GET. Conditional replace
+    # must still fail even if we see the old unlocked object.
+    monkeypatch.setattr(bucket, "read", lambda key: released)
+    assert not bucket._claim(store_mod._make_writer())
+    assert bucket.objects[WRITER] == owner
+
+
+def test_forbidden_missing_lock_uses_conditional_create(monkeypatch):
+    from botocore.exceptions import ClientError
+    bucket = _Bucket()
+
+    def forbidden(key):
+        raise ClientError({"ResponseMetadata": {"HTTPStatusCode": 403}}, "GetObject")
+
+    monkeypatch.setattr(bucket, "read", forbidden)
+    assert bucket._claim(store_mod._make_writer())
+    assert not bucket._claim(store_mod._make_writer())

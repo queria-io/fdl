@@ -573,11 +573,17 @@ class S3Store(Store):
 
     def _claim(self, writer: dict[str, Any]) -> bool:
         payload = json.dumps(writer, separators=(",", ":")).encode("utf-8")
-        if self._create_raw(WRITER, payload):
-            return True
-        obj = self.read(WRITER)
+        # A released lock stays on S3. Read its owner and ETag together
+        # instead of first losing a conditional create on every acquisition.
+        try:
+            obj = self.read(WRITER)
+        except ClientError as exc:
+            # Without ListBucket an absent key can be reported as forbidden.
+            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 403:
+                raise
+            obj = None
         if obj is None:
-            raise FdlError("writer lock disappeared")
+            return self._create_raw(WRITER, payload)
         value = json.loads(obj.bytes.decode("utf-8"))
         return value.get("owner") is None and self._replace_raw(WRITER, payload, obj.etag)
 

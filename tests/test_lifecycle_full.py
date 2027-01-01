@@ -3023,6 +3023,11 @@ def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
             if idx == 0:
                 time.sleep(4)
             if "/.fdl-publish.lock" in self.path:
+                if self.command == "GET" and not state["lock"]:
+                    self.send_response(404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if self.command == "PUT":
                     state["lock"] = body
                 reply = state["lock"] if self.command == "GET" else b""

@@ -177,6 +177,8 @@ def place(
     mediatype: str | None,
     local_path: Path,
     checked: dict[str, str],
+    *,
+    verified_sizes: dict[str, int] | None = None,
 ) -> None:
     """Upload or verify an existing immutable object on the host."""
     kept_hash = (
@@ -199,6 +201,10 @@ def place(
 
     unread_hash = file_hash if (file_hash and checked.get(path) != file_hash) else None
     existing = host.store.matches(path, unread_hash, size)
+    # A hash-only match, successful PUT or lost creation race does not
+    # establish the size. Keep the final publication probe in those cases.
+    if existing is True and unread_hash is None and verified_sizes is not None:
+        verified_sizes[path] = size
     if existing is None:
         if not local_path.exists():
             raise FdlError(f"{path} is neither on host {host.name} nor in the dataset")

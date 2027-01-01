@@ -50,7 +50,9 @@ def test_ducklake_checks_and_profiles_share_catalog_lookup(tmp_path: Path) -> No
             for n, k in [(None, 1), (None, 1), (2, None), (4, 2), (4, 2), (3, 2), (3, 2)]
         ]
         assert sum("duckdb_tables()" in sql for sql in statements) == 1
-        assert sum("histogram(" in sql for sql in statements) == 1
+        grouped = [sql for sql in statements if "WITH freq AS MATERIALIZED" in sql]
+        assert len(grouped) == 2
+        assert all(sql.count("FROM lake.") == 1 for sql in grouped)
         assert not any("count(DISTINCT" in sql for sql in statements)
         n, key = result["columns"]
         assert [b["count"] for b in n["histogram"]] == [1, 2, 2]
@@ -108,7 +110,7 @@ def test_checked_single_key_reuses_uniqueness_for_top_values(tmp_path, monkeypat
         sources.close()
 
 
-def test_histogram_pairs_skip_empty_columns_and_keep_odd_tail(tmp_path):
+def test_histograms_skip_empty_columns_and_keep_odd_tail(tmp_path):
     with duckdb.connect() as db:
         source = profile.Source(db, Project(tmp_path), False, False)
         source.relation = lambda _: "(SELECT i a, NULL::INT b, 5 c, -i d FROM range(3) t(i))"
@@ -120,3 +122,48 @@ def test_histogram_pairs_skip_empty_columns_and_keep_odd_tail(tmp_path):
         assert c == [{"start": 5.0, "end": 6.0, "count": 3}]
         assert d[0]["start"] == -2
         assert sum(v["count"] for v in d) == 3
+
+
+@pytest.mark.parametrize("relation,kind", [
+    ("(SELECT (i % 2010)::INT AS x FROM range(20100) t(i))", "int"),
+    ("(SELECT i::DECIMAL(38, 3) AS x FROM range(-25, 25) t(i))", "decimal(38,3)"),
+    ("(SELECT unnest(['0','-0','NaN','Infinity','-Infinity',NULL,'1','1'])::DOUBLE AS x)", "double"),
+    ("(SELECT i::DOUBLE AS x FROM range(4000) t(i))", "double"),
+])
+def test_histogram_uses_all_finite_values_even_outside_top(tmp_path, relation, kind):
+    with duckdb.connect() as db:
+        source = profile.Source(db, Project(tmp_path), False, False)
+        source.relation = lambda _: relation
+        resource = {"schema": {"fields": [{"name": "x", "fdl:type": kind}]}}
+        summary = source.profile(resource)["columns"][0]
+        lo, hi = summary["min"], summary["max"]
+        width = (hi - lo) / profile.HISTOGRAM_BUCKETS
+        expected = db.execute(
+            f"SELECT greatest(least(floor((x::DOUBLE - ?) / ?)::BIGINT, 19), 0), count(*) "
+            f"FROM {relation} WHERE isfinite(x::DOUBLE) GROUP BY 1 ORDER BY 1", [lo, width]
+        ).fetchall()
+        assert summary["histogram"] == [
+            {"start": lo + b * width, "end": lo + (b + 1) * width, "count": count}
+            for b, count in expected
+        ]
+        values = db.execute(
+            f"SELECT x::VARCHAR, count(*) FROM {relation} WHERE x IS NOT NULL "
+            "GROUP BY 1 ORDER BY 2 DESC, 1"
+        ).fetchall()
+        assert summary["distinct_count"] == len(values)
+        if len(values) > profile.ALL_VALUES:
+            values = values[:profile.TOP_VALUES]
+        assert summary["values"] == [{"value": v, "count": n} for v, n in values]
+
+
+def test_local_profile_defers_optional_spatial(tmp_path, monkeypatch):
+    loads = []
+    monkeypatch.setattr(profile, "_load_spatial", lambda db: loads.append(db) or False)
+    source = profile.Source.open(Project(tmp_path), None)
+    try:
+        source.relation = lambda _: "(SELECT 1 AS x)"
+        for kind in ("long", "geometry", "geometry"):
+            source.profile({"schema": {"fields": [{"name": "x", "fdl:type": kind}]}})
+            assert len(loads) == int(kind == "geometry")
+    finally:
+        source.db.close()

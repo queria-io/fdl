@@ -33,10 +33,10 @@ def publish(
         raise FdlError("invalid commit ID") from exc
 
     def _work() -> Version:
-        read_keys: set[str] = set()
+        checks = push_mod.Checks()
         stored = versions.stored_object(host.store, commit_id)
         if on_push is not None and (stored is None or stored[0] != manifest.manifest_name(commit_id)):
-            push_mod.push_locked(project, host, commit_id, stored, read_keys)
+            push_mod.push_locked(project, host, commit_id, stored, checks)
             on_push()
             stored = versions.stored_object(host.store, commit_id)
         if stored is None:
@@ -51,7 +51,7 @@ def publish(
             )
         local.recover_catalog(project, host, commit_id)
         remote_snap = local.remote(
-            host, manifest.parse_manifest(remote_obj.bytes), read_keys=read_keys
+            host, manifest.parse_manifest(remote_obj.bytes), read_keys=checks.read_keys
         )
         local_snap = project.commit_manifest(commit_id)
         if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
@@ -59,10 +59,12 @@ def publish(
 
         def _attempt() -> tuple[Version, dict[str, Any] | None] | None:
             result = _publish_once(
-                host, commit_id, path, remote_snap, expected_hash, at_least, read_keys
+                host, commit_id, path, remote_snap, expected_hash, at_least, checks
             )
             # On conflict, check every object again against the new list.
-            read_keys.clear()
+            checks.read_keys.clear()
+            checks.sizes.clear()
+            checks.latest = None
             return result
 
         version, new_list = versions.retry_conflicts(_attempt)
@@ -107,7 +109,7 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
-    read_keys: set[str],
+    checks: push_mod.Checks,
 ) -> tuple[Version, dict[str, Any] | None] | None:
     from fdl import releases, versions
 
@@ -133,7 +135,9 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    missing_keys = push_mod.missing(host, commit_id, snap, read_keys=read_keys)
+    missing_keys = push_mod.missing(
+        host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes
+    )
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
         raise FdlError(
@@ -156,7 +160,13 @@ def _publish_once(
                 f"commit {commit_id} was not made from version {latest.number}, "
                 f"the latest one of host {host.name}: make the commit again from that host"
             )
-        changes = compare(latest.manifest(host), snap)
+        # The listing was fetched again. Only reuse a snapshot whose entry
+        # (including path, commit and digest) is identical under this lock.
+        previous = (
+            checks.latest[1] if checks.latest is not None and checks.latest[0] == latest
+            else latest.manifest(host)
+        )
+        changes = compare(previous, snap)
         chosen = max(level(changes), at_least or Level.PATCH)
         version = versions.bump(highest, chosen)
 

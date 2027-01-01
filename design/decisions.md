@@ -471,7 +471,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - For local imports, hash the bytes again by default. Only with explicit `FDL_TRUST_FILE_STAT=1` on a trusted POSIX filesystem can a matching local observation replace a repeat hash of a single imported file. The observation must come from a stable read and match the parent digest, path, device, inode, size, mtime and ctime. Never publish observations. DuckLake files remain immutable and a previous successful direct-read check can be reused for the same files and fields.
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
-- A publish that needs to push keeps the same writer lock for both steps. Only metadata actually read and verified while holding that lock can replace presence probes on the first attempt. Check sizes independently and repeat all presence checks on retry.
+- A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
 

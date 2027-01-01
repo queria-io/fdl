@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fdl import local, manifest, rest, table as table_mod
 from fdl.disk import sha256_bytes
@@ -14,6 +15,18 @@ from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, 
 from fdl.project import Project
 from fdl.store import Object, Store
 from fdl.uuidv7 import parse_uuid, uuid5
+
+if TYPE_CHECKING:
+    from fdl.versions import Listed
+
+
+@dataclass
+class Checks:
+    """Evidence from a single writer lock, valid only on the first attempt."""
+
+    read_keys: set[str] = field(default_factory=set)
+    sizes: dict[str, int] = field(default_factory=dict)
+    latest: tuple[Listed, manifest.Snapshot] | None = None
 
 
 def push(project: Project, host: Host, commit_id: str) -> None:
@@ -36,11 +49,12 @@ def push_locked(
     host: Host,
     commit_id: str,
     existing_pair: tuple[str, Object] | None,
-    read_keys: set[str] | None = None,
+    checks: Checks | None = None,
 ) -> None:
     """Push under the caller's writer lock, optionally recording read-back checks."""
     from fdl import assets, documents, fetch, profile, releases, versions
 
+    verified_sizes = checks.sizes if checks is not None else None
     sequence = manifest.commit_ms(commit_id)
     target = manifest_name(commit_id)
     existing = existing_pair[1] if existing_pair is not None else None
@@ -78,7 +92,13 @@ def push_locked(
         checked = manifest.hashes(snap)
     else:
         latest = versions.Listed.latest(listed) if listed else None
-        checked = manifest.hashes(latest.manifest(host)) if latest else {}
+        checked = {}
+        if latest:
+            previous = latest.manifest(host)
+            checked = manifest.hashes(previous)
+            if checks is not None:
+                checks.latest = (latest, previous)
+            del previous
         parent_id = snap.descriptor.get("fdl:parent")
         # A legacy listing can point to a different object for the same ID.
         if isinstance(parent_id, str) and not (
@@ -100,7 +120,7 @@ def push_locked(
                 else project.root / sf.path
             )
             entries.append((sf, lp))
-    _place_all(host, entries, checked)
+    _place_all(host, entries, checked, verified_sizes)
 
     local_assets = assets.local(project)
     listed_assets = manifest.assets(snap.descriptor)
@@ -114,7 +134,7 @@ def push_locked(
         )
         for sf in manifest.document_files(snap.descriptor)
     ]
-    _place_all(host, doc_entries, checked)
+    _place_all(host, doc_entries, checked, verified_sizes)
 
     kept = manifest.catalog_file(snap.descriptor)
     if kept is not None:
@@ -126,6 +146,7 @@ def push_locked(
             kept.mediatype,
             fetch.local(project, kept.path),
             checked,
+            verified_sizes=verified_sizes,
         )
 
     # A new S3 catalog uses conditional creation throughout. A partial tree
@@ -173,7 +194,9 @@ def push_locked(
         if existing is not None
         else snap.descriptor
     )
-    uploaded = local.remote(host, desc_for_check, read_keys=read_keys)
+    uploaded = local.remote(
+        host, desc_for_check, read_keys=checks.read_keys if checks is not None else None
+    )
     tables_match = uploaded.tables == snap.tables or (
         existing is not None
         and _tables_to_json(uploaded.tables) == _tables_to_json(snap.tables)
@@ -203,6 +226,7 @@ def _place_all(
     host: Host,
     files: list[tuple[StoredFile, Path]],
     checked: dict[str, str],
+    verified_sizes: dict[str, int] | None,
 ) -> None:
     seen: set[str] = set()
     unique: list[tuple[StoredFile, Path]] = []
@@ -213,7 +237,10 @@ def _place_all(
 
     def _one(item: tuple[StoredFile, Path]) -> None:
         sf, lp = item
-        place(host, sf.path, sf.require_bytes(), sf.hash, sf.mediatype, lp, checked)
+        place(
+            host, sf.path, sf.require_bytes(), sf.hash, sf.mediatype, lp, checked,
+            verified_sizes=verified_sizes,
+        )
 
     if unique:
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -232,7 +259,12 @@ def _needs_write(store: Store, keys: list[tuple[str, int | None]], new_commit: b
 
 
 def missing(
-    host: Host, commit_id: str, snap: manifest.Snapshot, *, read_keys: set[str] | None = None
+    host: Host,
+    commit_id: str,
+    snap: manifest.Snapshot,
+    *,
+    read_keys: set[str] | None = None,
+    verified_sizes: dict[str, int] | None = None,
 ) -> list[str]:
     """Return host keys required by `commit_id` that are missing or incomplete."""
     needed: list[tuple[str, int | None]] = [sf.key() for sf in manifest.all_files(snap)]
@@ -244,8 +276,13 @@ def missing(
         tbl_key = f"{catalog_dir(commit_id)}{manifest.qualified(name)}"
         needed.extend(table_mod.table_keys(tbl_key, manifest.scan(snap.tables, name)))
     needed.extend((k, None) for k in rest.keys(host.store, commit_id, tables_list))
-    # Only unsized metadata checked under this writer lock can skip a HEAD.
-    return absent(host.store, [
-        (key, size) for key, size in dict.fromkeys(needed)
-        if size is not None or not read_keys or key not in read_keys
-    ])
+    # Only reuse checks made under the current lock, for the same size.
+    pending = []
+    for key, size in dict.fromkeys(needed):
+        if size is None:
+            if read_keys and key in read_keys:
+                continue
+        elif verified_sizes and verified_sizes.get(key) == size:
+            continue
+        pending.append((key, size))
+    return absent(host.store, pending)

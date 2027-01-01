@@ -194,6 +194,35 @@ def _scan_memory_mib() -> int | None:
     return int(value)
 
 
+@dataclass(frozen=True)
+class _Bins:
+    lo: float
+    width: float
+
+    @classmethod
+    def from_stats(cls, stats: dict[str, Any]) -> _Bins | None:
+        low, high = stats.get("min"), stats.get("max")
+        if not all(type(x) in (int, float) for x in (low, high)):
+            return None
+        lo, hi = float(low), float(high)
+        width = (hi - lo) / HISTOGRAM_BUCKETS if hi > lo else 1.0
+        if not math.isfinite(width) or abs(width) < sys.float_info.min:
+            return None
+        return cls(lo, width)
+
+    def sql(self, value: str) -> str:
+        return (
+            f"greatest(least(floor(({value}::DOUBLE - ?) / ?)::BIGINT, "
+            f"{HISTOGRAM_BUCKETS - 1}), 0)"
+        )
+
+    def summary(self, counts: list[tuple[int, int]]) -> list[dict[str, Any]]:
+        return [
+            {"start": self.lo + i * self.width, "end": self.lo + (i + 1) * self.width, "count": n}
+            for i, n in counts
+        ]
+
+
 class Sources:
     """Manages local and store-backed DuckDB connections for commit profiling and key checks."""
 
@@ -299,7 +328,7 @@ class Source:
         db: duckdb.DuckDBPyConnection,
         project: Project,
         ducklake: bool,
-        spatial: bool,
+        spatial: bool | None,
     ) -> None:
         self.tables: Tables = {}
         self.db = db
@@ -373,13 +402,11 @@ class Source:
             )
         for ext in ("json", "parquet"):
             load(db, ext)
-        spatial = False
-        if need_spatial:
-            try:
-                load(db, "spatial")
-                spatial = True
-            except FdlError:
-                pass
+        # A catalog connection must load extensions before restrict(). Local
+        # Parquet connections can defer spatial until a shape is requested.
+        spatial: bool | None = None if need_spatial else False
+        if need_spatial and catalog_path is not None:
+            spatial = _load_spatial(db)
         if catalog_path is not None and catalog_data is not None:
             restrict(db, catalog_data)
         return cls(db=db, project=project, ducklake=catalog_path is not None, spatial=spatial)
@@ -426,6 +453,9 @@ class Source:
         if not isinstance(raw_fields, list):
             raise FdlError("no columns")
         columns = [_Column.from_field(f) for f in raw_fields]
+        geom_col = next((c for c in columns if c.kind == _Kind.GEOMETRY), None)
+        if geom_col is not None and self._spatial is None:
+            self._spatial = _load_spatial(self.db)
         count_row = self.db.execute(f"SELECT count(*) FROM {rel}").fetchone()
         rows = int(count_row[0]) if count_row is not None else 0
 
@@ -444,11 +474,8 @@ class Source:
             found = self.json(
                 f"SELECT to_json([{', '.join(expressions)}])::VARCHAR FROM {rel}"
             )
-            histograms = self._histograms(rel, part, found)
             for idx, col in enumerate(part):
                 summary = self._column(rel, col, rows, found[idx], col.name in unique)
-                if col.kind == _Kind.NUMERIC:
-                    summary["histogram"] = histograms.get(idx, [])
                 statistics.append(summary)
 
         shown: list[str] = []
@@ -473,16 +500,14 @@ class Source:
             head = []
 
         profile_obj: dict[str, Any] = {"rows": rows, "columns": statistics, "head": head}
-        if self._spatial:
-            geom_col = next((c for c in columns if c.kind == _Kind.GEOMETRY), None)
-            if geom_col is not None:
-                try:
-                    profile_obj["geometry"] = self._geometry(rel, geom_col.name)
-                except Exception as exc:
-                    print(
-                        f"warning: no shapes for {resource.get('name')}: {exc}",
-                        file=sys.stderr,
-                    )
+        if self._spatial and geom_col is not None:
+            try:
+                profile_obj["geometry"] = self._geometry(rel, geom_col.name)
+            except Exception as exc:
+                print(
+                    f"warning: no shapes for {resource.get('name')}: {exc}",
+                    file=sys.stderr,
+                )
         return profile_obj
 
     def _column(
@@ -521,6 +546,8 @@ class Source:
 
         if col.kind in (_Kind.NUMERIC, _Kind.TEMPORAL, _Kind.TEXT):
             estimate = int(found.get("distinct") or 0)
+            bins = _Bins.from_stats(found) if col.kind == _Kind.NUMERIC else None
+            histogram = None
             if unique and present == rows and rows > ALL_VALUES:
                 q = sql_ident(col.name)
                 top = self.db.execute(
@@ -529,15 +556,34 @@ class Source:
                 out["distinct_count"] = max(estimate, ALL_VALUES + 1)
                 out["values"] = [{"value": str(v), "count": 1} for (v,) in top]
             elif present:
-                self._values(relation, col, estimate, out, exact=rows <= EXACT_DISTINCT_ROWS)
+                # Materialize grouped counts only when substantially smaller
+                # than the input. Estimates affect the plan, never the counts.
+                combine = present <= ALL_VALUES or (
+                    0 < estimate <= min(EXACT_DISTINCT_ROWS, present // 4)
+                )
+                histogram = self._values(
+                    relation, col, estimate, out, exact=rows <= EXACT_DISTINCT_ROWS,
+                    bins=bins if combine else None,
+                )
             else:
                 out["distinct_count"] = 0
                 out["values"] = []
+            if col.kind == _Kind.NUMERIC:
+                if bins is not None and histogram is None:
+                    q = sql_ident(col.name)
+                    counts = self.db.execute(
+                        f"SELECT {bins.sql(q)}, count(*) FROM {relation} "
+                        f"WHERE isfinite({q}::DOUBLE) GROUP BY 1 ORDER BY 1",
+                        [bins.lo, bins.width],
+                    ).fetchall()
+                    histogram = bins.summary(counts)
+                out["histogram"] = histogram or []
         return out
 
     def _values(
-        self, relation: str, col: _Column, distinct: int, out: dict[str, Any], *, exact: bool = False
-    ) -> None:
+        self, relation: str, col: _Column, distinct: int, out: dict[str, Any],
+        *, exact: bool = False, bins: _Bins | None = None,
+    ) -> list[dict[str, Any]] | None:
         q = sql_ident(col.name)
         # Preserve the existing string tie-break, including both signed zeros.
         group = "1"
@@ -549,10 +595,30 @@ class Source:
         # An approximate distinct count cannot prove the top-only threshold.
         top_only = exact and col.kind == _Kind.NUMERIC and distinct > ALL_VALUES
         limit = TOP_VALUES if top_only else ALL_VALUES + 1
-        found = self.db.execute(
-            f"SELECT {q}::VARCHAR, count(*) FROM {relation} WHERE {q} IS NOT NULL "
-            f"GROUP BY {group} ORDER BY 2 DESC, 1 LIMIT {limit}"
-        ).fetchall()
+        histogram = None
+        if bins is None:
+            found = self.db.execute(
+                f"SELECT {q}::VARCHAR, count(*) FROM {relation} WHERE {q} IS NOT NULL "
+                f"GROUP BY {group} ORDER BY 2 DESC, 1 LIMIT {limit}"
+            ).fetchall()
+        else:
+            # The histogram needs every finite value, including those that
+            # do not make the top list. Apply LIMIT only to the first branch.
+            result = self.db.execute(
+                f"""WITH freq AS MATERIALIZED (
+                        SELECT {q} AS val, count(*) AS n FROM {relation}
+                        WHERE {q} IS NOT NULL GROUP BY {group}
+                    )
+                    (SELECT val::VARCHAR AS label, n, NULL AS bin FROM freq
+                     ORDER BY 2 DESC, 1 LIMIT {limit})
+                    UNION ALL
+                    SELECT NULL, sum(n)::BIGINT, {bins.sql("val")}
+                    FROM freq WHERE isfinite(val::DOUBLE) GROUP BY 3
+                    ORDER BY bin NULLS LAST, n DESC, label""",
+                [bins.lo, bins.width],
+            ).fetchall()
+            found = [(label, n) for label, n, b in result if b is None]
+            histogram = bins.summary([(b, n) for _, n, b in result if b is not None])
         if not top_only and len(found) <= ALL_VALUES:
             distinct_count = len(found)
         else:
@@ -560,47 +626,7 @@ class Source:
             distinct_count = max(distinct, ALL_VALUES + 1)
         out["distinct_count"] = distinct_count
         out["values"] = [{"value": str(val), "count": int(cnt)} for val, cnt in found]
-
-    def _histograms(
-        self, relation: str, columns: list[_Column], statistics: list[dict[str, Any]]
-    ) -> dict[int, list[dict[str, Any]]]:
-        """Compute histograms for numeric columns with finite bucket widths."""
-        expressions: list[str] = []
-        parameters: list[float] = []
-        ranges: list[tuple[int, float, float]] = []
-        for idx, col in enumerate(columns):
-            if col.kind != _Kind.NUMERIC:
-                continue
-            min_val, max_val = statistics[idx].get("min"), statistics[idx].get("max")
-            if not all(type(x) in (int, float) for x in (min_val, max_val)):
-                continue
-            lo, hi = float(min_val), float(max_val)
-            width = (hi - lo) / HISTOGRAM_BUCKETS if hi > lo else 1.0
-            if not math.isfinite(width) or abs(width) < sys.float_info.min:
-                continue
-            v = f"{sql_ident(col.name)}::DOUBLE"
-            expressions.append(
-                f"histogram(CASE WHEN isfinite({v}) THEN "
-                f"greatest(least(floor(({v} - ?) / ?)::BIGINT, {HISTOGRAM_BUCKETS - 1}), 0) END)"
-            )
-            parameters.extend((lo, width))
-            ranges.append((idx, lo, width))
-        # Each histogram has per-thread state. Pair columns to bound peak
-        # memory independently of the much wider statistics batch.
-        result: dict[int, list[dict[str, Any]]] = {}
-        for start in range(0, len(ranges), 2):
-            pair = expressions[start : start + 2]
-            buckets = self.db.execute(
-                f"SELECT {', '.join(pair)} FROM {relation}",
-                parameters[2 * start : 2 * (start + 2)],
-            ).fetchone()
-            assert buckets is not None
-            for (idx, lo, width), values in zip(ranges[start : start + 2], buckets, strict=True):
-                result[idx] = [
-                    {"start": lo + b * width, "end": lo + (b + 1) * width, "count": count}
-                    for b, count in sorted((values or {}).items())
-                ]
-        return result
+        return histogram
 
     def _geometry(self, relation: str, name: str) -> dict[str, Any]:
         q = sql_ident(name)
@@ -653,6 +679,14 @@ def restrict(db: duckdb.DuckDBPyConnection, data_path: Path | str) -> None:
         f"SET allowed_directories = [{sql_string(_directory(data_path))}]; "
         "SET enable_external_access = false"
     )
+
+
+def _load_spatial(db: duckdb.DuckDBPyConnection) -> bool:
+    try:
+        load(db, "spatial")
+    except FdlError:
+        return False
+    return True
 
 
 def load(db: duckdb.DuckDBPyConnection, extension: str) -> None:
