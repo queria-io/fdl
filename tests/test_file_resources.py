@@ -62,7 +62,8 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         res, = descriptor["resources"]
         digest = sha256_hex(content)
         assert res["name"] == "financials"
-        assert res["fdl:sourcePath"] == path
+        assert "fdl:sourcePath" not in res
+        assert read_json(site / f"commits/{cid}/recovery.json")["files"]["financials"] == path
         assert res["path"] == f"assets/{digest}"
         assert res["hash"] == f"sha256:{digest}"
         assert res["bytes"] == len(content)
@@ -160,7 +161,8 @@ def test_files_share_bytes_but_not_names_with_a_working_table(tmp_path: Path) ->
     assert items["one"]["path"] == items["two"]["path"] == f"assets/{sha256_hex(content)}"
     assert (site / items["one"]["path"]).read_bytes() == content
     for name in ("one", "two"):
-        assert items[name]["fdl:sourcePath"] == f"{name}.bin"
+        assert "fdl:sourcePath" not in items[name]
+        assert read_json(site / f"commits/{cid}/recovery.json")["files"][name] == f"{name}.bin"
         assert items[name]["title"] == name.upper()
 
 

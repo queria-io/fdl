@@ -361,7 +361,8 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     fdl(root, ["table", "add", str(csv)])
     second = fdl(root, ["commit", "-m", "Update"]).strip()
     manifest = read_json(root / ".fdl" / "commits" / second / "datapackage.json")
-    assert manifest["fdl:parent"] == first
+    assert "fdl:parent" not in manifest
+    assert read_json(root / f".fdl/commits/{second}/recovery.json")["parent"] == first
     fdl(root, ["push"])
     assert "1.1.0" in fdl(root, ["publish"])
     assert rows(site, second, "main.sales") == 1
@@ -1287,7 +1288,8 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     restored, original = manifest(cid), manifest(good)
     assert restored["resources"] == original["resources"]
     assert restored["fdl:restored"] == good
-    assert restored["fdl:parent"] == bad
+    assert "fdl:parent" not in restored
+    assert read_json(site / f"commits/{cid}/recovery.json")["parent"] == bad
     assert "title" not in restored
     assert rows(site, cid, "main.v") == 1
     entry = vlist()[4]
@@ -1307,7 +1309,8 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     again = fdl(root, ["publish", cid2])
     assert again.strip().rsplit(" ", 1)[-1] == "2.1.2"
     m = manifest(cid2)
-    assert m["fdl:base"] == latest
+    assert "fdl:base" not in m
+    assert read_json(site / f"commits/{cid2}/recovery.json")["base"] == latest
     assert m["title"] == "Values"
     tbl = resource(m, "main.v")
     assert tbl["description"] == "Values"
@@ -1370,7 +1373,8 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     edit_source(root, lambda doc: doc.__setitem__("title", "Retitled"))
     cid = fdl(root, whole).strip()
     nxt = read_json(root / f".fdl/commits/{cid}/datapackage.json")
-    assert nxt["fdl:parent"] == first["fdl:commit"]
+    assert "fdl:parent" not in nxt
+    assert read_json(root / f".fdl/commits/{cid}/recovery.json")["parent"] == first["fdl:commit"]
     assert "fdl:base" not in nxt
     edit_source(root, lambda doc: doc.__setitem__("title", "First"))
     shutil.move(str(root / ".fdl"), str(tmp_path / "fresh"))
@@ -1404,8 +1408,10 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert "missing.db" in refused(editor, ["commit", "--profile"])
     version, second = release(editor, descriptions)
     assert version == "1.0.1"
-    assert second["fdl:parent"] == first["fdl:commit"]
-    assert second["fdl:base"] == first["fdl:commit"]
+    assert "fdl:parent" not in second
+    assert read_json(site / f"commits/{second['fdl:commit']}/recovery.json")["parent"] == first["fdl:commit"]
+    assert "fdl:base" not in second
+    assert read_json(site / f"commits/{second['fdl:commit']}/recovery.json")["base"] == first["fdl:commit"]
     assert second["title"] == "Second"
     old, new = resource(first, "main.v"), resource(second, "main.v")
     assert "description" not in new
@@ -1773,7 +1779,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
         ).fetchone()[0]
     assert storage == "v1.5.0+"
     assert "fdl:ducklakeCatalog" not in read_json(site / f"datapackage-{cid}.json")
-    entry = read_json(site / f"commits/{cid}/ducklake.json")
+    entry = read_json(site / f"commits/{cid}/recovery.json")["catalog"]
     assert entry["path"] == f"commits/{cid}.db"
     assert "dataPath" not in entry
     assert data_path(nxt / "metadata.db") == "tables/"
@@ -1806,7 +1812,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     restored = fdl(nxt, ["restore", "1.0.0", "-m", "Back"]).strip()
 
     def cat_path(c: str) -> str:
-        return read_json(nxt / f".fdl/commits/{c}/ducklake.json")["path"]
+        return read_json(nxt / f".fdl/commits/{c}/recovery.json")["catalog"]["path"]
 
     assert cat_path(described) == f"commits/{added}.db"
     assert cat_path(restored) == f"commits/{cid}.db"
@@ -1875,7 +1881,8 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     sources = save(second)
     build(second, "CREATE TABLE l.main.b AS SELECT 2 AS x")
     saved = save(second)
-    assert manifest(saved)["fdl:parent"] == sources
+    assert "fdl:parent" not in manifest(saved)
+    assert read_json(site / f"commits/{saved}/recovery.json")["parent"] == sources
     fdl(second, ["push", sources])
 
     third = checkout("third")
@@ -1883,7 +1890,8 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     build(third, "CREATE TABLE l.main.c AS SELECT 2 AS x")
     done = save(third)
     result = manifest(done)
-    assert result["fdl:parent"] == saved
+    assert "fdl:parent" not in result
+    assert read_json(site / f"commits/{done}/recovery.json")["parent"] == saved
     for name in ["_source.raw", "main.a", "main.b"]:
         now, before = resource(result, name), manifest(saved)
         assert data_manifest(site, done, name)[1][0]["data_file"] == data_manifest(site, saved, name)[1][0]["data_file"]
@@ -1897,7 +1905,8 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     fdl(other, ["publish"])
     build(third, "CREATE TABLE l.main.e AS SELECT 2 AS x")
     abandoned = save(third)
-    assert manifest(abandoned)["fdl:parent"] == published
+    assert "fdl:parent" not in manifest(abandoned)
+    assert read_json(site / f"commits/{abandoned}/recovery.json")["parent"] == published
     out = run(checkout("last"), ["ducklake", "fetch", "--pushed"])
     assert "catalog of 1.1.0" in out.stdout, out.stdout
     assert abandoned in out.stderr, out.stderr
@@ -1944,10 +1953,10 @@ def test_35_change_of_host_does_not_change_the_package(tmp_path: Path) -> None:
     local_host(root, "https://example.com/ds/")
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
     fdl(root, ["push"])
-    record = site / f"commits/{cid}/ducklake.json"
+    record = site / f"commits/{cid}/recovery.json"
     assert b"https:" not in record.read_bytes()
     record.unlink()
-    assert "recovery record differs" in run(root, ["publish", cid]).stderr
+    assert "missing recovery record" in run(root, ["publish", cid]).stderr
     fdl(root, ["push"])
     fdl(root, ["publish", cid])
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
@@ -1969,10 +1978,10 @@ def test_36_the_kept_ducklake_catalog_holds_nothing_that_is_gone(tmp_path: Path)
         db_path = root / f".fdl/commits/{cid}.db"
         raw = db_path.read_bytes() if db_path.exists() else None
         assert "fdl:ducklakeCatalog" not in manifest
-        record = root / f".fdl/commits/{cid}/ducklake.json"
-        assert record.is_file() == (raw is not None)
+        record = root / f".fdl/commits/{cid}/recovery.json"
+        assert ("catalog" in read_json(record)) == (raw is not None)
         if raw is not None:
-            assert "dataPath" not in read_json(record)
+            assert "dataPath" not in read_json(record)["catalog"]
         place = sub.name.encode("utf-8")
         if raw is not None:
             assert b"zz-gone" not in raw and place not in raw, sql
@@ -2134,8 +2143,8 @@ def test_40_deleted_rows_are_restored_without_local_files(tmp_path: Path) -> Non
     fdl(root, ["publish"])
     doc = read_json(site / f"catalog/{cid}/main.a/metadata/v1.metadata.json")
     key = first_key(site, cid, "main.a")
-    prop = f"fdl.delete-source.{sha256_hex(key.encode('utf-8'))}"
-    deletes = json.loads(doc["properties"][prop])
+    assert not any(k.startswith("fdl.delete-source.") for k in doc["properties"])
+    deletes = read_json(site / f"commits/{cid}/recovery.json")["deletes"]["main.a"][key]
     assert deletes["hash"].startswith("sha256:")
     del_path = site / deletes["path"]
     del_path.unlink()

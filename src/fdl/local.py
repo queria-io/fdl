@@ -90,7 +90,7 @@ def _key(path: str) -> str:
 
 
 def annotate(doc: dict[str, Any], files: Sequence[manifest.DataFile]) -> None:
-    """Store FDL-only facts (SHA-256 hashes and delete sources) in table properties.
+    """Store content hashes in table properties.
 
     Keys can be looked up from an existing data entry but cannot be used to
     enumerate data file locations.
@@ -102,17 +102,6 @@ def annotate(doc: dict[str, Any], files: Sequence[manifest.DataFile]) -> None:
         fid = _key(file.file.path)
         if file.file.hash is not None:
             props[f"fdl.sha256.{fid}"] = file.file.hash
-        if file.deletes is not None:
-            # The source Parquet must survive for resuming a DuckLake build.
-            source: dict[str, Any] = {
-                "path": file.deletes.file.path,
-                "bytes": file.deletes.file.require_bytes(),
-            }
-            if file.deletes.file.hash is not None:
-                source["hash"] = file.deletes.file.hash
-            props[f"fdl.delete-source.{fid}"] = json.dumps(
-                source, separators=(",", ":"), ensure_ascii=False
-            )
 
 
 def _namespace(m: dict[str, Any]) -> uuid.UUID:
@@ -149,7 +138,7 @@ def freeze(
     tmp_path = _stage_catalog(project, commit_id, m, snapshot.tables, inputs)
     try:
         fetch.settle(project, m, commit_id)
-        fetch.detach(tmp_path, m)
+        fetch.detach(tmp_path, m, snapshot.tables)
         for resource in manifest.tables(m):
             manifest.omit_physical_schema(resource)
         descriptions.check_manifest(m)
@@ -238,7 +227,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     if catalog.exists():
         return
     data = (commit_dir / SOURCE).read_bytes()
-    if not manifest.tables(manifest.parse_manifest(data)):
+    if (commit_dir / "recovery.json").is_file() and not manifest.tables(manifest.parse_manifest(data)):
         return
     listed = versions.Listed.find(versions.version_list(host), commit_id)
     if listed.expiring:
@@ -259,10 +248,11 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     )
     try:
         # A push must compare the host with these bytes, not with a manifest made here.
-        fetch.detach(commit_dir, snapshot.descriptor)
+        fetch.detach(commit_dir, snapshot.descriptor, snapshot.tables)
         (tmp_path / "published.json").write_bytes(data)
         os.replace(tmp_path / "published.json", commit_dir / "published.json")
-        (tmp_path / "catalog").rename(catalog)
+        if snapshot.tables:
+            (tmp_path / "catalog").rename(catalog)
     finally:
         shutil.rmtree(tmp_path, ignore_errors=True)
 
@@ -315,12 +305,12 @@ def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     from fdl import fetch
 
     descriptor = _description(project, commit_id)
-    fetch.attach_local(project.commit_dir(commit_id), descriptor)
     tables: manifest.Tables = {}
     reader = _SnapshotReader.from_project(project, commit_id, descriptor)
     for tbl in manifest.tables(descriptor):
         if _table_name(tbl) not in tables:
             reader.scan(tbl, tables)
+    fetch.attach_local(project.commit_dir(commit_id), descriptor, tables)
     return manifest.Snapshot(descriptor=descriptor, tables=tables)
 
 
@@ -344,7 +334,7 @@ def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
     from fdl import fetch
 
     snapshot = load(host.url, descriptor, _fetch)
-    fetch.attach_remote(host, snapshot.descriptor)
+    fetch.attach_remote(host, snapshot.descriptor, snapshot.tables)
     return snapshot
 
 
@@ -685,19 +675,7 @@ class _SnapshotReader:
                     if i in deleted:
                         raise FdlError("duplicate deletion vector")
                     deleted[i] = rows
-                    fid = _key(files[i].file.path)
-                    origin = props.get(f"fdl.delete-source.{fid}")
-                    if not isinstance(origin, str):
-                        raise FdlError("missing delete source")
-                    source = manifest.StoredFile.from_dict(
-                        _parse_json(origin.encode("utf-8"), "delete source")
-                    )
-                    check_key(source.path)
-                    source.require_bytes()
-                    files[i].deletes = manifest.DataFile(
-                        file=source,
-                        rows=rows,
-                    )
+                    files[i].vector_rows = rows
                     files[i].vector = blob
 
         summary = snapshot.get("summary") if isinstance(snapshot.get("summary"), dict) else {}

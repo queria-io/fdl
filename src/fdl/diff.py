@@ -124,6 +124,10 @@ class TableData:
                     separators=(",", ":"),
                 )
             )
+            if df.vector is not None and df.deletes is None:
+                data.rows -= df.vector_rows
+                data.paths.add(json.dumps([df.file.path, df.vector_rows]))
+                data.vectors[df.file.path] = df.vector
             if df.deletes is not None:
                 del_rows = df.deletes.rows or 0
                 data.rows -= min(del_rows, data.rows)
@@ -380,7 +384,7 @@ def _has_values(snapshot: Snapshot, resource: dict[str, Any]) -> dict[str, bool]
                 each.append(None)
                 continue
             vals = max(0, df.rows - nulls)
-            del_rows = df.deletes.rows if df.deletes and df.deletes.rows is not None else 0
+            del_rows = df.deletes.rows if df.deletes and df.deletes.rows is not None else df.vector_rows
             if vals == 0 or vals > del_rows:
                 each.append(vals > 0)
             else:

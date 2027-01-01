@@ -192,9 +192,9 @@ def test_metadata_release_keeps_the_catalog_without_a_public_pointer(tmp_path: P
     assert not (site / f"commits/{second}.db").exists()
     record = site / fetch.recovery_key(second)
     entry = json.loads(record.read_bytes())
-    assert entry["path"] == f"commits/{first}.db"
-    db = site / entry["path"]
-    record.write_text(json.dumps({**entry, "path": "commits/../../outside.db"}))
+    assert entry["catalog"]["path"] == f"commits/{first}.db"
+    db = site / entry["catalog"]["path"]
+    record.write_text(json.dumps({**entry, "catalog": {**entry["catalog"], "path": "commits/../../outside.db"}}))
     rejected = subprocess.run(
         [str(Path(sys.executable).with_name("fdl")), "host", "expire", "1.0.0", "--yes"],
         cwd=work, capture_output=True, encoding="utf-8", timeout=60,
