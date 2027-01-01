@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from fdl import local, manifest, push as push_mod
+from fdl import local, manifest, push as push_mod, rest
 from fdl.diff import Change, Level, compare, level
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
-from fdl.host import Host
+from fdl.host import Host, absent
 from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
@@ -42,13 +43,14 @@ def publish(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"
             )
         local.recover_catalog(project, host, commit_id)
-        remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
-        local_snap = project.commit_manifest(commit_id)
-        if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
-            raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
-
+        snap = project.commit_manifest(commit_id)
+        directory = project.commit_dir(commit_id)
+        # Only an already listed release can use the legacy inventory. The
+        # descriptor of an adopted release must retain its original bytes.
+        adopted = not (directory / "catalog").is_dir() or (directory / "published.json").exists()
         version = versions.retry_conflicts(
-            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least)
+            lambda: _publish_once(host, commit_id, path, snap, expected_hash, at_least,
+                                  remote_obj.bytes if adopted else None)
         )
         releases.append(host)
         releases.sync_latest(host)
@@ -57,8 +59,49 @@ def publish(
     return host.store.exclusive(_work)
 
 
-def _tables_to_json(tables: manifest.Tables) -> dict[str, list[dict[str, Any]]]:
-    return {name: [f.to_dict() for f in files] for name, files in tables.items()}
+def _verify_catalog(host: Host, commit_id: str, snap: manifest.Snapshot) -> None:
+    """Verify both REST routes and scan the Iceberg objects before publication."""
+    catalog = rest.Catalog()
+    for table in manifest.tables(snap.descriptor):
+        catalog.add(manifest.qualified(table["name"]), "", None)
+
+    def verify_listing(item: tuple[str, dict[str, Any]]) -> None:
+        key, expected = item
+        obj = host.store.read(key)
+        if obj is None or local._parse_json(obj.bytes, key) != expected:
+            raise FdlError(f"missing or inconsistent Iceberg REST listing at {key}")
+
+    # The scan below reads the table responses. Check only the remaining
+    # objects here, replacing the former existence probes with GETs.
+    listings = (item for item in catalog.objects(host.store, commit_id)
+                if "metadata-location" not in item[1])
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(verify_listing, listings))
+
+    pinned = f"rest/{commit_id}/v1/"
+
+    def fetch(key: str) -> bytes | None:
+        obj = host.store.read(key)
+        if obj is None:
+            return None
+        if key.startswith(pinned):
+            alias = f"rest/v1/{commit_id}/{key.removeprefix(pinned)}"
+            other = host.store.read(alias)
+            if other is None or (other.bytes != obj.bytes and
+                                 local._parse_json(other.bytes, alias) != local._parse_json(obj.bytes, key)):
+                raise FdlError(f"missing or inconsistent Iceberg REST response at {alias}")
+        return obj.bytes
+
+    # The local descriptor has already been unpacked. Never let a remote
+    # fdl:files inventory substitute for reading the actual Avro/Puffin data.
+    remote = local.load(host.url, snap.descriptor, fetch)
+    if remote.tables != snap.tables:
+        raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
+    for name, files in snap.tables.items():
+        for expected, actual in zip(files, remote.tables[name], strict=True):
+            # DataFile equality deliberately excludes transient metadata.
+            if expected.vector != actual.vector or expected.geometry != actual.geometry:
+                raise FdlError(f"published Iceberg vectors or geometry differ for {name}")
 
 
 def diff_host(project: Project, host: Host, before: str, after: str) -> list[Change]:
@@ -91,6 +134,7 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
+    adopted: bytes | None,
 ) -> Version | None:
     from fdl import releases, versions
 
@@ -116,7 +160,14 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    missing_keys = push_mod.missing(host, commit_id, snap)
+    if adopted is not None and any(v.commit == commit_id for v in listed):
+        remote = local.remote(host, manifest.parse_manifest(adopted))
+        if remote.tables != snap.tables:
+            raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
+        missing_keys = push_mod.missing(host, commit_id, snap)
+    else:
+        _verify_catalog(host, commit_id, snap)
+        missing_keys = absent(store, [sf.key() for sf in manifest.all_files(snap)])
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
         raise FdlError(

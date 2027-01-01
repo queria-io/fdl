@@ -101,3 +101,35 @@ def test_parallel_rest_conflict_stops_before_listings() -> None:
         catalog.write(Remote(), "id")
     assert len(written) == 2
     assert all(key.endswith("/tables/items") for key in written)
+
+
+@pytest.mark.parametrize("target", [
+    "catalog/{cid}/main.items/metadata/data.avro",
+    "rest/{cid}/v1/namespaces/main/tables/items",
+    "rest/v1/{cid}/namespaces/main/tables/items",
+    "rest/{cid}/v1/namespaces/main/tables/index.html",
+    "rest/{cid}/v1/config",
+])
+def test_publish_checks_iceberg_even_with_compatibility_inventory(tmp_path, monkeypatch, target):
+    root = tmp_path / "project"
+    site = tmp_path / "site"
+    root.mkdir()
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("FDL_AUTHOR_NAME", "Test")
+    cli.main(["init", "--name", "demo"])
+    cli.main(["host", "add", str(site), "--url", "https://example.org/demo/"])
+    (root / "items.csv").write_text("id\n1\n")
+    cli.main(["table", "add", "items.csv"])
+    cli.main(["commit", "-m", "initial"])
+    cid = Project(root).head()
+    cli.main(["push", cid])
+    assert b'"fdl:files"' in (site / f"datapackage-{cid}.json").read_bytes()
+    path = site / target.format(cid=cid)
+    data = path.read_bytes()
+    path.write_bytes(b"{}" + b" " * (len(data) - 2))
+    with pytest.raises(SystemExit):
+        cli.main(["publish", cid])
+    assert not (site / "datapackage.json").exists()
+    path.write_bytes(data)
+    cli.main(["publish", cid])
+    assert (site / "datapackage.json").exists()
