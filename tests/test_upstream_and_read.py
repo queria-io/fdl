@@ -170,6 +170,9 @@ def test_versions_next_bump_and_find() -> None:
 
     items = [entry(v) for v in ("1.9.3", "1.10.1", "1.2.0")]
     data = {"id": str(now_v7()), "name": "demo", "resources": items}
+    for invalid in ("1.2.3-rc.1", "1.2.3+build", "9007199254740992.0.0"):
+        with pytest.raises(FdlError, match="invalid version name"):
+            versions.Listed.read({**data, "resources": [entry(invalid)]})
     listed = versions.Listed.read(data)
     assert [str(v) for v in versions.next_versions(listed)] == ["1.10.2", "1.11.0", "2.0.0"]
     assert [str(v) for v in versions.next_versions([])] == ["1.0.0", "0.1.0"]
@@ -639,7 +642,7 @@ def test_upstream_dep_lifecycle_and_offline_pins(tmp_path: Path) -> None:
 def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path: Path, monkeypatch) -> None:
     site = tmp_path / "site"
     dataset_id, releases = _make_published_site(
-        site, version_specs=[{"version": "1.2.1"}, {"version": "1.2.2"}, {"version": "2.0.0-rc.1"}]
+        site, version_specs=[{"version": "1.2.1"}, {"version": "1.2.2"}]
     )
     root = tmp_path / "consumer"
     project.init_project(root, name="consumer")

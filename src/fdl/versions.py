@@ -102,8 +102,13 @@ class Listed:
             seen_versions.add(number)
             seen_commits.add(commit)
             raw_hash = entry.get("hash")
-            if str(number) != raw_version:
+            if str(number) != raw_version or not number.is_portable():
                 raise FdlError(f"invalid version name {raw_version!r}")
+            if "fdl:published" in entry:
+                try:
+                    expiration(entry["fdl:published"])
+                except FdlError as exc:
+                    raise FdlError("invalid fdl:published timestamp") from exc
             commit_ms(commit)
             if _text("path") != manifest_name(commit):
                 raise FdlError(f"unsupported manifest path for commit {commit}")

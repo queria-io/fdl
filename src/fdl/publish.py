@@ -153,6 +153,8 @@ def _publish_once(
         chosen = max(automatic, at_least or Level.PATCH)
         version = versions.bump(highest, chosen)
 
+    if not version.is_portable():
+        raise FdlError("version exceeds the portable numeric range")
     entry: dict[str, Any] = {
         "name": str(version),
         "profile": "data-package",
