@@ -434,3 +434,7 @@ fdl publish --to remote
 For an initial DuckLake commit against S3, set `FDL_SCAN_TEMP_DIR` to an existing private directory with space for all data and delete files. FDL streams each object while computing SHA-256 and reuses the temporary copy for key checks and profiles. The copy is removed when the commit finishes or raises an error. A forced process termination may leave temporary files behind.
 
 Without this setting, with mixed local or previously hashed inputs, or when there is insufficient space at the initial check, scans use the original storage. Leave additional free space for DuckDB and other processes.
+
+### Limit memory for key checks and profiles
+
+Set `FDL_SCAN_MEMORY_MIB=4096` to give each scan connection a DuckDB memory budget of 4096 MiB and use at most four threads. The value must be a whole number of MiB, at least 128. By default DuckDB chooses its own settings. A smaller budget may slow down checks and require temporary disk space. This controls DuckDB buffers, not the total process memory. Key checks remain exact.

@@ -374,11 +374,10 @@ def _violations(
     repeated = source.json(
         f"""SELECT to_json({{
                 'keys': count(*), 'rows': sum(n),
-                'examples': list(key ORDER BY n DESC, key) FILTER (i <= {_EXAMPLES})
+                'examples': arg_min(key, (-n, key), {_EXAMPLES})
             }})::VARCHAR FROM (
-                SELECT n, key, row_number() OVER (ORDER BY n DESC, key) AS i FROM (
-                    SELECT count(*) AS n, concat_ws(', ', {col_list}) AS key
-                    FROM {relation} WHERE NOT ({empty}) GROUP BY {col_list} HAVING count(*) > 1))"""
+                SELECT count(*) AS n, concat_ws(', ', {col_list}) AS key
+                FROM {relation} WHERE NOT ({empty}) GROUP BY {col_list} HAVING count(*) > 1)"""
     )
     if isinstance(repeated, dict) and (repeated.get("keys") or 0) > 0:
         raw_examples = repeated.get("examples")

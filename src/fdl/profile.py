@@ -12,6 +12,7 @@ from enum import Enum
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import sys
 from typing import TYPE_CHECKING, Any
@@ -184,6 +185,15 @@ def _is_here(scans: Tables, project: Project, resource: dict[str, Any]) -> bool:
     return True
 
 
+def _scan_memory_mib() -> int | None:
+    value = os.environ.get("FDL_SCAN_MEMORY_MIB")
+    if not value:
+        return None
+    if not value.isascii() or not value.isdecimal() or len(value) > 9 or int(value) < 128:
+        raise FdlError("FDL_SCAN_MEMORY_MIB must be an integer of at least 128")
+    return int(value)
+
+
 class Sources:
     """Manages local and store-backed DuckDB connections for commit profiling and key checks."""
 
@@ -199,6 +209,7 @@ class Sources:
         self._ducklake = ducklake
         self._store = store
         self._credential: AwsCredential | None = None
+        _scan_memory_mib()  # Reject invalid configuration before optional scans.
         self._here: Source | None = None
         self._here_err: Exception | None = None
         self._stored: Source | None = None
@@ -331,6 +342,13 @@ class Source:
         catalog_path: Path | None,
         catalog_data: Path | str | None,
     ) -> Source:
+        budget = _scan_memory_mib()
+        if budget is not None:
+            # Let DuckDB partition and spill exact key groups. Limit the number
+            # of per-thread hash tables without increasing the thread count.
+            threads = db.execute("SELECT current_setting('threads')").fetchone()[0]
+            db.execute(f"SET threads = {min(threads, 4)}")
+            db.execute(f"SET memory_limit = '{budget}MiB'")
         if catalog_path is not None and catalog_data is not None:
             load(db, "ducklake")
             db.execute(
@@ -473,7 +491,7 @@ class Source:
 
         if col.kind in (_Kind.NUMERIC, _Kind.TEMPORAL, _Kind.TEXT):
             estimate = int(found.get("distinct") or 0)
-            self._values(relation, col.name, estimate, out)
+            self._values(relation, col, estimate, out)
 
         if col.kind == _Kind.NUMERIC:
             out["histogram"] = self._histogram(
@@ -482,12 +500,18 @@ class Source:
         return out
 
     def _values(
-        self, relation: str, name: str, distinct: int, out: dict[str, Any]
+        self, relation: str, col: _Column, distinct: int, out: dict[str, Any]
     ) -> None:
-        q = sql_ident(name)
+        q = sql_ident(col.name)
+        # Preserve the existing string tie-break, including both signed zeros.
+        group = "1"
+        if col.kind == _Kind.NUMERIC:
+            group = q
+            if col.iceberg_type in ("float", "double"):
+                group += f", signbit({q})"
         found = self.db.execute(
             f"SELECT {q}::VARCHAR, count(*) FROM {relation} WHERE {q} IS NOT NULL "
-            f"GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {ALL_VALUES + 1}"
+            f"GROUP BY {group} ORDER BY 2 DESC, 1 LIMIT {ALL_VALUES + 1}"
         ).fetchall()
         if len(found) <= ALL_VALUES:
             distinct_count = len(found)
@@ -600,6 +624,9 @@ def load(db: duckdb.DuckDBPyConnection, extension: str) -> None:
 
 
 def _aggregate(col: _Column, rows: int) -> str:
+    if col.kind == _Kind.GEOMETRY:
+        # _geometry computes its own count. Avoid decoding other geometry columns.
+        return "to_json({'present': count(*)})"
     q = sql_ident(col.name)
     distinct = (
         f"count(DISTINCT {q})"
