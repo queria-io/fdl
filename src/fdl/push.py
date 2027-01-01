@@ -40,10 +40,8 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             _verify(existing.bytes)
 
         current_list = releases.current(host.store)
-        listed = (
-            versions.Listed.read(versions.parse_list(current_list.bytes))
-            if current_list is not None else []
-        )
+        index = versions.parse_list(current_list.bytes) if current_list is not None else {}
+        listed = versions.Listed.read(index) if current_list is not None else []
         if listed:
             versions.check_expired(listed, commit_id)
 
@@ -52,17 +50,17 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         did = dataset_id(snap.descriptor)
         if not did:
             raise FdlError("missing dataset id")
-        try:
-            ns = parse_uuid(did)
-        except ValueError as exc:
-            raise FdlError(f"invalid dataset id: {exc}") from exc
+        if dataset_id(manifest.parse_manifest(bytes_to_write)) != did:
+            raise FdlError("dataset id mismatch between frozen and distribution manifests")
+        latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair)
+        ns = parse_uuid(did)
         resources = manifest.tables(snap.descriptor)
 
         if existing is not None:
             checked = manifest.hashes(snap)
         else:
             latest = versions.Listed.latest(listed) if listed else None
-            checked = manifest.hashes(latest.manifest(host)) if latest else {}
+            checked = manifest.hashes(local.remote(host, latest_desc)) if latest_desc else {}
             parent_id = snap.descriptor.get("fdl:parent")
             # A legacy listing can point to a different object for the same ID.
             if isinstance(parent_id, str) and not (

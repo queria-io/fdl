@@ -182,7 +182,7 @@ fdl publish --to local "$id"
 
 - `fdl commit` freezes the tables and descriptions and prints the commit ID (or `nothing to commit` when unchanged). Pass `--to HOST` after `fdl host add` in a fresh checkout so the commit continues from that host's latest version
 - `fdl push` uploads the data, Iceberg v3 metadata, and commit manifest without assigning a version number, so readers of the latest version do not see it yet
-- Running `fdl publish` without `-m`, `--data-only`, `--meta-only`, or a `COMMIT` ID publishes an unpublished local `HEAD` commit (such as one from `fdl commit` or `fdl restore`) and warns on stderr if the source has uncommitted changes
+- If a local commit is pending, `fdl publish` retries it only when the working contents match. Differences or inspection errors stop publication. Use `fdl publish COMMIT` to select the frozen contents or run `fdl commit` first to include edits. `-m` only describes a newly created commit.
 - You can pass `--data-only` or `--meta-only` directly to either `fdl publish` or `fdl commit` to publish data and descriptions separately
 
 ### Commit only the data or only the descriptions

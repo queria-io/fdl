@@ -12,6 +12,7 @@ from fdl.host import Host
 from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
+from fdl.store import Object
 from fdl.uuidv7 import parse_uuid
 
 
@@ -44,11 +45,13 @@ def publish(
         local.recover_catalog(project, host, commit_id)
         remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
         local_snap = project.commit_manifest(commit_id)
+        if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
+            raise FdlError("dataset id mismatch between frozen and distribution manifests")
         if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
             raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 
         version = versions.retry_conflicts(
-            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least)
+            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj)
         )
         releases.append(host)
         releases.sync_latest(host)
@@ -91,6 +94,7 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
+    remote_obj: Object,
 ) -> Version | None:
     from fdl import releases, versions
 
@@ -103,8 +107,6 @@ def _publish_once(
         vlist = versions.parse_list(current.bytes)
         vlist["$schema"] = CATALOG_SCHEMA
         vlist["profile"] = "data-package-catalog"
-        if "id" not in vlist:
-            vlist["id"] = ds_id
     else:
         vlist = {
             "$schema": CATALOG_SCHEMA,
@@ -116,6 +118,8 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
+    latest_desc = versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj))
+    vlist["id"] = ds_id
     missing_keys = push_mod.missing(host, commit_id, snap)
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
@@ -139,7 +143,8 @@ def _publish_once(
                 f"commit {commit_id} was not made from version {latest.number}, "
                 f"the latest one of host {host.name}: make the commit again from that host"
             )
-        changes = compare(latest.manifest(host), snap)
+        assert latest_desc is not None
+        changes = compare(local.remote(host, latest_desc), snap)
         # Keep the breaking-change classification in diff and status. Only
         # the automatic version increment is capped during development.
         automatic = level(changes)

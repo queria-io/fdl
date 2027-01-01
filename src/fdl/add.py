@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import codecs
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import tempfile
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from fdl import bounds, disk, ducklake, parquet, project as project_mod
+from fdl import disk, ducklake, project as project_mod
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import Project
@@ -24,18 +23,6 @@ if TYPE_CHECKING:
 Typed = tuple[str, str]
 
 _CSV_SUFFIXES = (".csv", ".tsv", ".csv.gz", ".tsv.gz", ".csv.zst", ".tsv.zst")
-
-
-@dataclass
-class FileInfo:
-    """Size, hash, row count, and normalized column bounds/nulls of a local Parquet file."""
-
-    bytes: int
-    sha256: str
-    rows: int
-    lower: dict[str, str] = field(default_factory=dict)
-    upper: dict[str, str] = field(default_factory=dict)
-    nulls: dict[str, int] = field(default_factory=dict)
 
 
 class TypeNode:
@@ -314,42 +301,6 @@ def remove(project: Project, table: str) -> str:
         except duckdb.Error as exc:
             raise _explain(exc) from exc
     return name
-
-
-@contextmanager
-def file_info_reader() -> Iterator[Callable[[Path, list[dict[str, Any]]], FileInfo]]:
-    """Share one connection across local files. Catalog-only drafts need none."""
-    db = None
-
-    def read(path: Path, fields: list[dict[str, Any]]) -> FileInfo:
-        nonlocal db
-        if db is None:
-            db = parquet.open_reader()
-        return file_info(path, fields, db)
-
-    try:
-        yield read
-    finally:
-        if db is not None:
-            db.close()
-
-
-def file_info(
-    path: Path, fields: list[dict[str, Any]], db: duckdb.DuckDBPyConnection | None = None
-) -> FileInfo:
-    """Return size, SHA-256, row count, and normalized bounds/nulls of a local Parquet file."""
-    if not path.is_file():
-        raise FdlError(f"data file {path} is missing")
-    size = path.stat().st_size
-    stats = bounds.parquet_stats(path, fields, db)
-    return FileInfo(
-        bytes=size,
-        sha256=disk.sha256_file(path),
-        rows=stats.rows,
-        lower=stats.lower,
-        upper=stats.upper,
-        nulls=stats.nulls,
-    )
 
 
 def _input_sql(

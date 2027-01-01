@@ -483,7 +483,7 @@ def test_add_imports_json_csv_encoding_and_remove(tmp_path: Path) -> None:
     ducklake.merge(tmp_path, {"catalog": ".fdl/metadata.db"}, src, scans)
     res = src["resources"][0]
     assert res["name"] == "main.items"
-    info = add.file_info(tmp_path / scans["main.items"][0].file.path, res["schema"]["fields"])
+    info = bounds.parquet_stats(tmp_path / scans["main.items"][0].file.path, res["schema"]["fields"])
     assert info.rows == 2
     id_key = str(res["schema"]["fields"][0]["fdl:id"])
     assert info.lower[id_key] == "1"

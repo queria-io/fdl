@@ -79,6 +79,7 @@ DuckLake を入力に使う場合は、作成時に現在のファイル一覧�
 ```text
 datapackage.json                 バージョン一覧
 datapackage-<ID>.json            commit の目録（どの置き場所でも同じバイト列）
+commits/ID                       パッケージ ID の予約（決定89）
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ

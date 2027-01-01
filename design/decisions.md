@@ -702,6 +702,18 @@ FDL treats these files as bytes. The consuming application interprets the model 
 
 Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file.
 
+### 89. Package identity and release selection
+
+The first push reserves the package ID. Writers need read and conditional create access to `commits/ID`, which contains the UUID followed by a newline. Push and publish check the reservation, release list and latest active manifest for identity conflicts. Expiration leaves the reservation in place.
+
+If a local commit is pending, `fdl publish` retries it only when the working contents match. Differences or inspection errors stop publication. Use `fdl publish COMMIT` to select the frozen contents or run `fdl commit` first to include edits. `-m` only describes a newly created commit. For a partial release with a pending commit, run `fdl commit --data-only` or `fdl commit --meta-only` first and publish the resulting ID.
+
+Use `fdl export` for the working description. A version requires `fdl export --to HOST VERSION` or `fdl export --from URL VERSION`. An unavailable version fails without writing output.
+
+Read table data and field IDs from DuckLake. Reject physical table paths and types in the working descriptor. Named files still take a relative path.
+
+Persist stable three-component versions, caret and tilde ranges, the wildcard *, or comparisons against complete versions separated by commas. The CLI and JS share acceptance cases.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

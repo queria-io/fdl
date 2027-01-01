@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import shutil
@@ -34,29 +34,17 @@ from fdl.manifest import (
     DataFile,
     Part,
     Snapshot,
-    StoredFile,
     Tables,
     commit_ms,
     dataset_id,
     hashes,
     is_document,
     now_rfc3339,
-    paths,
 )
 from fdl.project import SOURCE, Project
 from fdl.uuidv7 import now_v7
 
 SHOWN = 20
-
-
-@dataclass
-class FileInfo:
-    bytes: int
-    sha256: str
-    rows: int
-    lower: dict[str, Any] = field(default_factory=dict)
-    upper: dict[str, Any] = field(default_factory=dict)
-    nulls: dict[str, Any] = field(default_factory=dict)
 
 
 def next_commit(parent: str | None, now: uuid.UUID | None = None) -> str:
@@ -110,16 +98,17 @@ def uncommitted(
     project: Project,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
 ) -> list[str]:
     from fdl import ducklake, profile
 
-    dl = ducklake.catalog(project)
-    sources = profile.Sources(project, dl, host.store if host else None)
-    d = _draft(project, None, latest, host, file_info_fn, sources)
+    with ducklake.pinned(project):
+        dl = ducklake.catalog(project)
+        sources = profile.Sources(project, dl, host.store if host else None)
+        d = _draft(project, None, latest, host, sources)
     if d.is_unchanged():
         return []
-    return d.changes()
+    # A presentation diff may omit differences in the frozen descriptor.
+    return d.changes() or ["package contents changed"]
 
 
 def commit(
@@ -127,13 +116,12 @@ def commit(
     part: Part | None,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
     authorship_fn: Callable[[], Authorship],
 ) -> str | None:
     from fdl import ducklake
 
     with ducklake.pinned(project):
-        return _commit(project, part, latest, host, file_info_fn, authorship_fn)
+        return _commit(project, part, latest, host, authorship_fn)
 
 
 def _commit(
@@ -141,7 +129,6 @@ def _commit(
     part: Part | None,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
     authorship_fn: Callable[[], Authorship],
 ) -> str | None:
     from fdl import ducklake, fetch, keys as keys_mod, profile
@@ -155,7 +142,7 @@ def _commit(
                 scratch = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
                 sources.mirror = Path(scratch).resolve()
                 stack.callback(sources.close)
-        d = _draft(project, part, latest, host, file_info_fn, sources)
+        d = _draft(project, part, latest, host, sources)
         kept: dict[str, Any] | None = None
         if d.is_unchanged():
             entry = d.previous.descriptor.get(KEPT) if d.previous else None
@@ -207,7 +194,6 @@ def _draft(
     part: Part | None,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
     sources: Any,
 ) -> _Draft:
     from fdl import assets, descriptions, documents, parts, upstream
@@ -244,35 +230,10 @@ def _draft(
     if not isinstance(resources, list):
         raise FdlError("datapackage.json has no resources array")
     for res in resources:
-        if not isinstance(res, dict):
-            raise FdlError("resource must be an object")
-        name = res.get("name")
-        if not isinstance(name, str):
-            raise FdlError("missing table name")
-        if name in scans:
-            continue
-        fields = (res.get("schema") or {}).get("fields") or []
-        entries: list[DataFile] = []
-        for rel_path in paths(res):
-            info = file_info_fn(project.root / rel_path, fields)
-            entries.append(
-                DataFile(
-                    file=StoredFile(
-                        path=rel_path,
-                        bytes=info.bytes,
-                        hash=f"sha256:{info.sha256}",
-                    ),
-                    rows=info.rows,
-                    nulls=dict(info.nulls),
-                    lower=dict(info.lower) if info.lower else None,
-                    upper=dict(info.upper) if info.upper else None,
-                )
-            )
-        scans[name] = entries
-
-    for res in resources:
-        if isinstance(res, dict):
-            res.pop("path", None)
+        # Only DuckLake and already frozen snapshots can supply table files.
+        if res["name"] not in scans:
+            raise FdlError(f"missing table in catalog: {res['name']}")
+        res.pop("path", None)
     resources.extend(doc_resources)
 
     if part == Part.DATA and published is not None:

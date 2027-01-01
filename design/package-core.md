@@ -14,6 +14,10 @@ The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table 
 
 FDL makes one release out of related tables, documents and locked inputs. It owns version selection, consistency between tables, reproducible input selection and retention. Vocabulary, analytical conventions, visualization and search can each use a resolved package independently. A plain Iceberg reader needs none of them.
 
+Read table data and field IDs from DuckLake. Reject physical table paths and types in the working descriptor. Named files still take a relative path.
+
+The first push reserves the package ID. Writers need read and conditional create access to `commits/ID`, which contains the UUID followed by a newline. Push and publish check the reservation, release list and latest active manifest for identity conflicts. Expiration leaves the reservation in place.
+
 ## Reader contract
 
 1. Resolve the root and selector once to a live release and its commit. An explicit expired version fails. A new resolution may pick up a newer release. A pinned connection cannot.

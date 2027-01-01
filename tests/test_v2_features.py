@@ -1122,12 +1122,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     # 5. Rule 3 (`restore` -> `publish`): managed DuckLake now matches the restored
     # commit. Keep the original restore provenance and avoid a spurious warning.
     c_restore = fdl(root, ["restore", "1.0.0", "-m", "Rollback to 1.0.0"])
-    out_source = run(root, ["publish", "-m", "Rollback"])
-    assert out_source.returncode == 0, out_source.stderr
-    assert out_source.stdout.strip() == "nothing to publish"
-    assert f"run `fdl publish {c_restore}`" in out_source.stderr, out_source.stderr
-
-    out_restore = run(root, ["publish"])
+    out_restore = run(root, ["publish", "-m", "Rollback"])
     assert out_restore.returncode == 0, out_restore.stderr
     assert f"published {c_restore} as 1.0.2" in out_restore.stdout, out_restore.stdout
     assert "not included" not in out_restore.stderr, out_restore.stderr
@@ -1142,19 +1137,19 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     assert entries[0]["data_file"]["record_count"] == 1
 
     # 6. Rule 3 (`commit --meta-only` -> `publish`): change both data (3 rows) and metadata (title),
-    # commit only metadata, then `publish` publishes metadata without the 3-row data and warns on stderr.
+    # commit only metadata. The working data differs, so require an explicit commit ID.
     csv.write_text("id,amount\n1,100\n2,200\n3,300\n", encoding="utf-8")
     fdl(root, ["table", "add", str(csv)])
     dp = read_json(root / "datapackage.json")
     dp["title"] = "Shop Updated"
     write_json(root / "datapackage.json", dp)
     c_meta = fdl(root, ["commit", "--meta-only", "-m", "Update title"])
-    out_meta = run(root, ["publish"])
+    for flags in ([], ["-m", "new title"]):
+        refused = run(root, ["publish", *flags])
+        assert refused.returncode != 0 and c_meta in refused.stderr
+    out_meta = run(root, ["publish", c_meta])
     assert out_meta.returncode == 0, out_meta.stderr
     assert f"published {c_meta} as 1.0.3" in out_meta.stdout, out_meta.stdout
-    assert (
-        "not included" in out_meta.stderr
-    ), f"expected uncommitted data warning: {out_meta.stderr}"
     m_meta = read_json(site / f"datapackage-{c_meta}.json")
     assert m_meta["title"] == "Shop Updated"
     sales_meta = next(r for r in m_meta["resources"] if r["name"] == "main.sales")

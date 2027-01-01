@@ -43,6 +43,8 @@ def export(directory: Path, opts: Options) -> str | None:
     """Export normalized FDL metadata JSON to stdout (returned str), `-o FILE`, or `--out-dir DIR`."""
     if opts.from_url is not None or opts.to is not None:
         return _export_published(directory, opts)
+    if opts.version is not None:
+        raise FdlError("export VERSION requires --from URL or --to HOST")
 
     from fdl import descriptions
 
@@ -84,7 +86,7 @@ def export(directory: Path, opts: Options) -> str | None:
 
 def _export_published(directory: Path, opts: Options) -> str | None:
     dataset = Dataset.open(directory, to=opts.to, from_url=opts.from_url)
-    version = opts.version or "latest"
+    version = opts.version if opts.version is not None else "latest"
     manifest = dataset.manifest(version)
 
     if opts.out_dir is not None:

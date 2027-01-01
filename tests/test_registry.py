@@ -26,11 +26,17 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
         commits.append(commit)
     a, b = [file_url(s.parent.parent) for s in sites]
     env = {"FDL_REGISTRY": a}
-    fdl(consumer, ["add", "city/sales@^1"], env)
+    fdl(consumer, ["add", "city/sales@^1.0.0"], env)
     fdl(consumer, ["add", "other", "city/sales", "--registry", b], env)
     fdl(consumer, ["add", "direct", file_url(sites[0])], {"FDL_REGISTRY": "invalid"})
     source, lock = consumer / "datapackage.json", consumer / "fdl-lock.json"
+    fdl(consumer, ["add", "city/sales@latest"], env)
+    assert read_json(source)["dependencies"]["sales"]["version"] == "^1.0.0"
     before = source.read_bytes(), lock.read_bytes()
+    for invalid in ("1", "1.0", "1.*", "1.x", "1.0.*", "^1", "1.0.0-rc.1"):
+        result = run(consumer, ["add", "city/sales@" + invalid], env)
+        assert result.returncode and "invalid SemVer requirement" in result.stderr
+        assert before == (source.read_bytes(), lock.read_bytes())
     entries = read_json(lock)["dependencies"]
     assert entries["sales"]["commit"] == commits[0] == entries["direct"]["commit"]
     assert entries["other"]["commit"] == commits[1]

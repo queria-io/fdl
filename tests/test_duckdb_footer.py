@@ -116,14 +116,14 @@ def test_converted_input_types(tmp_path):
     }
 
 
-def test_file_info_reader_is_lazy_and_closes_on_failure(tmp_path, monkeypatch):
-    from fdl import add, parquet
+def test_parquet_reader_can_be_reused_and_closes_on_failure(tmp_path, monkeypatch):
+    from fdl import parquet
 
     files = [tmp_path / f"{n}.parquet" for n in (1, 2)]
     with duckdb.connect() as db:
         for n, path in enumerate(files, start=1):
             db.execute(f"COPY (FROM range({n})) TO ? (FORMAT PARQUET)", [str(path)])
-    expected = [add.file_info(p, []) for p in files]
+    expected = [bounds.parquet_stats(p, []) for p in files]
     opened = []
     original = parquet.open_reader
 
@@ -132,13 +132,10 @@ def test_file_info_reader_is_lazy_and_closes_on_failure(tmp_path, monkeypatch):
         return opened[-1]
 
     monkeypatch.setattr(parquet, "open_reader", track)
-    with add.file_info_reader():
-        pass
-    assert not opened
-    with pytest.raises(FdlError, match="missing"):
-        with add.file_info_reader() as read:
-            assert [read(p, []) for p in files] == expected
-            read(tmp_path / "missing.parquet", [])
+    with pytest.raises(duckdb.IOException, match="missing"):
+        with parquet.open_reader() as db:
+            assert [bounds.parquet_stats(p, [], db) for p in files] == expected
+            parquet.metadata(tmp_path / "missing.parquet", db)
     assert len(opened) == 1
     with pytest.raises(duckdb.ConnectionException):
         opened[0].execute("SELECT 1")

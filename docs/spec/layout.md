@@ -14,6 +14,7 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 | `releases/<version>.json` | Immutable publication record for one version |
 | `releases/<version>.expired.json` | Record written when a version's data is expired |
 | `commits/<commit>.db` | A copy of the DuckLake catalog, if the dataset has one |
+| `commits/ID` | Package ID reserved at first push |
 | `commits/HEAD` | The commit whose DuckLake catalog was pushed last |
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
 | `rest/v1/config` | Static Iceberg REST catalog entry pointing at the latest version |
@@ -78,6 +79,8 @@ Every other published object — including `datapackage-<commit>.json`, `release
 `releases/<version>.json` holds the version list entry as originally published (metadata entry only, without row data or column bounds). A record never changes. `fdl expire` adds `releases/<version>.expired.json`. `fdl repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
 
 `fdl expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion.
+
+The first push reserves the package ID. Writers need read and conditional create access to `commits/ID`, which contains the UUID followed by a newline. Push and publish check the reservation, release list and latest active manifest for identity conflicts. Expiration leaves the reservation in place.
 
 `fdl push`, `fdl publish`, `fdl repair` and `fdl expire --yes` use `.fdl-publish.lock` to serialize host writes. Local hosts use a temporary file. S3 hosts record a UUID (`owner`), acquisition time (`acquiredAt`) and origin (`source`) in JSON. Writers update `heartbeat` about every 10 seconds and set `owner` to `null` with a conditional PUT on release. See [Publishing](/guides/publishing) for crash recovery.
 

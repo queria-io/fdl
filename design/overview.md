@@ -79,6 +79,7 @@ For DuckLake inputs, read the current files from its catalog at build time. Once
 ```text
 datapackage.json                 version list
 datapackage-<ID>.json            commit manifest (the same bytes on every host)
+commits/ID                       package ID reservation (#89)
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
