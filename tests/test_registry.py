@@ -86,6 +86,12 @@ def test_invalid_base(base: str) -> None:
 
 def test_selection(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FDL_REGISTRY", raising=False)
+    assert dependency(None, "queria/calendar@1.2.1", None, None) == (
+        "calendar", "https://data.queria.io/datasets/queria/calendar/", "=1.2.1"
+    )
+    assert resolve("city/sales", None) == "https://data.queria.io/datasets/city/sales/"
+    assert resolve("https://other.example/", None) == "https://other.example/"
+    monkeypatch.setenv("FDL_REGISTRY", "")
     with pytest.raises(FdlError, match="FDL_REGISTRY"):
         resolve("city/sales", None)
     root = "https://example.org/base"

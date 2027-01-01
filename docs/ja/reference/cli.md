@@ -91,7 +91,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `AWS_REGION` | ストアのリージョン。Cloudflare R2 では `auto` |
 | `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
-| `FDL_REGISTRY` | `OWNER/DATASET` を解決する基点の URL です。`--registry` を優先します。URL 直指定と既存の依存には影響しません |
+| `FDL_REGISTRY` | `OWNER/DATASET` を解決する基点の URL です。既定は Queria です。`--registry` を優先します。URL 直指定と既存の依存には影響しません |
 | `FDL_TOKEN` | `--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
 | `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字） |
 | `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |

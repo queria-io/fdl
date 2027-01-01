@@ -10,6 +10,7 @@ from fdl.errors import FdlError
 from fdl.semver import Version
 from fdl.upstream import validate_url
 
+DEFAULT_REGISTRY = "https://data.queria.io/datasets/"
 _PART = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
 _PACKAGE = re.compile(rf"{_PART}/{_PART}")
 
@@ -22,9 +23,9 @@ def resolve(source: str, registry: str | None) -> str:
         return source
     if not _PACKAGE.fullmatch(source):
         raise FdlError("expected OWNER/DATASET or a URL (must start with https://, http:// or file://)")
-    base = os.environ.get("FDL_REGISTRY") if registry is None else registry
+    base = os.environ.get("FDL_REGISTRY", DEFAULT_REGISTRY) if registry is None else registry
     if not base:
-        raise FdlError("set --registry or FDL_REGISTRY to resolve OWNER/DATASET")
+        raise FdlError("--registry or FDL_REGISTRY cannot be empty")
     root = validate_url(base, "registry")
     try:
         parts = urlsplit(root)

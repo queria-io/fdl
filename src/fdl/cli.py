@@ -282,7 +282,7 @@ def _build_parser() -> argparse.ArgumentParser:
     for reader in (p_log, p_url, p_diff, p_exp, p_mirror, p_dadd):
         reader.add_argument(
             "--registry", metavar="BASE",
-            help="Resolve OWNER/DATASET under this base URL (default: FDL_REGISTRY).",
+            help="Resolve OWNER/DATASET under this base URL (default: FDL_REGISTRY or Queria).",
         )
 
     # repackage

@@ -36,15 +36,14 @@ The full documentation and FDL specification are at [fdl.queria.io](https://fdl.
 
 ## Read an existing package
 
-Point FDL at the directory above the owner and dataset names. A plain static host is sufficient. Replace the example base with your own.
+FDL resolves package names on Queria by default. To use your own static host, set `FDL_REGISTRY` to the directory above the owner and dataset names.
 
 ```sh
-export FDL_REGISTRY=https://data.example.org/packages/
-fdl log --from city/calendar
-fdl url --from city/calendar 1.0.0 --sql
+fdl log --from queria/calendar
+fdl url --from queria/calendar 1.2.1 --sql
 ```
 
-In a project, run `fdl dep add city/calendar@^1` to lock the release. The declaration stores the full dataset URL. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl dep add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
+In a project, run `fdl dep add queria/calendar@^1` to lock the release. The declaration stores the full dataset URL. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl dep add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
 
 ## Quick start
 

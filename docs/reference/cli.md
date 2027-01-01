@@ -91,7 +91,7 @@ Use version numbers for `expire`. `fdl expire` prints what it would delete until
 | `AWS_REGION` | Region of the store (`auto` for Cloudflare R2) |
 | `AWS_ENDPOINT_URL` | S3 API endpoint of a provider other than Amazon S3, without the bucket or prefix |
 | `FDL_AUTHOR_NAME`, `FDL_AUTHOR_EMAIL` | Author recorded in a commit. The name falls back to Git's `user.name`; the email is recorded only when set |
-| `FDL_REGISTRY` | Base URL for `OWNER/DATASET`. Overridden by `--registry`. Direct URLs and saved dependencies ignore it. |
+| `FDL_REGISTRY` | Base URL for `OWNER/DATASET`. Defaults to Queria. Overridden by `--registry`. Direct URLs and saved dependencies ignore it. |
 | `FDL_TOKEN` | Bearer token sent only to the host named by `--from` or `fdl mirror` (never to dependencies) |
 | `FDL_DEP_<NAME>_TOKEN` | Bearer token for a specific dependency or definition named `<name>` (uppercase) |
 | `FDL_CREDENTIALS_FILE` | Path to the HTTP credentials file (default `~/.config/fdl/credentials.toml`, permissions `0600` on Unix) |
