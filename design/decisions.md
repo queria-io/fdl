@@ -670,6 +670,12 @@ Set `hidden: true` in a table or schema description to omit it from listings. A 
 
 Migration preserves `fdl:undescribed` set to `hidden` locally. Run `fdl config listing --hide-undescribed` before publishing in each fresh checkout and CI job. This covers future tables too. A table guide or a column description counts. A list of column names alone does not. Use `fdl config unset listing` to restore the default. Hidden tables remain queryable.
 
+### 84. Remove the migration command after the transition
+
+`fdl config migrate` is a temporary command for converting existing checkouts once. Keep it out of routine builds and CI.
+
+Check every dataset's source and regenerated descriptor for the absence of the root keys `fdl:id`, `fdl:undescribed`, `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Once fresh checkouts build without migration and preserve UUIDs and listing visibility, remove the command, its conversion code, instructions and dedicated tests. Keep validation against obsolete source keys and support for reading previously published versions.
+
 ## Open questions
 
 - Partition specs of DuckLake tables
