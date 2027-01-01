@@ -185,6 +185,22 @@ Readers pin the commit as follows.
 
 The commit manifest provides package information such as licenses, sources and descriptions. Fetch it when that information is needed. Its file list plays no part in the table read.
 
+## Version paths on a gateway
+
+A gateway in front of a host may accept a version as one path segment that starts with `@`. Static hosts do not need this: readers resolve the version from `datapackage.json` and use the commit paths.
+
+| Path under the dataset URL | Served from |
+| --- | --- |
+| `@1.2.0/datapackage.json` | The manifest at the `path` of the version list entry, normally `datapackage-<commit>.json` |
+| `@1.2.0/iceberg/…` | `rest/<commit>/…` |
+| `@1.2.0/` and a relative path from the manifest, such as `tables/…`, `assets/…`, `profiles/…` or `commits/<commit>.db` | The same path without the version segment |
+
+- The segment is `@` and a complete version number, or `@latest`. The gateway finds the commit in the version list and ignores withdrawn and expired versions. Files are not copied for each version.
+- For `@latest/iceberg/v1/config`, the gateway sets `overrides.prefix` to the selected commit and serves `@latest/iceberg/v1/<commit>/…` from `rest/v1/<commit>/…`. A client then reads one version even if another is published while it is connected.
+- Responses for `@latest/datapackage.json` and `@latest/iceberg/v1/config` change with each publication and need a short cache (for example `max-age=60`).
+- A first path segment that starts with `@` is reserved for versions. Nothing under a host root uses such a name.
+- Package names keep the version after the name, as in `owner/name@1.2.0`. The URL of the same version is `<dataset URL>/@1.2.0/`.
+
 ## Data files
 
 Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl:ducklake.path`.

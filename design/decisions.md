@@ -644,6 +644,16 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 `fdl mirror` selects one listed release and reuses verified objects across runs. Preserve the published descriptor and table objects. Generate separate local Iceberg metadata with local paths for offline readers, including empty tables and deleted rows. Keep the version list as the last write. The mirror is a reader cache. Moving a publishing host, updating a writer catalog and deleting old files remain outside its scope.
 
+### 91. Version segment in HTTP paths
+
+Package names and HTTP URLs are designed separately. The CLI and the JavaScript reader keep the npm form `owner/name@1.2.0`. In a URL the version is a segment of its own, `<dataset URL>/@1.2.0/`, with the manifest, Iceberg and other interfaces below it. The dataset URL then stays a prefix of every version, and relative paths resolve inside one version.
+
+Reserve a leading `@` for versions. Start with complete version numbers and `@latest`.
+
+The host layout does not change. Files stay under commit IDs and content hashes, and a gateway maps the version to a commit. A static host needs no gateway because `datapackage.json` and the commit paths remain.
+
+Rejected: `<name>@1.2.0/`, which makes each version a sibling of the dataset, and `<name>/1.2.0/`, which can be mistaken for a file or interface name.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

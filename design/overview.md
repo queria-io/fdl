@@ -112,7 +112,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 - minor when tables or columns are added, or descriptions or upstreams change
 - major when tables or columns are removed or their types change
 
-Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
+Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`). In a URL served by a gateway, the version is a path segment (`/@1.4.27/`, #91).
 
 ## Federation
 
