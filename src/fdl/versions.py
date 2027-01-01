@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 import json
+import os
 import re
 from typing import Any, TypeVar
 
@@ -15,6 +17,7 @@ from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.manifest import (
     EXPIRED,
+    LocalBase,
     Published,
     Snapshot,
     commit_ms,
@@ -22,7 +25,7 @@ from fdl.manifest import (
     manifest_name,
     parse_manifest,
 )
-from fdl.project import SOURCE
+from fdl.project import SOURCE, Project
 from fdl.semver import Version
 from fdl.store import Object, Store
 from fdl.uuidv7 import parse_uuid
@@ -166,13 +169,32 @@ class Listed:
         if self.expired is not None:
             raise FdlError(f"the data of version {self.number} was deleted at {self.expired}")
 
-    def manifest(self, host: Host) -> Snapshot:
-        obj = host.store.read(self.path)
-        if obj is None:
-            raise FdlError(f"missing published manifest {self.path}")
+    def manifest(
+        self, host: Host, *, reuse: Snapshot | None = None, project: Project | None = None
+    ) -> Snapshot:
         from fdl import local
 
-        return local.remote(host, self.verified(obj.bytes))
+        def _descriptor() -> dict[str, Any]:
+            obj = host.store.read(self.path)
+            if obj is None:
+                raise FdlError(f"missing published manifest {self.path}")
+            return self.verified(obj.bytes)
+
+        # New package descriptors are byte-identical on disk and on the host.
+        # If the listing authenticates the local copy, start pinned REST reads
+        # while independently verifying the host still has the same descriptor.
+        if project is not None and host.store.is_s3 and self.path == manifest_name(self.commit):
+            try:
+                source = local.distribution(project, self.commit)
+            except (OSError, FdlError):
+                source = None
+            if source is not None and f"sha256:{sha256_bytes(source)}" == self.hash:
+                desc = self.verified(source)
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(local.remote, host, desc, reuse=reuse)
+                    _descriptor()
+                    return pending.result()
+        return local.remote(host, _descriptor(), reuse=reuse)
 
     def verified(self, data: bytes) -> dict[str, Any]:
         """Read the manifest if it matches the published SHA-256 hash and commit ID."""
@@ -225,10 +247,42 @@ def latest(host: Host) -> Published | None:
     return latest_from(host, Listed.read(parse_list(current.bytes)))
 
 
-def latest_from(host: Host, listed: Sequence[Listed]) -> Published:
+def latest_from(host: Host, listed: Sequence[Listed], *, project: Project | None = None) -> Published:
     """Resolve a snapshot against the version list already read by the caller."""
     newest = Listed.latest(listed)
-    return (newest.commit, newest.manifest(host))
+    return (newest.commit, newest.manifest(host, project=project))
+
+
+def publication_base(host: Host, listed: Sequence[Listed], project: Project) -> Published:
+    """Compare a full publish against the local HEAD only with explicit trust.
+
+    Never reuse this result as evidence under a writer lock. Both push and
+    publish still validate the remote Iceberg inventory before a new release.
+    """
+    from fdl import local
+
+    newest = Listed.latest(listed)
+    if (
+        os.environ.get("FDL_REUSE_LOCAL_SNAPSHOT") == "1"
+        and not newest.expiring
+        and newest.path == manifest_name(newest.commit)
+        and newest.commit == project.head()
+        and local.present(project, newest.commit)
+    ):
+        folder = project.commit_dir(newest.commit)
+        if (folder / "catalog").is_dir() and not (folder / "published.json").exists():
+            obj = host.store.read(newest.path)
+            if obj is None:
+                raise FdlError(f"missing published manifest {newest.path}")
+            descriptor = newest.verified(obj.bytes)
+            if local.distribution(project, newest.commit) == obj.bytes:
+                snapshot = project.commit_manifest(newest.commit)
+                # The exact local source bytes were checked above. Opening
+                # the snapshot restores physical fields and the writer-only
+                # recovery record, neither of which is in the public JSON.
+                return LocalBase(newest.commit, snapshot)
+            return newest.commit, local.remote(host, descriptor)
+    return latest_from(host, listed, project=project)
 
 
 def latest_commit(data: dict[str, Any]) -> str:
@@ -243,6 +297,8 @@ def check_writer_identity(
     expected: str,
     known: tuple[str, Object] | None,
     name: str,
+    *,
+    verified: tuple[Listed, Snapshot] | None = None,
 ) -> dict[str, Any] | None:
     """Under the writer lock, bind the first push and verify subsequent writes.
 
@@ -264,13 +320,18 @@ def check_writer_identity(
     if listed:
         latest = Listed.latest(listed)
         commit_ms(latest.commit)
-        obj = known[1] if known and latest.path == known[0] else host.store.read(latest.path)
-        if obj is None:
-            raise FdlError("missing latest manifest")
-        try:
-            descriptor = latest.verified(obj.bytes)
-        except FdlError as exc:
-            raise FdlError(f"latest manifest: {exc}") from exc
+        # Only the exact listing entry verified by this lock holder can
+        # supply the latest descriptor. Still check the host reservation.
+        if verified is not None and verified[0] == latest:
+            descriptor = verified[1].descriptor
+        else:
+            obj = known[1] if known and latest.path == known[0] else host.store.read(latest.path)
+            if obj is None:
+                raise FdlError("missing latest manifest")
+            try:
+                descriptor = latest.verified(obj.bytes)
+            except FdlError as exc:
+                raise FdlError(f"latest manifest: {exc}") from exc
         if dataset_id(descriptor) != expected:
             raise FdlError(mismatch + " (latest manifest)")
 

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from itertools import groupby
+from itertools import groupby, islice
 import json
 from typing import Any
 
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import identifier
-from fdl.store import LocalStore, Store
+from fdl.store import CatalogWrites, LocalStore, Store
 
 
 def _config() -> dict[str, Any]:
@@ -83,28 +83,49 @@ class Catalog:
             for path, value in self.responses(lambda p: _listing_key(store, p))
         ]
 
-    def write(self, store: Store, commit_id: str) -> None:
-        def _create(item: tuple[str, dict[str, Any]]) -> None:
-            key, value = item
-            data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-            if not store.create(key, data):
+    def write(
+        self, store: Store, commit_id: str, *,
+        verify: dict[str, CatalogWrites] | None = None,
+        listings: CatalogWrites | None = None,
+    ) -> None:
+        def _create(item: tuple[str, dict[str, Any], bytes]) -> None:
+            key, value, data = item
+            uploads = verify.get(key) if verify else None
+            if listings and "metadata-location" not in value:
+                uploads = listings
+            created = uploads.create(key, data) if uploads else store.create(key, data)
+            if not created:
                 existing = store.read(key)
                 if existing is None:
                     raise FdlError(f"missing {key} after conditional write")
                 if json.loads(existing.bytes.decode("utf-8")) != value:
                     raise FdlError(f"conflicting catalog response at {key}")
 
-        objects = self.objects(store, commit_id)
+        def _encoded():
+            for key, value in self.objects(store, commit_id):
+                data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                yield key, value, data
+
         if not store.is_s3:
-            for item in objects:
+            for item in _encoded():
                 _create(item)
             return
 
-        # Finish each run of siblings
-        # before writing their listing, and publish config only after all runs.
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for _, siblings in groupby(objects, key=lambda item: item[0].count("/")):
-                list(pool.map(_create, siblings))
+        def _stage(item: tuple[str, dict[str, Any], bytes]) -> str:
+            # A namespace's properties and its table list are independent.
+            # Group them across namespaces after all table responses succeed.
+            _, value, _ = item
+            if "metadata-location" in value:
+                return "tables"
+            if "identifiers" in value or "namespace" in value:
+                return "namespace"
+            return "namespaces" if "namespaces" in value else "config"
+
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            for _, siblings in groupby(_encoded(), key=_stage):
+                # Bound the number of serialized bodies queued for a large catalog.
+                while batch := list(islice(siblings, 32)):
+                    list(pool.map(_create, batch))
 
 
 def keys(store: Store, commit_id: str, resources: list[dict[str, Any]]) -> list[str]:

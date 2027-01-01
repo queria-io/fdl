@@ -18,6 +18,7 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 | `commits/ID` | Reserved package name and ID |
 | `commits/HEAD` | The commit whose DuckLake catalog was pushed last |
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
+| `catalog/shared/<origin>/<schema>.<table>/metadata/` | Experimental immutable Iceberg metadata shared across commits |
 | `rest/<commit>/v1/…` | Static REST responses for readers of one pinned commit |
 | `tables/…` | Parquet data files |
 | `assets/<SHA-256>` | Named files, documents, guides and files referenced by asset columns |
@@ -69,9 +70,9 @@ Use long cache lifetimes for immutable commit manifests, pinned REST responses, 
 
 ## Publication records
 
-The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. By default, writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
-`fdl host expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion.
+`fdl host expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion. Shared table metadata is removed after this checkpoint and before REST removal. The checkpoint includes per-table shared path hashes to verify against remaining REST responses on resume. Delete only the JSON and two Avro objects after the last reference is gone.
 
 The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
 
@@ -154,7 +155,7 @@ Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest
 
 FDL writes **Apache Iceberg Format Version 3** for every table:
 
-- Table metadata lives at `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`.
+- Resolve each table through pinned REST `metadata-location`. The default is `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`. Shared tables use `catalog/shared/<origin>/<schema>.<table>/metadata/v1.metadata.json` within the same package root for that exact table. The origin is its creating lowercase UUIDv7. Do not fetch the originating release.
 - Data files are named by their full reader URL under the host's `url`.
 - Deleted rows from DuckLake become Iceberg v3 deletion vectors in a Puffin file (`data/deletes.puffin`).
 - Top-level geometry columns are published as Iceberg v3 `geometry` with CRS preserved from the Parquet footer.
@@ -180,10 +181,10 @@ A gateway in front of a host may accept a version as one path segment that start
 | --- | --- |
 | `@1.2.0/datapackage.json` | The manifest at the `path` of the version list entry, normally `datapackage-<commit>.json` |
 | `@1.2.0/iceberg/…` | `rest/<commit>/…` |
-| `@1.2.0/` and a relative path from the manifest, such as `tables/…`, `assets/…`, `profiles/…` or `commits/<commit>.db` | The same path without the version segment |
+| `@1.2.0/` and a relative path from the manifest, such as `tables/…`, `assets/…` or `profiles/…` | The same path without the version segment |
 
-- The segment is `@` and a complete version number, `@` and a major version such as `@1` for the newest 1.x release, or `@latest`. The gateway finds the commit in the version list and ignores withdrawn and expired versions. Files are not copied for each version.
-- `@1` and `@latest` can move to a newer version. For their `iceberg/v1/config`, the gateway sets `overrides.prefix` to the selected commit and serves `iceberg/v1/<commit>/…` below the same segment from `rest/v1/<commit>/…`. A client then reads one version even if another is published while it is connected.
+- The segment is `@` and a complete version number, `@` and a major version such as `@1` for the newest 1.x release, or `@latest`. The gateway finds the commit in the version list and ignores expired versions. Files are not copied for each version.
+- `@1` and `@latest` can move to a newer version. For their `iceberg/v1/config`, the gateway sets `overrides.prefix` to the selected commit and serves `iceberg/v1/<commit>/…` below the same segment from `rest/<commit>/v1/…`. A client then reads one version even if another is published while it is connected.
 - Below `@1` and `@latest`, responses for `datapackage.json` and for `iceberg/…` paths without a commit can change with each publication and need a short cache (for example `max-age=60`).
 - A first path segment that starts with `@` is reserved for versions. Nothing under a host root uses such a name.
 - Package names keep the version after the name, as in `owner/name@1.2.0`. The URL of the same version is `<dataset URL>/@1.2.0/`.
@@ -196,7 +197,7 @@ Data files are immutable and shared across versions. Tables imported with `fdl t
 
 - **Reading**: Serve files under the reader URL over HTTP(S) with `GET` and byte-range (`Range`) requests. For browser-based readers (such as Icebird or DuckDB-Wasm), the host must also send CORS headers allowing `GET`, `HEAD`, `Range`, and exposing `Content-Length` / `Content-Range` / `Accept-Ranges`.
 - **Authentication (optional)**: Private or enterprise hosts may place an authentication proxy or gateway in front of the same static file layout (see [Credentials](/spec/credentials)).
-- **Writing**: Read, write and conditional PUT (`If-None-Match` / `If-Match`). `fdl push` and `fdl publish` do not list files, but Amazon S3 answers 403 instead of 404 for a missing file without list access. `fdl host repair` and `fdl host expire` need list access; delete access is required for `fdl host expire`.
+- **Writing**: Read, write and conditional PUT (`If-None-Match` / `If-Match`). By default, `fdl push` and `fdl publish` do not list files. With `FDL_LIST_RELEASES=1`, they may list `releases/` on S3 and fall back to individual checks if listing is denied. Independently, `FDL_LIST_CATALOG=1` allows `fdl publish` to list Iceberg and REST keys for the selected commit. Amazon S3 answers 403 instead of 404 for a missing file without list access. `fdl host repair` and `fdl host expire` need list access; delete access is required for `fdl host expire`.
 
 ## Forward compatibility
 

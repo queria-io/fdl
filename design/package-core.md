@@ -22,7 +22,7 @@ The first push conditionally creates `commits/ID` with the JSON properties `name
 
 Writers require `commits/<commit>/recovery.json`. It contains `commit` and, when needed, `catalog` (saved DuckLake database), `parent`, `base`, `files` (original relative paths) and `deletes` (DuckLake delete sources). This record falls outside the manifest hash. Restore only from trusted storage. Package readers need no access to writer records.
 
-The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. By default, writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
@@ -32,7 +32,7 @@ A package may contain only locked dependencies. Declare a nonempty `dependencies
 
 1. Resolve the root and selector once to a live release and its commit. An explicit expired version fails. A new resolution may pick up a newer release. A pinned connection cannot.
 2. Use `<root>/rest/<commit>` for every table. The CLI can print this address once. Do not repeat it in table paths. The base URL identifies a catalog containing multiple tables. Each table has its own snapshot ID.
-3. Let the catalog supply namespaces, tables and metadata. Use Iceberg for schema, field IDs, data and delete files, bounds and counts. Missing metadata is an error. Empty tables have a schema. Never fall back to a raw file list or a different commit.
+3. Let the catalog supply namespaces, tables and metadata. Use Iceberg for schema, field IDs, data and delete files, bounds and counts. Missing metadata is an error. Empty tables have a schema. Never fall back to a raw file list or a different commit. In the sharing experiment, pinned REST `metadata-location` can select a shared snapshot of the same table within this package. Never resolve the originating commit (#95).
 4. Fetch a description only when needed. Associate descriptions and logical constraints with qualified table names. Verify the commit before combining results. The description can reuse Data Package terms. A table may be described simply as follows.
 
 ```json

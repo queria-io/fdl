@@ -46,15 +46,15 @@ class _Bucket(S3Store):
     def read(self, key: str) -> Object | None:
         return self.objects.get(key)
 
-    def _put(self, key: str, data: bytes) -> bool:
+    def _put(self, key: str, data: bytes) -> Object:
         self.objects[key] = Object(data, str(uuid.uuid4()))
-        return True
+        return self.objects[key]
 
-    def _create_raw(self, key: str, data: bytes) -> bool:
-        return key not in self.objects and self._put(key, data)
+    def _create_raw(self, key: str, data: bytes) -> Object | None:
+        return None if key in self.objects else self._put(key, data)
 
-    def _replace_raw(self, key: str, data: bytes, etag: str | None) -> bool:
-        return self.objects[key].etag == etag and self._put(key, data)
+    def _replace_raw(self, key: str, data: bytes, etag: str | None) -> Object | None:
+        return self._put(key, data) if self.objects[key].etag == etag else None
 
     def delete(self, key: str) -> None:
         with self.writing():
@@ -283,3 +283,92 @@ def test_commit_cleans_scan_directory_on_error(tmp_path: Path, monkeypatch: pyte
     with pytest.raises(RuntimeError, match="interrupted"):
         commit.commit(Project(tmp_path), None, None, Host("test", "https://example.org/", _s3()), None)
     assert not list(scratch.iterdir())
+
+
+def test_released_writer_uses_observed_etag_without_creating_again(monkeypatch):
+    bucket = _Bucket()
+    writer = store_mod._make_writer()
+    assert bucket._claim(writer)
+    bucket._release(writer["owner"])
+    released = bucket.objects[WRITER]
+
+    def no_create(*args):
+        raise AssertionError("a released lock already exists")
+
+    monkeypatch.setattr(bucket, "_create_raw", no_create)
+    assert bucket._claim(store_mod._make_writer())
+    owner = bucket.objects[WRITER]
+    # Another writer claimed this lock after the GET. Conditional replace
+    # must still fail even if we see the old unlocked object.
+    monkeypatch.setattr(bucket, "read", lambda key: released)
+    assert not bucket._claim(store_mod._make_writer())
+    assert bucket.objects[WRITER] == owner
+
+
+def test_forbidden_missing_lock_uses_conditional_create(monkeypatch):
+    from botocore.exceptions import ClientError
+    bucket = _Bucket()
+
+    def forbidden(key):
+        raise ClientError({"ResponseMetadata": {"HTTPStatusCode": 403}}, "GetObject")
+
+    monkeypatch.setattr(bucket, "read", forbidden)
+    assert bucket._claim(store_mod._make_writer())
+    assert not bucket._claim(store_mod._make_writer())
+
+
+@pytest.mark.parametrize("with_tag", [True, False])
+def test_release_uses_claim_etag_or_reads_current_owner(monkeypatch, with_tag):
+    s3 = _s3()
+    lock = None
+    reads = 0
+
+    def read(key):
+        nonlocal reads
+        assert key == WRITER
+        reads += 1
+        return lock
+
+    def put_object(*, Body, **args):
+        nonlocal lock
+        if lock is None:
+            assert args["IfNoneMatch"] == "*"
+        else:
+            assert args["IfMatch"] == lock.etag
+        lock = Object(Body, str(uuid.uuid4()))
+        return {"ETag": lock.etag} if with_tag else {}
+
+    def fail():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(s3, "read", read)
+    monkeypatch.setattr(s3.client, "put_object", put_object)
+
+    for attempt in (1, 2):
+        with pytest.raises(RuntimeError, match="boom"):
+            s3.exclusive(fail)
+        assert reads == attempt * (1 if with_tag else 2)
+        assert json.loads(lock.bytes)["owner"] is None
+
+
+def test_release_after_heartbeat_uses_fresh_etag(monkeypatch):
+    bucket = _Bucket()
+    beat = threading.Event()
+    original = bucket._heartbeat
+
+    def heartbeat(writer):
+        original(writer)
+        beat.set()
+
+    monkeypatch.setattr(store_mod, "HEARTBEAT", 0.02)
+    monkeypatch.setattr(bucket, "_heartbeat", heartbeat)
+    assert bucket.exclusive(lambda: beat.wait(5))
+    assert json.loads(bucket.objects[WRITER].bytes)["owner"] is None
+
+
+def test_release_does_not_overwrite_a_replaced_lock():
+    bucket = _Bucket()
+    other = b'{"owner":"another"}'
+    with pytest.raises(FdlError, match="writer lock changed"):
+        bucket.exclusive(lambda: bucket._put(WRITER, other))
+    assert bucket.objects[WRITER].bytes == other

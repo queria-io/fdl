@@ -256,26 +256,28 @@ def merge(
 
         # Keep issued IDs even when the highest column was dropped. Include
         # children of structs, lists and maps, and scan history only once.
-        issued = dict(db.execute(
-            "SELECT table_id, max(column_id) FROM m.ducklake_column GROUP BY table_id"
-        ).fetchall())
+        history = db.execute("""
+            SELECT table_id, max(column_id), count(initial_default)
+            FROM m.ducklake_column GROUP BY table_id
+        """).fetchall()
+        issued = {tid: ceiling for tid, ceiling, _ in history}
+        has_defaults = any(count for _, _, count in history)
         resources: list[dict[str, Any]] = []
+        table_ids = [row[0] for row in tables_rows]
+        catalog_rows = _catalog_rows(db, table_ids, live, snapshot, has_defaults)
         for (
-            table_id,
-            schema_name,
-            table_name,
-            schema_path,
-            schema_rel,
-            table_path,
-            table_rel,
-        ) in tables_rows:
+            (
+                table_id, schema_name, table_name, schema_path, schema_rel, table_path, table_rel,
+            ),
+            rows,
+        ) in zip(tables_rows, catalog_rows, strict=True):
             name = f"{schema_name}.{table_name}"
-            if _inlined(db, table_id):
+            if _inlined(db, table_id, rows.inline):
                 raise FdlError(
                     f"table {name} has rows or deletions inlined in the catalog: "
                     "flush them with ducklake_flush_inlined_data and write with DATA_INLINING_ROW_LIMIT 0"
                 )
-            filled_col = _filled(db, table_id, live)
+            filled_col = rows.filled
             if filled_col is not None:
                 raise FdlError(
                     f'column "{filled_col}" of table {name} was added with a default value, '
@@ -295,12 +297,7 @@ def merge(
                 rest = full[len(data_path) :]
                 return f"{cfg.path}{rest}"
 
-            col_rows: list[tuple[int, str, str, int | None]] = db.execute(
-                f"""SELECT column_id, column_name, column_type, parent_column
-                    FROM m.ducklake_column k WHERE table_id = ? AND {live('k')}
-                    ORDER BY column_order""",
-                [table_id],
-            ).fetchall()
+            col_rows = rows.columns
             last_id = issued.get(table_id, 0)
             fields: list[dict[str, Any]] = []
             for col_id, column, kind, parent in col_rows:
@@ -320,20 +317,8 @@ def merge(
                 fld["fdl:id"] = col_id
                 fields.append(fld)
 
-            # DuckLake may leave a live deletion entry when replacing an
-            # entire file. Only ignore it if that file is provably retired.
-            delete_rows = db.execute(
-                f"""SELECT data_file_id, path, path_is_relative, delete_count, file_size_bytes
-                    FROM m.ducklake_delete_file x WHERE table_id = ? AND {live('x')}
-                      AND NOT EXISTS (
-                          SELECT 1 FROM m.ducklake_data_file d
-                          WHERE d.table_id = x.table_id AND d.data_file_id = x.data_file_id
-                            AND d.end_snapshot <= {snapshot}
-                      )""",
-                [table_id],
-            ).fetchall()
             delete_files: dict[int, dict[str, Any]] = {}
-            for file_id, path, relative, del_rows, del_bytes in delete_rows:
+            for file_id, path, relative, del_rows, del_bytes in rows.deletes:
                 delete_files[file_id] = {
                     "path": host_path(path, relative),
                     "bytes": int(del_bytes),
@@ -349,29 +334,15 @@ def merge(
                 r[0] for r in col_rows if r[3] is None and r[2] not in _NESTED
             }
             wide_ids: set[int] = set()
-            misjudged_rows = db.execute(
-                f"SELECT DISTINCT column_id FROM ({MISJUDGED}) WHERE table_id = ?",
-                [table_id],
-            ).fetchall()
-            for (col_id,) in misjudged_rows:
+            for (col_id,) in rows.misjudged:
                 removed_kind = bounded.pop(col_id, None)
                 if removed_kind is not None and removed_kind.startswith("decimal("):
                     wide_ids.add(col_id)
 
             wide_fields = [f for f in fields if f.get("fdl:id") in wide_ids]
 
-            stat_rows = db.execute(
-                """SELECT s.data_file_id, s.column_id, s.min_value, s.max_value,
-                          s.contains_nan IS NOT TRUE,
-                          s.value_count + s.null_count = d.record_count, s.null_count
-                   FROM m.ducklake_file_column_stats s
-                   JOIN m.ducklake_data_file d USING (data_file_id)
-                   WHERE s.table_id = ?
-                   ORDER BY s.data_file_id, s.column_id""",
-                [table_id],
-            ).fetchall()
             statistics: dict[int, tuple[dict[str, str], dict[str, str], dict[str, int]]] = {}
-            for file_id, column_id, min_val, max_val, no_nan, complete, nulls_val in stat_rows:
+            for file_id, column_id, min_val, max_val, no_nan, complete, nulls_val in rows.stats:
                 lower_map, upper_map, null_map = statistics.setdefault(
                     file_id, ({}, {}, {})
                 )
@@ -394,14 +365,8 @@ def merge(
                 if column_id in counted and complete is True and nulls_val is not None:
                     null_map[key] = int(nulls_val)
 
-            data_rows = db.execute(
-                f"""SELECT data_file_id, path, path_is_relative, record_count, file_size_bytes
-                    FROM m.ducklake_data_file d WHERE table_id = ? AND {live('d')}
-                    ORDER BY file_order NULLS LAST, data_file_id""",
-                [table_id],
-            ).fetchall()
             files: list[DataFile] = []
-            for file_id, path, relative, rec_rows, file_bytes in data_rows:
+            for file_id, path, relative, rec_rows, file_bytes in rows.files:
                 rel_path = host_path(path, relative)
                 entry: dict[str, Any] = {
                     "path": rel_path,
@@ -456,31 +421,106 @@ def merge(
         db.close()
 
 
-def _filled(
+@dataclass
+class _TableRows:
+    columns: list[tuple[int, str, str, int | None]]
+    deletes: list[tuple[Any, ...]]
+    files: list[tuple[Any, ...]]
+    stats: list[tuple[Any, ...]]
+    misjudged: list[tuple[int]]
+    inline: list[tuple[str]]
+    filled: str | None
+
+
+def _catalog_rows(
     db: duckdb.DuckDBPyConnection,
-    table_id: int,
+    table_ids: list[int],
     live: Callable[[str], str],
-) -> str | None:
-    row = db.execute(
-        f"""SELECT c.column_name FROM m.ducklake_column c
-            WHERE c.table_id = ? AND {live('c')} AND c.initial_default IS NOT NULL
-              AND (SELECT min(begin_snapshot) FROM m.ducklake_column
-                   WHERE table_id = ? AND column_id = c.column_id)
-                > (SELECT min(begin_snapshot) FROM m.ducklake_table WHERE table_id = ?)
-              AND EXISTS (FROM m.ducklake_data_file d WHERE d.table_id = ? AND {live('d')})
-            ORDER BY c.column_order LIMIT 1""",
-        [table_id, table_id, table_id, table_id],
-    ).fetchone()
-    return row[0] if row is not None else None
+    snapshot: int,
+    has_defaults: bool,
+) -> Iterator[_TableRows]:
+    if not table_ids:
+        return
+
+    # The historical count includes dropped and nested columns. A zero count
+    # rules out every candidate before planning the correlated history joins.
+    filled = dict(db.execute(
+        f"""SELECT c.table_id, first(c.column_name ORDER BY c.column_order)
+            FROM m.ducklake_column c
+            WHERE {live('c')} AND c.initial_default IS NOT NULL
+              AND (SELECT min(k.begin_snapshot) FROM m.ducklake_column k
+                   WHERE k.table_id = c.table_id AND k.column_id = c.column_id)
+                > (SELECT min(t.begin_snapshot) FROM m.ducklake_table t
+                   WHERE t.table_id = c.table_id)
+              AND EXISTS (FROM m.ducklake_data_file d WHERE d.table_id = c.table_id AND {live('d')})
+            GROUP BY c.table_id"""
+    ).fetchall()) if has_defaults else {}
+
+    def grouped(query: str) -> dict[int, list[tuple[Any, ...]]]:
+        result: dict[int, list[tuple[Any, ...]]] = {}
+        db.execute(query)
+        while chunk := db.fetchmany(2048):
+            for row in chunk:
+                result.setdefault(row[0], []).append(row[1:])
+        return result
+
+    inline = grouped(
+        """WITH candidates AS (
+               SELECT table_id, table_name FROM m.ducklake_inlined_data_tables
+               UNION ALL
+               SELECT table_id, 'ducklake_inlined_delete_' || table_id FROM m.ducklake_table
+           )
+           SELECT DISTINCT c.table_id, c.table_name
+           FROM candidates c JOIN duckdb_tables() t USING (table_name)
+           WHERE t.database_name = 'm'"""
+    )
+    misjudged = grouped(f"SELECT DISTINCT table_id, column_id FROM ({MISJUDGED})")
+
+    # Bound the number of tables whose raw file statistics are held at once.
+    batch_size = 32
+    for start in range(0, len(table_ids), batch_size):
+        batch = table_ids[start : start + batch_size]
+        ids = ", ".join(str(int(i)) for i in batch)
+        columns = grouped(
+            f"""SELECT table_id, column_id, column_name, column_type, parent_column
+                FROM m.ducklake_column k WHERE table_id IN ({ids}) AND {live('k')}
+                ORDER BY table_id, column_order"""
+        )
+        # DuckLake can leave a live deletion after replacing a whole file.
+        # Only ignore a deletion when that file is provably retired.
+        deletes = grouped(
+            f"""SELECT table_id, data_file_id, path, path_is_relative, delete_count, file_size_bytes
+                FROM m.ducklake_delete_file x WHERE table_id IN ({ids}) AND {live('x')}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM m.ducklake_data_file d
+                      WHERE d.table_id = x.table_id AND d.data_file_id = x.data_file_id
+                        AND d.end_snapshot <= {snapshot}
+                  )"""
+        )
+        files = grouped(
+            f"""SELECT table_id, data_file_id, path, path_is_relative, record_count, file_size_bytes
+                FROM m.ducklake_data_file d WHERE table_id IN ({ids}) AND {live('d')}
+                ORDER BY table_id, file_order NULLS LAST, data_file_id"""
+        )
+        stats = grouped(
+            f"""SELECT s.table_id, s.data_file_id, s.column_id, s.min_value, s.max_value,
+                       s.contains_nan IS NOT TRUE,
+                       s.value_count + s.null_count = d.record_count, s.null_count
+                FROM m.ducklake_file_column_stats s
+                JOIN m.ducklake_data_file d USING (table_id, data_file_id)
+                WHERE d.table_id IN ({ids}) AND {live('d')}
+                ORDER BY s.table_id, s.data_file_id, s.column_id"""
+        )
+        for table_id in batch:
+            yield _TableRows(
+                columns.pop(table_id, []), deletes.pop(table_id, []), files.pop(table_id, []),
+                stats.pop(table_id, []), misjudged.get(table_id, []), inline.get(table_id, []),
+                filled.get(table_id),
+            )
 
 
-def _inlined(db: duckdb.DuckDBPyConnection, table_id: int) -> bool:
+def _inlined(db: duckdb.DuckDBPyConnection, table_id: int, rows: list[tuple[str]]) -> bool:
     deletions = f"ducklake_inlined_delete_{table_id}"
-    rows = db.execute(
-        """SELECT table_name FROM duckdb_tables() WHERE database_name = 'm' AND (table_name = ?
-               OR table_name IN (SELECT table_name FROM m.ducklake_inlined_data_tables WHERE table_id = ?))""",
-        [deletions, table_id],
-    ).fetchall()
     for (tbl_name,) in rows:
         if tbl_name == deletions:
             where = "true"
@@ -496,7 +536,7 @@ def _inlined(db: duckdb.DuckDBPyConnection, table_id: int) -> bool:
                 continue
             where = f"{sql_ident(end_row[0])} IS NULL"
         cnt_row = db.execute(
-            f"SELECT count(*) FROM m.{sql_ident(tbl_name)} WHERE {where}"
+            f"SELECT 1 FROM m.{sql_ident(tbl_name)} WHERE {where} LIMIT 1"
         ).fetchone()
         if cnt_row is not None and cnt_row[0] > 0:
             return True

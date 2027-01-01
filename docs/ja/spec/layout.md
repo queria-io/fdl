@@ -18,6 +18,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 | `commits/ID` | 予約済みの名前と ID |
 | `commits/HEAD` | DuckLake カタログを最後に push したコミット |
 | `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg v3 メタデータ |
+| `catalog/shared/<origin>/<schema>.<table>/metadata/` | 複数のコミットが参照できる Iceberg メタデータ（試験中） |
 | `rest/<commit>/v1/…` | 固定した 1 つのコミットを読む人への静的 REST 応答 |
 | `tables/…` | Parquet データファイル |
 | `assets/<SHA-256>` | 名前付きファイル、文書、ガイド、アセット列が参照するファイル |
@@ -69,9 +70,9 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 ## 公開の記録
 
-公開時は `releases/<version>.json` を条件付きで作成してから一覧を更新します。版の情報に加え、2 回目から `previous` に直前の版番号を記録します。これにより通常の公開時はオブジェクト一覧を取得せずに途中の欠落を検出できます。失効時も `releases/<version>.expired.json` に UTC の失効日時を記録してから一覧を更新します。これらの記録は変更せずに保管します。`fdl host repair` は予約済みの識別情報と有効な版の目録を照合し、記録から一覧を作り直します。一覧から記録を補う処理はありません。
+公開時は `releases/<version>.json` を条件付きで作成してから一覧を更新します。版の情報に加え、2 回目から `previous` に直前の版番号を記録します。既定ではオブジェクト一覧を取得せずに途中の欠落を検出できます。失効時も `releases/<version>.expired.json` に UTC の失効日時を記録してから一覧を更新します。これらの記録は変更せずに保管します。`fdl host repair` は予約済みの識別情報と有効な版の目録を照合し、記録から一覧を作り直します。一覧から記録を補う処理はありません。
 
-`fdl host expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。
+`fdl host expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。共有表の削除はデータの整理後、固定 REST の削除前に行います。記録に表ごとの共有パスのハッシュを残し、再開時に残った REST 応答と照合します。最後の参照が消えたときだけ JSON と Avro 2 件を削除します。
 
 初回 push は公開先の `commits/ID` に `name` と `id` を JSON で記録します。作成には条件付き書き込みが必要です。公開先の名前と ID は変更できません。失効後も版番号とコミットの対応を保持します。予約と公開履歴を削除しないでください。ストレージ全体の削除や所有者移転をまたぐ名前の予約はレジストリ側で管理します。
 
@@ -154,7 +155,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 FDL は、すべてのテーブルについて **Apache Iceberg Format Version 3** を書き出します。
 
-- テーブルメタデータは `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に置きます。
+- 表の場所は固定 REST 応答の `metadata-location` から取得します。既定は `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` です。共有時は `catalog/shared/<origin>/<schema>.<table>/metadata/v1.metadata.json` を使います。共有先は同じ配信ルートと同じ表に限ります。`<origin>` は作成時の小文字の UUIDv7 です。作成元の版を読み直す必要はありません。
 - データファイルは公開先の読み取り用 URL の下の完全な URL で指します。
 - DuckLake の削除ファイルは、Puffin ファイル（`data/deletes.puffin`）内の Iceberg v3 削除ベクタに変換します。
 - トップレベルのジオメトリ列は、Parquet フッターの CRS を保ったまま Iceberg v3 の `geometry` 型として公開します。
@@ -180,10 +181,10 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 | --- | --- |
 | `@1.2.0/datapackage.json` | バージョンの一覧の `path` が指す目録（通常は `datapackage-<commit>.json`） |
 | `@1.2.0/iceberg/…` | `rest/<commit>/…` |
-| `@1.2.0/` に、目録に書かれた相対パス（`tables/…`、`assets/…`、`profiles/…`、`commits/<commit>.db` など）を続けたもの | バージョンの段を除いた同じパス |
+| `@1.2.0/` に、目録に書かれた相対パス（`tables/…`、`assets/…`、`profiles/…` など）を続けたもの | バージョンの段を除いた同じパス |
 
-- 段には、`@` に完全なバージョン番号を続けたもの、`@1` のようにメジャーバージョンを続けたもの（1.x の最新）、`@latest` のどれかを使います。ゲートウェイはバージョンの一覧からコミットを探し、取り下げたバージョンと期限切れのバージョンは選びません。ファイルはバージョンごとに複製しません。
-- `@1` と `@latest` が指すバージョンは、公開によって変わることがあります。その下の `iceberg/v1/config` では、選んだコミットを `overrides.prefix` に入れて返し、同じ段の `iceberg/v1/<commit>/…` には `rest/v1/<commit>/…` を返します。接続中に別のバージョンが公開されても、クライアントは 1 つのバージョンを読み続けます。
+- 段には、`@` に完全なバージョン番号を続けたもの、`@1` のようにメジャーバージョンを続けたもの（1.x の最新）、`@latest` のどれかを使います。ゲートウェイはバージョンの一覧からコミットを探し、期限切れのバージョンは選びません。ファイルはバージョンごとに複製しません。
+- `@1` と `@latest` が指すバージョンは、公開によって変わることがあります。その下の `iceberg/v1/config` では、選んだコミットを `overrides.prefix` に入れて返し、同じ段の `iceberg/v1/<commit>/…` には `rest/<commit>/v1/…` を返します。接続中に別のバージョンが公開されても、クライアントは 1 つのバージョンを読み続けます。
 - `@1` と `@latest` の下の `datapackage.json` と、コミットを含まない `iceberg/…` の応答は、公開で変わることがあるため、キャッシュを短くします（例: `max-age=60`）。
 - `@` で始まる先頭の段は、バージョンの指定に予約します。公開先のルートの下に、この形の名前は置きません。
 - パッケージ名では `owner/name@1.2.0` のように、名前の後ろにバージョンを付けます。同じバージョンの URL は `<データセットの URL>/@1.2.0/` です。
@@ -196,7 +197,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 - **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（Icebird や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
 - **認証（任意）**：非公開・エンタープライズ運用では、同じ静的ファイル配置の手前に認証プロキシやゲートウェイを置けます（[認証情報](/ja/spec/credentials)を参照してください）。
-- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` はファイルの一覧を取得しませんが、Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl host repair` と `fdl host expire` には一覧の権限、`fdl host expire` には削除の権限も必要です。
+- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` は既定ではファイルの一覧を取得しません。`FDL_LIST_RELEASES=1` を指定すると、S3 の `releases/` の一覧を使える場合があります。一覧の取得を拒否された場合は個別に確認します。別途 `FDL_LIST_CATALOG=1` を指定すると、`fdl publish` は対象コミットの Iceberg と REST のキーを一覧で確認できます。Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl host repair` と `fdl host expire` には一覧の権限、`fdl host expire` には削除の権限も必要です。
 
 ## 前方互換性
 

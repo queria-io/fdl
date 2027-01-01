@@ -15,6 +15,12 @@ When you want to inspect changes before publishing, or publish data and metadata
 
 [Getting started](/getting-started) walks through these commands on a local folder.
 
+## Share unchanged tables (experimental)
+
+Use `FDL_SHARE_ICEBERG=1 fdl push` or `FDL_SHARE_ICEBERG=1 fdl publish -m "update"` only where all readers and expiration tools support [shared locations](/spec/layout). New commits default to private metadata. Unsetting the option leaves existing bindings intact.
+
+Reuse requires the same table name, schema, field IDs, Iceberg comments, files and metrics as the latest release. Tables with unhashed files, geometry or deletion vectors stay private. The originating release can expire while the snapshot remains readable. Damage to shared objects affects all references. Restore the original objects if needed.
+
 ## The dataset directory
 
 Start in an empty folder. Save the [sample CSV](/getting-started#make-a-dataset) as `sales.csv` in it.
@@ -154,6 +160,8 @@ While creating the commit, FDL also checks:
 - It checks declared primary keys against the data, and stops if a key repeats or has an empty column
 - It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row
 - Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
+
+When `fdl publish` also pushes a commit, it holds one writer lock across both steps. The first completeness check can reuse metadata read back during the push and size checks of existing files under that lock. FDL still checks newly uploaded data and profile files. A separate publish command or a retry after a version list conflict checks the files again.
 
 If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Run `fdl publish` again. If the release number was already reserved and the index update failed, run `fdl host repair` before retrying.
 
@@ -385,3 +393,37 @@ Without this setting, with mixed local or previously hashed inputs, or when ther
 ### Limit memory for key checks and profiles
 
 Set `FDL_SCAN_MEMORY_MIB=4096` to give each scan connection a DuckDB memory budget of 4096 MiB and use at most four threads. The value must be a whole number of MiB, at least 128. By default DuckDB chooses its own settings. A smaller budget may slow down checks and require temporary disk space. This controls DuckDB buffers, not the total process memory. Key checks remain exact.
+
+## Compare against a trusted local snapshot
+
+By default, `fdl publish` reads the latest remote tables even if nothing changed. When you control the local `.fdl/` directory and have exclusive access to it, use `FDL_REUSE_LOCAL_SNAPSHOT=1 fdl publish -m "update"` to avoid that read.
+
+FDL still checks the release list, history, remote descriptor and its SHA-256 on each comparison. It requires the latest release to match local HEAD, identical descriptor bytes and a validated local Iceberg catalog. The descriptor digest does not cover the table inventory. A no-change run can miss damage to previously published tables. Leave the option unset to recheck the remote tables.
+
+This option applies only to a full comparison. A new publication validates remote tables under the writer lock. Explicit commit IDs retain their checks. The option is independent of `FDL_LIST_RELEASES`.
+
+## Check S3 release histories
+
+By default, FDL compares each release record with its index entry and checks the preceding version number. A combined publish may reuse these checks under the same writer lock if the version list is identical. FDL normally checks candidate keys and expiration markers with individual HEAD requests. Set `FDL_LIST_RELEASES=1` for `fdl push` or `fdl publish` to use ListObjectsV2 on the dataset's `releases/` prefix when the index contains releases. FDL compares the same keys and starts a fresh listing for each check.
+
+Enable this only if listings include **all current keys** under that prefix. A successful but stale or filtered response can hide a missing history entry. If listing is denied or pagination fails, FDL checks individual keys. A listing can transfer more bytes than HEAD requests. Leave the variable unset if your credentials or endpoint restrict listings.
+
+### Reuse verified release records
+
+On a trusted checkout, set both `FDL_LIST_RELEASES=1` and `FDL_CACHE_RELEASES=1` for `fdl push` or `fdl publish`. The first check reads every record. Later checks still list `releases/` and verify expiration markers. FDL reuses an assignment only when the destination, package, preceding version number, full index entry, quoted ETag and byte length match a previous successful verification. For expired versions, the marker’s ETag and length must also match. FDL always checks cleanup progress. New or changed records need a GET. Unusable listings, missing validators or unreadable cache entries fall back to individual reads. FDL bypasses this cache on retries after a writer conflict and during expiration.
+
+Use this only if listings are complete and current, ETags change when content changes, and you control the local cache. An unchanged ETag and size can hide a replacement. The cache is not proof of independent verification. Unset either option or remove `.fdl/release-checks-v1.json` to force fresh reads on the next command. The option saves requests, but listing bytes and local comparisons still grow with history.
+
+## Check S3 catalog files in batches
+
+By default, `fdl publish` checks individual files. Set `FDL_LIST_CATALOG=1` to use ListObjectsV2 for each prefix with two or more remaining existence checks. Only `catalog/<commit>/` and `rest/<commit>/v1/` are eligible. Data and profile sizes still require individual checks. This setting is independent of `FDL_LIST_RELEASES`.
+
+Enable this only on stores that return current listings. A stale listing could include a deleted key and hide a missing file. On denial, invalid pagination or a missing required key, FDL checks that prefix individually. Fewer requests can still mean more response bytes or higher costs.
+
+## Verify S3 metadata during upload
+
+By default, `fdl push` reads back Iceberg files and pinned REST table responses for validation. This also applies when `fdl publish` pushes first. On stores that validate and return SHA-256 for conditional object creation, set `FDL_VERIFY_CATALOG_PUT=1` to parse the sent bytes locally when the response digest matches. Leave it unset if you also need to confirm that the stored objects can be read back.
+
+Tables with delete files or geometry still use GET. FDL also reads back existing objects, responses without a full checksum and objects beyond the 8 MiB budget per push. If the endpoint rejects checksum headers as unsupported, FDL retries with a regular conditional PUT. A mismatched full SHA-256 stops the push. Data and profile checks are unchanged. This setting requires no list permission.
+
+In a combined publish, matching checksums for REST namespace responses, table lists and pinned config also satisfy existence checks under the same writer lock. A missing receipt, a separate command or a retry requires a fresh check.

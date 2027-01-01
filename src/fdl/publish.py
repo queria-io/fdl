@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from fdl import fetch, local, manifest, push as push_mod
@@ -21,8 +23,10 @@ def publish(
     host: Host,
     commit_id: str,
     at_least: Level | None = None,
+    *,
+    on_push: Callable[[], None] | None = None,
 ) -> Version:
-    """Publish a pushed commit on `host`."""
+    """Publish on `host`, pushing first under the same lock when requested by the CLI."""
     from fdl import versions
 
     try:
@@ -31,31 +35,50 @@ def publish(
         raise FdlError("invalid commit ID") from exc
 
     def _work() -> Version:
+        checks = push_mod.Checks()
         stored = versions.stored_object(host.store, commit_id)
+        if on_push is not None and (stored is None or stored[0] != manifest.manifest_name(commit_id)):
+            push_mod.push_locked(project, host, commit_id, stored, checks)
+            on_push()
+            stored = versions.stored_object(host.store, commit_id)
         if stored is None:
             raise FdlError(f"commit {commit_id} is not on host {host.name}; run `fdl push` first")
         path, remote_obj = stored
-        expected_hash = sha256_bytes(
-            local.distribution(project, commit_id, existing=remote_obj.bytes)
-        )
+        encoded = local.distribution(project, commit_id, existing=remote_obj.bytes)
+        expected_hash = sha256_bytes(encoded)
+        del encoded
         if expected_hash != sha256_bytes(remote_obj.bytes):
             raise FdlError(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"
             )
         local.recover_catalog(project, host, commit_id)
-        remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
         local_snap = project.commit_manifest(commit_id)
-        if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
-            raise FdlError("dataset id mismatch between frozen and distribution manifests")
-        if fetch.recovery(local_snap) != fetch.recovery(remote_snap):
-            raise FdlError(f"Writer recovery record differs from local commit {commit_id}")
-        if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
-            raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 
-        version = versions.retry_conflicts(
-            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj)
-        )
-        return version
+        def _attempt() -> Version | None:
+            # push_locked verified this exact descriptor and scan under the
+            # same lock. Separate invocations and retries must verify anew.
+            remote_snap = checks.uploaded or local.remote(
+                host, manifest.parse_manifest(remote_obj.bytes), read_keys=checks.read_keys
+            )
+            if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
+                raise FdlError("dataset id mismatch between frozen and distribution manifests")
+            if fetch.recovery(local_snap) != fetch.recovery(remote_snap):
+                raise FdlError(f"Writer recovery record differs from local commit {commit_id}")
+            if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
+                raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
+            result = _publish_once(
+                host, commit_id, path, remote_snap, expected_hash, at_least, checks, remote_obj
+            )
+            # On conflict, check every object again against the new list.
+            checks.read_keys.clear()
+            checks.sizes.clear()
+            checks.uploaded = None
+            checks.latest = None
+            checks.probed = None
+            checks.retrying = True
+            return result
+
+        return versions.retry_conflicts(_attempt)
 
     return host.store.exclusive(_work)
 
@@ -94,33 +117,47 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
+    checks: push_mod.Checks,
     remote_obj: Object,
 ) -> Version | None:
     from fdl import releases, versions
 
     store = host.store
-    current = releases.current(store)
-    ds_id = dataset_id(snap.descriptor)
-    if not ds_id:
-        raise FdlError("commit manifest has no dataset id")
-    if current is not None:
-        vlist = versions.parse_list(current.bytes)
-        vlist["$schema"] = CATALOG_SCHEMA
-        vlist["profile"] = "data-package-catalog"
-    else:
-        vlist = {
-            "$schema": CATALOG_SCHEMA,
-            "profile": "data-package-catalog",
-            "id": ds_id,
-            "name": snap.descriptor.get("name", "dataset"),
-            "resources": [],
-        }
 
-    listed = versions.Listed.read(vlist)
-    versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    latest_desc = versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj), snap.descriptor["name"])
-    vlist["id"] = ds_id
-    missing_keys = push_mod.missing(host, commit_id, snap)
+    def _missing() -> list[str]:
+        return push_mod.missing(
+            host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes,
+        )
+
+    # The immutable commit has already passed descriptor and table checks.
+    # Overlap its remaining reads with the independent history checks. Never
+    # carry a pending read across a conditional list write or a retry.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(_missing) if store.is_s3 else None
+        current = releases.current(store, probed=checks.probed, retrying=checks.retrying)
+        ds_id = dataset_id(snap.descriptor)
+        if not ds_id:
+            raise FdlError("commit manifest has no dataset id")
+        if current is not None:
+            vlist = versions.parse_list(current.bytes)
+            vlist["$schema"] = CATALOG_SCHEMA
+            vlist["profile"] = "data-package-catalog"
+        else:
+            vlist = {
+                "$schema": CATALOG_SCHEMA,
+                "profile": "data-package-catalog",
+                "id": ds_id,
+                "name": snap.descriptor.get("name", "dataset"),
+                "resources": [],
+            }
+
+        listed = versions.Listed.read(vlist)
+        versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
+        latest_desc = versions.check_writer_identity(
+            host, vlist, listed, ds_id, (path, remote_obj), snap.descriptor["name"], verified=checks.latest
+        )
+        vlist["id"] = ds_id
+        missing_keys = pending.result() if pending is not None else _missing()
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
         raise FdlError(
@@ -143,8 +180,14 @@ def _publish_once(
                 f"commit {commit_id} was not made from version {latest.number}, "
                 f"the latest one of host {host.name}: make the commit again from that host"
             )
+        # The listing was fetched again. Only reuse a snapshot whose entry
+        # (including path, commit and digest) is identical under this lock.
         assert latest_desc is not None
-        changes = compare(local.remote(host, latest_desc), snap)
+        previous = (
+            checks.latest[1] if checks.latest is not None and checks.latest[0] == latest
+            else local.remote(host, latest_desc, reuse=snap)
+        )
+        changes = compare(previous, snap)
         # Keep the breaking-change classification in diff and status. Only
         # the automatic version increment is capped during development.
         automatic = level(changes)

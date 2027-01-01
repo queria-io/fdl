@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import json
-from typing import Any
+from typing import Any, NamedTuple
 
 from fdl.errors import FdlError
 from fdl.uuidv7 import parse_uuid
@@ -151,12 +151,21 @@ Tables = dict[str, list[DataFile]]
 Published = tuple[str, "Snapshot"]
 
 
+class LocalBase(NamedTuple):
+    """Local HEAD already opened and verified in this publication comparison."""
+
+    commit: str
+    snapshot: Snapshot
+
+
 @dataclass
 class Snapshot:
     """In-memory commit snapshot: JSON descriptor + normalized Iceberg table scans."""
 
     descriptor: dict[str, Any]
     tables: Tables = field(default_factory=dict)
+    # Validated remote Iceberg documents. Never serialized with the descriptor.
+    catalog: dict[str, dict[str, Any]] = field(default_factory=dict, compare=False, repr=False)
 
     def __getitem__(self, key: str) -> Any:
         return self.descriptor[key]

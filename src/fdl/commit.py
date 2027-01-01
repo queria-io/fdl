@@ -240,7 +240,10 @@ def _draft(
     base = latest[0] if (latest is not None and part is not None) else None
     parent = project.head()
     head_snap: Snapshot | None = None
-    if parent is not None and (latest is None or project.commit_dir(parent).exists()):
+    # Only a verified local comparison has already opened this HEAD.
+    # Remote snapshots with the same ID cannot prove local integrity.
+    local_head = isinstance(latest, manifest.LocalBase) and latest.commit == parent
+    if not local_head and parent is not None and (latest is None or project.commit_dir(parent).exists()):
         if host is not None:
             local.recover_catalog(project, host, parent)
         head_snap = project.commit_manifest(parent)
@@ -298,7 +301,7 @@ def _draft(
                 ):
                     f.vector = before.vector
 
-    sources.set_tables(copy.deepcopy(scans))
+    sources.set_tables(copy.deepcopy(scans), resources=resources)
     assets.attach(project, desc["resources"], earlier, part, sources)
     snap = Snapshot(descriptor=desc, tables=scans)
     return _Draft(

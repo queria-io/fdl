@@ -9,7 +9,6 @@ import sys
 from typing import Any
 import uuid
 
-from fdl import __version__
 from fdl.errors import FdlError
 from fdl.project import SOURCE, Project
 from fdl.semver import Version
@@ -97,13 +96,21 @@ def _parse_version_arg(value: str) -> Version:
         raise argparse.ArgumentTypeError(f"invalid version {value!r}: {exc}") from exc
 
 
+class _ShowVersion(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        import fdl
+
+        print(f"fdl {fdl.__version__}")
+        parser.exit()
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="fdl",
         description="Distribute datasets from static file hosts with FDL descriptors and Apache Iceberg v3 tables.",
     )
     parser.add_argument(
-        "-V", "--version", action="version", version=f"fdl {__version__}"
+        "-V", "--version", action=_ShowVersion, nargs=0, help="show program's version number and exit"
     )
     parser.add_argument(
         "-C", "--dir", default=".", help="Dataset directory."
@@ -576,7 +583,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             diff as diff_mod,
             host as host_mod,
             publish as publish_mod,
-            push as push_mod,
             releases,
             versions as versions_mod,
         )
@@ -592,7 +598,24 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         )
         # Check history before creating a commit. For an explicit ID, push
         # and publish already check history under their respective locks.
-        cur_list = releases.current(target_host.store) if args.commit is None else None
+        cur_list = None
+        if args.commit is None:
+            if target_host.store.is_s3:
+                from concurrent.futures import ThreadPoolExecutor
+                from importlib import import_module
+                from fdl import ducklake
+
+                # Overlap dependency startup with the read-only history check.
+                # Import native modules on the main thread. No data is opened
+                # or committed until the history check has succeeded.
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    history = pool.submit(releases.current, target_host.store)
+                    import_module("fdl.descriptions")
+                    if ducklake.catalog(proj) is not None:
+                        import_module("duckdb")
+                    cur_list = history.result()
+            else:
+                cur_list = releases.current(target_host.store)
         listed = (
             versions_mod.Listed.read(versions_mod.parse_list(cur_list.bytes))
             if cur_list is not None
@@ -616,7 +639,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 )
             cid, created_now = unpublished_head, False
         else:
-            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
+            latest = versions_mod.publication_base(target_host, listed, proj) if cur_list else None
             cid = commit_mod.commit(
                 proj,
                 None,
@@ -631,10 +654,10 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             created_now = True
 
         try:
-            if not host_mod.is_pushed(target_host, cid):
-                push_mod.push(proj, target_host, cid)
+            def pushed() -> None:
                 print(f"pushed {cid} to {target_host.url}")
-            ver = publish_mod.publish(proj, target_host, cid, lvl)
+
+            ver = publish_mod.publish(proj, target_host, cid, lvl, on_push=pushed)
             print(f"published {cid} as {ver}")
         except Exception as exc:
             if created_now:

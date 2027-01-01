@@ -84,7 +84,8 @@ commits/<ID>/recovery.json       writer recovery record
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
-rest/<ID>/v1/…                  static Iceberg REST catalog
+catalog/shared/<origin>/…        shared Iceberg metadata (experimental, #95)
+rest/<ID>/v1/…                   static Iceberg REST catalog
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         named files, documents and files referenced by rows (#59, #64, #87)
@@ -92,13 +93,15 @@ assets/…                         named files, documents and files referenced b
 
 Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
 
-Use `rest/<commit>` to read a table. Iceberg metadata contains host-specific absolute URLs.
+Iceberg metadata contains host-specific absolute URLs. Resolve shared tables through the pinned REST `metadata-location` (#95).
 
 ## Versions
 
+Writers can opt in to using a trusted local snapshot for change detection (#96) and reusing verified release records after a fresh S3 listing (#97).
+
 Use `name` alone for SemVer. `fdl log` prints version, commit ID and publication time. Expiration is public as `fdl:expired`. A surviving expired manifest indicates unfinished cleanup to the writer. This decision supersedes the older layout, publication order and compatibility rules.
 
-The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. By default, writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 | Property | Content |
 | --- | --- |

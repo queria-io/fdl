@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 import json
 from typing import Any
 
-from fdl import checksum, fetch, local, manifest, releases, rest, store as store_mod, versions as versions_mod
+from fdl import checksum, fetch, local, manifest, releases, rest, shared, table
+from fdl import store as store_mod, versions as versions_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
@@ -82,9 +83,11 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
     if not delete or not plan.versions:
         return plan
 
-    if plan.delete:
+    shared_keys = {key for key in plan.delete if key.startswith("catalog/shared/")}
+    ordinary = plan.delete - shared_keys if shared_keys else plan.delete
+    if ordinary:
         with ThreadPoolExecutor(max_workers=16) as pool:
-            list(pool.map(store.delete, sorted(plan.delete)))
+            list(pool.map(store.delete, sorted(ordinary)))
 
     # Durable checkpoints barrier before removing Iceberg catalogs.
     for key, payload in plan.checkpoints:
@@ -92,6 +95,11 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
             existing = store.read(key)
             if existing is None or existing.bytes != payload:
                 raise FdlError(f"conflicting expiration checkpoint {key}")
+
+    # Keep the pinned REST response for recovery until all shared deletes have succeeded.
+    if shared_keys:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(store.delete, sorted(shared_keys)))
 
     for _, cid, mpath in plan.versions:
         _delete_catalog(store, cid, mpath)
@@ -103,6 +111,64 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
 
 def _hash_prefixed(data: bytes) -> str:
     return f"sha256:{sha256_bytes(data)}"
+
+
+def _shared_keys(store: Store, prefix: str) -> set[str]:
+    keys = {key for key, _ in table.table_keys(prefix, [])}
+    for key in keys:
+        check_local_path(store, key)
+    return keys
+
+
+def _response(store: Store, key: str) -> dict[str, Any] | None:
+    store_mod.check_key(key)
+    check_local_path(store, key)
+    obj = store.read(key)
+    if obj is None:
+        return None
+    try:
+        response = json.loads(obj.bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FdlError(f"invalid REST response at {key}") from exc
+    if not isinstance(response, dict) or not isinstance(response.get("metadata"), dict):
+        raise FdlError(f"invalid REST response at {key}")
+    return response
+
+
+def _shared_catalog(
+    host: Host, cid: str, catalog: dict[str, dict[str, Any]]
+) -> tuple[set[str], dict[str, str]]:
+    keys: set[str] = set()
+    hashes: dict[str, str] = {}
+    for name, doc in catalog.items():
+        prefix, _ = local.table_location(host.url, cid, name, doc.get("location"))
+        if not prefix.startswith("catalog/shared/"):
+            continue
+        keys.update(_shared_keys(host.store, prefix))
+        hashes[name] = _hash_prefixed(prefix.encode())
+    return keys, hashes
+
+
+def _resume_shared(host: Host, cid: str, desc: dict[str, Any], hashes: object) -> set[str]:
+    """Derive keys from the descriptor and the pinned REST response, never the checkpoint."""
+    names = {r["name"] for r in manifest.tables(desc) if isinstance(r.get("name"), str)}
+    if not isinstance(hashes, dict) or not hashes.keys() <= names:
+        raise FdlError(f"invalid shared checkpoint for {cid}")
+    keys: set[str] = set()
+    for name, digest in hashes.items():
+        response = _response(host.store, shared.response_key(cid, name))
+        if response is None:
+            # REST removal starts only after all shared objects are gone or retained.
+            continue
+        prefix, _ = local.table_location(host.url, cid, name, response["metadata"].get("location"))
+        if (
+            not prefix.startswith("catalog/shared/")
+            or _hash_prefixed(prefix.encode()) != digest
+            or response.get("metadata-location") != f"{host.url}{prefix}/metadata/v1.metadata.json"
+        ):
+            raise FdlError(f"invalid shared checkpoint for {name}")
+        keys.update(_shared_keys(host.store, prefix))
+    return keys
 
 
 def _plan(
@@ -161,6 +227,7 @@ def _plan(
             check_local_path(store, f"rest/{cid}")
         done_obj = store.read(marker)
         obj = store.read(path)
+        ckpt = None
         if done_obj is not None:
             try:
                 ckpt = json.loads(done_obj.bytes.decode("utf-8"))
@@ -177,7 +244,8 @@ def _plan(
                 raise FdlError(f"invalid checkpoint {marker}")
             if obj is not None and ckpt["hash"] != _hash_prefixed(obj.bytes):
                 raise FdlError(f"changed descriptor {path}")
-            return (is_target, set(), None)
+            if obj is None or not ver.expiring or "shared" not in ckpt:
+                return (is_target, set(), None)
         if ver is not None and ver.expired is not None and not ver.expiring:
             raise FdlError(f"missing expiration checkpoint {marker}")
         if obj is None:
@@ -208,6 +276,8 @@ def _plan(
             or manifest.dataset_id(desc) != dataset
         ):
             raise FdlError(f"wrong dataset or commit in {path}")
+        if ckpt is not None:
+            return (is_target, _resume_shared(host, cid, desc, ckpt["shared"]), None)
         snap = local.remote(host, desc)
         if not is_target and manifest.tables(desc) and manifest.KEPT not in snap.descriptor:
             # Without the writer record this commit may still share another
@@ -216,12 +286,14 @@ def _plan(
         paths_set = all_paths(snap)
         for key in paths_set:
             check_shared(store, key)
+        shared_keys, hashes = _shared_catalog(host, cid, snap.catalog)
+        paths_set.update(shared_keys)
         checkpoint = None
         if ver is not None and is_target:
-            rec_bytes = json.dumps(
-                {"commit": cid, "version": str(ver.number), "hash": digest},
-                separators=(",", ":"),
-            ).encode("utf-8")
+            record: dict[str, Any] = {"commit": cid, "version": str(ver.number), "hash": digest}
+            if hashes:
+                record["shared"] = hashes
+            rec_bytes = json.dumps(record, separators=(",", ":")).encode("utf-8")
             checkpoint = (marker, rec_bytes)
         return (is_target, paths_set, checkpoint)
 
