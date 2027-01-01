@@ -428,3 +428,9 @@ Close DuckDB and publish the update:
 ```sh
 fdl publish --to remote
 ```
+
+### Reuse remote files during a commit
+
+For an initial DuckLake commit against S3, set `FDL_SCAN_TEMP_DIR` to an existing private directory with space for all data and delete files. FDL streams each object while computing SHA-256 and reuses the temporary copy for key checks and profiles. The copy is removed when the commit finishes or raises an error. A forced process termination may leave temporary files behind.
+
+Without this setting, with mixed local or previously hashed inputs, or when there is insufficient space at the initial check, scans use the original storage. Leave additional free space for DuckDB and other processes.

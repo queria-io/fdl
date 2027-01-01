@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import copy
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 from typing import Any
 import uuid
 
@@ -16,6 +20,7 @@ from fdl.authorship import Authorship
 from fdl.disk import sha256_file
 from fdl.errors import FdlError
 from fdl.host import Host
+from fdl.store import S3Store
 from fdl.manifest import (
     BASE,
     CIRCUMSTANCES,
@@ -130,42 +135,49 @@ def commit(
 
     dl = None if part == Part.META else ducklake.catalog(project)
     sources = profile.Sources(project, dl, host.store if host else None)
-    d = _draft(project, part, latest, host, file_info_fn, sources)
-    kept: dict[str, Any] | None = None
-    if d.is_unchanged():
-        entry = d.previous.descriptor.get(KEPT) if d.previous else None
-        if part == Part.META or (isinstance(entry, dict) and DATA_PATH in entry):
-            return None
-        kept = fetch.keep(project, host)
-        if not (kept is not None and (entry is None or DATA_PATH in kept)):
-            return None
-    if d.unknown > 0:
-        print(
-            f"warning: {d.unknown} data files are not in the dataset directory: "
-            "committed without a hash. Name the host that has them with --to",
-            file=sys.stderr,
-        )
-    authorship = authorship_fn()
-    if part == Part.META:
-        kept = copy.deepcopy(d.previous.descriptor.get(KEPT)) if d.previous else None
-    elif kept is None:
-        kept = fetch.keep(project, host)
+    with ExitStack() as stack:
+        if dl is not None and host is not None and isinstance(host.store, S3Store):
+            root = os.environ.get("FDL_SCAN_TEMP_DIR")
+            if root:
+                scratch = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
+                sources.mirror = Path(scratch).resolve()
+                stack.callback(sources.close)
+        d = _draft(project, part, latest, host, file_info_fn, sources)
+        kept: dict[str, Any] | None = None
+        if d.is_unchanged():
+            entry = d.previous.descriptor.get(KEPT) if d.previous else None
+            if part == Part.META or (isinstance(entry, dict) and DATA_PATH in entry):
+                return None
+            kept = fetch.keep(project, host)
+            if not (kept is not None and (entry is None or DATA_PATH in kept)):
+                return None
+        if d.unknown > 0:
+            print(
+                f"warning: {d.unknown} data files are not in the dataset directory: "
+                "committed without a hash. Name the host that has them with --to",
+                file=sys.stderr,
+            )
+        authorship = authorship_fn()
+        if part == Part.META:
+            kept = copy.deepcopy(d.previous.descriptor.get(KEPT)) if d.previous else None
+        elif kept is None:
+            kept = fetch.keep(project, host)
 
-    if d.previous is not None:
-        for loss in diff_mod.losses(d.previous, d.manifest):
-            print(f"warning: {loss}", file=sys.stderr)
+        if d.previous is not None:
+            for loss in diff_mod.losses(d.previous, d.manifest):
+                print(f"warning: {loss}", file=sys.stderr)
 
-    resources = d.manifest.descriptor["resources"]
-    keys_mod.check(resources, d.previous, sources)
-    profile.attach(project, resources, d.known, sources)
-    for k in CIRCUMSTANCES:
-        d.manifest.descriptor.pop(k, None)
-    if d.base is not None:
-        d.manifest.descriptor[BASE] = d.base
-    if kept is not None:
-        d.manifest.descriptor[KEPT] = kept
-    for line in d.changes():
-        print(line, file=sys.stderr)
+        resources = d.manifest.descriptor["resources"]
+        keys_mod.check(resources, d.previous, sources)
+        profile.attach(project, resources, d.known, sources)
+        for k in CIRCUMSTANCES:
+            d.manifest.descriptor.pop(k, None)
+        if d.base is not None:
+            d.manifest.descriptor[BASE] = d.base
+        if kept is not None:
+            d.manifest.descriptor[KEPT] = kept
+        for line in d.changes():
+            print(line, file=sys.stderr)
     return record(
         project,
         d.manifest,
@@ -274,7 +286,7 @@ def _draft(
     known_snap = _merge_known(earlier)
     if known_snap is not None:
         _keep_decimal_bounds(desc, scans, known_snap)
-    unknown = _add_hashes(project, scans, known_snap, host)
+    unknown = _add_hashes(project, scans, known_snap, host, sources)
 
     if known_snap is not None:
         for name, files in scans.items():
@@ -378,6 +390,7 @@ def _add_hashes(
     tables_map: Tables,
     previous: Snapshot | None,
     host: Host | None,
+    sources: Any,
 ) -> int:
     known_hashes = hashes(previous) if previous is not None else {}
     stored: list[tuple[str, int]] = []
@@ -398,8 +411,23 @@ def _add_hashes(
     if host is None or not stored:
         return len(stored)
 
+    # Only substitute a complete DuckLake data directory. Mixed and incremental
+    # scans keep their original source, including any previously hashed deletes.
+    mirror = sources.mirror
+    if mirror is not None:
+        count = sum(1 + int(df.deletes is not None) for files in tables_map.values() for df in files)
+        if (
+            count != len(stored)
+            or len({path for path, _ in stored}) != count
+            or sum(size for _, size in stored) > shutil.disk_usage(mirror).free
+        ):
+            mirror = None
+
     def _read_one(item: tuple[str, int]) -> tuple[str, str] | None:
         path, size = item
+        if isinstance(host.store, S3Store):
+            digest = host.store.stream_hash(path, size, mirror)
+            return (path, digest) if digest is not None else None
         if host.store.matches(path, None, size) is False:
             raise FdlError(f"{path} on the host has another size than the DuckLake catalog says")
         h = host.store.hash(path)
@@ -413,6 +441,8 @@ def _add_hashes(
             df.file.hash = found[df.file.path]
 
     _for_each_file(tables_map, _apply)
+    if mirror is not None and len(found) == len(stored):
+        sources.use_mirror()
     if found:
         host.note_read(project, found)
     return len(stored) - len(found)

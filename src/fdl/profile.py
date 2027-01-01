@@ -195,6 +195,7 @@ class Sources:
     ) -> None:
         self.tables: Tables = {}
         self._project = project
+        self.mirror: Path | None = None
         self._ducklake = ducklake
         self._store = store
         self._credential: AwsCredential | None = None
@@ -202,6 +203,15 @@ class Sources:
         self._here_err: Exception | None = None
         self._stored: Source | None = None
         self._stored_err: Exception | None = None
+
+    def close(self) -> None:
+        for source in (self._here, self._stored):
+            if source is not None:
+                source.db.close()
+
+    def use_mirror(self) -> None:
+        assert self.mirror is not None
+        self._store = LocalStore(self.mirror)
 
     def _sign_in(self) -> None:
         if isinstance(self._store, S3Store):
