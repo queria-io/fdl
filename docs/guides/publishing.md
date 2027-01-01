@@ -447,6 +447,12 @@ By default, FDL checks release records and lifecycle markers with individual HEA
 
 Enable this only if listings include **all current keys** under that prefix. A successful but stale or filtered response can hide a missing history entry. If listing is denied or pagination fails, FDL checks individual keys. A listing can transfer more bytes than HEAD requests. Leave the variable unset if your credentials or endpoint restrict listings.
 
+## Check S3 catalog files in batches
+
+By default, `fdl publish` checks individual files. Set `FDL_LIST_CATALOG=1` to use ListObjectsV2 for each prefix with two or more remaining existence checks. Only `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/` are eligible. Data and profile sizes still require individual checks. This setting is independent of `FDL_LIST_RELEASES`.
+
+Enable this only on stores that return current listings. A stale listing could include a deleted key and hide a missing file. On denial, invalid pagination or a missing required key, FDL checks that prefix individually. Fewer requests can still mean more response bytes or higher costs.
+
 ## Rechecking local files
 
 By default, FDL hashes local files imported with `fdl table add` again when preparing a commit. On a trusted POSIX filesystem with reliable change times, you can set `FDL_TRUST_FILE_STAT=1` for repeated builds. Use it only when you control both the files and the local `.fdl/` directory and no other process writes during a build.

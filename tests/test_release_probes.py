@@ -124,3 +124,16 @@ def test_incomplete_successful_listing_rechecks_individual_keys(monkeypatch):
     with pytest.raises(FdlError, match="version list lost"):
         releases.current(store)
     assert len(store.heads) == 35
+
+
+def test_reuse_individual_probes_requires_identical_list():
+    store = History(1)
+    previous = releases.current(store)
+    store.heads.clear()
+    store.current = Object(previous.bytes, "fresh-etag")
+    assert releases.current(store, probed=previous).etag == "fresh-etag"
+    assert not store.heads
+    store.current = listing(2)
+    store.records.append("releases/1.0.1.expired.json")
+    with pytest.raises(FdlError, match="lost"):
+        releases.current(store, probed=previous)

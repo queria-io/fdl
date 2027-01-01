@@ -100,7 +100,7 @@ def check_location(value: str) -> None:
 
 @dataclass
 class Object:
-    """Bytes and optional ETag read from a store."""
+    """Object bytes and their optional store ETag."""
 
     bytes: bytes
     etag: str | None = None
@@ -571,7 +571,7 @@ class S3Store(Store):
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
         return status == 412 or code in ("PreconditionFailed", "412")
 
-    def _claim(self, writer: dict[str, Any]) -> bool:
+    def _claim(self, writer: dict[str, Any]) -> Object | None:
         payload = json.dumps(writer, separators=(",", ":")).encode("utf-8")
         # A released lock stays on S3. Read its owner and ETag together
         # instead of first losing a conditional create on every acquisition.
@@ -585,7 +585,9 @@ class S3Store(Store):
         if obj is None:
             return self._create_raw(WRITER, payload)
         value = json.loads(obj.bytes.decode("utf-8"))
-        return value.get("owner") is None and self._replace_raw(WRITER, payload, obj.etag)
+        if value.get("owner") is not None:
+            return None
+        return self._replace_raw(WRITER, payload, obj.etag)
 
     def _heartbeat(self, writer: dict[str, Any]) -> None:
         obj = self.read(WRITER)
@@ -612,14 +614,14 @@ class S3Store(Store):
     def _locked(self, gate: _WriteGate, work: Callable[[], T]) -> T:
         writer = _make_writer()
         delay = 0.05
-        claimed = False
+        claimed = None
         try:
             for attempt in range(12):
                 if gate.is_stopping():
                     raise _WriterInterrupted(f"interrupted by {gate.signal_name()}")
                 with gate.protect(raise_on_exit=False):
-                    if self._claim(writer):
-                        claimed = True
+                    claimed = self._claim(writer)
+                    if claimed is not None:
                         break
                 if gate.is_stopping():
                     raise _WriterInterrupted(f"interrupted by {gate.signal_name()}")
@@ -633,7 +635,7 @@ class S3Store(Store):
                         f"{status}; retry after the writer finishes or inspect with fdl unlock"
                     )
         except BaseException:
-            if not claimed:
+            if claimed is None:
                 try:
                     with gate.protect(raise_on_exit=False):
                         self._release(writer["owner"])
@@ -645,7 +647,10 @@ class S3Store(Store):
         hb_error: list[Exception] = []
 
         def _hb_loop() -> None:
+            nonlocal claimed
             while not stop_hb.wait(HEARTBEAT):
+                # Even a failed heartbeat may have replaced the lock.
+                claimed = None
                 try:
                     self._heartbeat(writer)
                 except Exception as exc:
@@ -674,7 +679,11 @@ class S3Store(Store):
             release_error: Exception | None = None
             try:
                 with gate.protect(raise_on_exit=False):
-                    self._release(writer["owner"])
+                    # A successful claim pairs our owner with its ETag.
+                    if not hb_thread.is_alive() and claimed is not None and claimed.etag:
+                        self._release_observed(writer["owner"], claimed)
+                    else:
+                        self._release(writer["owner"])
             except Exception as exc:
                 release_error = FdlError(f"failed to release the host writer lock: {exc}")
             if hb_error and work_error is None:
@@ -736,67 +745,46 @@ class S3Store(Store):
                 return None
             raise
 
-    def _is_ours(self, key: str, data: bytes) -> bool:
-        obj = self.read(key)
-        return obj is not None and obj.bytes == data
+    def _create_raw(self, key: str, data: bytes) -> Object | None:
+        return self._put_json(key, data, IfNoneMatch="*")
 
-    def _create_raw(self, key: str, data: bytes) -> bool:
-        check_key(key)
-        full = self.full_key(key)
-
-        def _put():
-            self.client.put_object(
-                Bucket=self.bucket,
-                Key=full,
-                Body=data,
-                ContentType="application/json",
-                CacheControl=json_cache_control(key),
-                IfNoneMatch="*",
-            )
-
-        try:
-            self.retry_s3(_put)
-            return True
-        except ClientError as exc:
-            if self._is_precondition_failed(exc):
-                return self._is_ours(key, data)
-            raise FdlError(
-                f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
-            ) from exc
-
-    def _replace_raw(self, key: str, data: bytes, etag: str | None) -> bool:
-        check_key(key)
-        if not etag:
+    def _replace_raw(self, key: str, data: bytes, etag: str | None) -> Object | None:
+        if not etag or etag.strip() == "*":
             raise FdlError("cannot replace without ETag")
+        return self._put_json(key, data, IfMatch=etag)
+
+    def _put_json(self, key: str, data: bytes, **condition: str) -> Object | None:
+        check_key(key)
         full = self.full_key(key)
 
         def _put():
-            self.client.put_object(
+            return self.client.put_object(
                 Bucket=self.bucket,
                 Key=full,
                 Body=data,
                 ContentType="application/json",
                 CacheControl=json_cache_control(key),
-                IfMatch=etag,
+                **condition,
             )
 
         try:
-            self.retry_s3(_put)
-            return True
+            response = self.retry_s3(_put)
+            return Object(data, response.get("ETag"))
         except ClientError as exc:
             if self._is_precondition_failed(exc):
-                return self._is_ours(key, data)
+                obj = self.read(key)
+                return obj if obj is not None and obj.bytes == data else None
             raise FdlError(
                 f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
             ) from exc
 
     def create(self, key: str, data: bytes) -> bool:
         with self.writing():
-            return self._create_raw(key, data)
+            return self._create_raw(key, data) is not None
 
     def replace(self, key: str, data: bytes, etag: str | None) -> bool:
         with self.writing():
-            return self._replace_raw(key, data, etag)
+            return self._replace_raw(key, data, etag) is not None
 
     def delete(self, key: str) -> None:
         with self.writing():

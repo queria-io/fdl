@@ -127,3 +127,34 @@ def test_latest_snapshot_reused_only_for_same_entry(draft, monkeypatch):
 
     with pytest.raises(FdlError, match="SHA-256 mismatch"):
         publish.publish(project, target, project.head(), on_push=change_digest)
+
+
+def test_conflict_rechecks_history_even_if_list_unchanged(draft, monkeypatch):
+    project, target, site = draft
+    cid = _describe(project, target)
+    before = (site / "datapackage.json").read_bytes()
+
+    def conflict(store, current, data):
+        (site / "releases/1.0.0.withdrawn.json").write_text("{}")
+        return False
+
+    monkeypatch.setattr(versions, "write_list", conflict)
+    with pytest.raises(FdlError, match="lost"):
+        publish.publish(project, target, cid, on_push=lambda: None)
+    assert (site / "datapackage.json").read_bytes() == before
+
+
+def test_rest_conflict_rechecks_namespace(draft, monkeypatch):
+    project, target, site = draft
+    cid = _describe(project, target)
+    replace = target.store.replace
+
+    def conflict(key, data, etag):
+        if key == "rest/v1/config":
+            (site / "rest/v1" / cid / "namespaces/index.html").unlink()
+            return False
+        return replace(key, data, etag)
+
+    monkeypatch.setattr(target.store, "replace", conflict)
+    with pytest.raises(FdlError, match="missing catalog"):
+        publish.publish(project, target, cid, on_push=lambda: None)

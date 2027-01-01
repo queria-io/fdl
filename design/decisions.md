@@ -472,6 +472,8 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
 - A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
+- Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes. The first REST update may reuse the namespace check for the same commit.
+- Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
 

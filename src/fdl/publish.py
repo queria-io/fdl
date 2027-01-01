@@ -65,11 +65,12 @@ def publish(
             checks.read_keys.clear()
             checks.sizes.clear()
             checks.latest = None
+            checks.probed = None
             return result
 
         version, new_list = versions.retry_conflicts(_attempt)
         releases.append(host, new_list=new_list)
-        releases.sync_latest(host)
+        releases.sync_latest(host, verified=commit_id)
         return version
 
     return host.store.exclusive(_work)
@@ -114,7 +115,7 @@ def _publish_once(
     from fdl import releases, versions
 
     store = host.store
-    current = releases.current(store)
+    current = releases.current(store, probed=checks.probed)
     ds_id = dataset_id(snap.descriptor)
     if not ds_id:
         raise FdlError("commit manifest has no dataset id")

@@ -96,7 +96,7 @@ def _key(number: Version, mark: str | None) -> str:
     return f"{DIR}{number}{suffix}.json"
 
 
-def current(store: Store) -> Object | None:
+def current(store: Store, *, probed: Object | None = None) -> Object | None:
     """Read the version list unless it lost its newest versions or marks.
 
     Publish-only credentials need not allow LIST. By default probe individual
@@ -105,6 +105,10 @@ def current(store: Store) -> Object | None:
 
     def _attempt() -> tuple[Object | None] | None:
         cur = store.read(SOURCE)
+        # The push already checked all individual release keys under this
+        # lock. A changed list, a retry or a separate publish needs new probes.
+        if probed is not None and cur is not None and cur.bytes == probed.bytes:
+            return (cur,)
         versions = Listed.read(parse_list(cur.bytes)) if cur is not None else []
         kept = [v for v in versions if v.withdrawn is None and v.expired is None]
         checks: list[tuple[Version, str | None]] = [(num, None) for num in next_versions(versions)]
@@ -321,12 +325,17 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
     return result
 
 
-def sync_latest(host: Host) -> None:
+def sync_latest(host: Host, *, verified: str | None = None) -> None:
     """Point readers of the REST catalog to the latest version in the list."""
     from fdl import rest
 
     try:
-        retry_conflicts(lambda: True if rest.sync_latest(host.store) else None)
+        def _attempt() -> bool | None:
+            nonlocal verified
+            checked, verified = verified, None
+            return True if rest.sync_latest(host.store, verified=checked) else None
+
+        retry_conflicts(_attempt)
     except FdlError as exc:
         raise FdlError(
             f"version list updated but catalog update failed; run the command again: {exc}"

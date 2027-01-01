@@ -193,7 +193,7 @@ Data files are immutable and shared across versions. Tables imported with `fdl t
 
 - **Reading**: Serve files under the reader URL over HTTP(S) with `GET` and byte-range (`Range`) requests. For browser-based readers (such as Icebird or DuckDB-Wasm), the host must also send CORS headers allowing `GET`, `HEAD`, `Range`, and exposing `Content-Length` / `Content-Range` / `Accept-Ranges`.
 - **Authentication (optional)**: Private or enterprise hosts may place an authentication proxy or gateway in front of the same static file layout (see [Credentials](/spec/credentials)).
-- **Writing**: Read, write and conditional PUT (`If-None-Match` / `If-Match`). By default, `fdl push` and `fdl publish` do not list files. With `FDL_LIST_RELEASES=1`, they may list `releases/` on S3 and fall back to individual checks if listing is denied. Amazon S3 answers 403 instead of 404 for a missing file without list access. `fdl repair` and `fdl expire` need list access; delete access is required for `fdl expire`.
+- **Writing**: Read, write and conditional PUT (`If-None-Match` / `If-Match`). By default, `fdl push` and `fdl publish` do not list files. With `FDL_LIST_RELEASES=1`, they may list `releases/` on S3 and fall back to individual checks if listing is denied. Independently, `FDL_LIST_CATALOG=1` allows `fdl publish` to list Iceberg and REST keys for the selected commit. Amazon S3 answers 403 instead of 404 for a missing file without list access. `fdl repair` and `fdl expire` need list access; delete access is required for `fdl expire`.
 
 ## Forward compatibility
 

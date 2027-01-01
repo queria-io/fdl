@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -13,7 +14,7 @@ from fdl.errors import FdlError
 from fdl.host import Host, absent, place
 from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, manifest_name
 from fdl.project import Project
-from fdl.store import Object, Store
+from fdl.store import Object, S3Store, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
 if TYPE_CHECKING:
@@ -26,6 +27,7 @@ class Checks:
 
     read_keys: set[str] = field(default_factory=set)
     sizes: dict[str, int] = field(default_factory=dict)
+    probed: Object | None = None
     latest: tuple[Listed, manifest.Snapshot] | None = None
 
 
@@ -70,6 +72,8 @@ def push_locked(
         _verify(existing.bytes)
 
     current_list = releases.current(host.store)
+    if checks is not None and os.environ.get("FDL_LIST_RELEASES") != "1":
+        checks.probed = current_list
     listed = (
         versions.Listed.read(versions.parse_list(current_list.bytes))
         if current_list is not None else []
@@ -120,7 +124,6 @@ def push_locked(
                 else project.root / sf.path
             )
             entries.append((sf, lp))
-    _place_all(host, entries, checked, verified_sizes)
 
     local_assets = assets.local(project)
     listed_assets = manifest.assets(snap.descriptor)
@@ -134,20 +137,12 @@ def push_locked(
         )
         for sf in manifest.document_files(snap.descriptor)
     ]
-    _place_all(host, doc_entries, checked, verified_sizes)
-
     kept = manifest.catalog_file(snap.descriptor)
     if kept is not None:
-        place(
-            host,
-            kept.path,
-            kept.require_bytes(),
-            kept.hash,
-            kept.mediatype,
-            fetch.local(project, kept.path),
-            checked,
-            verified_sizes=verified_sizes,
-        )
+        doc_entries.append((kept, fetch.local(project, kept.path)))
+    # Independent objects can share one bounded pool. Keep the checks for
+    # distinct references even when a document also occurs in a table.
+    _place_all(host, entries, doc_entries, checked, verified_sizes)
 
     # A new S3 catalog uses conditional creation throughout. A partial tree
     # left by an interrupted push is verified on conflict and never replaced.
@@ -225,6 +220,7 @@ def _tables_to_json(tables: manifest.Tables) -> dict[str, list[dict[str, Any]]]:
 def _place_all(
     host: Host,
     files: list[tuple[StoredFile, Path]],
+    documents: list[tuple[StoredFile, Path]],
     checked: dict[str, str],
     verified_sizes: dict[str, int] | None,
 ) -> None:
@@ -242,9 +238,22 @@ def _place_all(
             verified_sizes=verified_sizes,
         )
 
+    # Do not race two writers for the same object.
+    deferred = []
+    for sf, lp in documents:
+        if sf.path in seen:
+            deferred.append((sf, lp))
+        else:
+            seen.add(sf.path)
+            unique.append((sf, lp))
     if unique:
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        # Keep the previous concurrency bound for memory-heavy uploads.
+        large = sum(sf.require_bytes() > 1024 * 1024 for sf, _ in unique)
+        workers = 16 if host.store.is_s3 and large <= 8 else 8
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(_one, unique))
+    for item in deferred:
+        _one(item)
 
 
 def _needs_write(store: Store, keys: list[tuple[str, int | None]], new_commit: bool) -> bool:
@@ -285,4 +294,37 @@ def missing(
         elif verified_sizes and verified_sizes.get(key) == size:
             continue
         pending.append((key, size))
-    return absent(host.store, pending)
+    store = host.store
+    if isinstance(store, S3Store) and os.environ.get("FDL_LIST_CATALOG") == "1":
+        return _missing_s3(store, commit_id, pending)
+    return absent(store, pending)
+
+
+def _missing_s3(
+    store: S3Store, commit_id: str, pending: list[tuple[str, int | None]]
+) -> list[str]:
+    """Only replace existence probes under the three immutable commit prefixes."""
+    manifest.commit_ms(commit_id)
+    prefixes = (catalog_dir(commit_id), f"rest/{commit_id}/v1/", f"rest/v1/{commit_id}/")
+    groups = {
+        prefix: {k for k, size in pending if size is None and k.startswith(prefix)}
+        for prefix in prefixes
+    }
+    # Use HEAD for a lone key. List alongside the remaining size probes.
+    batches = [(prefix, keys) for prefix, keys in groups.items() if len(keys) > 1]
+    if not batches:
+        return absent(store, pending)
+    grouped = {key for _, keys in batches for key in keys}
+    for key in grouped:
+        check_key(key)
+    with ThreadPoolExecutor(max_workers=len(batches)) as pool:
+        jobs = [(pool.submit(store.listed_subset, prefix, keys), keys) for prefix, keys in batches]
+        individual = [(k, n) for k, n in pending if n is not None or k not in grouped]
+        missing = set(absent(store, individual))
+        fallback = set()
+        for job, keys in jobs:
+            if job.result() != keys:
+                fallback.update(keys)
+    if fallback:
+        missing.update(absent(store, [(key, None) for key in fallback]))
+    return [key for key, _ in pending if key in missing]

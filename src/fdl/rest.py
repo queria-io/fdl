@@ -133,13 +133,13 @@ def _latest_commit(store: Store) -> str:
     return versions.latest_commit(json.loads(obj.bytes.decode("utf-8")))
 
 
-def sync_latest(store: Store) -> bool:
+def sync_latest(store: Store, *, verified: str | None = None) -> bool:
     """Point `rest/v1/config` at the latest version. False means retry."""
     key = "rest/v1/config"
     current = store.read(key)
     commit_id = _latest_commit(store)
     namespaces = _listing_key(store, f"rest/v1/{commit_id}/namespaces")
-    if not store.exists(namespaces):
+    if commit_id != verified and not store.exists(namespaces):
         raise FdlError(
             f"missing catalog for the latest commit {commit_id}; "
             f"run fdl push {commit_id} and try again"

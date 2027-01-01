@@ -200,6 +200,21 @@ def place(
             return
 
     unread_hash = file_hash if (file_hash and checked.get(path) != file_hash) else None
+    # A small new file usually has no remote copy. Try an immutable
+    # conditional PUT first. On conflict verify the winner as usual.
+    if (
+        isinstance(host.store, S3Store)
+        and unread_hash is not None
+        and checksum_hex is None
+        and path not in checked
+        and path.startswith(("tables/", "profiles/"))
+        and size <= 64 * 1024
+        and local_path.is_file()
+        and local_path.stat().st_size == size
+        and f"sha256:{sha256_file(local_path)}" == unread_hash
+        and host.store.upload(path, local_path, mediatype)
+    ):
+        return
     existing = host.store.matches(path, unread_hash, size)
     # A hash-only match, successful PUT or lost creation race does not
     # establish the size. Keep the final publication probe in those cases.
