@@ -34,6 +34,18 @@ The full documentation and FDL specification are at [fdl.queria.io](https://fdl.
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
 
+## Read an existing package
+
+Point FDL at the directory above the owner and dataset names. A plain static host is sufficient. Replace the example base with your own.
+
+```sh
+export FDL_REGISTRY=https://data.example.org/packages/
+fdl log --from city/calendar
+fdl url --from city/calendar 1.0.0 --sql
+```
+
+In a project, run `fdl dep add city/calendar@^1` to lock the release. The declaration stores the full dataset URL. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl dep add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
+
 ## Quick start
 
 Install `fdl` with [uv](https://docs.astral.sh/uv/) or pipx. It needs Python 3.11 or later:

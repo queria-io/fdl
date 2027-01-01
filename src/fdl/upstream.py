@@ -382,6 +382,8 @@ def dep_add(
     url: str,
     version: str | None = None,
     is_definition: bool = False,
+    *,
+    by_name: bool = False,
 ) -> tuple[str, Version]:
     """`fdl dep add <name> <url> [--version <req>] [--definitions]`."""
     section_key = DEFINITIONS if is_definition else DEPENDENCIES
@@ -392,6 +394,20 @@ def dep_add(
             "_version, _manifest, or _token"
         )
     norm_url = validate_url(url, at)
+
+    source = project.source()
+    section = source.setdefault(section_key, {})
+    if not isinstance(section, dict):
+        raise FdlError(f"{SOURCE}/{section_key} must be an object")
+    lock_obj = read_lock(project) or _empty_lock()
+    lock_section = "definitions" if is_definition else "dependencies"
+    entries = lock_obj.setdefault(lock_section, {})
+    previous = entries.get(name)
+    if by_name:
+        declared_entry = section.get(name)
+        for old in (declared_entry, previous):
+            if old is not None and (not isinstance(old, dict) or old.get("url") != norm_url):
+                raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
 
     if version is not None:
         try:
@@ -415,16 +431,11 @@ def dep_add(
     dep = DeclaredDep(url=norm_url, version=req_str, req=req)
     locked_entry, resolved_ver = _resolve_one(name, dep, is_definition)
 
-    source = project.source()
-    section = source.setdefault(section_key, {})
-    if not isinstance(section, dict):
-        raise FdlError(f"{SOURCE}/{section_key} must be an object")
+    if by_name and previous is not None and previous.get("id") != locked_entry["id"]:
+        raise FdlError(f"{at}: dataset ID changed, remove the dependency before rebinding")
     section[name] = {"url": norm_url, "version": req_str}
     project.write_source(source)
 
-    lock_obj = read_lock(project) or _empty_lock()
-    lock_section = "definitions" if is_definition else "dependencies"
-    entries = lock_obj.setdefault(lock_section, {})
     entries[name] = locked_entry
     write_lock(project, lock_obj)
     return req_str, resolved_ver

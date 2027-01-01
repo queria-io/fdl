@@ -117,3 +117,22 @@ Builds read data directly over HTTP using these pinned endpoints; FDL does not m
 
 - **Reproducible CI builds** run `fdl run -- <build>` directly against the committed `fdl-lock.json`.
 - **Scheduled auto-tracking CI builds** run `fdl update && fdl run -- <build> && fdl commit` to pick up compatible updates within declared SemVer ranges automatically.
+
+## Static registry resolution
+
+`fdl dep add [ALIAS] OWNER/DATASET[@REQ]` resolves a name to a dataset root URL and locks it like a direct URL. A registry is a base URL serving multiple datasets. It needs no additional index file or notification API.
+
+```sh
+export FDL_REGISTRY=https://data.example.org/packages/
+fdl log --from city/calendar
+fdl url --from city/calendar 1.0.0 --sql
+fdl dep add city/calendar@1.0.0
+fdl dep add holidays city/calendar@^1 --registry https://other.example.org/
+```
+
+- An explicit `--registry` overrides `FDL_REGISTRY`. There is no default public registry. Use HTTP(S) or a local file URL without credentials, query or fragment.
+- The first name resolves to `https://data.example.org/packages/city/calendar/`. Both parts start with a letter, digit or underscore and continue with letters, digits, underscores, hyphens or dots. Names are ASCII and case sensitive. Publishers serve a regular dataset at that URL.
+- DATASET supplies the local dependency name unless an alias is given. Use an explicit alias if DATASET is not a valid dependency name. Remove an existing alias before binding it by name to a different URL or dataset ID.
+- A dependency suffix `@1.0.0` means exact, `@^1` means compatible. Omitting the suffix or using `@latest` records a caret range based on the latest active release. Do not combine a suffix with `--version`, which retains its SemVer range semantics.
+- Names also work with `--from` on `log`, `url`, `diff` and `export`, and as the URL of `mirror`. Use the existing version arguments of these commands.
+- Declarations and locks store resolved URLs. Changing the environment does not redirect updates. Direct URLs ignore the environment and reject an explicit `--registry`. No other registry is tried on failure. Authentication follows the same rules as for a direct URL. Configure only trusted bases.

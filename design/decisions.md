@@ -125,11 +125,11 @@ assets/…                         shared attachments
 
 A pushed commit has no version number yet, so directories are named by commit ID. The version list at the root uses `profile: data-package-catalog`. Each resource is one published version with `path` to the commit manifest, `hash` (SHA-256 of its bytes), `fdl:version`, and the optional flags `fdl:default` (latest) and `fdl:withdrawn`. `fdl publish` rewrites only this file. The write order and the other rules in #10 stay.
 
-### 20. Federation (2026-12-20)
+### 20. Federation (updated 2027-01-01)
 
-A registry lists datasets by the URL of their version list and does not copy data. Every dataset in a registry must be readable as a static database. Readers detect updates by reading the version list (with ETag) and comparing `hash`. FDL has no notification feature. A registry may offer its own way to request a recheck, outside FDL. Harvesting is limited to FDL-compatible registries. Identifiers of the form `handle/dataset@version` go through a registry, and those starting with `./`, `../`, `/` or a URL scheme are read as paths.
+Each host maintains the authoritative version list. Registries may offer their own discovery and notification services.
 
-The registry protocol defines an optional ping. A registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs, reads the version list again itself and does not trust the request body, so no authentication is needed; requests are rate-limited per URL. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping to each of them. A failed ping prints a warning and does not fail the publish.
+Resolve names under the selected base at `owner/dataset/`. Expand names at declaration time, then reuse URL dependencies and locks across registries. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ### 21. Manifests at the host root (2026-12-20, replaces the layout in #19; manifest location replaced by #42)
 
@@ -646,7 +646,6 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 ## Open questions
 
-- The registry that maps a dataset name to its current root URL, and the format of the lock file
 - Partition specs of DuckLake tables
 - Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`

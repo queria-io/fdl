@@ -15,6 +15,8 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 `--to HOST` で `fdl:publish` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
+データセット名を使うには [静的レジストリ](/ja/spec/dependencies) を指定します。例は `fdl dep add city/calendar@^1 --registry https://data.example.org/` です。
+
 ## データセットを作る
 
 | コマンド | すること |
@@ -49,6 +51,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 | コマンド | すること |
 | --- | --- |
+| `fdl dep add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
 | `fdl dep add NAME URL [--version RANGE] [--definitions]` | `datapackage.json` に依存関係（または `--definitions`）を宣言し、`fdl-lock.json` に解決結果を書き込みます |
 | `fdl dep remove NAME [--definitions]` | `datapackage.json` と `fdl-lock.json` から依存関係（または定義）を削除します |
 | `fdl dep list` | 宣言した依存関係と定義について、バージョン範囲とロック済みバージョンを一覧にします |
@@ -88,6 +91,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `AWS_REGION` | ストアのリージョン。Cloudflare R2 では `auto` |
 | `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
 | `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
+| `FDL_REGISTRY` | `OWNER/DATASET` を解決する基点の URL です。`--registry` を優先します。URL 直指定と既存の依存には影響しません |
 | `FDL_TOKEN` | `--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
 | `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係または定義 `<name>` に送る Bearer トークン（大文字） |
 | `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |

@@ -116,12 +116,7 @@ Authors can only raise the level. Users choose an exact version (`@1.4.27`), a c
 
 ## Federation
 
-A registry lists datasets by the URL of their version list and does not copy data. The registry and the catalog are the same thing, and every listed dataset must be readable as a static database (#20).
-
-- Update detection: readers fetch the version list with ETag and compare `hash`. FDL has no notification feature
-- Ping (optional): a registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs and reads them again itself. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping. A failed ping does not fail the publish
-- Harvesting: only between FDL-compatible registries
-- Identifiers: `handle/dataset@version` goes through a registry. Identifiers starting with `./`, `../`, `/` or a URL scheme are read as paths
+Resolve names under the selected base at `owner/dataset/`. Expand names at declaration time, then reuse URL dependencies and locks across registries. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ## Commands
 

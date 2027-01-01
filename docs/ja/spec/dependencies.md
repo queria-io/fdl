@@ -117,3 +117,22 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 - **再現ビルドを行う CI** では、Git にコミット済みの `fdl-lock.json` に対してそのまま `fdl run -- <ビルド>` を実行します。
 - **定期実行で上流更新に自動追従する CI** では、`fdl update && fdl run -- <ビルド> && fdl commit` を実行することで、宣言した SemVer 範囲内の互換更新だけを自動的に取り込めます。
+
+## 静的レジストリからの名前解決
+
+`fdl dep add [ALIAS] OWNER/DATASET[@REQ]` は、名前をデータセットのルート URL に変換し、URL 指定と同じ方法で依存を固定します。レジストリは複数のデータセットを置く基点です。専用の一覧ファイルや通知 API は不要です。
+
+```sh
+export FDL_REGISTRY=https://data.example.org/packages/
+fdl log --from city/calendar
+fdl url --from city/calendar 1.0.0 --sql
+fdl dep add city/calendar@1.0.0
+fdl dep add holidays city/calendar@^1 --registry https://other.example.org/
+```
+
+- 明示した `--registry`、環境変数 `FDL_REGISTRY` の順に基点を選びます。暗黙の公開先はありません。基点は HTTP(S) またはローカルの file URL です。認証情報、クエリ、フラグメントは含めません。
+- 例の最初の名前は `https://data.example.org/packages/city/calendar/` に解決します。各部分の先頭は英数字か下線、以降は英数字、下線、ハイフン、ピリオドです。ASCII のみで大文字と小文字を区別します。公開者はこの URL に通常のデータセットを置きます。
+- 別名を省略すると DATASET を依存名にします。依存名に使えない文字を含む場合は別名を明記します。既存の別名を別の URL や ID に付け替える場合は、先に削除します。
+- 依存の `@1.0.0` は完全一致、`@^1` は互換範囲です。`@latest` と省略時は最新の有効なバージョンを基準にキャレット範囲を保存します。接尾辞と `--version` は併用できません。従来の `--version` は SemVer 範囲として解釈します。
+- `log`、`url`、`diff`、`export` の `--from` と `mirror` の URL にも名前を指定できます。これらのバージョンは各コマンドの既存の引数で指定します。
+- 宣言とロックには解決済み URL を保存します。環境変数を変えても更新先は変わりません。URL 直指定は環境変数を無視します。URL と `--registry` の併用はエラーです。失敗時に別のレジストリを試しません。認証の範囲は解決後の URL を直接指定した場合と同じです。信頼する基点だけを指定してください。

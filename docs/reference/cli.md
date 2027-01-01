@@ -15,6 +15,8 @@ Run commands in the directory with the source `datapackage.json`. To run a comma
 
 Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
+Use a [static registry](/spec/dependencies) to read by name. For example, run `fdl dep add city/calendar@^1 --registry https://data.example.org/`.
+
 ## Make a dataset
 
 | Command | What it does |
@@ -49,6 +51,7 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 
 | Command | What it does |
 | --- | --- |
+| `fdl dep add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | Resolve a name and lock the resulting URL dependency |
 | `fdl dep add NAME URL [--version RANGE] [--definitions]` | Declares a dependency (or `--definitions` entry) in `datapackage.json` and resolves it into `fdl-lock.json` |
 | `fdl dep remove NAME [--definitions]` | Removes a dependency (or definition) from `datapackage.json` and `fdl-lock.json` |
 | `fdl dep list` | Lists declared dependencies and definitions with their ranges and locked versions |
@@ -88,6 +91,7 @@ Use version numbers for `expire`. `fdl expire` prints what it would delete until
 | `AWS_REGION` | Region of the store (`auto` for Cloudflare R2) |
 | `AWS_ENDPOINT_URL` | S3 API endpoint of a provider other than Amazon S3, without the bucket or prefix |
 | `FDL_AUTHOR_NAME`, `FDL_AUTHOR_EMAIL` | Author recorded in a commit. The name falls back to Git's `user.name`; the email is recorded only when set |
+| `FDL_REGISTRY` | Base URL for `OWNER/DATASET`. Overridden by `--registry`. Direct URLs and saved dependencies ignore it. |
 | `FDL_TOKEN` | Bearer token sent only to the host named by `--from` or `fdl mirror` (never to dependencies) |
 | `FDL_DEP_<NAME>_TOKEN` | Bearer token for a specific dependency or definition named `<name>` (uppercase) |
 | `FDL_CREDENTIALS_FILE` | Path to the HTTP credentials file (default `~/.config/fdl/credentials.toml`, permissions `0600` on Unix) |

@@ -32,6 +32,7 @@ _VALUE_OPTIONS: frozenset[str] = frozenset(
         "--output",
         "--out-dir",
         "--to",
+        "--registry",
         "--from",
         "--name",
         "--url",
@@ -165,8 +166,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_dadd = sub_dep.add_parser(
         "add", help="Add or update a dependency or definition dataset and lock it in fdl-lock.json."
     )
-    p_dadd.add_argument("name")
-    p_dadd.add_argument("url")
+    p_dadd.add_argument("name", nargs="?", metavar="NAME", help="Local alias, required for a URL.")
+    p_dadd.add_argument("source", metavar="SOURCE", help="OWNER/DATASET[@REQ] or a dataset URL.")
     p_dadd.add_argument("--version", default=None)
     p_dadd.add_argument("--definitions", action="store_true")
     p_drem = sub_dep.add_parser(
@@ -278,6 +279,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_diff.add_argument("before", metavar="OLD")
     p_diff.add_argument("after", metavar="NEW")
 
+    for reader in (p_log, p_url, p_diff, p_exp, p_mirror, p_dadd):
+        reader.add_argument(
+            "--registry", metavar="BASE",
+            help="Resolve OWNER/DATASET under this base URL (default: FDL_REGISTRY).",
+        )
+
     # repackage
     p_rep = sub.add_parser(
         "repackage", help="Create a local commit from the latest legacy version without rebuilding its data."
@@ -345,11 +352,21 @@ def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespac
 
 def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
     cmd = args.command
+    if hasattr(args, "from_url"):
+        if args.from_url is not None:
+            from fdl.registry import resolve
+
+            args.from_url = resolve(args.from_url, args.registry)
+        elif args.registry is not None:
+            raise FdlError("--registry requires --from OWNER/DATASET")
     if cmd == "mirror":
         import json
+        from fdl.registry import resolve
         from fdl.mirror import mirror
 
-        result = mirror(args.url, work_dir / args.directory, args.version, args.interval_ms)
+        result = mirror(
+            resolve(args.url, args.registry), work_dir / args.directory, args.version, args.interval_ms
+        )
         print(json.dumps(result))
         return 0
 
@@ -391,8 +408,13 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
         proj = Project.open(work_dir)
         if args.dep_action == "add":
-            req, resolved = upstream.dep_add(proj, args.name, args.url, args.version, args.definitions)
-            print(f"added {args.name} ({req}, locked at {resolved})")
+            from fdl.registry import dependency
+
+            name, url, version = dependency(args.name, args.source, args.version, args.registry)
+            req, resolved = upstream.dep_add(
+                proj, name, url, version, args.definitions, by_name="://" not in args.source
+            )
+            print(f"added {name} ({req}, locked at {resolved})")
             return 0
         if args.dep_action == "remove":
             upstream.dep_remove(proj, args.name, args.definitions)

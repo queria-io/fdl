@@ -1,0 +1,134 @@
+"""A static registry is just a base URL. Lock and read ordinary releases."""
+
+from pathlib import Path
+
+import pytest
+
+from fdl.errors import FdlError
+from fdl.registry import dependency, resolve
+from test_v2_features import fdl, file_url, publish_sample, read_json, run
+
+
+def test_registry_lifecycle(tmp_path: Path) -> None:
+    base = tmp_path.resolve()
+    consumer = base / "consumer"
+    consumer.mkdir()
+    fdl(consumer, ["init"])
+    sites = []
+    commits = []
+    for name in ("public", "private"):
+        writer = base / name
+        writer.mkdir()
+        site = base / "registries" / name / "city" / "sales"
+        site.mkdir(parents=True)
+        sites.append(site)
+        commit, _ = publish_sample(writer, site, "id,amount\n1,10\n", name)
+        commits.append(commit)
+    a, b = [file_url(s.parent.parent) for s in sites]
+    env = {"FDL_REGISTRY": a}
+    fdl(consumer, ["dep", "add", "city/sales@^1"], env)
+    fdl(consumer, ["dep", "add", "other", "city/sales", "--registry", b], env)
+    fdl(consumer, ["dep", "add", "direct", file_url(sites[0])], {"FDL_REGISTRY": "invalid"})
+    source, lock = consumer / "datapackage.json", consumer / "fdl-lock.json"
+    before = source.read_bytes(), lock.read_bytes()
+    entries = read_json(lock)["dependencies"]
+    assert entries["sales"]["commit"] == commits[0] == entries["direct"]["commit"]
+    assert entries["other"]["commit"] == commits[1]
+    assert entries["sales"]["id"] != entries["other"]["id"]
+    assert read_json(source)["fdl:dependencies"]["other"]["url"] == file_url(sites[1])
+
+    switched = {"FDL_REGISTRY": b}
+    result = run(consumer, ["dep", "add", "city/sales"], switched)
+    assert result.returncode and "URL changed" in result.stderr
+    assert before == (source.read_bytes(), lock.read_bytes())
+    new, release = publish_sample(base / "public", sites[0], "id,amount\n1,20\n", "update")
+    assert release == "1.0.1"
+    fdl(consumer, ["dep", "add", "fixed", "city/sales@1.0.0"], env)
+    fdl(consumer, ["update"], switched)
+    entries = read_json(lock)["dependencies"]
+    assert entries["fixed"]["commit"] == commits[0]
+    assert entries["sales"]["commit"] == entries["direct"]["commit"] == new
+    assert entries["other"]["commit"] == commits[1]
+    assert new in fdl(consumer, ["env"], {"FDL_REGISTRY": "invalid"})
+
+    # No project or per-registry inventory is required to read.
+    for args in (["log"], ["url", "1.0.0"], ["diff", "1.0.0", "1.0.1"], ["export", "1.0.0"]):
+        assert fdl(base, [*args, "--from", "city/sales"], env) == fdl(
+            base, [*args, "--from", file_url(sites[0])], switched
+        )
+    fdl(base, ["mirror", "city/sales", "offline", "--interval-ms", "0"], env)
+    assert (base / "offline" / "datapackage.json").is_file()
+
+    # Same name and URL, but a different publisher has taken over.
+    sites[0].rename(base / "original")
+    sites[1].rename(sites[0])
+    before = source.read_bytes(), lock.read_bytes()
+    result = run(consumer, ["dep", "add", "city/sales"], env)
+    assert result.returncode and "dataset ID changed" in result.stderr
+    assert before == (source.read_bytes(), lock.read_bytes())
+
+
+@pytest.mark.parametrize("bad", ["../a", "a/..", "a/%2e", "a/b/c", "/b", "a/?x", "a/b#x", "a/b@"])
+def test_invalid_reference(bad: str) -> None:
+    with pytest.raises(FdlError):
+        dependency(None, bad, None, "https://registry.example/")
+
+
+@pytest.mark.parametrize("base", [
+    "https://user:secret@host/", "https:///bad/", "https://host/a/../b/",
+    "https://host:bad", "https://host/?token=secret", "file://remote/share", "s3://bucket",
+])
+def test_invalid_base(base: str) -> None:
+    with pytest.raises(FdlError) as error:
+        resolve("city/sales", base)
+    assert "secret" not in str(error.value)
+
+
+def test_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FDL_REGISTRY", raising=False)
+    with pytest.raises(FdlError, match="FDL_REGISTRY"):
+        resolve("city/sales", None)
+    root = "https://example.org/base"
+    with pytest.raises(FdlError, match="--registry"):
+        resolve("https://other.example/", root)
+    with pytest.raises(FdlError, match="--version"):
+        dependency(None, "city/sales@1", "^2", root)
+    assert dependency("a", "city-1/data.v2@latest", None, root) == (
+        "a", root + "/city-1/data.v2/", None
+    )
+
+
+def test_http_registry_reads_only_static_objects(tmp_path: Path) -> None:
+    from functools import partial
+    from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    base = tmp_path.resolve()
+    writer, consumer = base / "writer", base / "consumer"
+    site = base / "host" / "data" / "city" / "sales"
+    for folder in (writer, consumer, site):
+        folder.mkdir(parents=True)
+    requests = []
+
+    class Handler(SimpleHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            super().do_GET()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(base / "host"))) as server:
+        root = f"http://127.0.0.1:{server.server_port}/data"
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            fdl(writer, ["init"])
+            fdl(writer, ["host", "add", str(site), "--url", root + "/city/sales/"])
+            commit, _ = publish_sample(writer, site, "id,amount\n1,42\n", "first")
+            fdl(consumer, ["init"])
+            fdl(consumer, ["dep", "add", "city/sales", "--registry", root])
+            assert commit in fdl(consumer, ["env"])
+            assert commit in fdl(base, ["url", "--from", "city/sales", "--registry", root])
+            assert requests and all(p.startswith("/data/city/sales/") for p in requests)
+            assert "/data/city/sales/datapackage.json" in requests
+        finally:
+            server.shutdown()
+            thread.join()
