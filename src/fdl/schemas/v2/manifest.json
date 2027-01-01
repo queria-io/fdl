@@ -980,14 +980,6 @@
                   "description": {
                     "type": "string"
                   },
-                  "fdl:id": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "fdl:type": {
-                    "type": "string",
-                    "minLength": 1
-                  },
                   "fdl:translations": {
                     "$ref": "#/$defs/translations"
                   },
@@ -1054,7 +1046,8 @@
                   "fdl:annotations": {
                     "$ref": "#/$defs/annotations"
                   }
-                }
+                },
+                "$ref": "#/$defs/fieldType"
               }
             }
           }
@@ -1149,6 +1142,131 @@
           }
         }
       }
+    },
+    "fieldType": {
+      "type": "object",
+      "properties": {
+        "fdl:id": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "fdl:type": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "fdl:type"
+            ],
+            "properties": {
+              "fdl:type": {
+                "const": "list"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fdl:id",
+              "fdl:element"
+            ],
+            "properties": {
+              "fdl:element": {
+                "$ref": "#/$defs/nestedField"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "fdl:element": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "fdl:type"
+            ],
+            "properties": {
+              "fdl:type": {
+                "const": "map"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fdl:id",
+              "fdl:key",
+              "fdl:value"
+            ],
+            "properties": {
+              "fdl:key": {
+                "$ref": "#/$defs/nestedField"
+              },
+              "fdl:value": {
+                "$ref": "#/$defs/nestedField"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "fdl:key": false,
+              "fdl:value": false
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "fdl:type"
+            ],
+            "properties": {
+              "fdl:type": {
+                "const": "struct"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "fdl:id",
+              "fdl:fields"
+            ],
+            "properties": {
+              "fdl:fields": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/nestedField",
+                  "required": [
+                    "name"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "fdl:fields": false
+            }
+          }
+        }
+      ]
+    },
+    "nestedField": {
+      "$ref": "#/$defs/fieldType",
+      "required": [
+        "fdl:id",
+        "fdl:type"
+      ]
     }
   }
 }
