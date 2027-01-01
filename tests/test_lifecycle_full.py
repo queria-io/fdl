@@ -573,6 +573,7 @@ def test_07_concurrent_publish_lists_and_records_both_versions(tmp_path: Path) -
     for entry in entries:
         number = entry["name"]
         record = read_json(site / f"releases/{number}.json")
+        assert record.pop("previous", None) == ("1.0.0" if number == "1.0.1" else None)
         assert record == entry
 
     c = push_with_title("C")
@@ -631,8 +632,11 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
 
     recorded = release_names()
     assert len(recorded) == 7, recorded
-    shutil.rmtree(releases_dir)
-    assert "is complete" in repair()
+    backup = tmp_path / "release-backup"
+    releases_dir.rename(backup)
+    assert "no records" in run(root, ["host", "repair"]).stderr
+    assert not releases_dir.exists()
+    backup.rename(releases_dir)
     assert release_names() == recorded
 
     def refused(args: list[str]) -> None:
@@ -671,15 +675,22 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     damaged["resources"][0].pop("fdl:commit", None)
     write_json(vlist_path, damaged)
     shown = repair()
-    assert "fdl host expire 1.0.0 --resume" in shown, shown
+    assert "--resume" not in shown, shown
     assert get_list()["title"] == "Written by hand"
     fdl(root, ["host", "expire", "1.0.0", "--yes", "--resume"])
     assert get_list() == whole
 
-    # Next publication adds records that interrupted ones left out.
+    # Never backfill immutable records from the public index.
+    lost = {}
     for number in ["1.0.2", "1.0.3"]:
-        (releases_dir / f"{number}.json").unlink()
+        record = releases_dir / f"{number}.json"
+        lost[record] = record.read_bytes()
+        record.unlink()
     head = (root / ".fdl/HEAD").read_text(encoding="utf-8").strip()
+    assert "missing releases/" in run(root, ["publish", head]).stderr
+    for record, payload in lost.items():
+        assert not record.exists()
+        record.write_bytes(payload)
     fdl(root, ["publish", head])
     assert release_names() == recorded
 
@@ -2180,6 +2191,8 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
 
     assert "is the latest" in refused(["host", "expire", "1.0.2", "--yes"])
     assert "no version" in refused(["host", "expire", "9.0.0", "--yes"])
+    first_manifest = site / f"datapackage-{ids[0]}.json"
+    saved = first_manifest.read_bytes()
     before = read_json(vlist_path)
     shown = fdl(root, ["host", "expire", "1.0.0", "1.0.1"])
     assert "nothing is deleted yet" in shown, shown
@@ -2206,9 +2219,8 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
     assert "was deleted" in refused(["push", ids[0]])
     assert "was deleted" in refused(["publish", ids[0]])
 
-    stopped = read_json(vlist_path)
-    stopped["resources"][0]["fdl:expiring"] = True
-    write_json(vlist_path, stopped)
+    # Simulate interruption just before the final descriptor deletion.
+    first_manifest.write_bytes(saved)
     assert "is being deleted" in refused(["push"])
     assert "is being deleted" in refused(["publish"])
     assert "--resume" in refused(["host", "expire", "1.0.1", "--yes"])

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fdl import local, manifest, push as push_mod
+from fdl import fetch, local, manifest, push as push_mod
 from fdl.diff import Change, Level, compare, level
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, dataset_id
+from fdl.manifest import BASE, CATALOG_SCHEMA, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
 from fdl.store import Object
@@ -23,7 +23,7 @@ def publish(
     at_least: Level | None = None,
 ) -> Version:
     """Publish a pushed commit on `host`."""
-    from fdl import releases, versions
+    from fdl import versions
 
     try:
         parse_uuid(commit_id)
@@ -47,16 +47,14 @@ def publish(
         local_snap = project.commit_manifest(commit_id)
         if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
             raise FdlError("dataset id mismatch between frozen and distribution manifests")
-        if local_snap.get(manifest.KEPT) != remote_snap.get(manifest.KEPT):
-            raise FdlError(f"DuckLake recovery record differs from local commit {commit_id}")
+        if fetch.recovery(local_snap) != fetch.recovery(remote_snap):
+            raise FdlError(f"Writer recovery record differs from local commit {commit_id}")
         if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
             raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 
         version = versions.retry_conflicts(
             lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj)
         )
-        releases.append(host)
-        releases.sync_latest(host)
         return version
 
     return host.store.exclusive(_work)
@@ -162,13 +160,10 @@ def _publish_once(
         "mediatype": "application/json",
         "path": path,
         "hash": f"sha256:{hash_hex}",
-        "fdl:version": str(version),
         "fdl:commit": commit_id,
         "fdl:published": manifest.now_rfc3339(),
     }
-    for key in ("created", "fdl:author", "fdl:message", RESTORED):
-        if key in snap.descriptor:
-            entry[key] = snap.descriptor[key]
+    releases.reserve(store, version, entry, listed)
     vlist["resources"].append(entry)
     written = versions.write_list(store, current, vlist)
     return version if written else None

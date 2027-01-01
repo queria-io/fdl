@@ -277,49 +277,24 @@ def test_versions_check_expired() -> None:
 
 
 def test_releases_record_check_current_and_repair(tmp_path: Path) -> None:
-    site_dir = tmp_path / "site"
-    _make_published_site(
-        site_dir,
-        dataset_name="sales",
-        version_specs=[
-            {"version": "1.0.0", "expired": "2026-12-29T00:00:00Z"},
-            {"version": "1.1.0", "withdrawn": "bad data"},
-            {"version": "1.2.0", "message": "Good release"},
-        ],
-    )
-    h = host.Host(name="local", url="http://localhost:8000/", store=store.LocalStore(site_dir))
+    from test_publication_identity import fdl, package
 
-    # Record all versions and lifecycle marks into releases/.
-    releases.record(h)
-    rec = releases.Recorded.read(h.store)
-    assert (Version(1, 0, 0), None) in rec.records
-    assert (Version(1, 0, 0), manifest.EXPIRED) in rec.records
-    assert (Version(1, 1, 0), None) in rec.records
-    assert (Version(1, 1, 0), manifest.WITHDRAWN) in rec.records
-    assert (Version(1, 2, 0), None) in rec.records
-
-    # Current check succeeds when list matches records.
-    cur = releases.current(h.store)
-    assert cur is not None
-    rec.check(versions.version_list(h))
-
-    # Delete datapackage.json completely and verify current() detects lost version.
-    (site_dir / "datapackage.json").unlink()
+    root, site = tmp_path / "project", tmp_path / "site"
+    fdl(root, ["publish", package(root)])
+    (root / "model.sql").write_text("SELECT 2", encoding="utf-8")
+    fdl(root, ["publish"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes"])
+    h = host.Host(name="local", url="http://localhost:8000/", store=store.LocalStore(site))
+    assert releases.recorded(h.store) == [Version(1, 0, 0), Version(1, 1, 0)]
+    assert releases.current(h.store) is not None
+    (site / "datapackage.json").unlink()
     with pytest.raises(FdlError, match="run `fdl host repair` first"):
         releases.current(h.store)
-
-    # Repair reconstructs datapackage.json from releases/.
-    repaired_versions, changed = releases.repair(h)
-    assert changed is True
-    assert [str(v.number) for v in repaired_versions] == ["1.0.0", "1.1.0", "1.2.0"]
-    assert repaired_versions[0].expired == "2026-12-29T00:00:00Z"
-    assert repaired_versions[0].expiring is True
-    assert repaired_versions[1].withdrawn == "bad data"
-    assert repaired_versions[2].is_active()
-
-    # Running repair again is a no-op once repaired.
-    _, changed_again = releases.repair(h)
-    assert changed_again is False
+    repaired, changed = releases.repair(h)
+    assert changed
+    assert repaired[0].expired and not repaired[0].expiring
+    assert repaired[1].is_active()
+    assert not releases.repair(h)[1]
 
 
 # ---------------------------------------------------------------------------

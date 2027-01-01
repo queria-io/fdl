@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 import json
+import re
 from typing import Any, TypeVar
 
 from fdl.disk import sha256_bytes
@@ -13,13 +15,10 @@ from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.manifest import (
     EXPIRED,
-    EXPIRING,
-    WITHDRAWN,
     Published,
     Snapshot,
     commit_ms,
     dataset_id,
-    legacy_manifest_name,
     manifest_name,
     parse_manifest,
 )
@@ -35,6 +34,17 @@ FIRST = Version(1, 0, 0)
 FIRST_MINOR = Version(0, 1, 0)
 
 
+def expiration(value: Any) -> str:
+    if isinstance(value, str):
+        try:
+            parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+            if parsed.strftime("%Y-%m-%dT%H:%M:%SZ") == value:
+                return value
+        except ValueError:
+            pass
+    raise FdlError(f"invalid {EXPIRED} timestamp")
+
+
 @dataclass
 class Listed:
     """A version entry in a host's version list."""
@@ -42,10 +52,9 @@ class Listed:
     position: int
     number: Version
     commit: str
-    # Legacy read-only withdrawal marker, if present.
-    withdrawn: str | None
     # When the version was expired, if it was.
     expired: str | None
+    # Derived from the writer records, never serialized in the index.
     expiring: bool
     path: str
     hash: str | None
@@ -57,6 +66,14 @@ class Listed:
         entries = version_list.get("resources") if isinstance(version_list, dict) else None
         if not isinstance(entries, list):
             raise FdlError("version list has no resources")
+        identity = version_list.get("id")
+        name = version_list.get("name")
+        if not isinstance(identity, str) or not isinstance(name, str) or not name:
+            raise FdlError("version list requires a dataset id and name")
+        try:
+            parse_uuid(identity)
+        except ValueError as exc:
+            raise FdlError("invalid dataset id") from exc
         result: list[Listed] = []
         seen_versions: set[Version] = set()
         seen_commits: set[str] = set()
@@ -70,11 +87,14 @@ class Listed:
                     raise FdlError(f"version {_pos} of the list has no {key}")
                 return val
 
-            raw_version = _text("fdl:version")
+            for key in ("fdl:version", "fdl:withdrawn", "fdl:expiring"):
+                if key in entry:
+                    raise FdlError(f"unsupported version property {key}")
+            raw_version = _text("name")
             try:
                 number = Version.parse(raw_version)
             except ValueError as exc:
-                raise FdlError(f"invalid fdl:version: {exc}") from exc
+                raise FdlError(f"invalid version name: {exc}") from exc
 
             commit = _text("fdl:commit")
             if number in seen_versions or commit in seen_commits:
@@ -82,8 +102,16 @@ class Listed:
             seen_versions.add(number)
             seen_commits.add(commit)
             raw_hash = entry.get("hash")
-            raw_withdrawn = entry.get(WITHDRAWN)
-            raw_expired = entry.get(EXPIRED)
+            if str(number) != raw_version:
+                raise FdlError(f"invalid version name {raw_version!r}")
+            commit_ms(commit)
+            if _text("path") != manifest_name(commit):
+                raise FdlError(f"unsupported manifest path for commit {commit}")
+            raw_expired = expiration(entry[EXPIRED]) if EXPIRED in entry else None
+            if raw_expired is None or "hash" in entry:
+                if not isinstance(raw_hash, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", raw_hash):
+                    raise FdlError(f"invalid hash for version {number}, run `fdl host repair`")
+
             result.append(
                 cls(
                     position=position,
@@ -93,19 +121,18 @@ class Listed:
                     package_name=version_list.get("name"),
                     path=_text("path"),
                     hash=raw_hash if isinstance(raw_hash, str) else None,
-                    withdrawn=raw_withdrawn if isinstance(raw_withdrawn, str) else None,
-                    expired=raw_expired if isinstance(raw_expired, str) else None,
-                    expiring=entry.get(EXPIRING) is True,
+                    expired=raw_expired,
+                    expiring=False,
                 )
             )
         return result
 
     def is_active(self) -> bool:
-        return self.expired is None and self.withdrawn is None
+        return self.expired is None
 
     @classmethod
     def latest(cls, versions: Sequence[Listed]) -> Listed:
-        """The latest active version (excluding expired and withdrawn entries)."""
+        """The latest active version (excluding expired entries)."""
         active = [v for v in versions if v.is_active()]
         if not active:
             raise FdlError("no version is published")
@@ -115,7 +142,7 @@ class Listed:
     def find(cls, versions: Sequence[Listed], name: str) -> Listed:
         """Find a version by its number, commit ID, or `latest`.
 
-        Readers treat expired and withdrawn entries as unreadable versions.
+        Readers treat expired entries as unreadable versions.
         """
         if name == "latest":
             return cls.latest(versions)
@@ -125,16 +152,12 @@ class Listed:
         )
         if version is None:
             raise FdlError(f"no version {name}")
-        if version.withdrawn is not None:
-            raise FdlError(f"version {version.number} was withdrawn: {version.withdrawn}")
         if version.expired is not None:
             raise FdlError(f"version {version.number} was expired at {version.expired}")
         return version
 
     def has_data(self) -> None:
-        """An expired or withdrawn version cannot be read or built on."""
-        if self.withdrawn is not None:
-            raise FdlError(f"version {self.number} was withdrawn: {self.withdrawn}")
+        """An expired version cannot be read or built on."""
         if self.expired is not None:
             raise FdlError(f"the data of version {self.number} was deleted at {self.expired}")
 
@@ -234,11 +257,8 @@ def check_writer_identity(
         raise FdlError(f"dataset name mismatch on host {host.name} (version list)")
     descriptor = None
     if listed:
-        # Older lists have no id. Never infer it from the incoming commit.
         latest = Listed.latest(listed)
         commit_ms(latest.commit)
-        if latest.path not in (manifest_name(latest.commit), legacy_manifest_name(latest.commit)):
-            raise FdlError(f"unsupported manifest path: {latest.path}")
         obj = known[1] if known and latest.path == known[0] else host.store.read(latest.path)
         if obj is None:
             raise FdlError("missing latest manifest")
@@ -260,7 +280,7 @@ def reservation(store: Store, dataset: str, name: str, *, create: bool = False) 
     obj = store.read(key)
     if obj is None:
         if not create:
-            return
+            raise FdlError("missing package reservation commits/ID")
         if store.create(key, json.dumps(expected, ensure_ascii=False).encode("utf-8")):
             return
         obj = store.read(key)
@@ -298,7 +318,7 @@ def retry_conflicts(attempt: Callable[[], T | None]) -> T:
 
 
 def stored_manifest_at(store: Store, path: str) -> dict[str, Any] | None:
-    """Read a commit manifest at an exact host path and normalize legacy manifests."""
+    """Read a commit manifest at an exact host path and parse its descriptor."""
     obj = store.read(path)
     if obj is None:
         return None
@@ -309,16 +329,13 @@ def stored_manifest_at(store: Store, path: str) -> dict[str, Any] | None:
 
 
 def stored_object(store: Store, commit_id: str) -> tuple[str, Object] | None:
-    """Keep the original path and bytes when an older CLI already pushed this commit."""
-    for path in (manifest_name(commit_id), legacy_manifest_name(commit_id)):
-        obj = store.read(path)
-        if obj is not None:
-            return (path, obj)
-    return None
+    path = manifest_name(commit_id)
+    obj = store.read(path)
+    return (path, obj) if obj is not None else None
 
 
 def stored_manifest_opt(store: Store, commit_id: str) -> dict[str, Any] | None:
-    """Read and normalize a stored commit manifest if present."""
+    """Read a stored commit manifest if present."""
     found = stored_object(store, commit_id)
     if found is None:
         return None
@@ -330,7 +347,7 @@ def stored_manifest_opt(store: Store, commit_id: str) -> dict[str, Any] | None:
 
 
 def stored_manifest(store: Store, commit_id: str) -> dict[str, Any]:
-    """Read and normalize a stored commit manifest, raising if missing."""
+    """Read a stored commit manifest, raising if missing."""
     manifest = stored_manifest_opt(store, commit_id)
     if manifest is None:
         raise FdlError(f"missing manifest of commit {commit_id}")
