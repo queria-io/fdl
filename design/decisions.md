@@ -720,7 +720,17 @@ This supersedes earlier CLI and listing decisions, including the temporary migra
 
 Check declarations against pins locally with `check` or `list --json`. Use `lock --verify` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
 
-### 91. Separate package releases, physical tables and writer recovery
+### 91. Version segment in HTTP paths
+
+Package names and HTTP URLs are designed separately. The CLI and the JavaScript reader keep the npm form `owner/name@1.2.0`. In a URL the version is a segment of its own, `<dataset URL>/@1.2.0/`, with the manifest, Iceberg and other interfaces below it. The dataset URL then stays a prefix of every version, and relative paths resolve inside one version.
+
+Reserve a leading `@` for versions. Start with complete version numbers and `@latest`.
+
+The host layout does not change. Files stay under commit IDs and content hashes, and a gateway maps the version to a commit. A static host needs no gateway because `datapackage.json` and the commit paths remain.
+
+Rejected: `<name>@1.2.0/`, which makes each version a sibling of the dataset, and `<name>/1.2.0/`, which can be mistaken for a file or interface name.
+
+### 92. Separate package releases, physical tables and writer recovery
 
 Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
 
@@ -732,7 +742,7 @@ A package may contain only locked dependencies. Declare a nonempty `dependencies
 
 Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
 
-### 92. Separate the public index from writer records
+### 93. Separate the public index from writer records
 
 Use `name` alone for SemVer. `fdl log` prints version, commit ID and publication time. Expiration is public as `fdl:expired`. A surviving expired manifest indicates unfinished cleanup to the writer. This decision supersedes the older layout, publication order and compatibility rules.
 

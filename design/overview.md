@@ -79,7 +79,7 @@ For DuckLake inputs, read the current files from its catalog at build time. Once
 ```text
 datapackage.json                 version list
 datapackage-<ID>.json            commit manifest (the same bytes on every host)
-commits/ID                       permanent name and ID (#91)
+commits/ID                       permanent name and ID (#92)
 commits/<ID>/recovery.json       writer recovery record
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
@@ -115,7 +115,7 @@ The writer conditionally creates `releases/<version>.json` before updating the i
 - minor — Add a table, column or key, add or remove a document, or replace an upstream dataset
 - patch — Update rows, edit a title or description, revise an existing document, or update the version of the same upstream dataset
 
-Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
+Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`). In a URL served by a gateway, the version is a path segment (`/@1.4.27/`, #91).
 
 ## Federation
 
