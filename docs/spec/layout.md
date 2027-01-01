@@ -115,6 +115,16 @@ A commit manifest follows `https://fdl.queria.io/schemas/v2/manifest.json` and r
   - `nulls` records top-level null counts keyed by `fdl:id`.
 - When available, `fdl:profile` points to `profiles/<SHA-256>.json` with `path`, `bytes` and `hash`.
 
+### Nested column types
+
+A column with `fdl:type` set to `list`, `map` or `struct` carries its own positive 32-bit signed integer `fdl:id` and the following children. Each child is an object with a positive 32-bit signed integer `fdl:id` and a nonempty `fdl:type`. Apply the same rules recursively. Only the outer column needs the Data Package `type`.
+
+- A list has one `fdl:element`.
+- A map has both `fdl:key` and `fdl:value`.
+- A struct has a nonempty `fdl:fields` array. Each member also has a nonempty `name`.
+
+Use these child properties only for their corresponding type.
+
 ### Keys in the commit manifest
 
 Table constraints follow Table Schema 2.0 under `schema`:
