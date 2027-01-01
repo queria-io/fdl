@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import base64
 import hashlib
 import json
 import os
@@ -100,7 +101,7 @@ def check_location(value: str) -> None:
 
 @dataclass
 class Object:
-    """Bytes and optional ETag read from a store."""
+    """Object bytes and their optional store ETag."""
 
     bytes: bytes
     etag: str | None = None
@@ -571,15 +572,23 @@ class S3Store(Store):
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
         return status == 412 or code in ("PreconditionFailed", "412")
 
-    def _claim(self, writer: dict[str, Any]) -> bool:
+    def _claim(self, writer: dict[str, Any]) -> Object | None:
         payload = json.dumps(writer, separators=(",", ":")).encode("utf-8")
-        if self._create_raw(WRITER, payload):
-            return True
-        obj = self.read(WRITER)
+        # A released lock stays on S3. Read its owner and ETag together
+        # instead of first losing a conditional create on every acquisition.
+        try:
+            obj = self.read(WRITER)
+        except ClientError as exc:
+            # Without ListBucket an absent key can be reported as forbidden.
+            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 403:
+                raise
+            obj = None
         if obj is None:
-            raise FdlError("writer lock disappeared")
+            return self._create_raw(WRITER, payload)
         value = json.loads(obj.bytes.decode("utf-8"))
-        return value.get("owner") is None and self._replace_raw(WRITER, payload, obj.etag)
+        if value.get("owner") is not None:
+            return None
+        return self._replace_raw(WRITER, payload, obj.etag)
 
     def _heartbeat(self, writer: dict[str, Any]) -> None:
         obj = self.read(WRITER)
@@ -606,14 +615,14 @@ class S3Store(Store):
     def _locked(self, gate: _WriteGate, work: Callable[[], T]) -> T:
         writer = _make_writer()
         delay = 0.05
-        claimed = False
+        claimed = None
         try:
             for attempt in range(12):
                 if gate.is_stopping():
                     raise _WriterInterrupted(f"interrupted by {gate.signal_name()}")
                 with gate.protect(raise_on_exit=False):
-                    if self._claim(writer):
-                        claimed = True
+                    claimed = self._claim(writer)
+                    if claimed is not None:
                         break
                 if gate.is_stopping():
                     raise _WriterInterrupted(f"interrupted by {gate.signal_name()}")
@@ -627,7 +636,7 @@ class S3Store(Store):
                         f"{status}; retry after the writer finishes or inspect with fdl unlock"
                     )
         except BaseException:
-            if not claimed:
+            if claimed is None:
                 try:
                     with gate.protect(raise_on_exit=False):
                         self._release(writer["owner"])
@@ -639,7 +648,10 @@ class S3Store(Store):
         hb_error: list[Exception] = []
 
         def _hb_loop() -> None:
+            nonlocal claimed
             while not stop_hb.wait(HEARTBEAT):
+                # Even a failed heartbeat may have replaced the lock.
+                claimed = None
                 try:
                     self._heartbeat(writer)
                 except Exception as exc:
@@ -668,7 +680,11 @@ class S3Store(Store):
             release_error: Exception | None = None
             try:
                 with gate.protect(raise_on_exit=False):
-                    self._release(writer["owner"])
+                    # A successful claim pairs our owner with its ETag.
+                    if not hb_thread.is_alive() and claimed is not None and claimed.etag:
+                        self._release_observed(writer["owner"], claimed)
+                    else:
+                        self._release(writer["owner"])
             except Exception as exc:
                 release_error = FdlError(f"failed to release the host writer lock: {exc}")
             if hb_error and work_error is None:
@@ -730,67 +746,46 @@ class S3Store(Store):
                 return None
             raise
 
-    def _is_ours(self, key: str, data: bytes) -> bool:
-        obj = self.read(key)
-        return obj is not None and obj.bytes == data
+    def _create_raw(self, key: str, data: bytes) -> Object | None:
+        return self._put_json(key, data, IfNoneMatch="*")
 
-    def _create_raw(self, key: str, data: bytes) -> bool:
-        check_key(key)
-        full = self.full_key(key)
-
-        def _put():
-            self.client.put_object(
-                Bucket=self.bucket,
-                Key=full,
-                Body=data,
-                ContentType="application/json",
-                CacheControl=json_cache_control(key),
-                IfNoneMatch="*",
-            )
-
-        try:
-            self.retry_s3(_put)
-            return True
-        except ClientError as exc:
-            if self._is_precondition_failed(exc):
-                return self._is_ours(key, data)
-            raise FdlError(
-                f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
-            ) from exc
-
-    def _replace_raw(self, key: str, data: bytes, etag: str | None) -> bool:
-        check_key(key)
-        if not etag:
+    def _replace_raw(self, key: str, data: bytes, etag: str | None) -> Object | None:
+        if not etag or etag.strip() == "*":
             raise FdlError("cannot replace without ETag")
+        return self._put_json(key, data, IfMatch=etag)
+
+    def _put_json(self, key: str, data: bytes, **condition: str) -> Object | None:
+        check_key(key)
         full = self.full_key(key)
 
         def _put():
-            self.client.put_object(
+            return self.client.put_object(
                 Bucket=self.bucket,
                 Key=full,
                 Body=data,
                 ContentType="application/json",
                 CacheControl=json_cache_control(key),
-                IfMatch=etag,
+                **condition,
             )
 
         try:
-            self.retry_s3(_put)
-            return True
+            response = self.retry_s3(_put)
+            return Object(data, response.get("ETag"))
         except ClientError as exc:
             if self._is_precondition_failed(exc):
-                return self._is_ours(key, data)
+                obj = self.read(key)
+                return obj if obj is not None and obj.bytes == data else None
             raise FdlError(
                 f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
             ) from exc
 
     def create(self, key: str, data: bytes) -> bool:
         with self.writing():
-            return self._create_raw(key, data)
+            return self._create_raw(key, data) is not None
 
     def replace(self, key: str, data: bytes, etag: str | None) -> bool:
         with self.writing():
-            return self._replace_raw(key, data, etag)
+            return self._replace_raw(key, data, etag) is not None
 
     def delete(self, key: str) -> None:
         with self.writing():
@@ -872,6 +867,53 @@ class S3Store(Store):
             token = resp.get("NextContinuationToken")
         return sorted(names)
 
+    def listed_subset(self, dir_key: str, keys: set[str]) -> set[str] | None:
+        """Probe exact relative keys using LIST. None requires individual probes."""
+        from botocore.parsers import ResponseParserError
+
+        if not dir_key.endswith("/"):
+            raise FdlError("directory without a slash")
+        check_key(dir_key[:-1])
+        prefix = self.full_key(dir_key)
+        kwargs = {"Bucket": self.bucket, "Prefix": prefix}
+        tokens: set[str] = set()
+        found: set[str] = set()
+        while True:
+            # This is optional. Fall back immediately rather than spending the
+            # retry budget on a method the endpoint might not support.
+            try:
+                page = self.client.list_objects_v2(**kwargs)
+            except (ClientError, BotoCoreError, ResponseParserError):
+                return None
+            items = page.get("Contents", [])
+            if (
+                page.get("Prefix") != prefix
+                or not isinstance(items, list)
+                or page.get("KeyCount") != len(items)
+                or page.get("CommonPrefixes")
+            ):
+                return None
+            for item in items:
+                key = item.get("Key") if isinstance(item, dict) else None
+                if not isinstance(key, str) or not key.startswith(prefix):
+                    return None
+                relative = dir_key + key[len(prefix):]
+                if relative in keys:
+                    found.add(relative)
+            token = page.get("NextContinuationToken")
+            if page.get("IsTruncated") is False:
+                return None if token else found
+            if (
+                page.get("IsTruncated") is not True
+                or not items
+                or not isinstance(token, str)
+                or not token
+                or token in tokens
+            ):
+                return None
+            tokens.add(token)
+            kwargs["ContinuationToken"] = token
+
     def matches(self, key: str, expected_hash: str | None, expected_bytes: int) -> bool | None:
         if expected_hash is not None:
             found = self.hash(key)
@@ -943,36 +985,32 @@ class S3Store(Store):
 
             return self.retry_s3(_get)
 
+    def create_binary(self, key: str, data: bytes, content_type: str) -> bool:
+        check_key(key)
+        with self.writing():
+            try:
+                self.retry_s3(lambda: self.client.put_object(
+                    Bucket=self.bucket, Key=self.full_key(key), Body=data,
+                    ContentType=content_type, IfNoneMatch="*",
+                ))
+                return True
+            except ClientError as exc:
+                if self._is_precondition_failed(exc):
+                    return False
+                raise FdlError(
+                    f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
+                ) from exc
+
     def upload(self, key: str, path: Path, mediatype: str | None = None) -> bool:
         check_key(key)
         if key.endswith(".json"):
             return self.create(key, path.read_bytes())
+        size = path.stat().st_size
+        content_type = mediatype or "application/octet-stream"
+        if size <= CHUNK:
+            return self.create_binary(key, path.read_bytes(), content_type)
         with self.writing():
-            size = path.stat().st_size
-            content_type = mediatype or "application/octet-stream"
             full = self.full_key(key)
-            if size <= CHUNK:
-                data = path.read_bytes()
-
-                def _put():
-                    self.client.put_object(
-                        Bucket=self.bucket,
-                        Key=full,
-                        Body=data,
-                        ContentType=content_type,
-                        IfNoneMatch="*",
-                    )
-
-                try:
-                    self.retry_s3(_put)
-                    return True
-                except ClientError as exc:
-                    if self._is_precondition_failed(exc):
-                        return False
-                    raise FdlError(
-                        f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
-                    ) from exc
-
             chunk_size = max(CHUNK, (size + 9999) // 10000)
             mpu = self.retry_s3(
                 lambda: self.client.create_multipart_upload(
@@ -1022,3 +1060,56 @@ class S3Store(Store):
                 except Exception:
                     pass
                 raise
+
+
+class CatalogWrites:
+    """Keep at most 8 MiB of checksum-confirmed metadata for one push."""
+
+    def __init__(self, store: S3Store) -> None:
+        self.store = store
+        self.confirmed: dict[str, bytes] = {}
+        self._remaining = 8 * 1024 * 1024
+        self._lock = threading.Lock()
+
+    def create(self, key: str, data: bytes, *, binary: bool = False) -> bool:
+        check_key(key)
+        store = self.store
+        with self._lock:
+            verify = len(data) <= self._remaining
+            if verify:
+                self._remaining -= len(data)
+        if verify:
+            digest = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+            headers = {"ContentType": "application/octet-stream"} if binary else {
+                "ContentType": "application/json", "CacheControl": json_cache_control(key)
+            }
+            try:
+                with store.writing():
+                    response = store.retry_s3(lambda: store.client.put_object(
+                        Bucket=store.bucket, Key=store.full_key(key), Body=data,
+                        ContentLength=len(data), IfNoneMatch="*", ChecksumAlgorithm="SHA256",
+                        ChecksumSHA256=digest, **headers,
+                    ))
+            except ClientError as exc:
+                if store._is_precondition_failed(exc):
+                    return False
+                # Retry only unsupported checksum headers without them.
+                code = exc.response.get("Error", {}).get("Code")
+                status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if status != 501 and code not in (
+                    "NotImplemented", "InvalidArgument", "InvalidRequest", "UnsupportedHeader"
+                ):
+                    raise FdlError(f"conditional metadata PUT failed for {key}: {exc}") from exc
+                with self._lock:
+                    self._remaining = 0
+            else:
+                returned = response.get("ChecksumSHA256")
+                if returned and response.get("ChecksumType", "FULL_OBJECT") == "FULL_OBJECT":
+                    if returned != digest:
+                        raise FdlError(f"SHA-256 mismatch after uploading {key}")
+                    with self._lock:
+                        self.confirmed[key] = data
+                return True
+        if binary:
+            return store.create_binary(key, data, "application/octet-stream")
+        return store.create(key, data)

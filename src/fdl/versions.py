@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
 import json
+import os
 from typing import Any, TypeVar
 
 from fdl.disk import sha256_bytes
@@ -203,6 +204,36 @@ def latest_from(host: Host, listed: Sequence[Listed], *, project: Project | None
     """Resolve a snapshot against the version list already read by the caller."""
     newest = Listed.latest(listed)
     return (newest.commit, newest.manifest(host, project=project))
+
+
+def publication_base(host: Host, listed: Sequence[Listed], project: Project) -> Published:
+    """Compare a full publish against the local HEAD only with explicit trust.
+
+    Never reuse this result as evidence under a writer lock. Both push and
+    publish still validate the remote Iceberg inventory before a new release.
+    """
+    from fdl import local
+
+    newest = Listed.latest(listed)
+    if (
+        os.environ.get("FDL_REUSE_LOCAL_SNAPSHOT") == "1"
+        and not newest.expiring
+        and newest.path == manifest_name(newest.commit)
+        and newest.commit == project.head()
+        and local.present(project, newest.commit)
+    ):
+        folder = project.commit_dir(newest.commit)
+        if (folder / "catalog").is_dir() and not (folder / "published.json").exists():
+            obj = host.store.read(newest.path)
+            if obj is None:
+                raise FdlError(f"missing published manifest {newest.path}")
+            descriptor = newest.verified(obj.bytes)
+            if local.distribution(project, newest.commit) == obj.bytes:
+                snapshot = project.commit_manifest(newest.commit)
+                if snapshot.descriptor == descriptor:
+                    return newest.commit, snapshot
+            return newest.commit, local.remote(host, descriptor)
+    return latest_from(host, listed, project=project)
 
 
 def latest_commit(data: dict[str, Any]) -> str:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from fdl import local, manifest, push as push_mod
@@ -20,8 +21,10 @@ def publish(
     host: Host,
     commit_id: str,
     at_least: Level | None = None,
+    *,
+    on_push: Callable[[], None] | None = None,
 ) -> Version:
-    """Publish a pushed commit on `host`."""
+    """Publish on `host`, pushing first under the same lock when requested by the CLI."""
     from fdl import releases, versions
 
     try:
@@ -30,13 +33,18 @@ def publish(
         raise FdlError("invalid commit ID") from exc
 
     def _work() -> Version:
+        checks = push_mod.Checks()
         stored = versions.stored_object(host.store, commit_id)
+        if on_push is not None and (stored is None or stored[0] != manifest.manifest_name(commit_id)):
+            push_mod.push_locked(project, host, commit_id, stored, checks)
+            on_push()
+            stored = versions.stored_object(host.store, commit_id)
         if stored is None:
             raise FdlError(f"commit {commit_id} is not on host {host.name}; run `fdl push` first")
         path, remote_obj = stored
-        expected_hash = sha256_bytes(
-            local.distribution(project, commit_id, existing=remote_obj.bytes)
-        )
+        encoded = local.distribution(project, commit_id, existing=remote_obj.bytes)
+        expected_hash = sha256_bytes(encoded)
+        del encoded
         if expected_hash != sha256_bytes(remote_obj.bytes):
             raise FdlError(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"
@@ -44,15 +52,29 @@ def publish(
         local.recover_catalog(project, host, commit_id)
         local_snap = project.commit_manifest(commit_id)
 
-        def _attempt() -> Version | None:
-            remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
+        def _attempt() -> tuple[Version, dict[str, Any] | None] | None:
+            # push_locked verified this exact descriptor and scan under the
+            # same lock. Separate invocations and retries must verify anew.
+            remote_snap = checks.uploaded or local.remote(
+                host, manifest.parse_manifest(remote_obj.bytes), read_keys=checks.read_keys
+            )
             if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
                 raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
-            return _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, project)
+            result = _publish_once(
+                host, commit_id, path, remote_snap, expected_hash, at_least, checks, project
+            )
+            # On conflict, check every object again against the new list.
+            checks.read_keys.clear()
+            checks.sizes.clear()
+            checks.uploaded = None
+            checks.confirmed_aliases.clear()
+            checks.latest = None
+            checks.probed = None
+            return result
 
-        version = versions.retry_conflicts(_attempt)
-        releases.append(host)
-        releases.sync_latest(host)
+        version, new_list = versions.retry_conflicts(_attempt)
+        releases.append(host, new_list=new_list)
+        releases.sync_latest(host, verified=commit_id)
         return version
 
     return host.store.exclusive(_work)
@@ -92,12 +114,13 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
+    checks: push_mod.Checks,
     project: Project,
-) -> Version | None:
+) -> tuple[Version, dict[str, Any] | None] | None:
     from fdl import releases, versions
 
     store = host.store
-    current = releases.current(store)
+    current = releases.current(store, probed=checks.probed)
     ds_id = dataset_id(snap.descriptor)
     if not ds_id:
         raise FdlError("commit manifest has no dataset id")
@@ -118,7 +141,10 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    missing_keys = push_mod.missing(host, commit_id, snap)
+    missing_keys = push_mod.missing(
+        host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes,
+        confirmed_aliases=checks.confirmed_aliases,
+    )
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
         raise FdlError(
@@ -128,7 +154,7 @@ def _publish_once(
 
     for existing in listed:
         if existing.commit == commit_id:
-            return existing.number
+            return existing.number, None
 
     if not listed:
         version = versions.FIRST_MINOR if at_least == Level.MINOR else versions.FIRST
@@ -141,7 +167,13 @@ def _publish_once(
                 f"commit {commit_id} was not made from version {latest.number}, "
                 f"the latest one of host {host.name}: make the commit again from that host"
             )
-        changes = compare(latest.manifest(host, reuse=snap, project=project), snap)
+        # The listing was fetched again. Only reuse a snapshot whose entry
+        # (including path, commit and digest) is identical under this lock.
+        previous = (
+            checks.latest[1] if checks.latest is not None and checks.latest[0] == latest
+            else latest.manifest(host, reuse=snap, project=project)
+        )
+        changes = compare(previous, snap)
         # Keep the breaking-change classification in diff and status. Only
         # the automatic version increment is capped during development.
         automatic = level(changes)
@@ -167,4 +199,4 @@ def _publish_once(
             entry[key] = snap.descriptor[key]
     vlist["resources"].append(entry)
     written = versions.write_list(store, current, vlist)
-    return version if written else None
+    return (version, vlist) if written else None

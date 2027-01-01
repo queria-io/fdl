@@ -50,21 +50,23 @@ def _write_lineage(project: Project, lineage: dict[str, str | None]) -> None:
     write_json(_lineage_path(project), lineage)
 
 
-def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
+def keep(project: Project, host: Host | None, *, hosted_only: bool = False) -> dict[str, Any] | None:
     """Copy the latest snapshot of the source's DuckLake catalog into `.fdl/ducklake.db`."""
     settings = project.settings()
     dl_val = ducklake.working_config(project.root, settings)
     if dl_val is None:
         return None
     cfg = ducklake.config(dl_val)
+    url = host.url if host is not None else host_mod.default_url(settings)
+    if url is not None and url.startswith("file://"):
+        url = None
+    if hosted_only and url is None:
+        return None
     to = _draft_path(project)
     to.parent.mkdir(parents=True, exist_ok=True)
     if to.exists():
         to.unlink()
     src_db = project.root / cfg.catalog
-    url = host.url if host is not None else host_mod.default_url(settings)
-    if url is not None and url.startswith("file://"):
-        url = None
     data_url = f"{url}{cfg.path}" if url is not None else None
     data_path = data_url if data_url is not None else cfg.path
 

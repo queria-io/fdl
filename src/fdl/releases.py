@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 import copy
 import json
+import os
 from typing import Any
 
 from fdl.errors import FdlError
@@ -18,7 +19,7 @@ from fdl.host import Host
 from fdl.manifest import CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id
 from fdl.project import SOURCE
 from fdl.semver import Version
-from fdl.store import Object, Store
+from fdl.store import Object, S3Store, Store
 from fdl.versions import (
     Listed,
     next_versions,
@@ -30,6 +31,7 @@ from fdl.versions import (
 )
 
 DIR = "releases/"
+PROBE_WORKERS = 16
 # What happened to a version later goes to a file of its own.
 MARKS: tuple[tuple[str, str], ...] = (
     (WITHDRAWN, ".withdrawn"),
@@ -94,15 +96,19 @@ def _key(number: Version, mark: str | None) -> str:
     return f"{DIR}{number}{suffix}.json"
 
 
-def current(store: Store) -> Object | None:
+def current(store: Store, *, probed: Object | None = None) -> Object | None:
     """Read the version list unless it lost its newest versions or marks.
 
-    Unlike `Recorded.read`, this does not list files, which publish-only
-    credentials may not be permitted to do.
+    Publish-only credentials need not allow LIST. By default probe individual
+    keys, and do the same if the optional listing cannot be trusted.
     """
 
     def _attempt() -> tuple[Object | None] | None:
         cur = store.read(SOURCE)
+        # The push already checked all individual release keys under this
+        # lock. A changed list, a retry or a separate publish needs new probes.
+        if probed is not None and cur is not None and cur.bytes == probed.bytes:
+            return (cur,)
         versions = Listed.read(parse_list(cur.bytes)) if cur is not None else []
         kept = [v for v in versions if v.withdrawn is None and v.expired is None]
         checks: list[tuple[Version, str | None]] = [(num, None) for num in next_versions(versions)]
@@ -110,15 +116,25 @@ def current(store: Store) -> Object | None:
             for mark, _ in MARKS:
                 checks.append((v.number, mark))
 
-        def _probe(item: tuple[Version, str | None]) -> Version | None:
-            number, mark = item
-            return number if store.exists(_key(number, mark)) else None
+        keys = [_key(number, mark) for number, mark in checks]
+        present = None
+        if (
+            kept
+            and isinstance(store, S3Store)
+            and os.environ.get("FDL_LIST_RELEASES") == "1"
+        ):
+            # A missing ordinary record can indicate an incomplete listing
+            # or an interrupted publication. Use individual checks in either case.
+            expected = {_key(v.number, None) for v in kept}
+            present = store.listed_subset(DIR, expected.union(keys))
+            if present is not None and not expected.issubset(present):
+                present = None
+        if present is None:
+            with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:
+                present = {key for key, exists in zip(keys, pool.map(store.exists, keys)) if exists}
 
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            found = list(pool.map(_probe, checks))
-
-        for number in found:
-            if number is None:
+        for (number, _), key in zip(checks, keys):
+            if key not in present:
                 continue
             # Another run may have updated the list in the meantime.
             reread = store.read(SOURCE)
@@ -135,14 +151,19 @@ def current(store: Store) -> Object | None:
     return retry_conflicts(_attempt)[0]
 
 
-def append(host: Host) -> None:
+def append(host: Host, *, new_list: dict[str, Any] | None = None) -> None:
     """Record the newest versions of the list back to one that already has a record."""
     store = host.store
-    _, data = read_list(host)
+    # Only the winner of the conditional write can supply the list just
+    # installed under this lock. current() already probed its new record.
+    if new_list is None:
+        _, data = read_list(host)
+    else:
+        data = new_list
     try:
         entries: list[Any] = []
         for version in reversed(Listed.read(data)):
-            if store.exists(_key(version.number, None)):
+            if (new_list is None or entries) and store.exists(_key(version.number, None)):
                 break
             entries.append(data["resources"][version.position])
         # Write oldest first so an interrupted run leaves no gap.
@@ -304,12 +325,17 @@ def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
     return result
 
 
-def sync_latest(host: Host) -> None:
+def sync_latest(host: Host, *, verified: str | None = None) -> None:
     """Point readers of the REST catalog to the latest version in the list."""
     from fdl import rest
 
     try:
-        retry_conflicts(lambda: True if rest.sync_latest(host.store) else None)
+        def _attempt() -> bool | None:
+            nonlocal verified
+            checked, verified = verified, None
+            return True if rest.sync_latest(host.store, verified=checked) else None
+
+        retry_conflicts(_attempt)
     except FdlError as exc:
         raise FdlError(
             f"version list updated but catalog update failed; run the command again: {exc}"

@@ -402,12 +402,19 @@ def table_location(base: str, commit_id: str, name: str, location: object) -> tu
 
 
 def remote(
-    host: Host, descriptor: dict[str, Any], *, reuse: manifest.Snapshot | None = None
+    host: Host, descriptor: dict[str, Any], *, reuse: manifest.Snapshot | None = None,
+    read_keys: set[str] | None = None, confirmed: dict[str, bytes] | None = None,
 ) -> manifest.Snapshot:
     """Load a published snapshot from a host store."""
 
     def _fetch(key: str) -> bytes | None:
+        if confirmed and key in confirmed:
+            if read_keys is not None:
+                read_keys.add(key)
+            return confirmed[key]
         obj = host.store.read(key)
+        if obj is not None and read_keys is not None:
+            read_keys.add(key)
         return obj.bytes if obj is not None else None
 
     return load(host.url, descriptor, _fetch, reuse=reuse)

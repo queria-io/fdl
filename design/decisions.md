@@ -470,8 +470,14 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 
 - `fdl commit` writes the SHA-256 of each data file to the manifest. The version list holds the hash of the manifest, so anyone can check that a file is what the author published
 - DuckLake does not record hashes. A file of the previous commit keeps its hash, and a new one is read from the dataset directory. A new file that is only on the host has no hash, and `fdl commit` warns about it
+- For older source tables with an explicit Parquet path, hash the bytes again by default. Only with explicit `FDL_TRUST_FILE_STAT=1` on a trusted POSIX filesystem can a matching local observation replace a repeat hash of one file at `tables/<schema>/<table>/<sha256>.parquet`. The observation must come from a stable read and match the parent digest, path, device, inode, size, mtime and ctime. Never publish observations. Tables added through DuckLake (#80) reuse immutable files independently of this option.
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
+- A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
+- Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes. The first REST update may reuse the namespace check for the same commit.
+- Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
+- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. Serialize identical REST responses once for the two paths. See #89 for opt-in sharing.
+- Read back Iceberg and pinned REST table objects by default. Only with `FDL_VERIFY_CATALOG_PUT=1` on S3, for tables without delete files or geometry, allow the same validation under one lock to use sent bytes when a successful conditional create returns their full SHA-256. Read back existing objects, unsupported responses and objects beyond the budget. Fail on a mismatched full digest.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
 
@@ -524,7 +530,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - Withdrawing and expiring add `releases/<version>.withdrawn.json` and `releases/<version>.expired.json`, which never change either
 - The version list stays the only thing that decides which versions exist. The records are written after it, and the next run adds those that an interrupted run left out
 - `fdl repair` makes the list again from the records. It lists the folder, so only writers can run it. Readers use the list as before
-- `fdl expire` and `withdraw` stop if the list lacks anything that is recorded, so that no file of a lost version is deleted. `fdl push` and `publish` stop if a number that can come next has a record already, or if the list lost a withdrawal, so that no number is given twice and nothing withdrawn comes back. They do not list files: credentials that can only publish are not allowed to
+- `fdl expire` and `withdraw` stop if the list lacks anything that is recorded, so that no file of a lost version is deleted. `fdl push` and `publish` stop if a number that can come next has a record already, or if the list lost a withdrawal, so that no number is given twice and nothing withdrawn comes back. By default they check individual keys so that publish-only credentials still work. With explicit opt-in (`FDL_LIST_RELEASES=1`), an S3 writer may check the same keys against a complete, current listing of `releases/`. Fall back to individual checks on denial or invalid pagination. Never reuse a listing across checks
 - `fdl repair` deletes nothing. If versions had expired, it tells which command deletes what may be left of their data
 - `history/` goes away
 - Rejected: copies of the whole list. Someone has to choose which copy is right, and versions published after the copy are missing from it
@@ -707,6 +713,10 @@ Verification requires an existing `fdl-lock.json`. Check all dependency declarat
 Each commit has its own REST responses but may return the same Iceberg snapshot. No new descriptor or dependency lock fields are needed. The shared directory uses the creating UUIDv7 so snapshot IDs and timestamps survive reuse. Reading it requires no access to the originating commit.
 
 Compare with the latest release only. This avoids searching history on push or maintaining mutable reference counts. Expiration verifies retained references instead. Never share a commit directory because expiration removes it as a unit. The first opt-in push creates a separate shared location. Older readers may reject it, so writing requires explicit opt-in.
+
+### 90. Separate the local change comparison from publication validation
+
+Only with `FDL_REUSE_LOCAL_SNAPSHOT=1`, a full publication comparison may use a validated local catalog when HEAD matches the latest release. Always read the list, check history and verify the remote descriptor against the listing digest and local bytes. This trusts local state, so a no-change run can miss damage to published tables. Validate remote tables under the writer lock for a new publication. Reuse push verification only on the first publication attempt under that same lock. Repeat validation on a conflict. No new wire fields are required.
 
 ## Open questions
 

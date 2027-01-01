@@ -618,7 +618,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             host as host_mod,
             manifest,
             publish as publish_mod,
-            push as push_mod,
             releases,
             versions as versions_mod,
         )
@@ -655,7 +654,12 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 if args.meta_only
                 else None
             )
-            latest = versions_mod.latest_from(target_host, listed, project=proj) if cur_list else None
+            latest = None
+            if cur_list:
+                latest = (
+                    versions_mod.publication_base(target_host, listed, proj)
+                    if part is None else versions_mod.latest_from(target_host, listed, project=proj)
+                )
             # The working catalog now follows a restore. Compare a subsequent
             # full edit with that local commit so -m cannot erase its provenance.
             if (
@@ -696,7 +700,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 pass
             cid, created_now = unpublished_head, False
         else:
-            latest = versions_mod.latest_from(target_host, listed, project=proj) if cur_list else None
+            latest = versions_mod.publication_base(target_host, listed, proj) if cur_list else None
             with add_mod.file_info_reader() as read_info:
                 cid = commit_mod.commit(
                     proj,
@@ -712,10 +716,10 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             created_now = True
 
         try:
-            if not host_mod.is_pushed(target_host, cid):
-                push_mod.push(proj, target_host, cid)
+            def pushed() -> None:
                 print(f"pushed {cid} to {target_host.url}")
-            ver = publish_mod.publish(proj, target_host, cid, lvl)
+
+            ver = publish_mod.publish(proj, target_host, cid, lvl, on_push=pushed)
             print(f"published {cid} as {ver}")
         except Exception as exc:
             if created_now:

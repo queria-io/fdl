@@ -396,6 +396,30 @@ def _create_mock_ducklake_catalog(tmp_path: Path) -> Path:
     return cat_path
 
 
+def test_catalog_batches_preserve_tables_and_exclude_expired_files(tmp_path: Path) -> None:
+    path = _create_mock_ducklake_catalog(tmp_path)
+    with duckdb.connect(str(path)) as db:
+        db.execute("""INSERT INTO ducklake_table
+            SELECT i, 1, 't' || i, 't' || i || '/', true, 1, NULL FROM range(20, 55) t(i)""")
+        db.execute("""INSERT INTO ducklake_column
+            SELECT i, 1, 'id', 'int32', NULL, 1, NULL, 1, NULL FROM range(20, 55) t(i)""")
+        db.execute("""INSERT INTO ducklake_data_file
+            SELECT i, i, 'live.parquet', true, 1, 10, 1, 1, NULL FROM range(20, 55) t(i)""")
+        db.execute("""INSERT INTO ducklake_file_column_stats
+            SELECT i, i, 1, i, i, false, 1, 0 FROM range(20, 55) t(i)""")
+        db.execute("""INSERT INTO ducklake_data_file
+            VALUES (500, 54, 'gone.parquet', true, 1, 10, 2, 0, 1)""")
+        db.execute("""INSERT INTO ducklake_file_column_stats
+            VALUES (500, 54, 1, '0', '0', false, 1, 0)""")
+    scans: manifest.Tables = {}
+    ducklake.merge(tmp_path, {"catalog": "catalog.ducklake"}, {}, scans)
+    assert len(scans) == 36
+    for i in range(20, 55):
+        (entry,) = scans[f"main.t{i}"]
+        assert entry.lower == entry.upper == {"1": str(i)}
+        assert entry.file.path == f"tables/main/t{i}/live.parquet"
+
+
 def test_ducklake_merge_and_positions(tmp_path: Path) -> None:
     _create_mock_ducklake_catalog(tmp_path)
     manifest_obj: dict[str, typing.Any] = {
