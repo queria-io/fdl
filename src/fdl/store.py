@@ -342,6 +342,10 @@ class Store:
     def list(self, dir_key: str) -> list[str]:
         raise NotImplementedError
 
+    def exists(self, key: str) -> bool:
+        """Check presence without fetching the body. Both sizes count as present."""
+        return self.matches(key, None, 0) is not None
+
     def matches(self, key: str, expected_hash: str | None, expected_bytes: int) -> bool | None:
         raise NotImplementedError
 
@@ -705,37 +709,26 @@ class S3Store(Store):
     def read(self, key: str) -> Object | None:
         check_key(key)
         full = self.full_key(key)
-        for _ in range(6):
-            def _head():
-                try:
-                    return self.client.head_object(Bucket=self.bucket, Key=full)
-                except ClientError as exc:
-                    if self._is_not_found(exc):
-                        return None
-                    raise
 
-            meta = self.retry_s3(_head)
-            if meta is None:
-                return None
-            etag = meta.get("ETag")
-            if not etag:
-                raise FdlError("store returned no ETag for conditional read")
-
-            def _get():
-                # Read the body here so that a dropped connection is retried too.
-                return self.client.get_object(Bucket=self.bucket, Key=full, IfMatch=etag)[
-                    "Body"
-                ].read()
-
+        def _get() -> Object:
+            # Keep the bytes and their write precondition from the same
+            # response, even when retrying a dropped body after an overwrite.
+            response = self.client.get_object(Bucket=self.bucket, Key=full)
+            body = response["Body"]
             try:
-                return Object(bytes=self.retry_s3(_get), etag=etag)
-            except ClientError as exc:
-                if self._is_precondition_failed(exc):
-                    continue
-                if self._is_not_found(exc):
-                    return None
-                raise
-        raise FdlError(f"object changed repeatedly while reading {key}")
+                etag = response.get("ETag")
+                if not etag:
+                    raise FdlError("store returned no ETag for conditional read")
+                return Object(bytes=body.read(), etag=etag)
+            finally:
+                body.close()
+
+        try:
+            return self.retry_s3(_get)
+        except ClientError as exc:
+            if self._is_not_found(exc):
+                return None
+            raise
 
     def _is_ours(self, key: str, data: bytes) -> bool:
         obj = self.read(key)

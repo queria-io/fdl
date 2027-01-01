@@ -565,14 +565,15 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             else None
         )
         has_commit_opts = bool(args.message) or args.data_only or args.meta_only
-        # Read before committing, so that a damaged list leaves no commit.
-        cur_list = releases.current(target_host.store)
+        # Check history before creating a commit. For an explicit ID, push
+        # and publish already check history under their respective locks.
+        cur_list = releases.current(target_host.store) if args.commit is None else None
         listed = (
             versions_mod.Listed.read(versions_mod.parse_list(cur_list.bytes))
             if cur_list is not None
             else []
         )
-        head = proj.head()
+        head = proj.head() if args.commit is None else None
         unpublished_head = (
             head if (head is not None and not any(v.commit == head for v in listed)) else None
         )
@@ -586,7 +587,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 if args.meta_only
                 else None
             )
-            latest = versions_mod.latest(target_host)
+            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
             with add_mod.file_info_reader() as read_info:
                 cid = commit_mod.commit(
                     proj,
@@ -620,7 +621,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 pass
             cid, created_now = unpublished_head, False
         else:
-            latest = versions_mod.latest(target_host)
+            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
             with add_mod.file_info_reader() as read_info:
                 cid = commit_mod.commit(
                     proj,

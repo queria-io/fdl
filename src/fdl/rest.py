@@ -139,7 +139,7 @@ def sync_latest(store: Store) -> bool:
     current = store.read(key)
     commit_id = _latest_commit(store)
     namespaces = _listing_key(store, f"rest/v1/{commit_id}/namespaces")
-    if store.read(namespaces) is None:
+    if not store.exists(namespaces):
         raise FdlError(
             f"missing catalog for the latest commit {commit_id}; "
             f"run fdl push {commit_id} and try again"

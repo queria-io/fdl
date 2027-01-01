@@ -112,8 +112,7 @@ def current(store: Store) -> Object | None:
 
         def _probe(item: tuple[Version, str | None]) -> Version | None:
             number, mark = item
-            rec = store.read(_key(number, mark))
-            return number if rec is not None else None
+            return number if store.exists(_key(number, mark)) else None
 
         with ThreadPoolExecutor(max_workers=16) as pool:
             found = list(pool.map(_probe, checks))
@@ -143,7 +142,7 @@ def append(host: Host) -> None:
     try:
         entries: list[Any] = []
         for version in reversed(Listed.read(data)):
-            if store.read(_key(version.number, None)) is not None:
+            if store.exists(_key(version.number, None)):
                 break
             entries.append(data["resources"][version.position])
         # Write oldest first so an interrupted run leaves no gap.

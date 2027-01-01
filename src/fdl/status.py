@@ -49,7 +49,7 @@ def status(project: Project, to: str | None = None) -> list[str]:
 
     latest = None
     if head is None and target_host is not None and host_versions:
-        latest = versions_mod.latest(target_host)
+        latest = versions_mod.latest_from(target_host, host_versions)
     since_latest = latest is not None
 
     try:

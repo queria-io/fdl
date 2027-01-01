@@ -62,7 +62,22 @@ def test_push_probes_and_repairs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     data.unlink()
     cli.main(["push", current])
     assert listing.is_file() and data.is_file()
+
+    # An explicit ID still checks history inside the publication lock.
+    unlisted_mark = site / "releases/1.0.0.expired.json"
+    unlisted_mark.write_text("{}")
+    before = (site / "datapackage.json").read_bytes()
+    with pytest.raises(SystemExit):
+        cli.main(["publish", current])
+    assert (site / "datapackage.json").read_bytes() == before
+    unlisted_mark.unlink()
+    reads.clear()
     cli.main(["publish", current])
+    assert reads.count(f"datapackage-{current}.json") == 1
+    assert not any(key.startswith("releases/") for key in reads)
+    reads.clear()
+    cli.main(["publish", "-m", "unchanged"])
+    assert reads.count("datapackage.json") == 1
 
 
 def test_parallel_rest_conflict_stops_before_listings() -> None:

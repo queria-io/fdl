@@ -113,6 +113,39 @@ def test_a_deletion_that_failed_for_now_is_tried_again(monkeypatch: pytest.Monke
     assert s3.client.asked == [["prefix/catalog/x/a", "prefix/catalog/x/b"], ["prefix/catalog/x/b"]]
 
 
+def test_single_get_pairs_etag_with_retried_body(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+
+    from botocore.exceptions import IncompleteReadError
+
+    class Partial(BytesIO):
+        def read(self):
+            raise IncompleteReadError(actual_bytes=1, expected_bytes=2)
+
+    class Client:
+        def __init__(self):
+            self.calls = 0
+            self.bodies = [Partial(), BytesIO(b"new"), BytesIO(b"unknown")]
+
+        def get_object(self, *, Bucket, Key):
+            assert (Bucket, Key) == ("bucket", "prefix/a")
+            self.calls += 1
+            return {
+                "ETag": ['"old"', '"new"', None][self.calls - 1],
+                "Body": self.bodies[self.calls - 1],
+            }
+
+    monkeypatch.setattr(store_mod.time, "sleep", lambda _: None)
+    s3 = _s3(retries=1)
+    client = Client()
+    s3.client = client
+    assert s3.read("a") == Object(b"new", '"new"')
+    assert client.calls == 2
+    with pytest.raises(FdlError, match="no ETag"):
+        s3.read("a")
+    assert all(body.closed for body in client.bodies)
+
+
 def test_uploads_are_plain_puts(tmp_path: Path) -> None:
     s3 = _s3()
     sent: list[dict[str, str]] = []

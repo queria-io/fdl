@@ -202,7 +202,7 @@ def _needs_write(store: Store, keys: list[tuple[str, int | None]], new_commit: b
     if new_commit and keys:
         # Both writers finish with a metadata or config file. Its presence
         # never proves completeness, but its absence already requires a write.
-        if store.matches(keys[-1][0], None, 0) is None:
+        if not store.exists(keys[-1][0]):
             return True
         keys = keys[:-1]
     return bool(absent(store, keys))
