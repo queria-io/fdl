@@ -156,7 +156,7 @@ def add(
         else:
             input_path = file.resolve()
 
-        catalog = _catalog(project)
+        catalog = ducklake.writable_catalog(project)
         target = _target(full_name)
         previous: dict[str, str] = {}
         try:
@@ -206,20 +206,6 @@ def add(
         db.close()
         if decoded_tmp is not None:
             decoded_tmp.unlink(missing_ok=True)
-
-
-def _catalog(project: Project) -> ducklake.Catalog:
-    project.source()  # Reject legacy inputs before changing the working catalog.
-    catalog = ducklake.catalog(project) or ducklake.Catalog(
-        project.root / ducklake.MANAGED, project.root / "tables"
-    )
-    root = project.root.resolve()
-    # The standard tables/ directory can be a mount or link to a data disk.
-    if not catalog.path.resolve().is_relative_to(root):
-        raise FdlError(f"cannot edit DuckLake outside the project: {catalog.path}")
-    if catalog.data != project.root / "tables" and not catalog.data.resolve().is_relative_to(root):
-        raise FdlError(f"cannot edit DuckLake outside the project: {catalog.data}")
-    return catalog
 
 
 def _attach(db: duckdb.DuckDBPyConnection, catalog: ducklake.Catalog) -> None:
@@ -287,7 +273,7 @@ def remove(project: Project, table: str) -> str:
     import duckdb
 
     name = _table_name(table)
-    catalog = _catalog(project)
+    catalog = ducklake.writable_catalog(project)
     if not catalog.path.is_file():
         raise FdlError(f"no table {table} in DuckLake")
     with duckdb.connect() as db:
