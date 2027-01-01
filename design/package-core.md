@@ -8,6 +8,8 @@ The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`.
 
 Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. Use `rdfType` for column class URIs. Distribute vocabulary files as named resources. Consumers resolve identifiers and check for missing or conflicting definitions.
 
+`fdl run` passes DuckLake paths and locked inputs to a child process. Projects own build steps and tool configuration (decision 94).
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.

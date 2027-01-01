@@ -131,6 +131,7 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 | `fdl table add` | 単一のファイルを表として取り込む |
 | `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
 | `fdl lock` | ビルドの入力を固定する |
+| `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
 | `fdl lock --verify` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |

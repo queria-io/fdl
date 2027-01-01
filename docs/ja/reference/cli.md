@@ -58,7 +58,22 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
 | `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します  検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。 |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
+| `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
 | `fdl list --json` | 依存宣言とロックを手元で照合し、固定内容をJSONで出力します。 |
+
+## ビルドに渡す環境変数
+
+`fdl -C DIR run -- COMMAND [ARGS...]` は DIR 直下でシェルを介さずに実行し、終了コードを引き継ぎます。依存宣言があれば起動前にロックと手元で照合します。依存がなければロックは不要です。
+
+| 変数 | 子プロセスに渡す値 |
+| --- | --- |
+| `FDL_WORKING` | DuckLake カタログの絶対パス（既定は `.fdl/metadata.db`） |
+| `FDL_DATA_PATH` | 末尾に `/` が付いたデータディレクトリの絶対パス（既定は `tables/`） |
+| `FDL_DEP_<NAME>` | `<url>rest/<commit>`。表のないパッケージにはカタログが存在しない場合があります |
+| `FDL_DEP_<NAME>_MANIFEST` | `<url>datapackage-<commit>.json` |
+| `FDL_DEP_<NAME>_VERSION` | 固定したバージョン |
+
+`fdl config ducklake` の指定を優先します。FDL が必要なディレクトリを作成し、子プロセスがカタログを作成します。`<NAME>` は依存名の大文字表記です。親の `FDL_DEP_*` は明示済みの `FDL_DEP_<NAME>_TOKEN` を除いて引き継ぎません。通常の親環境は継承するので、信頼できるコマンドを指定してください。認証ストアは読みません。[ビルド例](/ja/guides/upstreams)
 
 ## バージョンを扱う
 

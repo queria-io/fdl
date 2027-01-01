@@ -756,6 +756,12 @@ Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "
 
 This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
 
+### 94. Pass the build environment to a child process
+
+`fdl run -- COMMAND [ARGS...]` lets Python and dbt share the same workspace and pins. Reuse path resolution from `fdl table add` and local checks from `fdl list --json`. Projects without declared inputs need no lock. Remote validation remains explicit through `fdl lock --verify`.
+
+Start the command directly in the project root and propagate its exit code. Pass absolute `FDL_WORKING` and `FDL_DATA_PATH` paths, derive `FDL_DEP_<NAME>` and `_MANIFEST` URLs from the pinned commit, and expose the pinned `_VERSION`. Keep stored credentials private. Build steps and tool configuration stay outside the public protocol.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

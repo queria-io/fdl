@@ -57,12 +57,26 @@ CI でもチームメンバーの手元でも同じ上流スナップショッ�
 
 ## ロックした入力でビルドを実行する
 
-手元のロックを確認します。各依存先の url と commit から固定カタログを取得できます。
+`fdl run` は通信せずに宣言とロックを照合します。公開先も確認するには、事前に `fdl lock --verify` を実行してください。
 
 ```sh
-fdl check
-fdl list --json | jq -r '.dependencies.shop | .url + "rest/" + .commit'
+fdl run -- python build.py
+fdl run -- dbt build
 ```
+
+Python の `build.py` で依存先 `shop` と書き込み先を取得する例です。
+
+```python
+import os
+from pathlib import Path
+
+catalog = Path(os.environ["FDL_WORKING"])
+data_path = os.environ["FDL_DATA_PATH"]
+shop = os.environ["FDL_DEP_SHOP"]
+manifest = os.environ["FDL_DEP_SHOP_MANIFEST"]
+```
+
+dbt のプロファイルやモデルでは `env_var('FDL_WORKING')`、`env_var('FDL_DATA_PATH')`、`env_var('FDL_DEP_SHOP')` を参照します。接続やテーブルの作成は各ツールが行います。[環境変数一覧](/ja/reference/cli)
 
 ## ロック済みバージョンを更新・検証する
 
