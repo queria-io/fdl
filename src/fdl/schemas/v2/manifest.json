@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/manifest.json",
   "title": "FDL v2 commit manifest (Data Package 2.0)",
-  "description": "Immutable Data Package 2.0 descriptor written at datapackage-<commit>.json at the host root. Self-contained with additionalProperties: true on all published objects for forward compatibility.",
+  "description": "FDL release descriptor using Data Package metadata and a pinned Iceberg catalog for tables.",
   "type": "object",
   "required": [
     "$schema",
@@ -13,8 +13,18 @@
     "resources"
   ],
   "anyOf": [
-    {"properties": {"resources": {"minItems": 1}}},
-    {"required": ["dependencies"]}
+    {
+      "properties": {
+        "resources": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "dependencies"
+      ]
+    }
   ],
   "properties": {
     "$schema": {
@@ -108,10 +118,6 @@
       "type": "string",
       "format": "uuid"
     },
-    "fdl:parent": {
-      "type": "string",
-      "format": "uuid"
-    },
     "fdl:author": {
       "type": "object",
       "required": [
@@ -141,10 +147,6 @@
       "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
     },
     "fdl:restored": {
-      "type": "string",
-      "format": "uuid"
-    },
-    "fdl:base": {
       "type": "string",
       "format": "uuid"
     },
@@ -516,12 +518,11 @@
           "type": "string",
           "minLength": 1
         },
-        "title": {"type": "string"},
-        "description": {"type": "string"},
-        "fdl:sourcePath": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Original package-relative path of a named file for restore."
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
         },
         "format": {
           "type": "string"

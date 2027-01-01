@@ -115,11 +115,12 @@ def commit(
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
     authorship_fn: Callable[[], Authorship],
+    *, with_profile: bool = False,
 ) -> str | None:
     from fdl import ducklake
 
     with ducklake.pinned(project):
-        return _commit(project, part, latest, host, authorship_fn)
+        return _commit(project, part, latest, host, authorship_fn, with_profile=with_profile)
 
 
 def _commit(
@@ -128,6 +129,7 @@ def _commit(
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
     authorship_fn: Callable[[], Authorship],
+    *, with_profile: bool = False,
 ) -> str | None:
     from fdl import ducklake, fetch, keys as keys_mod, profile
 
@@ -163,7 +165,8 @@ def _commit(
 
         resources = d.manifest.descriptor["resources"]
         keys_mod.check(resources, d.previous, sources)
-        profile.attach(project, resources, d.known, sources)
+        if with_profile:
+            profile.attach(project, resources, d.known, sources)
         for k in CIRCUMSTANCES:
             d.manifest.descriptor.pop(k, None)
         if d.base is not None:

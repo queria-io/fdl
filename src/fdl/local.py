@@ -35,7 +35,6 @@ from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
 # Older clients marked tables that qualified for a direct path at commit time.
-DIRECT = "direct"
 _EPOCH_DATE = date(1970, 1, 1)
 _DECIMAL_RE = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
 
@@ -218,7 +217,6 @@ def _stage_catalog(
                 raise FdlError(f"freezing Iceberg table {name}: {exc}") from exc
 
             r.pop("path", None)
-            r.pop("fdl:files", None)
     except BaseException:
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
@@ -240,7 +238,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     if catalog.exists():
         return
     data = (commit_dir / SOURCE).read_bytes()
-    if all("fdl:files" in t for t in manifest.tables(manifest.parse_manifest(data))):
+    if not manifest.tables(manifest.parse_manifest(data)):
         return
     listed = versions.Listed.find(versions.version_list(host), commit_id)
     if listed.expiring:
@@ -291,7 +289,7 @@ def _description(project: Project, commit_id: str) -> dict[str, Any]:
         raise FdlError(f"commit {commit_id} not found") from exc
     if m.get("fdl:commit") != commit_id:
         raise FdlError(f"commit ID mismatch for {commit_id}")
-    return manifest.normalize_manifest(m)
+    return m
 
 
 def diff(project: Project, before: str, after: str) -> list[Any]:
@@ -312,50 +310,13 @@ def _tables_to_json(tables_map: manifest.Tables) -> dict[str, Any]:
     return {name: [df.to_dict() for df in files] for name, files in tables_map.items()}
 
 
-def _unpack(descriptor: dict[str, Any]) -> manifest.Tables:
-    """Move legacy `fdl:files` scans out of resources before comparing or reusing.
-
-    A malformed scan must never look like an empty table to GC.
-    """
-    tables: manifest.Tables = {}
-    resources = descriptor.get("resources")
-    if not isinstance(resources, list):
-        raise FdlError("missing resources")
-    for resource in resources:
-        if not (isinstance(resource, dict) and manifest.is_table(resource)):
-            continue
-        if "fdl:files" not in resource:
-            continue
-        entries = resource.pop("fdl:files")
-        resource.pop("path", None)
-        name = _table_name(resource)
-        if not isinstance(entries, list):
-            raise FdlError(f"invalid fdl:files for {name}")
-        files: list[manifest.DataFile] = []
-        for entry in entries:
-            try:
-                df = manifest.DataFile.from_dict(entry)
-            except FdlError as exc:
-                raise FdlError(f"invalid fdl:files for {name}: {exc}") from exc
-            check_key(df.file.path)
-            if df.deletes is not None:
-                check_key(df.deletes.file.path)
-                if df.deletes.deletes is not None:
-                    raise FdlError(f"nested deletes for {name}")
-            files.append(df)
-        if name in tables:
-            raise FdlError(f"duplicate table {name}")
-        tables[name] = files
-    return tables
-
-
 def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     """Open and validate a local commit snapshot."""
     from fdl import fetch
 
     descriptor = _description(project, commit_id)
     fetch.attach_local(project.commit_dir(commit_id), descriptor)
-    tables = _unpack(descriptor)
+    tables: manifest.Tables = {}
     reader = _SnapshotReader.from_project(project, commit_id, descriptor)
     for tbl in manifest.tables(descriptor):
         if _table_name(tbl) not in tables:
@@ -364,29 +325,13 @@ def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
 
 
 def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
-    """Choose a local encoding for a new or previously published commit.
-
-    Never normalize bytes supplied by the host. An adopted publication has
-    exactly one encoding. Otherwise a host may already have the frozen
-    descriptor itself or the compatibility encoding from decision 74.
-    """
+    """Return the exact bytes committed locally or adopted from the host."""
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
     published = commit_dir / "published.json"
     if published.exists():
         return published.read_bytes()
-    source = (commit_dir / SOURCE).read_bytes()
-    if existing is None or existing == source or not (commit_dir / "catalog").exists():
-        return source
-    # Only for exact comparison with a host written by the previous CLI.
-    snapshot = open_commit(project, commit_id)
-    for table in manifest.tables(snapshot.descriptor):
-        name = _table_name(table)
-        files = manifest.scan(snapshot.tables, name)
-        if (commit_dir / "catalog" / name / DIRECT).is_file():
-            table["path"] = [f.file.path for f in files]
-        table["fdl:files"] = [f.to_dict() for f in files]
-    return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
+    return (commit_dir / SOURCE).read_bytes()
 
 
 def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
@@ -410,7 +355,7 @@ def load(
 ) -> manifest.Snapshot:
     """Read only fixed keys under the selected commit and validate every URI."""
     desc = copy.deepcopy(descriptor)
-    tables = _unpack(desc)
+    tables: manifest.Tables = {}
     commit_id = desc.get("fdl:commit")
     if not isinstance(commit_id, str):
         raise FdlError("missing commit ID")

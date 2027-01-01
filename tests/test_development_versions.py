@@ -31,7 +31,7 @@ def test_development_versions(tmp_path: Path) -> None:
         fdl("table", "add", str(csv))
         assert f" as {expected}\n" in fdl("publish", *flags)
         release = json.loads(index.read_bytes())["resources"][-1]
-        assert release["fdl:version"] == expected
+        assert release["name"] == expected
 
     fdl("init")
     fdl("host", "add", "../site")

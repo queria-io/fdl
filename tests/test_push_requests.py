@@ -91,14 +91,15 @@ def test_parallel_rest_conflict_stops_before_listings() -> None:
         def create(self, key, data):
             written.append(key)
             leaves.wait(timeout=5)
-            return key.startswith("rest/v1/")
+            return False
 
         def read(self, key):
             return None
 
     catalog = rest.Catalog()
+    catalog.add("main.more", "https://example.org/metadata", {})
     catalog.add("main.items", "https://example.org/metadata", {})
     with pytest.raises(FdlError, match="missing .* after conditional write"):
         catalog.write(Remote(), "id")
     assert len(written) == 2
-    assert all(key.endswith("/tables/items") for key in written)
+    assert all(key.endswith(("/tables/items", "/tables/more")) for key in written)

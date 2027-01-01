@@ -28,19 +28,12 @@ def contents(site: Path) -> dict[Path, bytes]:
     return {file.relative_to(site): file.read_bytes() for file in site.rglob("*") if file.is_file()}
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_different_id_cannot_push_or_publish(tmp_path: Path, legacy: bool) -> None:
+def test_different_id_cannot_push_or_publish(tmp_path: Path) -> None:
     a, b, site = tmp_path / "a", tmp_path / "b", tmp_path / "site"
     first, second = package(a), package(b)
     fdl(a, ["push", first])
     fdl(a, ["publish", first])
     index = site / "datapackage.json"
-    if legacy:
-        (site / "commits/ID").unlink()
-        old = read_json(index)
-        del old["id"]
-        write_json(index, old)
-
     before = contents(site)
     result = run(b, ["push", second])
     assert result.returncode != 0 and "dataset id mismatch" in result.stderr
@@ -142,7 +135,7 @@ def test_recorded_release_cannot_be_rebound(tmp_path: Path) -> None:
         assert contents(site) == before
     fdl(root, ["host", "repair"])
     assert read_json(path)["resources"][0]["fdl:commit"] == first
-    for field in ("fdl:version", "fdl:commit"):
+    for field in ("name", "fdl:commit"):
         index = read_json(path)
         index["resources"][1][field] = index["resources"][0][field]
         write_json(path, index)

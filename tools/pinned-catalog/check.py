@@ -172,7 +172,7 @@ def check(root, binary, previous):
         ])
         assert first != second
         assert original.read_bytes() == before
-        assert json.loads((site / "rest/v1/config").read_text())["overrides"]["prefix"] == second
+        assert not (site / "rest/v1").exists()
         updated = resolve(second)
         # Expose only Iceberg objects. Retain the original artifacts outside the server root.
         for child in site.iterdir():

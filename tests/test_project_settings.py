@@ -84,13 +84,12 @@ def test_invalid_settings_are_rejected_before_writing(tmp_path: Path, bad: dict)
     assert not (tmp_path / project.SETTINGS).exists()
 
 
-def test_legacy_manifest_unifies_root_pins() -> None:
-    from fdl.manifest import MANIFEST_SCHEMA, normalize_manifest
+def test_legacy_manifest_rejects_root_pins() -> None:
+    from fdl.manifest import MANIFEST_SCHEMA, parse_manifest
 
     pin = {"name": "terms", "id": "old-id", "version": "1.0.0", "commit": "old-commit"}
     legacy = {"$schema": MANIFEST_SCHEMA, "fdl:dependencies": [dict(pin)],
               "fdl:definitions": [{**pin, "entities": ["jp.city"]}],
               "resources": [{}]}
-    converted = normalize_manifest(legacy)
-    assert converted["dependencies"] == [pin]
-    assert "fdl:definitions" not in converted and "fdl:dependencies" not in converted
+    with pytest.raises(FdlError, match="legacy"):
+        parse_manifest(json.dumps(legacy).encode())

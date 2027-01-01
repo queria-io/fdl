@@ -63,7 +63,6 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             latest = versions.Listed.latest(listed) if listed else None
             checked = manifest.hashes(local.remote(host, latest_desc)) if latest_desc else {}
             parent_id = snap.descriptor.get("fdl:parent")
-            # A legacy listing can point to a different object for the same ID.
             if isinstance(parent_id, str) and not (
                 latest and latest.commit == parent_id and latest.path == manifest_name(parent_id)
             ):
@@ -112,10 +111,10 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             )
 
         if manifest.KEPT not in distribution:
-            fetch.push_recovery(host, commit_id, snap.descriptor)
+            fetch.push_recovery(host, commit_id, snap)
 
         rest_keys = [(k, None) for k in rest.keys(host.store, commit_id, resources)]
-        write_catalog = _needs_write(host.store, rest_keys, existing is None)
+        write_catalog = bool(resources) and _needs_write(host.store, rest_keys, existing is None)
         language = default_language(snap.descriptor)
 
         def _write_one(res: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:

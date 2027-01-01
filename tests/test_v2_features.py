@@ -257,7 +257,7 @@ def test_expire_deletes_commit_manifest_and_removes_hash(tmp_path: Path) -> None
 
     catalog = read_json(site / "datapackage.json")
     e1 = catalog["resources"][0]
-    assert e1["fdl:version"] == "1.0.0"
+    assert e1["name"] == "1.0.0"
     assert "fdl:expired" in e1
     assert "hash" not in e1
     assert "fdl:catalog" not in e1
@@ -752,20 +752,8 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
     shared_uri = entries[0]["data_file"]["file_path"]
     shared_path = from_file_url(shared_uri)
 
-    # Keep a catalog-only release while retiring a commits/<id>.json release.
-    legacy_path = f"commits/{c2}.json"
-    m2_path = site / legacy_path
-    (site / "commits").mkdir(exist_ok=True)
-    (site / f"datapackage-{c2}.json").rename(m2_path)
-    record_path = site / "releases" / "1.1.0.json"
-    entry = read_json(record_path)
-    entry["path"] = legacy_path
-    write_json(record_path, entry)
+    m2_path = site / f"datapackage-{c2}.json"
     index_path = site / "datapackage.json"
-    cat_list = read_json(index_path)
-    cat_list["resources"][1]["path"] = legacy_path
-    write_json(index_path, cat_list)
-
     assert shared_path.is_file()
     before = index_path.read_bytes()
     for name in ("v1.metadata.json", "snap-1.avro", "data.avro"):

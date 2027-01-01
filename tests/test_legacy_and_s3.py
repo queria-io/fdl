@@ -1,11 +1,9 @@
-"""Tests for legacy Rust-generated fixtures (alpha.8 / rc.1 / rc.2) and S3 writer locks."""
+"""S3 writer locks."""
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
@@ -13,12 +11,11 @@ import boto3
 from moto import mock_aws
 import pytest
 
-from fdl import host as host_mod, local, manifest, store as store_mod
+from fdl import store as store_mod
 from fdl.errors import FdlError
 from fdl.uuidv7 import now_v7
 
 FDL_BIN = str(Path(sys.executable).with_name("fdl"))
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "legacy"
 
 
 def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -34,59 +31,6 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
         check=check,
         timeout=60,
     )
-
-
-def _stage_legacy_host(tmp_path: Path, variant: str) -> tuple[Path, Path]:
-    """Copy a Rust-generated legacy host fixture (alpha.8 / rc.1 / rc.2) into tmp_path."""
-    site = tmp_path / "site"
-    site.mkdir()
-    shutil.copytree(FIXTURES / "common", site, dirs_exist_ok=True)
-    shutil.copytree(FIXTURES / variant, site, dirs_exist_ok=True)
-    shutil.copytree(FIXTURES / "published" / variant, site, dirs_exist_ok=True)
-
-    work = tmp_path / "proj"
-    work.mkdir()
-    # Extract dataset id from the fixture's datapackage or manifest
-    vlist = json.loads((site / "datapackage.json").read_text())
-    entry = vlist["resources"][0]
-    m_raw = json.loads((site / entry["path"]).read_text())
-    ds_id = m_raw.get("id") or m_raw.get("fdl:id")
-    (work / "datapackage.json").write_text(
-        json.dumps(
-            {
-                "$schema": manifest.DATASET_SCHEMA,
-                "id": ds_id,
-                "name": m_raw.get("name", "shop"),
-                "resources": [],
-            },
-            indent=2,
-        )
-    )
-    run_fdl(work, "host", "add", str(site), "--url", "https://example.com/shop/")
-    return work, site
-
-
-@pytest.mark.parametrize("variant", ["alpha.8", "rc.1", "rc.2"])
-def test_read_rust_legacy_fixtures(tmp_path: Path, variant: str) -> None:
-    work, site = _stage_legacy_host(tmp_path, variant)
-
-    # 1. `fdl log` and `fdl url` must read Rust-generated legacy hosts cleanly
-    log_out = run_fdl(work, "log").stdout
-    assert "1.0.0" in log_out
-    url_out = run_fdl(work, "url").stdout
-    assert "https://example.com/shop/rest" in url_out
-
-    # 2. Load snapshot via local.remote (validates Iceberg v3 Avro + Puffin Roaring64 written by Rust!)
-    vlist = json.loads((site / "datapackage.json").read_text())
-    entry = vlist["resources"][0]
-    raw_desc = manifest.parse_manifest((site / entry["path"]).read_bytes())
-    h = host_mod.Host("default", "https://example.com/shop/", store_mod.LocalStore(site))
-    snap = local.remote(h, raw_desc)
-    assert set(snap.tables.keys()) == {"main.plain", "main.trimmed"}
-    trimmed = snap.tables["main.trimmed"][0]
-    assert trimmed.rows == 3
-    assert trimmed.deletes is not None
-    assert trimmed.deletes.rows == 1
 
 
 @mock_aws

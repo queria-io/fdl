@@ -55,8 +55,6 @@ def json_cache_control(key: str) -> str:
     """Cache-Control header for published JSON objects."""
     if key in ("datapackage.json", MANIFEST_HEAD, WRITER):
         return "no-cache"
-    if key == "rest/v1/config":
-        return "max-age=60"
     return "max-age=31536000, immutable"
 
 

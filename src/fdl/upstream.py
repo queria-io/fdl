@@ -17,7 +17,6 @@ from fdl.manifest import (
     LOCK_SCHEMA,
     Part,
     dataset_id,
-    legacy_manifest_name,
     manifest_name,
     tables,
 )
@@ -226,7 +225,7 @@ def _read_list(url: str, name: str) -> dict[str, Any]:
 
 
 def _manifest_key(release: Listed) -> str:
-    if release.path not in (manifest_name(release.commit), legacy_manifest_name(release.commit)):
+    if release.path != manifest_name(release.commit):
         raise FdlError(f"unexpected manifest path for {release.number}")
     return release.path
 

@@ -74,11 +74,11 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         latest = read_json(site / "datapackage.json")["resources"][-1]
         assert latest["fdl:commit"] == cid
         assert json.loads(fdl(root, ["url", "--from", file_url(site)])) == {
-            "version": latest["fdl:version"],
+            "version": latest["name"],
             "commit": cid,
             "manifest": f"{site.resolve().as_uri()}/datapackage-{cid}.json",
         }
-        return latest["fdl:version"]
+        return latest["name"]
 
     fdl(root, ["check"])
     first = fdl(root, ["commit"]).strip()
