@@ -162,7 +162,11 @@ def _build_parser() -> argparse.ArgumentParser:
     config = sub.add_parser("config", help="Configure inputs in this checkout.")
     actions = config.add_subparsers(dest="config_action", required=True)
     actions.add_parser("show", help="Show local settings.")
-    actions.add_parser("migrate", help="Normalize the dataset ID, merge dependencies and move legacy settings.")
+    actions.add_parser(
+        "migrate",
+        help="Normalize the dataset ID, merge dependencies and move legacy settings.",
+        description="Migrate package settings. Convert legacy column declarations to rdfType separately.",
+    )
     clear = actions.add_parser("unset", help="Stop using an external input.")
     clear.add_argument("section", choices=("ducklake", "dbt", "listing"))
     lake = actions.add_parser("ducklake", help="Use a prebuilt DuckLake catalog.")

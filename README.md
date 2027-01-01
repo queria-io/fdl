@@ -30,7 +30,7 @@ The full documentation and FDL specification are at [fdl.queria.io](https://fdl.
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
 - **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl add`, `fdl remove`, `fdl list`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
-- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, identifiers (`entities`), relations, metrics, and Markdown guides live alongside your data and export cleanly as standard Data Package 2.0 (`fdl export`).
+- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, column class URIs, metrics, and Markdown guides live alongside your data and export as JSON (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data changes, minor for additions or metadata updates, major for breaking schema changes.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
 

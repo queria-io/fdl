@@ -1,9 +1,9 @@
 ---
 title: メタデータとカタログの作成
-description: データセット・スキーマ・テーブル・列の説明を記述し、fdl check で検証して、fdl export で正規化済み Data Package 2.0 カタログを出力する手順を説明します。
+description: データセット・スキーマ・テーブル・列の説明を記述し、fdl check で検証して、fdl export で目録を出力する手順を説明します。
 ---
 
-FDL では、データセットの説明やテーブル定義をリポジトリ内のソースファイルとして管理します。コミット時やエクスポート時に、FDL がすべてのファイルを [v2 JSON Schema](/ja/reference/descriptions) で検証し、カタログ UI や外部ツールが読み取れる標準の [Data Package 2.0](https://datapackage.org/) マニフェストへ正規化します。
+FDL は [Data Package 2.0](https://datapackage.org/) のプロパティを利用します。コミットやエクスポート時に [JSON Schema](/ja/reference/descriptions) で説明ファイルを検査します。表を含まないパッケージは、配布する文書を `documents` に明記してください。自動で含まれる README だけではコミットできません。
 
 ## ソースファイルの種類
 
@@ -11,9 +11,9 @@ FDL では、データセットの説明やテーブル定義をリポジトリ�
 
 | ファイル | 記述する対象 | 必須のプロパティ |
 | --- | --- | --- |
-| `datapackage.json` | データセットのタイトル、説明、言語、ライセンス、出典、コントリビュータ、収録範囲、エンティティ、文書 | `name`（`id` は `fdl init` が生成） |
+| `datapackage.json` | データセットのタイトル、説明、言語、ライセンス、出典、コントリビュータ、収録範囲、文書 | `name`（`id` は `fdl init` が生成） |
 | `*.fdl.yml` または `*.fdl.md`（`schema:` を持つもの） | スキーマのタイトル、説明、キーワード、同義語、文書 | `schema` |
-| `*.fdl.yml` または `*.fdl.md`（`table:` を持つもの） | テーブルのタイトル、説明、キー、列、メトリクス、リレーション、テーブル単位のライセンス・出典・収録範囲 | `table`（`<schema>.<table>`） |
+| `*.fdl.yml` または `*.fdl.md`（`table:` を持つもの） | テーブルのタイトル、説明、キー、列、メトリクス、テーブル単位のライセンス・出典・収録範囲 | `table`（`<schema>.<table>`） |
 
 `*.fdl.yml` と `*.fdl.md` はデータセットのディレクトリ内の好きな場所（例: `docs/` 配下）に置けます。`*.fdl.md` では先頭の `---` で囲んだフロントマターに YAML を書き、本文の Markdown にテーブルの解説を書きます。解説本文が不要な場合は `*.fdl.yml` に YAML だけを書きます。
 
@@ -53,12 +53,6 @@ FDL では、データセットの説明やテーブル定義をリポジトリ�
   ],
   "spatial_coverage": ["JP"],
   "temporal_coverage": { "start": "2020-04", "end": null },
-  "entities": [
-    {
-      "name": "example.store",
-      "title": "店舗"
-    }
-  ],
   "resources": []
 }
 ```
@@ -100,7 +94,7 @@ FDL は、よく使われるオープンデータ・ソフトウェアのライ�
 
 ## テーブル・列・キー・メトリクスの記述
 
-`*.fdl.md`（または `*.fdl.yml`）に、1 つのテーブル（`<schema>.<table>`）のキー、列、集計メトリクス、エンティティ間のリレーションを記述します。
+`*.fdl.md`（または `*.fdl.yml`）に、1 つのテーブル（`<schema>.<table>`）のキー、列、集計メトリクス、列のクラス URIを記述します。
 
 ```markdown
 ---
@@ -127,10 +121,10 @@ columns:
     granularity: month
   - name: store_id
     title: 店舗 ID
-    entity: example.store
+    rdfType: https://schema.org/Store
   - name: city_code
     title: 市区町村コード
-    entity: example.city
+    rdfType: https://schema.org/City
   - name: amount
     title: 売上金額（円）
     description: 税込の合計売上金額。
@@ -142,10 +136,6 @@ metrics:
     agg: sum
     expr: amount
     description: 月次売上金額の合計（円）。
-relations:
-  - subject: store_id
-    property: areaServed
-    object: city_code
 ---
 各行は、1 つの店舗における 1 か月分の確定済み取引を集計した値です。
 
@@ -162,15 +152,15 @@ primary_key: [store_id]
 columns:
   - name: store_id
     title: 店舗 ID
-    entity: example.store
+    rdfType: https://schema.org/Store
   - name: name
     title: 店舗名
 ```
 
 ### カタログ UI と検索のための列属性
 
-- **`role`**: 列の役割を `entity`・`time`・`category`・`measure` から 1 つ指定します。`entity` のように、ほかの項目から役割が決まる場合は省略できます。詳しくは[列の役割](/ja/guides/publishing#列の役割)を参照してください。
-- **`entity`**: `example.store` のように、値が何を識別するかを表す名前を指定します。同じ `entity` を持つ列は、別のテーブルやデータセットの列とも結合できます。独自の識別子は `datapackage.json` の `entities` で定義し、ほかのデータセットの識別子は [`dependencies`](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う) で参照します。
+- `role` は `time`、`category`、`measure` のいずれかです。
+- 列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
 - **`granularity`**: `time` の列の時間粒度（`nanosecond` から `year` まで）を指定します。
 - **`unit`** と **`aggregate`**: `measure` の列について、値の単位と集計方法を指定します。
 - **`asset: true`**: 添付アセット（`assets/` 配下）の小文字 SHA-256 を格納する列であることを示します。詳しくは[ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets)を参照してください。
@@ -199,7 +189,6 @@ fdl check
 - `datapackage.json`・各 `*.fdl.yml` / `*.fdl.md`・`fdl-lock.json` の JSON Schema 適合性
 - 取り込んだテーブルや DuckLake カタログのテーブル・列名との一致
 - 主キー・一意キー・外部キーの定義
-- `entities` のレジスタ列と `relations` の参照整合性
 - `README.md`・`*.fdl.md` 内のリンク先と添付文書ファイルの存在
 
 エラーがあると `fdl check` は失敗し、`fdl commit` と `fdl publish` も停止します。警告（公開テーブルにライセンスが無い場合など）は表示されますが処理は止まりません。

@@ -10,12 +10,10 @@ from fdl import manifest as manifest_mod
 from fdl.manifest import (
     ABOUT,
     ASSET_FIELD,
-    ENTITIES,
     HIDDEN,
     LANGUAGE,
     LINKS,
     PROFILE,
-    RELATIONS,
     ROLE,
     SCHEMAS,
     TRANSLATION_OF,
@@ -162,67 +160,8 @@ def with_descriptions(
                 if own_pk is not None:
                     tbl_schema["primaryKey"] = own_pk
 
-        # Nor does a relation of such a column.
-        relations = table.get(RELATIONS)
-        if isinstance(relations, list):
-            kept = [
-                r
-                for r in relations
-                if isinstance(r, dict)
-                and r.get("subject") in columns
-                and r.get("object") in columns
-            ]
-            if kept:
-                table[RELATIONS] = kept
-            else:
-                table.pop(RELATIONS, None)
-
     manifest = copy.deepcopy(new)
     upstream.copy(old, manifest)
-
-    # A register that the restored data lacks lists nothing, and an entity with
-    # nothing else goes with it.
-    entities = manifest.get(ENTITIES)
-    if isinstance(entities, list):
-        kept_entities: list[Any] = []
-        for entity in entities:
-            is_described = descriptions.describes(entity)
-            if not isinstance(entity, dict):
-                kept_entities.append(entity)
-                continue
-            register = entity.get("register")
-            if not isinstance(register, dict):
-                kept_entities.append(entity)
-                continue
-            reg_table_name = register.get("table")
-            reg_table = next(
-                (t for t in resources if _table_name(t) == reg_table_name),
-                None,
-            )
-
-            def _has_col(col_val: Any) -> bool:
-                if col_val is None or reg_table is None:
-                    return False
-                ts = reg_table.get("schema")
-                flds = ts.get("fields") if isinstance(ts, dict) else None
-                if not isinstance(flds, list):
-                    return False
-                return any(
-                    isinstance(f, dict) and f.get("name") == col_val for f in flds
-                )
-
-            if not _has_col(register.get("column")):
-                entity.pop("register", None)
-                if is_described:
-                    kept_entities.append(entity)
-                continue
-            if not _has_col(register.get("label")):
-                register.pop("label", None)
-            kept_entities.append(entity)
-        if kept_entities:
-            manifest[ENTITIES] = kept_entities
-        else:
-            manifest.pop(ENTITIES, None)
 
     def _schema_list(m: dict[str, Any]) -> list[Any]:
         s = m.get(SCHEMAS)

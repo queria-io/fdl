@@ -239,26 +239,18 @@ C000002,South,C000001
 fdl table add companies.csv
 ```
 
-列の `entity` は、値が何を識別するかを表す名前です。`entity` が同じ列は、別のデータセットの列とも結合できます。独自の識別子は `datapackage.json` で定義します。
+列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
 
-```json
-{
-  "entities": [
-    {
-      "name": "example.company",
-      "title": "Company",
-      "pattern": "C[0-9]{6}",
-      "register": { "table": "main.companies", "column": "company_id", "label": "name" }
-    }
-  ]
-}
+次の内容を `companies.fdl.yml` に記載します。
+
+```yaml
+table: main.companies
+columns:
+  - name: company_id
+    rdfType: https://schema.org/Organization
+  - name: parent_id
+    rdfType: https://schema.org/Organization
 ```
-
-必須の項目は `name` だけです。組織の名前など、自分の名前で始めてください。`register` は識別子の一覧を持つテーブルで、`label` はそれぞれの名前が入った列です。`register` の `column` に書く列には、この `entity` が必要です。`pattern` は、値の全体が一致する正規表現です。FDL はデータと照合しません。
-
-市区町村コードの共通の一覧など、ほかのデータセットで定義した識別子を使うときは、[そのデータセットの定義を参照します](/ja/guides/upstreams#ほかのデータセットの識別子定義を使う)。その識別子の一覧を持つテーブルが自分のデータセットにある場合は、ここに `name` と `register` だけを書きます。説明は参照先のデータセットのものを使います。
-
-データと語彙はどちらも `dependencies` に宣言します。ロックには入力ごとに同じ6項目を記録します。列の `entity` とパッケージの `entities` は保持します。識別子の解決、定義の重複や未定義の検査は利用側で行います。
 
 ### 列の役割
 
@@ -266,7 +258,6 @@ fdl table add companies.csv
 
 | `role` | 値 | 一緒に書く項目 |
 | --- | --- | --- |
-| `entity` | 識別子、またはその名前 | `entity`（必須）。値が名前なら `form: name` |
 | `time` | 年、日付、時刻 | `granularity`。`year`・`month`・`day` など |
 | `category` | 業種など、限られた種類の値 | |
 | `measure` | 数量 | `unit` と `aggregate`。`aggregate` は `sum`・`average`・`min`・`max` のどれかで、行をまとめられない値は `none` |
@@ -274,35 +265,16 @@ fdl table add companies.csv
 ```yaml
 table: main.sales
 columns:
-  - { name: city_code, role: entity, entity: example.city }
-  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: city_code, rdfType: https://schema.org/City }
+  - { name: city_name }
   - { name: year, role: time, granularity: year }
   - { name: industry, role: category }
   - { name: sales, role: measure, unit: JPY, aggregate: sum }
 ```
 
-`entity: example.city` のように、上の項目から役割が決まる場合は `role` を省略できます。1 つの列に別々の役割の項目があると、`fdl check` がエラーにします。`form: name` の列の値は識別子ではないので、結合には使わないでください。
+`unit` から役割が決まる場合などは `role` を省略できます。
 
 `unit` は `{ en: people, ja: 人 }` のように、言語ごとに書けます。比率など、複数の列を使う計算は `metrics` に書きます。
-
-### 列どうしの関係
-
-`relations` は、同じテーブルにある、`entity` を持つ 2 つの列の関係を表します。
-
-次の内容を `docs/companies.fdl.yml` に保存して、両方の列に識別子を設定します。
-
-```yaml
-table: main.companies
-columns:
-  - { name: company_id, entity: example.company }
-  - { name: parent_id, entity: example.company }
-relations:
-  - { subject: company_id, property: parentOrganization, object: parent_id }
-```
-
-両方の列に値がある行では、`company_id` の会社の親組織が `parent_id` の会社です。
-
-`subject` と `object` には、同じテーブルの列を 1 つずつ書きます。どちらの列にも `entity` が必要です。FDL は `property` の名前を一覧と照合しません。[schema.org](https://schema.org/) など、公開された語彙の名前を使ってください。
 
 ### 範囲
 

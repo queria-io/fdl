@@ -238,26 +238,18 @@ C000002,South,C000001
 fdl table add companies.csv
 ```
 
-`entity` on a column names what its values identify. Columns with the same `entity` can be joined, in any dataset. Define an identifier of your own in `datapackage.json`:
+An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
 
-```json
-{
-  "entities": [
-    {
-      "name": "example.company",
-      "title": "Company",
-      "pattern": "C[0-9]{6}",
-      "register": { "table": "main.companies", "column": "company_id", "label": "name" }
-    }
-  ]
-}
+Save this in `companies.fdl.yml`.
+
+```yaml
+table: main.companies
+columns:
+  - name: company_id
+    rdfType: https://schema.org/Organization
+  - name: parent_id
+    rdfType: https://schema.org/Organization
 ```
-
-Only `name` is required. Start it with a name of your own, such as that of your organization. `register` is the table that lists the identifiers, and `label` is its column with the name of each. The register's column must have this `entity`. `pattern` is a regular expression that a whole value matches. FDL does not check the data against it.
-
-To use identifiers that another dataset defines, such as a shared list of municipality codes, [refer to its definitions](/guides/upstreams#entity-definitions-from-another-dataset). If your dataset has the table that lists such an identifier, give only its `name` and `register` here. The other dataset still describes it.
-
-Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
 
 ### Column roles
 
@@ -265,7 +257,6 @@ Declare both data and vocabulary packages in `dependencies`. Lock the same six f
 
 | `role` | Values | Properties to add |
 | --- | --- | --- |
-| `entity` | Identifiers, or their names | `entity` (required). `form: name` if the values are names |
 | `time` | Years, dates, times | `granularity`, such as `year`, `month` or `day` |
 | `category` | A limited set of values, such as an industry | |
 | `measure` | Quantities | `unit`, and `aggregate`: `sum`, `average`, `min`, `max`, or `none` if rows cannot be combined |
@@ -273,35 +264,16 @@ Declare both data and vocabulary packages in `dependencies`. Lock the same six f
 ```yaml
 table: main.sales
 columns:
-  - { name: city_code, role: entity, entity: example.city }
-  - { name: city_name, role: entity, entity: example.city, form: name }
+  - { name: city_code, rdfType: https://schema.org/City }
+  - { name: city_name }
   - { name: year, role: time, granularity: year }
   - { name: industry, role: category }
   - { name: sales, role: measure, unit: JPY, aggregate: sum }
 ```
 
-You can leave out `role` if one of the properties above tells it, as in `entity: example.city`. `fdl check` reports a column whose properties belong to different roles. Columns with `form: name` do not hold identifiers, so do not join on them.
+You can omit `role` when a property such as `unit` implies it.
 
 A `unit` can have a text for each language, such as `{ en: people, ja: 人 }`. Write calculations over several columns, such as ratios, in `metrics`.
-
-### Relations
-
-`relations` says how two columns with an `entity` relate, in the same table:
-
-Save this as `docs/companies.fdl.yml` to assign the identifier to both columns:
-
-```yaml
-table: main.companies
-columns:
-  - { name: company_id, entity: example.company }
-  - { name: parent_id, entity: example.company }
-relations:
-  - { subject: company_id, property: parentOrganization, object: parent_id }
-```
-
-In each row where both columns have a value, the company in `company_id` has the parent organization in `parent_id`.
-
-`subject` and `object` are one column each, of the same table, and both need an `entity`. FDL does not check `property` against a list. Prefer a term of a public vocabulary, such as [schema.org](https://schema.org/).
 
 ### Coverage
 

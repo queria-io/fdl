@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import copy
 import json
-import sys
 from typing import Any
 
 from fdl.errors import FdlError
-from fdl.manifest import ENTITY, primary_key, qualified
+from fdl.manifest import primary_key, qualified
 
 KEYS: tuple[tuple[str, str], ...] = (
     ("unique_keys", "uniqueKeys"),
@@ -129,7 +128,7 @@ def signature(key: Any, table: str) -> str:
 
 
 def apply(dataset: dict[str, Any], tables: dict[str, dict[str, Any]]) -> None:
-    """Move primary_key, unique_keys, foreign_keys, and column entities into resources and validate."""
+    """Move primary_key, unique_keys, and foreign_keys into resources and validate."""
     resources = dataset.get("resources")
     if not isinstance(resources, list):
         return
@@ -155,17 +154,10 @@ def apply(dataset: dict[str, Any], tables: dict[str, dict[str, Any]]) -> None:
                                 else:
                                     ref["resource"] = qtarget
                 r["schema"][standard] = lst
-        fields = r["schema"]["fields"]
-        for col in _array(table.get("columns")):
-            if isinstance(col, dict) and "entity" in col:
-                for f in fields:
-                    if isinstance(f, dict) and f.get("name") == col.get("name"):
-                        f["entity"] = copy.deepcopy(col["entity"])
-                        break
     validate_keys(resources)
 
 
-def _column(r: dict[str, Any], key: Any) -> tuple[str, Any]:
+def _column(r: dict[str, Any], key: Any) -> str:
     name = _json_compact(r.get("name"))
     key_str = _json_compact(key)
     fields = _array(r.get("schema", {}).get("fields") if isinstance(r.get("schema"), dict) else None)
@@ -179,8 +171,7 @@ def _column(r: dict[str, Any], key: Any) -> tuple[str, Any]:
     # The width of an integer does not matter to a comparison.
     if kind in ("int", "long"):
         kind = "integer"
-    entity = col.get(ENTITY) if ENTITY in col else col.get("entity")
-    return kind, entity
+    return kind
 
 
 def _indexed(resources: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -208,17 +199,11 @@ def _foreign_key(
     if not left or len(left) != len(right):
         raise FdlError(f"{name}: unequal foreign key column counts in {_json_compact(fk)}")
     for a, b in zip(left, right):
-        t, e = _column(r, a)
-        u, f = _column(parent, b)
+        t = _column(r, a)
+        u = _column(parent, b)
         if t != u:
             raise FdlError(
                 f"{name}.{_json_compact(a)} ({t}) and {target}.{_json_compact(b)} ({u}): incompatible key types"
-            )
-        if isinstance(e, str) and isinstance(f, str) and e != f:
-            print(
-                f"warning: {name}.{_json_compact(a)} and {target}.{_json_compact(b)} "
-                f"have different entities {_json_compact(e)} and {_json_compact(f)}",
-                file=sys.stderr,
             )
     pk = primary_key(parent)
     parent_uks = _array(

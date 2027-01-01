@@ -26,7 +26,6 @@ TABLE_META: tuple[str, ...] = (
     "primary_key",
     "unique_keys",
     "foreign_keys",
-    "relations",
     "licenses",
     "sources",
     "temporal_coverage",
@@ -42,7 +41,7 @@ COLUMN_META: tuple[str, ...] = (
     "synonyms",
     "asset",
     "role",
-    "form",
+    "rdfType",
     "unit",
     "aggregate",
     "annotations",
@@ -203,12 +202,9 @@ def model(node: dict[str, Any], at: str, errors: list[str]) -> dict[str, Any]:
             dim = field.get("dimension")
             if isinstance(dim, dict):
                 dim = dim.get("type")
-            ent = field.get("entity")
-            ent_name = ent.get("name") if isinstance(ent, dict) else None
             gran = field.get("granularity")
             for prop_name, value in (
                 ("dimension", dim),
-                ("entity", ent_name),
                 ("granularity", gran),
             ):
                 if value is not None and value != "":

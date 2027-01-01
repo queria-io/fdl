@@ -110,7 +110,7 @@ A lockfile update alone produces `nothing to commit`; the new upstream version i
 
 ## Entity definitions from another dataset
 
-Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
 
 ```sh
 fdl add entities https://data.example.org/entities/ --version "^1.0.0"

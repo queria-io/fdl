@@ -61,20 +61,26 @@ class Conversion(unittest.TestCase):
         )
         self.write(
             "a.tabledoc.yml",
-            "columns: [{name: x, entity: city}, {name: y, entity: us.county}]\n",
+            "columns: [{name: x, rdfType: https://schema.org/City}]\n",
         )
         self.invoke()
         self.assertEqual(self.package()["temporal_coverage"], {"start": "2020-01-01"})
         columns = self.record("a.fdl.yml")["columns"]
-        self.assertEqual([c["entity"] for c in columns], ["jp.city", "us.county"])
+        self.assertEqual(columns[0]["rdfType"], "https://schema.org/City")
+
+    def test_no_implicit_vocabulary_mapping(self):
+        self.write("a.tabledoc.yml", "columns: [{name: x, entity: city}]")
+        before = self.snapshot()
+        self.assertIn("rdfType", self.invoke(code=1).stderr)
+        self.assertEqual(self.snapshot(), before)
 
     def test_properties_of_the_v2_folder(self):
         entities = [{"name": "jp.law", "title": "Law"}]
-        own = {"$schema": "x", "entities": entities}
+        own = {"$schema": "x", "example:entities": entities}
         self.write("v2/datapackage.json", json.dumps(own))
-        relations = self.write("v2/a.fdl.yml", "table: main.a\nrelations: []\n")
+        relations = self.write("v2/a.fdl.yml", "table: main.a\nexample:relations: []\n")
         self.invoke()
-        self.assertEqual(self.package()["entities"], entities)
+        self.assertEqual(self.package()["example:entities"], entities)
         self.assertFalse((self.root / "v2/datapackage.json").exists())
         self.assertTrue(relations.exists())
 

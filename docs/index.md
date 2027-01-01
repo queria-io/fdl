@@ -12,7 +12,7 @@ FDL publishes versioned analytical datasets as static files on any HTTP host: an
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Apache Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests, and CDNs cache versioned files indefinitely.
 - **One way to read tables**: Every version has a static Iceberg REST catalog. Attach it in DuckDB, or read it with an Iceberg library in a browser or Cloudflare Worker.
 - **Package manager workflow for data**: `fdl publish` diffs schema and data changes to bump SemVer versions automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Downstream datasets declare upstream dependencies with SemVer ranges in `datapackage.json` and pin exact commits and SHA-256 hashes in `fdl-lock.json`.
-- **Self-describing metadata catalog**: Author table and column descriptions, multilingual translations, licenses, entities, relations, metrics, and Markdown guides next to your build code. Validate with `fdl check` and export normalized Data Package 2.0 JSON standalone with `fdl export`.
+- **Self-describing metadata catalog**: Author table and column descriptions, multilingual translations, licenses, column class URIs, metrics, and Markdown guides next to your build code. Validate with `fdl check` and export JSON standalone with `fdl export`.
 - **Public or private hosts**: Serve open data publicly or put private datasets behind any HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) without writing credentials into manifests or lockfiles.
 
 ## Published host layout
@@ -70,7 +70,7 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 
 ### Guides
 - [Publishing](/guides/publishing) — `fdl init` through `fdl publish`, S3/R2 hosts, and incremental DuckLake builds
-- [Metadata and catalog authoring](/guides/metadata) — `datapackage.json`, `*.fdl.yml` / `*.fdl.md`, multilingual docs, licenses, entities, metrics, and `fdl export`
+- [Metadata and catalog authoring](/guides/metadata) — `datapackage.json`, `*.fdl.yml` / `*.fdl.md`, multilingual docs, licenses, column classes, metrics, and `fdl export`
 - [Private hosts and authentication](/guides/authentication) — auth proxies, `credentials.toml`, CI tokens, and authenticated DuckDB queries
 - [Reading](/guides/reading) — DuckDB, JavaScript, Data Package tools, and table profiles
 - [Dependencies](/guides/upstreams) — SemVer ranges, `fdl-lock.json`, `fdl lock --verify`, and `fdl run`

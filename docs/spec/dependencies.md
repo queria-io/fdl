@@ -7,7 +7,7 @@ FDL treats datasets as versioned packages. A dataset declares its upstream datas
 
 ## Declaring dependencies
 
-Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. FDL preserves column `entity` and package `entities` metadata. Consumers resolve identifiers and check for missing or conflicting definitions.
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
 
 Source and lock files use alias maps. In a published commit, the root `dependencies` array records pinned inputs. Each table’s `dependencies` array lists the aliases used to build it.
 

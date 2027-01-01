@@ -1029,6 +1029,11 @@
                   },
                   "fdl:annotations": {
                     "$ref": "#/$defs/annotations"
+                  },
+                  "rdfType": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Absolute URI of an RDF class describing the values of this column (Table Schema)."
                   }
                 }
               }

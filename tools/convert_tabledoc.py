@@ -204,23 +204,12 @@ def project_files(root):
                 yield here / name
 
 
-# tabledoc names the code systems of Japan without the country.
-JAPAN = {
-    "prefecture",
-    "city",
-    "town",
-    "small_area",
-    "mesh",
-    "postal_code",
-    "legal_entity",
-}
-
-
-def rename_entities(record):
-    columns = record.get("columns")
-    for column in columns if isinstance(columns, list) else []:
-        if isinstance(column, dict) and column.get("entity") in JAPAN:
-            column["entity"] = f"jp.{column['entity']}"
+def check_vocabulary(record, path):
+    if "entities" in record or "relations" in record:
+        raise ValueError(f"{path}: move vocabulary definitions and relations to namespaced extensions first")
+    for col in record.get("columns") or []:
+        if isinstance(col, dict) and ("entity" in col or "form" in col or col.get("role") == "entity"):
+            raise ValueError(f"{path}: replace entity with an explicit rdfType URI and move form to an extension")
 
 
 def drop_open_end(record):
@@ -406,7 +395,7 @@ def convert(root, drop, url=None):
             raise TypeError(f"{path}: expected a mapping")
         data.pop("$schema", None)
         strip_removed(data, str(path.relative_to(root)), removed)
-        rename_entities(data)
+        check_vocabulary(data, path)
         drop_open_end(data)
         records[path] = data
     for item in removed:
@@ -446,6 +435,7 @@ def convert(root, drop, url=None):
         package[key] = value
     package["$schema"] = schema_url("dataset")
     own = merge_own(root, package)
+    check_vocabulary(package, dest)
     normalize_dataset_id(package)
     held = published_id(url) if url else None
     if held and package.setdefault("id", held) != held:

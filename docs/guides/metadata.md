@@ -1,9 +1,9 @@
 ---
 title: Metadata and catalog authoring
-description: Author dataset, schema, table, and column metadata, validate with fdl check, and export normalized Data Package 2.0 catalogs with fdl export.
+description: Author dataset, schema, table, and column metadata, validate with fdl check, and export a manifest with fdl export.
 ---
 
-FDL treats documentation and metadata as first-class source files inside the dataset repository. When you commit or export, FDL validates every file against the [v2 JSON Schemas](/reference/descriptions) and normalizes them into a standard [Data Package 2.0](https://datapackage.org/) manifest that any catalog UI or downstream tool can consume.
+FDL reuses [Data Package 2.0](https://datapackage.org/) properties. Commits and exports validate metadata against the [JSON schemas](/reference/descriptions). For a document-only package, explicitly list files in `documents`. An automatically included README alone cannot be committed.
 
 ## Source files
 
@@ -11,9 +11,9 @@ A dataset repository holds three kinds of metadata files:
 
 | File | Scope | Required keys |
 | --- | --- | --- |
-| `datapackage.json` | Dataset title, description, languages, licenses, sources, contributors, coverage, entities, documents | `name` (`id` is added by `fdl init`) |
+| `datapackage.json` | Dataset title, description, languages, licenses, sources, contributors, coverage, documents | `name` (`id` is added by `fdl init`) |
 | `*.fdl.yml` or `*.fdl.md` (with `schema:`) | Schema title, description, keywords, synonyms, documents | `schema` |
-| `*.fdl.yml` or `*.fdl.md` (with `table:`) | Table title, description, keys, columns, metrics, relations, overrides for licenses/sources/coverage | `table` (`<schema>.<table>`) |
+| `*.fdl.yml` or `*.fdl.md` (with `table:`) | Table title, description, keys, columns, metrics, overrides for licenses/sources/coverage | `table` (`<schema>.<table>`) |
 
 Place `*.fdl.yml` and `*.fdl.md` files anywhere in the dataset directory (for example under `docs/`). In `*.fdl.md`, put the YAML metadata in `---` front matter and write the human-readable guide in the Markdown body below it. In `*.fdl.yml`, write YAML only.
 
@@ -53,12 +53,6 @@ Place `*.fdl.yml` and `*.fdl.md` files anywhere in the dataset directory (for ex
   ],
   "spatial_coverage": ["JP"],
   "temporal_coverage": { "start": "2020-04", "end": null },
-  "entities": [
-    {
-      "name": "example.store",
-      "title": "Store"
-    }
-  ],
   "resources": []
 }
 ```
@@ -100,7 +94,7 @@ You can also declare `licenses` on an individual table file to override the data
 
 ## Table, column, key, and metric metadata
 
-A `*.fdl.md` (or `*.fdl.yml`) file describes one table (`<schema>.<table>`), its relational keys, its columns, its analytical metrics, and its entity relations:
+A `*.fdl.md` (or `*.fdl.yml`) file describes one table (`<schema>.<table>`), its relational keys, its columns and its analytical metrics:
 
 ```markdown
 ---
@@ -127,10 +121,10 @@ columns:
     granularity: month
   - name: store_id
     title: Store ID
-    entity: example.store
+    rdfType: https://schema.org/Store
   - name: city_code
     title: Municipality code
-    entity: example.city
+    rdfType: https://schema.org/City
   - name: amount
     title: Sales amount (JPY)
     description: Total sales including tax.
@@ -142,10 +136,6 @@ metrics:
     agg: sum
     expr: amount
     description: Total monthly sales in JPY.
-relations:
-  - subject: store_id
-    property: areaServed
-    object: city_code
 ---
 Each row aggregates completed transactions for one store in one calendar month.
 
@@ -162,15 +152,15 @@ primary_key: [store_id]
 columns:
   - name: store_id
     title: Store ID
-    entity: example.store
+    rdfType: https://schema.org/Store
   - name: name
     title: Store name
 ```
 
 ### Column roles for catalog UIs and search
 
-- **`role`**: Says what the column is for: `entity`, `time`, `category` or `measure`. A column has one role. You can leave it out where another property tells it, such as `entity`. See [Column roles](/guides/publishing#column-roles).
-- **`entity`**: Names what the values identify, such as `example.store`. Columns sharing an `entity` can be joined across tables and datasets. Define your own identifiers under `entities` in `datapackage.json`, and use those of another dataset through [`dependencies`](/guides/upstreams#entity-definitions-from-another-dataset).
+- `role` can be `time`, `category` or `measure`.
+- An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
 - **`granularity`**: Specifies the time resolution of a `time` column (`nanosecond` through `year`).
 - **`unit`** and **`aggregate`**: Describe a `measure` column: the unit of its values and how to total them.
 - **`asset: true`**: Marks a column whose values are lowercase SHA-256 hashes of attached asset files under `assets/`. See [Geometry and asset columns](/guides/geometry-and-assets).
@@ -199,7 +189,6 @@ fdl check
 - JSON Schema conformance for `datapackage.json`, every `*.fdl.yml` / `*.fdl.md`, and `fdl-lock.json`
 - Table and column names against imported tables or DuckLake catalog tables
 - Primary, unique, and foreign key definitions
-- Entity register columns and `relations` references
 - Links inside `README.md` and `*.fdl.md` guides and attached documents
 
 Errors fail the command and block `fdl commit` / `fdl publish`. Warnings (such as missing licenses on visible tables) are reported without blocking.

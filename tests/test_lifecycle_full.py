@@ -2612,7 +2612,8 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
 
     shop = tmp_path / "shop"
     fdl(shop, ["init"])
-    edit(shop, "entities", [{"name": "acme.customer"}])
+    edit(shop, "documents", ["terms.json"])
+    write_json(shop / "terms.json", [{"name": "acme.customer"}])
     local_host(shop, "https://example.com/", "../served/datasets/shop")
     for cmd in ["commit", "push", "publish"]:
         fdl(shop, [cmd])
@@ -2620,7 +2621,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
     server, endpoint = start_private_store(tmp_path / "served", "ours")
     try:
         down = project(tmp_path)
-        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
+        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, rdfType: https://example.org/acme.customer}\n", encoding="utf-8")
         url = f"{endpoint}/datasets/shop/"
         edit(down, "dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
 
@@ -2652,7 +2653,8 @@ def test_48_dependencies_do_not_inherit_store_credentials(tmp_path: Path) -> Non
 
     shop = tmp_path / "shop"
     fdl(shop, ["init"])
-    edit(shop, "entities", [{"name": "acme.customer"}])
+    edit(shop, "documents", ["terms.json"])
+    write_json(shop / "terms.json", [{"name": "acme.customer"}])
     local_host(shop, "https://example.com/", "../served/datasets/shop")
     for cmd in ["commit", "push", "publish"]:
         fdl(shop, [cmd])
@@ -2660,7 +2662,7 @@ def test_48_dependencies_do_not_inherit_store_credentials(tmp_path: Path) -> Non
     server, endpoint = start_private_s3_store(tmp_path / "served", "ours")
     try:
         down = project(tmp_path)
-        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, entity: acme.customer}\n", encoding="utf-8")
+        (down / "t.fdl.yml").write_text("table: main.t\ncolumns:\n  - {name: a, rdfType: https://example.org/acme.customer}\n", encoding="utf-8")
         url = f"{endpoint}/datasets/shop/"
         edit(down, "dependencies", {"shop": {"url": url, "version": "^1.0.0"}})
 
@@ -2706,7 +2708,8 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
     def define(name: str, entities: list[dict[str, Any]]) -> Path:
         root = tmp_path / name / "ds"
         fdl(root, ["init"])
-        edit_source(root, lambda doc: doc.__setitem__("entities", entities))
+        edit_source(root, lambda doc: doc.__setitem__("documents", ["terms.json"]))
+        write_json(root / "terms.json", entities)
         local_host(root, "https://example.com/ds/")
         return root
 
@@ -2714,13 +2717,13 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
     other = define("other", [{"name": "acme.customer"}])
     version, first = release(shop, ["commit"])
     assert version == "1.0.0"
-    assert all(r["name"] == "README.md" for r in first["resources"])
+    assert {r["name"] for r in first["resources"]} == {"README.md", "terms.json"}
     assert fdl(shop, ["commit"]).strip() == "nothing to commit"
     release(other, ["commit"])
 
-    (other / "README.md").unlink()
-    assert "add README.md" in run(other, ["check"]).stderr
-    (other / "README.md").write_text("# Other", encoding="utf-8")
+    (other / "terms.json").unlink()
+    assert "terms.json" in run(other, ["check"]).stderr
+    write_json(other / "terms.json", [])
     configure(other, ducklake={"catalog": "none.ducklake"})
     assert run(other, ["check"]).returncode != 0
 
@@ -2731,7 +2734,7 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
         return file_url(tmp_path / name / "site")
 
     def set_column(entity: str) -> None:
-        (down / "t.fdl.yml").write_text(f"table: main.t\ncolumns:\n  - {{name: a, entity: {entity}}}\n", encoding="utf-8")
+        (down / "t.fdl.yml").write_text(f"table: main.t\ncolumns:\n  - {{name: a, rdfType: https://example.org/{entity}}}\n", encoding="utf-8")
 
     set_column("acme.customer")
     edit_source(
@@ -2752,7 +2755,7 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
     assert {d["name"] for d in one["dependencies"]} == {"shop", "other"}
     assert all("entities" not in d for d in one["dependencies"])
     # Both upstreams can define the same term. The CLI only pins packages.
-    assert resource(one, "main.t")["schema"]["fields"][0]["fdl:entity"] == "acme.customer"
+    assert resource(one, "main.t")["schema"]["fields"][0]["rdfType"] == "https://example.org/acme.customer"
     assert fdl(down, ["commit"]).strip() == "nothing to commit"
     set_column("acme.client")
     _, meta = release(down, ["commit", "--meta-only"])
@@ -3679,18 +3682,10 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     ]
     src["sources"] = [{"id": "pos", "title": "POS", "url": "https://example.org/pos"}]
     src["contributors"] = [{"id": "alice", "title": "Alice", "url": "https://example.org/alice", "roles": ["author"]}]
-    src["entities"] = [
-        {
-            "name": "acme.sale",
-            "title": {"en": "Sale", "ja": "売上"},
-            "former_names": ["acme.order"],
-            "register": {"table": "main.sales", "column": "id"},
-        }
-    ]
     (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
     (root / "sales.fdl.yml").write_text(
         "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\n"
-        "columns:\n  - name: id\n    entity: acme.sale\n    description: Sale ID\n"
+        "columns:\n  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
         "  - name: flag\n    dimension: categorical\n  - name: amount\n    granularity: year\n",
         encoding="utf-8",
     )
@@ -3727,7 +3722,6 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
         "licenses": src["licenses"],
         "sources": src["sources"],
         "contributors": src["contributors"],
-        "entities": src["entities"],
         "resources": [
             {
                 "name": "sales",
@@ -3741,7 +3735,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
                 "fdl:unchecked": [],
                 "schema": {
                     "fields": [
-                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "entity": "acme.sale", "description": {"en": "Sale ID"}},
+                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "rdfType": "https://example.org/Sale", "description": {"en": "Sale ID"}},
                         {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "dimension": "categorical"},
                         {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "granularity": "year"},
                     ]

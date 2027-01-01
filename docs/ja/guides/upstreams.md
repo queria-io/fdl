@@ -110,7 +110,7 @@ Ueno,1750
 
 ## ほかのデータセットの識別子定義を使う
 
-データと語彙はどちらも `dependencies` に宣言します。ロックには入力ごとに同じ6項目を記録します。列の `entity` とパッケージの `entities` は保持します。識別子の解決、定義の重複や未定義の検査は利用側で行います。
+語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。
 
 ```sh
 fdl add entities https://data.example.org/entities/ --version "^1.0.0"

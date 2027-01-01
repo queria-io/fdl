@@ -97,14 +97,6 @@
       "$ref": "#/$defs/paths",
       "description": "Paths of dataset documents relative to the root. The root README.md is included automatically."
     },
-    "entities": {
-      "type": "array",
-      "items": {
-        "$ref": "#/$defs/entity"
-      },
-      "minItems": 1,
-      "description": "Identifiers defined by this dataset, which columns in any dataset can reference as their entity."
-    },
     "annotations": {
       "$ref": "#/$defs/annotations"
     },
@@ -155,67 +147,6 @@
             }
           }
         ]
-      }
-    },
-    "entity": {
-      "type": "object",
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Identifier name that columns reference as their entity, such as example.customer."
-        },
-        "title": {
-          "$ref": "#/$defs/text"
-        },
-        "description": {
-          "$ref": "#/$defs/text"
-        },
-        "synonyms": {
-          "$ref": "#/$defs/texts"
-        },
-        "former_names": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "minItems": 1,
-          "uniqueItems": true,
-          "description": "Previous names of this identifier."
-        },
-        "pattern": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Regular expression matching an entire identifier value."
-        },
-        "register": {
-          "type": "object",
-          "required": [
-            "table",
-            "column"
-          ],
-          "additionalProperties": false,
-          "description": "Table of this dataset that lists the identifiers.",
-          "properties": {
-            "table": {
-              "type": "string",
-              "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$"
-            },
-            "column": {
-              "type": "string",
-              "minLength": 1
-            },
-            "label": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        }
       }
     },
     "name": {

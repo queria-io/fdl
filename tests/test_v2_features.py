@@ -617,14 +617,6 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
             "roles": ["author"],
         }
     ]
-    src["entities"] = [
-        {
-            "name": "acme.sale",
-            "title": {"en": "Sale", "ja": "売上"},
-            "former_names": ["acme.order"],
-            "register": {"table": "main.sales", "column": "id"},
-        }
-    ]
     write_json(root / "datapackage.json", src)
     (root / "sales.fdl.yml").write_text(
         "table: main.sales\n"
@@ -632,7 +624,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
         "primary_key: [id]\n"
         "keywords: [orders]\n"
         "columns:\n"
-        "  - name: id\n    entity: acme.sale\n    description: Sale ID\n"
+        "  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
         "  - name: flag\n    dimension: categorical\n"
         "  - name: amount\n    granularity: year\n",
         encoding="utf-8",
@@ -723,8 +715,8 @@ def test_columns_are_published_with_one_role(tmp_path: Path) -> None:
         text = (
             "table: main.sales\n"
             "columns:\n"
-            "  - {name: city, entity: jp.city}\n"
-            "  - {name: city_name, role: entity, entity: jp.city, form: name}\n"
+            "  - {name: city, rdfType: https://example.org/City}\n"
+            "  - {name: city_name, example:form: name}\n"
             "  - {name: year, role: time, granularity: year}\n"
             f"  - {{name: kind, {kind}}}\n"
             "  - {name: amount, role: measure, unit: {en: people, ja: 人}, aggregate: sum}\n"
@@ -739,14 +731,16 @@ def test_columns_are_published_with_one_role(tmp_path: Path) -> None:
     describe("dimension: categorical")
     manifest = json.loads(fdl(root, ["export"]))
     table = next(r for r in manifest["resources"] if r["name"] == "main.sales")
+    assert table["schema"]["fields"][0]["rdfType"] == "https://example.org/City"
+    assert table["schema"]["fields"][1]["example:form"] == "name"
     keep = ("entity", "form", "granularity", "unit", "aggregate", "dimension", "role")
     marks = [
         {f"fdl:{k}": f[f"fdl:{k}"] for k in keep if f"fdl:{k}" in f}
         for f in table["schema"]["fields"]
     ]
     assert marks == [
-        {"fdl:role": "entity", "fdl:entity": "jp.city"},
-        {"fdl:role": "entity", "fdl:entity": "jp.city", "fdl:form": "name"},
+        {},
+        {},
         {"fdl:role": "time", "fdl:granularity": "year"},
         {"fdl:role": "category"},
         {"fdl:role": "measure", "fdl:unit": "people", "fdl:aggregate": "sum"},

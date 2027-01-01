@@ -682,6 +682,14 @@ Declare both data and vocabulary packages in `dependencies`. Lock the same six f
 
 Run `fdl config migrate` to combine existing declarations and version 2 locks. Conflicting declarations or pins under one alias stop migration. Choose separate aliases and retry. Configure dependency credentials for private inputs.
 
+### 86. Use Table Schema rdfType for column semantics
+
+An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
+
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency.
+
+Keep dataset metadata in `datapackage.json`. Use namespaced extensions in `*.fdl.yml` or `*.fdl.md` for table-specific registers and relations. This supersedes identifier declarations and role inference in #67, #68 and #85. Consumers define terms, map identifiers and check references. Preserve old releases without guessing URIs. A document-only package must explicitly list `documents` so a default README cannot mask a missing build.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

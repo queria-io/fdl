@@ -77,7 +77,7 @@ Icebird returns decimals as JavaScript numbers, which hold about 15 digits.
 
 ### Data Package tools
 
-The manifest `<url>/datapackage-<commit>.json` describes the version: titles, descriptions, licenses, columns, relations, dependencies and documents. It is a standard Data Package 2.0. When the Parquet files of a table can be read as they are, without deleted rows or changed columns, the table also has `path`, so [Frictionless](https://framework.frictionlessdata.io/) and similar tools can open it:
+The manifest `<url>/datapackage-<commit>.json` describes the version: titles, descriptions, licenses, columns, dependencies and documents. It reuses Data Package 2.0 properties. When the Parquet files of a table can be read as they are, without deleted rows or changed columns, the table also has `path`, so [Frictionless](https://framework.frictionlessdata.io/) and similar tools can open it:
 
 ```python
 import urllib.request, json, polars as pl
