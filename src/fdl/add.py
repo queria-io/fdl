@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import codecs
-from collections.abc import Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING, Any
 
-from fdl import bounds, disk, project as project_mod
+from fdl import bounds, disk, parquet, project as project_mod
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import Project
@@ -370,12 +371,32 @@ def remove(project: Project, table: str) -> str:
     return name
 
 
-def file_info(path: Path, fields: list[dict[str, Any]]) -> FileInfo:
+@contextmanager
+def file_info_reader() -> Iterator[Callable[[Path, list[dict[str, Any]]], FileInfo]]:
+    """Share one connection across local files. Catalog-only drafts need none."""
+    db = None
+
+    def read(path: Path, fields: list[dict[str, Any]]) -> FileInfo:
+        nonlocal db
+        if db is None:
+            db = parquet.open_reader()
+        return file_info(path, fields, db)
+
+    try:
+        yield read
+    finally:
+        if db is not None:
+            db.close()
+
+
+def file_info(
+    path: Path, fields: list[dict[str, Any]], db: duckdb.DuckDBPyConnection | None = None
+) -> FileInfo:
     """Return size, SHA-256, row count, and normalized bounds/nulls of a local Parquet file."""
     if not path.is_file():
         raise FdlError(f"data file {path} is missing")
     size = path.stat().st_size
-    stats = bounds.parquet_stats(path, fields)
+    stats = bounds.parquet_stats(path, fields, db)
     return FileInfo(
         bytes=size,
         sha256=disk.sha256_file(path),

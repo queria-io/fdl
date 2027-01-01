@@ -114,3 +114,31 @@ def test_converted_input_types(tmp_path):
         "0": "-128", "1": "-32768", "2": "255", "3": "65535", "4": "4294967295",
         "5": "1970-01-01T00:00:01.000000", "6": "1970-01-01T00:00:01.123000", "7": '{"a":1}',
     }
+
+
+def test_file_info_reader_is_lazy_and_closes_on_failure(tmp_path, monkeypatch):
+    from fdl import add, parquet
+
+    files = [tmp_path / f"{n}.parquet" for n in (1, 2)]
+    with duckdb.connect() as db:
+        for n, path in enumerate(files, start=1):
+            db.execute(f"COPY (FROM range({n})) TO ? (FORMAT PARQUET)", [str(path)])
+    expected = [add.file_info(p, []) for p in files]
+    opened = []
+    original = parquet.open_reader
+
+    def track():
+        opened.append(original())
+        return opened[-1]
+
+    monkeypatch.setattr(parquet, "open_reader", track)
+    with add.file_info_reader():
+        pass
+    assert not opened
+    with pytest.raises(FdlError, match="missing"):
+        with add.file_info_reader() as read:
+            assert [read(p, []) for p in files] == expected
+            read(tmp_path / "missing.parquet", [])
+    assert len(opened) == 1
+    with pytest.raises(duckdb.ConnectionException):
+        opened[0].execute("SELECT 1")

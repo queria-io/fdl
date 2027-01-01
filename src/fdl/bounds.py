@@ -11,7 +11,10 @@ import math
 from pathlib import Path
 import re
 import struct
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import duckdb
 
 from fdl.errors import FdlError
 from fdl.parquet import metadata, top_level, top_level_leaves
@@ -615,9 +618,11 @@ class ParquetStats:
     nulls: dict[str, Any]
 
 
-def parquet_stats(path: Path, fields: list[dict[str, Any]]) -> ParquetStats:
+def parquet_stats(
+    path: Path, fields: list[dict[str, Any]], db: duckdb.DuckDBPyConnection | None = None
+) -> ParquetStats:
     """Read row count and per-column `lower`, `upper`, and `nulls` from a Parquet footer."""
-    return _read_stats(path, fields, by_id=False)
+    return _read_stats(path, fields, by_id=False, db=db)
 
 
 def matches_schema(path: Path, fields: list[dict[str, Any]]) -> bool:
@@ -682,9 +687,12 @@ _BOUND_TYPES = {
 }
 
 
-def _read_stats(path: Path, fields: list[dict[str, Any]], by_id: bool) -> ParquetStats:
+def _read_stats(
+    path: Path, fields: list[dict[str, Any]], by_id: bool,
+    db: duckdb.DuckDBPyConnection | None = None,
+) -> ParquetStats:
     try:
-        rows, groups, schema, chunks = metadata(path)
+        rows, groups, schema, chunks = metadata(path, db)
     except Exception as exc:
         raise FdlError(f"cannot read Parquet metadata of {path}: {exc}") from exc
 

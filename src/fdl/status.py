@@ -53,7 +53,8 @@ def status(project: Project, to: str | None = None) -> list[str]:
     since_latest = latest is not None
 
     try:
-        changes = commit_mod.uncommitted(project, latest, None, add.file_info)
+        with add.file_info_reader() as read_info:
+            changes = commit_mod.uncommitted(project, latest, None, read_info)
     except Exception as exc:
         lines.append(f"cannot commit yet: {exc}")
         return lines
