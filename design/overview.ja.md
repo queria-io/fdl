@@ -55,7 +55,7 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` は commit せずに同じことをします（決定29）。
 
-置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に置き場所の URL は残りません（決定17）。
+公開先、外部 DuckLake、dbt の設定は CLI が作業場所ごとに `.fdl/config.json` に保存する。認証情報は環境変数から渡す。設定はパッケージやロックに含めない（決定82）。
 
 入力は `fdl:dependencies`、識別子の定義は `fdl:definitions` に宣言し、ビルド前に `fdl lock` で固定します。
 

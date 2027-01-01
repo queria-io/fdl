@@ -656,6 +656,12 @@ Iceberg v3 のメタデータ、マニフェスト、Puffin の削除ベクタ�
 
 初版で `fdl publish --dev` を指定すると 0.1.0 で始める。0 系では破壊的変更も自動でマイナー更新にする。差分の重大度は維持する。新しいコミットを `--major` で公開すると 1.0.0 になる。CLI 自体の版は決定76に従う。
 
+### 82. 作業場所ごとの設定
+
+公開先、外部 DuckLake、dbt の設定は CLI が作業場所ごとに `.fdl/config.json` に保存する。認証情報は環境変数から渡す。設定はパッケージやロックに含めない（決定82）。
+
+既存の `fdl:publish`、`fdl:ducklake`、`fdl:dbt` は `fdl config migrate` で移す。既存設定と衝突したら止める。新しい作業場所や CI では必要に応じて `fdl host add`、`fdl config ducklake`、`fdl config dbt` を実行する。dbt の設定を更新するときは SQL 公開に毎回 `--sql` が必要。
+
 ## 未決事項
 
 - DuckLake の表のパーティションの扱い

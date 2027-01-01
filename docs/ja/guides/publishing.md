@@ -25,13 +25,13 @@ fdl init --name shop
 
 `fdl init` は `datapackage.json`・`README.md`・`.gitignore` を書きます。このディレクトリをバージョン管理に入れてください。
 
-`datapackage.json` はデータセットのソースです。名前、変わらない ID（`id`）、説明、公開先を持ちます。`id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
+`datapackage.json` はデータセットのソースです。名前、変わらない ID（`id`）、説明を持ちます。`id` は変更しないでください。データセットの ID とテーブルの修飾名から、各 Iceberg テーブルの UUID が決まります。`id` が無いと `fdl commit` は止まります。データセットの名前を変えても UUID は変わりません。
 
 `.fdl/` は、このディレクトリで作ったコミットを持ちます。`.gitignore` が、これをバージョン管理の対象から外します。
 
 ## テーブル
 
-初回の取り込みで DuckLake 拡張を読み込み、`.fdl/metadata.db` に作業カタログ、`tables/` にデータを作ります。取り込みで手元の `datapackage.json` は変わりません。両ディレクトリには未公開の作業内容があるので、公開前に削除しないでください。新しい作業環境では最初に `fdl ducklake fetch` で最新の作業カタログと必要なファイルを取得します。外部カタログの設定がある場合はそちらを使います。
+初回の取り込みで DuckLake 拡張を読み込み、`.fdl/metadata.db` に作業カタログ、`tables/` にデータを作ります。取り込みで手元の `datapackage.json` は変わりません。両ディレクトリには未公開の作業内容があるので、公開前に削除しないでください。新しい作業環境では `fdl host add` で公開先を登録し、取り込みの前に `fdl ducklake fetch` で最新の作業カタログと必要なファイルを取得します。外部カタログの設定がある場合はそちらを使います。
 
 再取り込みでは既存の表を更新します。同じ列名は ID を維持し、列の追加・削除に対応します。互換性のない型変更は失敗し、表は元のままです。改名時に ID を維持するには DuckLake で `ALTER TABLE` を実行します。ファイルで列名だけを変えると列の削除と追加として扱います。古いコミットの参照先を保つため、DuckLake 側でファイルを独自に削除しないでください。
 
@@ -55,7 +55,7 @@ DuckLake のテーブルは[カタログから直接コミットできます](/j
 
 ## 公開先
 
-公開先は、データセットを公開する場所です。それぞれ、読み取り用の URL と書き込めるストアを持ちます。`fdl host add` が、`datapackage.json` の `fdl:publish` の下に書きます。
+公開先には読み取り用 URL と書き込み用ストアを指定します。`fdl host add` はこの作業環境の `.fdl/config.json` に保存します。CI でも設定できるよう、コマンドをビルドスクリプトに残してください。
 
 ```sh
 fdl host add site --name local
@@ -67,17 +67,9 @@ fdl host add site --name local
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
-両方を追加すると、`datapackage.json` の該当部分は次のようになります。
+`fdl config show` で `hosts`・`ducklake`・`dbt` の設定を確認できます。`fdl host remove local` は手元の登録だけを解除し、公開したファイルは残します。
 
-```json
-"fdl:publish": {
-  "local": { "url": "http://localhost:8000/", "store": "site" },
-  "remote": {
-    "url": "https://data.example.org/samples/shop/",
-    "store": "s3://example-bucket/samples/shop/"
-  }
-}
-```
+手元の `datapackage.json` に `fdl:publish`・`fdl:ducklake`・`fdl:dbt` が残っている場合は、最初に一度 `fdl config migrate` で移します。`fdl config show` で確認し、設定を除いたソースと設定用スクリプトを Git に登録します。`.fdl/` と認証情報は Git に登録しません。
 
 - `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで `fdl serve` を使って読むためのものです
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
@@ -161,7 +153,7 @@ fdl push --to local "$id"
 fdl publish --to local "$id"
 ```
 
-- `fdl commit` はテーブルと説明を固定してコミット ID を出力します（変更が無ければ `nothing to commit`）。`.fdl/` の無い新しいチェックアウトでは `--to HOST` を指定して公開先の最新バージョンの続きにします
+- `fdl commit` はテーブルと説明を固定してコミット ID を出力します（変更が無ければ `nothing to commit`）。新しいチェックアウトでは `fdl host add` で公開先を登録し、 `--to HOST` を指定して公開先の最新バージョンの続きにします
 - `fdl push` はデータ・Iceberg v3 メタデータ・コミットの目録を公開先へコピーします。バージョン番号はまだ付かないため、最新のバージョンを読む人には見えません
 - `fdl publish` を `-m`・`--data-only`・`--meta-only`・`COMMIT` 無しで実行すると、手元の最後のコミット（`fdl commit` や `fdl restore` で作ったもの）が公開先の一覧に無ければそのコミットを公開します。ソースに未コミットの変更がある場合は標準エラーに警告します
 - データと説明を分けて公開するときは、`--data-only` または `--meta-only` を `fdl publish` でも `fdl commit` でも使えます
@@ -372,7 +364,7 @@ descriptions checked
 
 ### dbt の説明
 
-dbt から説明を取り込むには、`datapackage.json` に `"fdl:dbt": {"manifest": "target/manifest.json"}` を追加し、`fdl check` の前に manifest を生成します。FDL は、スキーマとエイリアスでモデルを対応させ、モデルと列の説明、主キーを取り込みます。`*.fdl.yml` のファイルが dbt のモデルのパスの下にある場合は、`.dbtignore` に `*.fdl.yml` を追加してください。
+dbt から説明を取り込むには、`fdl config dbt target/manifest.json` を実行し、`fdl check` の前に manifest を生成します。FDL は、スキーマとエイリアスでモデルを対応させ、モデルと列の説明、主キーを取り込みます。`*.fdl.yml` のファイルが dbt のモデルのパスの下にある場合は、`.dbtignore` に `*.fdl.yml` を追加してください。
 
 ## DuckLake カタログの続きをビルドする
 
@@ -383,10 +375,10 @@ fdl init --name orders
 fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
 ```
 
-[DuckLake](https://ducklake.select/) で作ったデータセットは、そのままコミットできます。`datapackage.json` の `fdl:ducklake` にカタログのデータベースと、DuckLake のデータパスの公開先での場所を書きます。
+既存の [DuckLake](https://ducklake.select/) データセットを使う場合は、外部カタログと、公開先のルートから見たデータの保存場所を指定します。
 
-```json
-"fdl:ducklake": { "catalog": "metadata.db", "path": "tables/" }
+```sh
+fdl config ducklake metadata.db --path tables/
 ```
 
 `fdl commit` はカタログの最新のスナップショットを読み、DuckLake のテーブルごとに `<schema>.<table>` という名前のテーブルを作ります。データファイルは DuckLake が書いた場所のまま参照するので、公開先かデータセットのディレクトリに、すでにある必要があります。
@@ -412,9 +404,11 @@ fdl publish --to remote
 
 一部の行だけを追加または置き換えるビルドには、前のビルドが残した DuckLake カタログが必要です。各コミットはカタログのコピーを公開先に保存できます。コピーは、ビューとマクロの SQL を含め、データと同じ範囲に公開されます。
 
-`fdl ducklake fetch` は、コピーを `fdl:ducklake` が指すカタログの場所に置くので、CI などの新しいチェックアウトから続きを書けます。この例では `datapackage.json` と `README.md` を別の空のフォルダにコピーし、そこで次のコマンドを実行します。
+新しい作業環境や CI では、カタログの取得前に公開先と外部カタログを設定し直します。この例では `datapackage.json` と `README.md` を別の空のフォルダにコピーし、そこで次のコマンドを実行します。
 
 ```sh
+fdl host add s3://example-bucket/samples/orders/ --url https://data.example.org/samples/orders/ --name remote
+fdl config ducklake metadata.db --path tables/
 fdl ducklake fetch --to remote
 ```
 

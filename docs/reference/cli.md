@@ -12,7 +12,7 @@ Run commands in the directory with the source `datapackage.json`. To run a comma
 | `fdl host help [COMMAND]` | Shows help for host commands |
 | `fdl ducklake help [COMMAND]` | Shows help for DuckLake commands |
 
-Use `--to HOST` to select a host under `fdl:publish`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
+Use `--to HOST` to select a host in `.fdl/config.json`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
 Run `fdl add queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/dependencies). Use `fdl table add` to import a local table.
 
@@ -35,6 +35,12 @@ Run `fdl add queria/calendar` to add a dependency from Queria, the default regis
 | `fdl host` | Groups the commands for adding and listing hosts |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | Adds a place to publish the dataset to. `STORE` is the folder or `s3://` address where FDL writes files (default `site`). `URL` is where readers get them (default `http://localhost:8000/` for a folder). `NAME` is for `--to` when there are several hosts |
 | `fdl host list` | Lists the hosts with their URLs and stores |
+| `fdl host remove NAME` | Removes the local entry. Published files stay in place |
+| `fdl config show` | Prints settings for this checkout as JSON |
+| `fdl config ducklake CATALOG [--path PREFIX]` | Uses an external DuckLake catalog. The data prefix on the host defaults to `tables/` |
+| `fdl config dbt MANIFEST [--sql] [--import-constraints]` | Sets the dbt manifest and replaces both options. Include each flag you want to keep |
+| `fdl config unset ducklake` / `fdl config unset dbt` | Clears one setting without deleting the input files |
+| `fdl config migrate` | Moves legacy host, DuckLake and dbt settings from the source into `.fdl/config.json` |
 | `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--dev \| --minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |

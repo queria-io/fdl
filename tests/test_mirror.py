@@ -104,7 +104,7 @@ def test_http_two_releases(tmp_path, monkeypatch):
         run_fdl(work, "host", "add", str(site), "--url", url)
         source = work / "datapackage.json"
         package = disk.read_object(source)
-        package["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+        run_fdl(work, "config", "ducklake", "metadata.db")
         package["licenses"] = ["CC0-1.0"]
         disk.write_json(source, package)
         commits = []

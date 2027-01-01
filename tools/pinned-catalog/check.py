@@ -62,7 +62,10 @@ def check(root, binary, previous):
     cli("host", "add", site, "--url", host)
     source = work / "datapackage.json"
     doc = json.loads(source.read_text())
-    doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    if previous:
+        doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    else:
+        cli("config", "ducklake", "metadata.db")
     doc["licenses"] = ["CC0-1.0"]
     source.write_text(json.dumps(doc))
 
@@ -110,6 +113,7 @@ def check(root, binary, previous):
     before = original.read_bytes()
     if previous:
         writer = binary
+        cli("config", "migrate")
         print("Continuing with", cli("--version"), flush=True)
         cli("push", first)
         cli("publish", first)

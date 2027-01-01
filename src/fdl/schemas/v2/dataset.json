@@ -22,11 +22,8 @@
         "enum": [
           "fdl:id",
           "fdl:undescribed",
-          "fdl:publish",
-          "fdl:ducklake",
           "fdl:dependencies",
-          "fdl:definitions",
-          "fdl:dbt"
+          "fdl:definitions"
         ]
       }
     ]
@@ -146,45 +143,6 @@
       "const": "hidden",
       "description": "Hide tables without descriptions from listings by default."
     },
-    "fdl:publish": {
-      "type": "object",
-      "propertyNames": {
-        "$ref": "#/$defs/name"
-      },
-      "additionalProperties": {
-        "type": "object",
-        "required": [
-          "url",
-          "store"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "url": {
-            "type": "string",
-            "minLength": 1
-          },
-          "store": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      }
-    },
-    "fdl:ducklake": {
-      "type": "object",
-      "required": [
-        "catalog"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "catalog": {
-          "$ref": "#/$defs/path"
-        },
-        "path": {
-          "$ref": "#/$defs/path"
-        }
-      }
-    },
     "fdl:dependencies": {
       "$ref": "#/$defs/dependencyMap",
       "description": "Published FDL datasets that this dataset is built from, with SemVer version ranges."
@@ -192,26 +150,6 @@
     "fdl:definitions": {
       "$ref": "#/$defs/dependencyMap",
       "description": "Published FDL datasets that define column entities used here, with SemVer version ranges."
-    },
-    "fdl:dbt": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "manifest"
-      ],
-      "properties": {
-        "manifest": {
-          "$ref": "#/$defs/path"
-        },
-        "import_constraints": {
-          "description": "Import structured unique and foreign key constraints from dbt models.",
-          "type": "boolean"
-        },
-        "sql": {
-          "description": "Publish the compiled SQL of each model with its table.",
-          "type": "boolean"
-        }
-      }
     }
   },
   "$defs": {

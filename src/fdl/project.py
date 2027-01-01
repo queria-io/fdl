@@ -12,6 +12,8 @@ from fdl.uuidv7 import now_v7
 SOURCE = "datapackage.json"
 LOCKFILE = "fdl-lock.json"
 STATE_DIR = ".fdl"
+SETTINGS = f"{STATE_DIR}/config.json"
+LEGACY_SETTINGS = {"fdl:publish": "hosts", "fdl:ducklake": "ducklake", "fdl:dbt": "dbt"}
 DATASET_SCHEMA = "https://fdl.queria.io/schemas/v2/dataset.json"
 
 
@@ -28,7 +30,52 @@ class Project:
         return cls(root)
 
     def source(self) -> dict[str, Any]:
-        return read_object(self.root / SOURCE)
+        source = read_object(self.root / SOURCE)
+        old = LEGACY_SETTINGS.keys() & source.keys()
+        if old:
+            raise FdlError(f"{', '.join(sorted(old))} moved out of {SOURCE}: run `fdl config migrate`")
+        return source
+
+    def settings(self) -> dict[str, Any]:
+        path = self.root / SETTINGS
+        if not path.exists():
+            return {}
+        value = read_object(path)
+        _validate_settings(self, value)
+        return value
+
+    def write_settings(self, value: dict[str, Any]) -> None:
+        _validate_settings(self, value)
+        if "ducklake" in value:
+            from fdl import ducklake
+
+            ducklake.working_config(self.root, value)
+        ignore(self, STATE_DIR)
+        write_json(self.root / SETTINGS, value)
+
+    def migrate_settings(self) -> bool:
+        """Write settings first. A retry after interruption is safe."""
+        source = read_object(self.root / SOURCE)
+        settings = self.settings()
+        if not LEGACY_SETTINGS.keys() & source.keys():
+            return False
+        for key, section in LEGACY_SETTINGS.items():
+            if key not in source:
+                continue
+            incoming = source.pop(key)
+            if section == "hosts" and isinstance(incoming, dict):
+                hosts = settings.setdefault("hosts", {})
+                for name, config in incoming.items():
+                    if name in hosts and hosts[name] != config:
+                        raise FdlError(f"conflicting host {name!r} in {SETTINGS}")
+                    hosts[name] = config
+            elif section in settings and settings[section] != incoming:
+                raise FdlError(f"conflicting {section} settings in {SETTINGS}")
+            else:
+                settings[section] = incoming
+        self.write_settings(settings)
+        self.write_source(source)
+        return True
 
     def write_source(self, source: dict[str, Any]) -> None:
         write_json(self.root / SOURCE, source)
@@ -112,3 +159,33 @@ def dependency_name(name: str) -> bool:
     return identifier(name) and not any(
         name.endswith(suffix) for suffix in ("_version", "_manifest", "_token")
     )
+
+
+def _validate_settings(project: Project, value: dict[str, Any]) -> None:
+    from urllib.parse import urlsplit
+    from jsonschema import Draft202012Validator
+    from fdl import ducklake, host
+    from fdl.store import check_location
+
+    schema = read_object(Path(__file__).parent / "schemas" / "config.json")
+    error = next(Draft202012Validator(schema).iter_errors(value), None)
+    if error:
+        key = "/".join(str(part) for part in error.path)
+        raise FdlError(f"{SETTINGS}/{key}: invalid settings ({error.validator})")
+    for name, cfg in value.get("hosts", {}).items():
+        for address in (cfg["url"], cfg["store"]):
+            if "://" in address:
+                try:
+                    parsed = urlsplit(address)
+                except ValueError as exc:
+                    raise FdlError(f"{SETTINGS}: invalid address for host {name!r}") from exc
+                if parsed.username is not None or parsed.query or parsed.fragment:
+                    raise FdlError(f"{SETTINGS}: host {name!r} cannot include credentials, query or fragment")
+        host.root_url(cfg["url"])
+        check_location(cfg["store"])
+    if "ducklake" in value:
+        ducklake.config(value["ducklake"])
+    if "dbt" in value:
+        file = (project.root / value["dbt"]["manifest"]).resolve()
+        if not file.is_relative_to(project.root.resolve()):
+            raise FdlError(f"{SETTINGS}/dbt: manifest outside project")

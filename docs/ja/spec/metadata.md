@@ -51,7 +51,7 @@ fdl export -o metadata.json        # 正規化 JSON をファイルへ出力
 fdl export --meta-only             # データファイル無しで記述ファイル（+あれば dbt）だけを検証・出力
 fdl export --out-dir dist-meta     # 公開先と同じ構造のバンドルをディレクトリへ出力
 fdl export --from <URL> [VERSION]  # 公開済みコミット目録を取得・ハッシュ検証して出力
-fdl export --to <HOST> [VERSION]   # fdl:publish に登録した公開先から取得して出力
+fdl export --to <HOST> [VERSION]   # fdl host add に登録した公開先から取得して出力
 ```
 
 ### 出力モードと保証

@@ -656,6 +656,12 @@ Replace rows transactionally in the same table. Rename fields explicitly with AL
 
 Start at 0.1.0 with `fdl publish --dev`. While the highest version is 0.x, even breaking changes automatically increment the minor version. Keep their severity in the diff. Publish a new commit with `--major` to reach 1.0.0. Decision #76 still governs the CLI itself.
 
+### 82. Checkout settings
+
+The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
+
+Run `fdl config migrate` to move `fdl:publish`, `fdl:ducklake` and `fdl:dbt`. Stop on conflicting settings. In fresh checkouts and CI, run `fdl host add`, `fdl config ducklake` and `fdl config dbt` as needed. Each new dbt configuration requires an explicit `--sql` to publish SQL.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

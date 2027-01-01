@@ -51,7 +51,7 @@ fdl export -o metadata.json        # Write normalized JSON to a file
 fdl export --meta-only             # Validate and export from description files (+ dbt) without data files
 fdl export --out-dir dist-meta     # Write a self-contained bundle matching the published host layout
 fdl export --from <URL> [VERSION]  # Fetch, hash-verify and output a published commit manifest
-fdl export --to <HOST> [VERSION]   # Same as --from, using a configured host in fdl:publish
+fdl export --to <HOST> [VERSION]   # Same as --from, using a configured host in fdl host add
 ```
 
 ### Modes and guarantees

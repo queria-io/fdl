@@ -57,12 +57,7 @@ def file_url(path: Path) -> str:
 
 def _init_moved_project(root: Path) -> None:
     fdl(root, ["init"])
-    path = root / "datapackage.json"
-    source = read_json(path)
-    source["fdl:publish"] = {
-        "h": {"url": "https://example.com/data/", "store": "../site"}
-    }
-    write_json(path, source)
+    fdl(root, ["host", "add", "../site", "--name", "h", "--url", "https://example.com/data/"])
 
 
 def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
@@ -100,10 +95,7 @@ def test_unavailable_geometry_file_reuses_previous_crs(tmp_path: Path) -> None:
             "CREATE TABLE l.main.t AS SELECT 'POINT (1 2)'::GEOMETRY AS shape;"
             "DETACH l;"
         )
-    path = root / "datapackage.json"
-    source = read_json(path)
-    source["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(path, source)
+    fdl(root, ["config", "ducklake", "metadata.db"])
 
     first = fdl(root, ["commit"])
     fdl(root, ["push"])
@@ -221,11 +213,9 @@ def test_signals_release_the_writer_before_exit(tmp_path: Path) -> None:
         source = {
             "name": "test",
             "resources": [],
-            "fdl:publish": {
-                "test": {"url": f"{endpoint}/bucket/", "store": "s3://bucket/"}
-            },
         }
         write_json(work / "datapackage.json", source)
+        fdl(work, ["host", "add", "s3://bucket/", "--name", "test", "--url", f"{endpoint}/bucket/"])
 
         env = dict(os.environ)
         env.update(
@@ -304,13 +294,8 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     doc["language"] = "en"
     doc["fdl:undescribed"] = "hidden"
     doc["title"] = {"en": "Shop", "ja": "店舗"}
-    doc["fdl:publish"] = {
-        "local": {
-            "url": file_url(site),
-            "store": str(site),
-        }
-    }
-    doc["fdl:dbt"] = {"manifest": "target/manifest.json"}
+    fdl(root, ["host", "add", str(site), "--name", "local", "--url", file_url(site)])
+    fdl(root, ["config", "dbt", "target/manifest.json"])
     # Without a description, with only a guide, and visible against the default.
     for name in ("plain", "guided", "shown"):
         fdl(root, ["table", "add", str(tmp_path / "sales.csv"), "--name", name])
@@ -455,17 +440,10 @@ def test_errors_from_multiple_files_prevent_commit(tmp_path: Path) -> None:
 
 def test_dbt_keys_from_check_to_commit(tmp_path: Path) -> None:
     root = _desc_project(tmp_path)
-    source = root / "datapackage.json"
     site = tmp_path.resolve() / "site"
     site.mkdir()
-    doc = read_json(source)
-    doc["fdl:publish"] = {
-        "local": {
-            "url": file_url(site),
-            "store": str(site),
-        }
-    }
-    doc["fdl:dbt"] = {"manifest": "manifest.json"}
+    fdl(root, ["host", "add", str(site), "--name", "local", "--url", file_url(site)])
+    fdl(root, ["config", "dbt", "manifest.json"])
     fdl(root, ["table", "add", str(tmp_path / "sales.csv"), "--name", "customers"])
 
     dbt_manifest = {
@@ -508,14 +486,12 @@ def test_dbt_keys_from_check_to_commit(tmp_path: Path) -> None:
         }
     }
     write_json(root / "manifest.json", dbt_manifest)
-    write_json(source, doc)
 
     before = fdl(root, ["check"])
     assert before.count("candidate\t") == 3, before
     assert "declared\t" not in before
 
-    doc["fdl:dbt"]["import_constraints"] = True
-    write_json(source, doc)
+    fdl(root, ["config", "dbt", "manifest.json", "--import-constraints"])
     after = fdl(root, ["check"])
     assert after.count("candidate\t") == 1, after
     assert after.count("declared\t") == 2, after

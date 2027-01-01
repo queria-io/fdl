@@ -73,13 +73,15 @@ Add these properties to `datapackage.json`. Keep the fields that FDL wrote.
 ```json
 {
   "language": "en",
-  "licenses": ["CC-BY-4.0"],
-  "fdl:dbt": { "manifest": "target/manifest.json" }
+  "licenses": ["CC-BY-4.0"]
 }
 ```
 
+In a fresh checkout or CI job, register the host with `fdl host add` first. For an existing release, run `fdl ducklake fetch` to resume from its working catalog.
+
 ```sh
 dbt build --profiles-dir .
+fdl config dbt target/manifest.json
 fdl table add sales.parquet
 fdl check
 ```
@@ -92,9 +94,9 @@ Set `FDL_AUTHOR_NAME` to the author name you want readers to see, or set Git’s
 fdl publish
 ```
 
-Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), configure `fdl:ducklake` and skip `fdl table add`.
+Repeat the build, import and checks after each change. For a project that writes [DuckLake tables](/guides/publishing#build-on-a-ducklake-catalog), run `fdl config ducklake metadata.db` and skip `fdl table add`.
 
-FDL records dependencies between published models in `fdl:dependsOn`. To include the compiled SQL, review `compiled_code` in the manifest first. It can contain paths and variable values. Set `"sql": true` inside `fdl:dbt` to publish it as `fdl:sql` with the next change to data or descriptions.
+FDL records dependencies between published models in `fdl:dependsOn`. To include the compiled SQL, review `compiled_code` in the manifest first. It can contain paths and variable values. Run `fdl config dbt target/manifest.json --sql` to publish it as `fdl:sql` with the next change to data or descriptions.
 
 ## Inspect and import keys
 
@@ -102,15 +104,10 @@ Run `fdl check` after generating the manifest. Each `declared` line shows a uniq
 
 A column test such as `unique` or `relationships` can suggest a declaration. FDL skips filtered tests, expressions and nonstandard failure conditions. A relationship test alone does not prove the target is unique. Tests never add declarations to the commit. The incremental setting `unique_key` does not declare a key either.
 
-To import model and column constraints of type `unique` and `foreign_key`, set the following in `datapackage.json`:
+To import model and column constraints of type `unique` and `foreign_key`, run this command. Add `--sql` to the same command if you also want to publish SQL.
 
-```json
-{
-  "fdl:dbt": {
-    "manifest": "target/manifest.json",
-    "import_constraints": true
-  }
-}
+```sh
+fdl config dbt target/manifest.json --import-constraints
 ```
 
 Use `to` and `to_columns` for foreign keys. FDL matches a literal model reference or an exact compiled relation name against the model's dependencies. It reports unsupported expressions or unresolved targets. Both tables must be present. Regenerate the manifest when you change a model.

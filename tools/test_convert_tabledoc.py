@@ -106,7 +106,7 @@ schemas:
         )
         existing = {
             "resources": [{"name": "main.a"}],
-            "fdl:publish": {"url": "https://example.org"},
+            "titleExtra": "kept",
         }
         self.write("datapackage.json", json.dumps(existing))
         self.write("a.tabledoc.yml", "title: A\n")
@@ -203,10 +203,9 @@ schemas:
                 }
             ),
         )
-        self.invoke()
-        self.assertEqual(
-            self.package()["fdl:dbt"], {"manifest": "target/manifest.json", "sql": True}
-        )
+        result = self.invoke()
+        self.assertIn("fdl config dbt target/manifest.json", result.stderr)
+        self.assertNotIn("fdl:dbt", self.package())
         self.assertEqual(self.package()["fdl:undescribed"], "hidden")
         self.assertFalse((self.root / "side_effect").exists())
         self.assertEqual(self.record("models/foo.fdl.yml")["table"], "sales.totals")
@@ -295,6 +294,8 @@ schemas:
         self.write("scripts/build.sh", "FDL_UNDESCRIBED=hidden\n")
         self.write("dbt_project.yml", "name: sample\n")
         self.write("datapackage.json", '{"fdl:dbt":{"manifest":"custom.json"}}')
-        self.invoke()
+        self.assertIn("fdl config migrate", self.invoke(code=1).stderr)
         self.assertEqual(self.package()["fdl:dbt"]["manifest"], "custom.json")
+        self.write("datapackage.json", "{}")
+        self.invoke()
         self.assertEqual(self.package()["fdl:undescribed"], "hidden")

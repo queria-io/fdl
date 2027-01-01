@@ -228,7 +228,7 @@ fdl export --from https://data.example.org/shop/ 1.2.0 -o shop-1.2.0.json
 
 ### Typical decoupled catalog workflow
 
-1. Author `datapackage.json`, `README.md`, and `*.fdl.md` / `*.fdl.yml` in Git (and optionally import model descriptions from dbt via `fdl:dbt`).
+1. Author `datapackage.json`, `README.md`, and `*.fdl.md` / `*.fdl.yml` in Git (and optionally import model descriptions from dbt via `fdl config dbt target/manifest.json`).
 2. Run `fdl check` in pull-request CI — or `fdl export --meta-only` if data files are generated only on scheduled runs.
 3. Run `fdl export --out-dir preview/` to build a local catalog preview with your own static-site renderer, or point that same renderer directly at the published HTTPS host (`datapackage.json` → `datapackage-<commit>.json`).
 

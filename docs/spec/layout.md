@@ -187,7 +187,7 @@ The commit manifest provides package information such as licenses, sources and d
 
 ## Data files
 
-Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl:ducklake.path`.
+Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl config ducklake --path`.
 
 ## What the host must do
 

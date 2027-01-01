@@ -115,6 +115,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
         checkout.mkdir()
         for name in ["datapackage.json", "README.md"]:
             shutil.copyfile(root / name, checkout / name)
+        _run(checkout, "host", "add", str(site), "--url", "https://example.org/shop/")
         data = checkout / data.relative_to(root)
         root = checkout
         csv = root / "sales.csv"
@@ -160,6 +161,7 @@ def test_restore_delete_files_and_edit(tmp_path: Path) -> None:
     clone.mkdir()
     for name in ["datapackage.json", "README.md"]:
         shutil.copyfile(root / name, clone / name)
+    _run(clone, "host", "add", str(site), "--url", "https://example.org/shop/")
     _run(clone, "restore", "1.0.0", "-m", "restore deletion")
     with duckdb.connect() as db:
         _attach(db, clone / ducklake.MANAGED)

@@ -227,7 +227,7 @@ fdl export --from https://data.example.org/shop/ 1.2.0 -o shop-1.2.0.json
 
 ### カタログ生成を切り離した運用フロー
 
-1. `datapackage.json`・`README.md`・`*.fdl.md` / `*.fdl.yml` を Git で管理します（dbt を使う場合は `fdl:dbt` でモデル説明を取り込めます）。
+1. `datapackage.json`・`README.md`・`*.fdl.md` / `*.fdl.yml` を Git で管理します（dbt を使う場合は `fdl config dbt target/manifest.json` でモデル説明を取り込めます）。
 2. Pull Request の CI で `fdl check` を実行します。データファイルを定期実行ジョブでのみ生成する場合は `fdl export --meta-only` でメタデータ単体の整合性を確認します。
 3. ローカルでカタログ表示を確認したい場合は `fdl export --out-dir preview/` の出力を静的サイトジェネレーターへ渡し、本番環境では同じ読み取り処理をそのまま公開済み HTTPS ホスト（`datapackage.json` → `datapackage-<commit>.json`）へ向けます。
 

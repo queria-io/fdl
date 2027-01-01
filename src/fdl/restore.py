@@ -57,7 +57,7 @@ def restore(
     # A clean checkout can resume from the publisher's saved builder catalog.
     # External DuckLake and legacy path-based projects retain their own inputs.
     if not managed and KEPT in snap.descriptor and KEPT in now_snap.descriptor:
-        managed = "fdl:ducklake" not in source and not any(
+        managed = "ducklake" not in project.settings() and not any(
             "path" in r for r in source.get("resources", []) if isinstance(r, dict)
         )
     if managed and dataset_id(source) != dataset_id(snap.descriptor):

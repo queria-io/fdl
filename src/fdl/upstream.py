@@ -853,7 +853,7 @@ def attach(
         for t in table_objs
         if isinstance(t.get("name"), str)
     }
-    dbt_cfg = source.get("fdl:dbt")
+    dbt_cfg = project.settings().get("dbt")
     with_sql = isinstance(dbt_cfg, dict) and dbt_cfg.get("sql") is True
     dbt_manifest_path = dbt_cfg.get("manifest") if isinstance(dbt_cfg, dict) else None
     if isinstance(dbt_manifest_path, str):

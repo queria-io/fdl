@@ -52,8 +52,8 @@ def _write_lineage(project: Project, lineage: dict[str, str | None]) -> None:
 
 def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
     """Copy the latest snapshot of the source's DuckLake catalog into `.fdl/ducklake.db`."""
-    source = project.source()
-    dl_val = ducklake.working_config(project.root, source)
+    settings = project.settings()
+    dl_val = ducklake.working_config(project.root, settings)
     if dl_val is None:
         return None
     cfg = ducklake.config(dl_val)
@@ -62,7 +62,7 @@ def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
     if to.exists():
         to.unlink()
     src_db = project.root / cfg.catalog
-    url = host.url if host is not None else host_mod.default_url(source)
+    url = host.url if host is not None else host_mod.default_url(settings)
     if url is not None and url.startswith("file://"):
         url = None
     data_url = f"{url}{cfg.path}" if url is not None else None
@@ -331,7 +331,7 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     import duckdb
 
     source = project.source()
-    dl_val = ducklake.working_config(project.root, source)
+    dl_val = ducklake.working_config(project.root, project.settings())
     if dl_val is None:
         dl_val = {"catalog": ducklake.MANAGED}
     cfg = ducklake.config(dl_val)

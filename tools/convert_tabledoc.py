@@ -317,7 +317,7 @@ def update_documents(files, outputs):
                 outputs[path] = (updated, ())
 
 
-def configure_dbt(root, package, records, files):
+def configure_dbt(root, records, files):
     project = root / "dbt_project.yml"
     if not project.is_file():
         return []
@@ -336,8 +336,7 @@ def configure_dbt(root, package, records, files):
             and any(guide.is_relative_to(d) for d in dirs)
         ) and any(guide.with_suffix(ext).is_file() for ext in (".sql", ".py")):
             records.setdefault(guide.with_suffix(".tabledoc.yml"), {})
-    # tabledoc publishes the SQL of the models.
-    package.setdefault("fdl:dbt", {"manifest": "target/manifest.json", "sql": True})
+    print("Run `fdl config dbt target/manifest.json` in the build. Review compiled SQL before enabling --sql.", file=sys.stderr)
     if not (root / "target/manifest.json").exists():
         print(
             "warning: target/manifest.json unavailable, verify inferred dbt names",
@@ -444,7 +443,9 @@ def convert(root, drop, url=None):
         build.read_text(encoding="utf-8"),
     ):
         package["fdl:undescribed"] = "hidden"
-    dirs = configure_dbt(root, package, records, files)
+    if {"fdl:dbt", "fdl:ducklake", "fdl:publish"} & package.keys():
+        raise ValueError("move existing settings with `fdl config migrate` before converting")
+    dirs = configure_dbt(root, records, files)
     own = merge_own(root, package)
     plan(
         dest,

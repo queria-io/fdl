@@ -36,6 +36,7 @@ _VALUE_OPTIONS: frozenset[str] = frozenset(
         "--url",
         "--type",
         "--encoding",
+        "--path",
         "--interval-ms",
         "--version",
         "--stopped-owner",
@@ -155,6 +156,22 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hadd.add_argument("--url", default=None)
     p_hadd.add_argument("--name", default="default")
     sub_host.add_parser("list", help="List the hosts.")
+
+    sub_host.add_parser("remove", help="Forget a local destination without deleting files.").add_argument("name")
+
+    config = sub.add_parser("config", help="Configure inputs in this checkout.")
+    actions = config.add_subparsers(dest="config_action", required=True)
+    actions.add_parser("show", help="Show local settings.")
+    actions.add_parser("migrate", help="Move legacy project settings out of datapackage.json.")
+    clear = actions.add_parser("unset", help="Stop using an external input.")
+    clear.add_argument("section", choices=("ducklake", "dbt"))
+    lake = actions.add_parser("ducklake", help="Use a prebuilt DuckLake catalog.")
+    lake.add_argument("catalog")
+    lake.add_argument("--path", default="tables/", help="Relative data prefix at the host.")
+    dbt = actions.add_parser("dbt", help="Read model descriptions from a dbt manifest.")
+    dbt.add_argument("manifest")
+    dbt.add_argument("--sql", action="store_true", help="Include compiled model SQL in releases.")
+    dbt.add_argument("--import-constraints", action="store_true", help="Read model key constraints.")
 
     # Dependencies
     p_dadd = sub.add_parser(
@@ -372,6 +389,31 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         print(f"created {work_dir / SOURCE}")
         return 0
 
+    if cmd == "config":
+        import json
+
+        proj = Project.open(work_dir)
+        action = args.config_action
+        if action == "migrate":
+            print("moved settings to .fdl/config.json" if proj.migrate_settings() else "nothing to migrate")
+            return 0
+        proj.source()
+        settings = proj.settings()
+        if action == "show":
+            print(json.dumps(settings, ensure_ascii=False, indent=2))
+            return 0
+        if action == "unset":
+            settings.pop(args.section, None)
+        elif action == "ducklake":
+            settings["ducklake"] = {"catalog": args.catalog, "path": args.path}
+        elif action == "dbt":
+            settings["dbt"] = {"manifest": args.manifest}
+            for key in ("sql", "import_constraints"):
+                if getattr(args, key):
+                    settings["dbt"][key] = True
+        proj.write_settings(settings)
+        return 0
+
     if cmd == "table":
         from fdl import add as add_mod
 
@@ -389,6 +431,10 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         from fdl import host as host_mod
 
         proj = Project.open(work_dir)
+        proj.source()
+        if args.host_action == "remove":
+            host_mod.remove_host(proj, args.name)
+            return 0
         if args.host_action == "add":
             url = host_mod.add_host(proj, args.name, args.url, args.store)
             print(f"added host {args.name}: files in {args.store}, read at {url}")

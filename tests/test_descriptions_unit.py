@@ -71,9 +71,15 @@ def _fixture(tmp_path: Path) -> Project:
 
 
 def _errors(project: Project) -> str:
+    settings = project.root / ".fdl/config.json"
+    before = settings.read_bytes() if settings.exists() else None
     with pytest.raises(FdlError) as exc_info:
         read(project, None)
-    assert not (project.root / ".fdl").exists()
+    if before is None:
+        assert not settings.parent.exists()
+    else:
+        assert list(settings.parent.iterdir()) == [settings]
+        assert settings.read_bytes() == before
     return str(exc_info.value)
 
 
@@ -118,6 +124,12 @@ def test_rules_language_tags_and_calendar_dates() -> None:
 def test_rules_undescribed_accepts_only_hidden() -> None:
     for bad in ("visible", True, None, []):
         _check_cases("dataset", {"name": "sample"}, [("fdl:undescribed", "hidden", bad)])
+
+
+def test_dbt_sql_option_requires_boolean(tmp_path: Path) -> None:
+    project = _fixture(tmp_path)
+    with pytest.raises(FdlError, match="dbt/sql"):
+        project.write_settings({"dbt": {"manifest": "manifest.json", "sql": "yes"}})
 
 
 def test_rules_dataset_vocabulary() -> None:
@@ -175,11 +187,6 @@ def test_rules_dataset_vocabulary() -> None:
             ),
             ("documents", ["a.md"], [""]),
             ("image", "a.png", ""),
-            (
-                "fdl:dbt",
-                {"manifest": "target/manifest.json", "sql": True},
-                {"manifest": "target/manifest.json", "sql": "yes"},
-            ),
         ],
     )
 
@@ -1146,7 +1153,7 @@ def test_merges_disjoint_keys_and_reports_all_conflicts(tmp_path: Path) -> None:
     p = _fixture(tmp_path)
     doc = p.source()
     doc["resources"][0]["schema"]["fields"][0]["title"] = "Code"
-    doc["fdl:dbt"] = {"manifest": "manifest.json"}
+    p.write_settings({"dbt": {"manifest": "manifest.json"}})
     p.write_source(doc)
     path = p.root / "t.fdl.yml"
     path.write_text("table: main.t\ncolumns: [{name: ID, description: Key}]", encoding="utf-8")
@@ -1175,7 +1182,7 @@ def test_merges_disjoint_keys_and_reports_all_conflicts(tmp_path: Path) -> None:
     ):
         assert token in err, err
 
-    doc.pop("fdl:dbt")
+    p.write_settings({})
     doc["sources"] = [{"id": "missing", "title": "Resolved"}]
     p.write_source(doc)
     path.write_text(

@@ -4,6 +4,8 @@
 
 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl table add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。
 
+公開先、外部 DuckLake、dbt の設定は CLI が作業場所ごとに `.fdl/config.json` に保存する。認証情報は環境変数から渡す。設定はパッケージやロックに含めない（決定82）。
+
 ## 対象
 
 [配布形式](../docs/ja/spec/layout.md)と決定74に従い、手元でも配信先でも Iceberg で表のファイルを管理します。

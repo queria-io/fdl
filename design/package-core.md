@@ -4,6 +4,8 @@
 
 DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
 
+The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.

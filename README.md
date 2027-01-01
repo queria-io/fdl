@@ -106,8 +106,15 @@ rows, call `build.same_contents(work, snapshot_id, data=data)` before freezing.
 Pass trusted connection statements in `setup` for private files. The comparison
 may read changed tables in full. Freeze returns live paths relative to `tables/`
 by table name. For tables with both old and new files, stage the new files on
-the host before committing. Configure `fdl:ducklake` with `metadata.db` and
-`tables/`, then use the usual commit, push and publish commands.
+the host before committing. Run `fdl config ducklake metadata.db --path tables/`, then use the usual commit, push and publish commands.
+
+## Local settings
+
+Use `fdl host add` to select a destination and `fdl config dbt target/manifest.json`
+to read dbt metadata. Add `--sql` to publish compiled SQL. Inspect these settings
+with `fdl config show`. The CLI keeps them in the ignored `.fdl/config.json`.
+Run `fdl config migrate` once for a checkout with settings in `datapackage.json`.
+Configure fresh checkouts and CI separately.
 
 ## Commands
 

@@ -33,8 +33,9 @@ Running it again after conversion leaves the files unchanged.
   to use dbt's resolved schema and alias. Without it, the script warns and
   infers names from model paths, project settings and literal model configs.
   Check those names, especially with custom macros or dynamic configuration.
-- A dbt project gets `fdl:dbt`, which also publishes the SQL of the models, and,
-  if YAML descriptions are under a model path, a matching `.dbtignore` rule. A literal or default assignment of
+- Configure dbt separately with `fdl config dbt target/manifest.json`. Add
+  `--sql` only to publish compiled SQL. If YAML descriptions are under a model
+  path, the converter adds a matching `.dbtignore` rule. A literal or default assignment of
   `hidden` to `FDL_UNDESCRIBED` in `scripts/build.sh` sets `fdl:undescribed`.
   The converter never executes the script or runs dbt.
 

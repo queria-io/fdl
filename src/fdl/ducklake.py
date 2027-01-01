@@ -60,23 +60,23 @@ _NESTED: frozenset[str] = frozenset({"list", "struct", "map"})
 
 @dataclass(frozen=True)
 class Config:
-    """`fdl:ducklake` in the source datapackage.json."""
+    """`ducklake` in local project settings."""
 
     catalog: str
     path: str
 
 
 def config(value: Any) -> Config:
-    """Parse and validate an `fdl:ducklake` configuration object."""
+    """Parse and validate an `ducklake` configuration object."""
     if not isinstance(value, dict) or not isinstance(value.get("catalog"), str):
-        raise FdlError('"fdl:ducklake" needs a "catalog"')
+        raise FdlError('"ducklake" needs a "catalog"')
     catalog_path = value["catalog"]
     raw_path = value.get("path")
     path = raw_path if isinstance(raw_path, str) else "tables/"
     if not path.endswith("/"):
         path += "/"
     if not inside(path):
-        raise FdlError('"fdl:ducklake".path must be relative to the host root')
+        raise FdlError('"ducklake".path must be relative to the host root')
     return Config(catalog=catalog_path, path=path)
 
 
@@ -97,7 +97,7 @@ def managed(root: Path) -> bool:
 
 def working_config(root: Path, source: dict[str, Any]) -> Any:
     """Never silently ignore a managed catalog in favor of another input."""
-    explicit = source.get("fdl:ducklake")
+    explicit = source.get("ducklake")
     if not managed(root):
         return explicit
     if explicit is not None and config(explicit) != Config(MANAGED, "tables/"):
@@ -107,7 +107,7 @@ def working_config(root: Path, source: dict[str, Any]) -> Any:
 
 def catalog(project: Project) -> Catalog | None:
     """Resolve the working catalog without persisting paths in the package."""
-    source = project.source()
+    source = project.settings()
     value = working_config(project.root, source)
     if value is None:
         return None

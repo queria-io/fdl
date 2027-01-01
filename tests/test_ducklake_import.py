@@ -70,9 +70,7 @@ def test_external_catalog_is_never_modified_by_table_commands(tmp_path: Path) ->
     root = tmp_path / "shop"
     init_project(root, "shop")
     project = Project.open(root)
-    source = project.source()
-    source["fdl:ducklake"] = {"catalog": "../other.db"}
-    project.write_source(source)
+    project.write_settings({"ducklake": {"catalog": "../other.db"}})
     other = tmp_path / "other.db"
     other.write_bytes(b"external")
     csv = tmp_path / "sales.csv"

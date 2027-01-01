@@ -221,6 +221,7 @@ def add(
 
 
 def _catalog(project: Project) -> ducklake.Catalog:
+    project.source()  # Reject legacy inputs before changing the working catalog.
     catalog = ducklake.catalog(project) or ducklake.Catalog(
         project.root / ducklake.MANAGED, project.root / "tables"
     )

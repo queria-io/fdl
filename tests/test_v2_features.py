@@ -445,9 +445,7 @@ def test_direct_paths_require_compatible_files(tmp_path: Path) -> None:
     fdl(root, ["init", "--name", "dl_safe"])
     url = file_url(site)
     fdl(root, ["host", "add", str(site), "--url", url])
-    dp = read_json(root / "datapackage.json")
-    dp["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(root / "datapackage.json", dp)
+    fdl(root, ["config", "ducklake", "metadata.db"])
 
     with duckdb.connect() as db:
         try:
@@ -644,6 +642,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     fdl(root, ["publish"])
     cat = read_json(site / "datapackage.json")
     shutil.rmtree(root / ".fdl")
+    fdl(root, ["host", "add", str(site), "--url", site_url])
 
     exported_text = fdl(base, ["export", "--from", site_url])
     exported = json.loads(exported_text)

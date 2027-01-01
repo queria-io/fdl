@@ -12,7 +12,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl host help [COMMAND]` | 公開先を操作するコマンドの使い方を表示します |
 | `fdl ducklake help [COMMAND]` | DuckLake カタログを操作するコマンドの使い方を表示します |
 
-`--to HOST` で `fdl:publish` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
+`--to HOST` で `.fdl/config.json` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
 依存を追加するには `fdl add queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl table add` で取り込みます。
 
@@ -35,6 +35,12 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl host` | 公開先の追加と一覧表示に使うコマンドをまとめています |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスで、省くと `site` です。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は公開先が複数あるときに `--to` で選ぶための名前です |
 | `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
+| `fdl host remove NAME` | 手元の登録を解除します。公開したファイルは残ります |
+| `fdl config show` | この作業環境の設定を JSON で表示します |
+| `fdl config ducklake CATALOG [--path PREFIX]` | 外部の DuckLake カタログを指定します。公開先のデータのプレフィックスは既定で `tables/` です |
+| `fdl config dbt MANIFEST [--sql] [--import-constraints]` | dbt マニフェストとオプションを設定し直します。使い続けるオプションは毎回指定してください |
+| `fdl config unset ducklake` / `fdl config unset dbt` | 指定した設定を解除します。入力ファイルは残ります |
+| `fdl config migrate` | ソースに残る公開先・DuckLake・dbt の旧設定を `.fdl/config.json` に移します |
 | `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--dev \| --minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します（公開前に `fdl diff` で確認する場合や、データとメタデータを分けて公開する場合に使います）。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |

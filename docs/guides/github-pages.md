@@ -9,11 +9,7 @@ Keep the dataset directory at the root of a public repository. For the example f
 
 ## Name the site as the host
 
-Replace `fdl:publish` in `datapackage.json`. Set `url` to the address of the site, such as `https://<owner>.github.io/<repository>/`, and `store` to a folder beside the checkout:
-
-```json
-"fdl:publish": { "pages": { "url": "https://example.github.io/shop/", "store": "../site" } }
-```
+In the workflow, replace `https://example.github.io/shop/` with the site URL. Each checkout registers the adjacent `site` folder as the store.
 
 ## Prepare the repository
 
@@ -32,6 +28,8 @@ git switch "$default_branch"
 ## Add the workflow
 
 Save this as `.github/workflows/publish.yml`, commit it to the default branch and push it. Run Publish manually from Actions for the first publication. To fetch a new file every day, add a download step before the import command in the workflow.
+
+Set the repository variable `FDL_REF` to the full commit SHA of a reviewed `queria-io/fdl` revision with `fdl config migrate`.
 
 ```yaml
 name: Publish
@@ -55,13 +53,16 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        run: pipx install 'fdl-cli==0.52.0'
+        env:
+          FDL_REF: ${{ vars.FDL_REF }}
+        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
       - name: Publish a version if the data changed
         working-directory: source
         env:
           FDL_AUTHOR_NAME: ${{ github.repository_owner }}
         run: |
-          # Get the data here, for example with curl.
+          fdl host add ../site --url https://example.github.io/shop/ --name pages
+          fdl ducklake fetch --to pages
           fdl table add sales.csv
           fdl publish --to pages
       - name: Save the published files
@@ -77,7 +78,7 @@ jobs:
         uses: actions/deploy-pages@v5
 ```
 
-If the columns of the file change, run `fdl table add` in your own checkout too and commit `datapackage.json`. It holds the IDs of the columns.
+Fetching the working catalog before each import preserves column IDs across builds. On the first publication there is no catalog to fetch.
 
 ## Read it
 

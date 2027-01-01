@@ -833,7 +833,7 @@ class _Sources:
                 raise FdlError("manifest outside project")
             manifest = json.loads(full.read_bytes().decode("utf-8"))
         except Exception as exc:
-            self.report.errors.append(f"{SOURCE}/fdl:dbt/manifest: {path}: {exc}")
+            self.report.errors.append(f".fdl/config.json/dbt/manifest: {path}: {exc}")
             return None
 
         errors: list[str] = []
@@ -1154,12 +1154,11 @@ def _load_with(
     sources.documents.list("", dataset, SOURCE, sources.report)
 
     source = copy.deepcopy(dataset)
-    dataset.pop("fdl:publish", None)
+    settings = project.settings()
     merged: Tables = {}
     from fdl import ducklake
 
-    ducklake_cfg = ducklake.working_config(root, dataset)
-    dataset.pop("fdl:ducklake", None)
+    ducklake_cfg = ducklake.working_config(root, settings)
     if published is not None:
         from fdl import parts
 
@@ -1174,7 +1173,7 @@ def _load_with(
                             if item is not None and not (root / item.file.path).is_file():
                                 sources.missing.append(f"missing file {item.file.path}")
         except Exception as exc:
-            sources.report.errors.append(f"{SOURCE}/fdl:ducklake: {exc}")
+            sources.report.errors.append(f".fdl/config.json/ducklake: {exc}")
 
     for r in _array(dataset.get("resources")):
         if isinstance(r, dict) and isinstance(r.get("name"), str):
@@ -1212,7 +1211,7 @@ def _load_with(
     sources.files(root)
 
     dbt_info: tuple[dict[str, Any], bool] | None = None
-    dbt_cfg = dataset.pop("fdl:dbt", None)
+    dbt_cfg = settings.get("dbt")
     if dbt_cfg is not None:
         manifest = sources.load_dbt(root, dbt_cfg, dataset)
         if manifest is not None and preview:
