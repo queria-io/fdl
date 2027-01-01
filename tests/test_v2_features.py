@@ -1178,7 +1178,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     c_meta = fdl(root, ["commit", "--meta-only", "-m", "Update title"])
     out_meta = run(root, ["publish"])
     assert out_meta.returncode == 0, out_meta.stderr
-    assert f"published {c_meta} as 1.1.0" in out_meta.stdout, out_meta.stdout
+    assert f"published {c_meta} as 1.0.3" in out_meta.stdout, out_meta.stdout
     assert (
         "not included" in out_meta.stderr
     ), f"expected uncommitted data warning: {out_meta.stderr}"
@@ -1194,7 +1194,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
 
     # 7. Rule 2 (`publish --data-only`): now publish the 3-row data directly.
     pub_data = fdl(root, ["publish", "--data-only", "-m", "Three rows"])
-    assert "as 1.1.1" in pub_data, pub_data
+    assert "as 1.0.4" in pub_data, pub_data
 
     # 8. Push failure after commit keeps the commit, includes its ID in the error,
     # and a follow-up `fdl publish` finishes publishing the exact same commit ID.
@@ -1221,3 +1221,28 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     retried = fdl(root2, ["publish"])
     assert f"pushed {kept_id} to {site2_url}" in retried, retried
     assert f"published {kept_id} as 1.0.0" in retried, retried
+
+
+def test_publish_key_guarantees_and_semantic_change(tmp_path: Path) -> None:
+    root, site = tmp_path / "writer", tmp_path / "host"
+    root.mkdir()
+    site.mkdir()
+    assert publish_sample(root, site, "id,amount\n1,100\n", "initial")[1] == "1.0.0"
+
+    def publish(key: str, *flags: str) -> str:
+        doc = read_json(root / "datapackage.json")
+        table = doc["resources"][0]
+        if key:
+            table.setdefault("schema", {})["primaryKey"] = [key]
+        else:
+            table["schema"].pop("primaryKey")
+        write_json(root / "datapackage.json", doc)
+        return fdl(root, ["publish", "-m", "key change", *flags]).split()[-1]
+
+    assert publish("id") == "1.1.0"
+    assert publish("amount", "--minor") == "2.0.0"
+    assert publish("") == "3.0.0"
+    doc = read_json(root / "datapackage.json")
+    doc["description"] = "Amounts are now in thousands"
+    write_json(root / "datapackage.json", doc)
+    assert "as 4.0.0" in fdl(root, ["publish", "--major", "-m", "new unit"])

@@ -569,7 +569,7 @@ def test_07_concurrent_publish_lists_and_records_both_versions(tmp_path: Path) -
         fdl(root, ["publish", cid])
     assert vlist_path.read_bytes() == before
     assert entries[0]["fdl:version"] == "1.0.0"
-    assert entries[1]["fdl:version"] == "1.1.0"
+    assert entries[1]["fdl:version"] == "1.0.1"
 
     for entry in entries:
         number = entry["fdl:version"]
@@ -580,7 +580,7 @@ def test_07_concurrent_publish_lists_and_records_both_versions(tmp_path: Path) -
     fdl(root, ["publish", c])
     latest = read_json(vlist_path)
     assert latest["resources"][2]["fdl:commit"] == c
-    assert latest["resources"][2]["fdl:version"] == "1.2.0"
+    assert latest["resources"][2]["fdl:version"] == "1.0.2"
 
 
 def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> None:
@@ -1254,16 +1254,16 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     add("a,b\n1,2\n3,4\n")
     assert release() == "1.0.1"
     describe("Values", "a")
-    assert release() == "1.1.0"
+    assert release() == "1.0.2"
     bad = add("a\n9\n")
     assert "major  main.v.b: column removed" in fdl(root, ["diff", "latest", bad])
     assert release() == "2.0.0"
     assert fdl(root, ["diff", "1.0.0", "1.0.0"]).strip() == "no difference"
     assert fdl(root, ["diff", "1.0.0", "1.0.1"]).strip() == "patch  main.v: data changed, 1 to 2 rows"
-    assert fdl(root, ["diff", "1.0.1", "1.1.0"]).splitlines() == [
-        "minor  dataset: title changed",
-        "minor  main.v.a: title changed",
-        "minor  main.v: description changed",
+    assert fdl(root, ["diff", "1.0.1", "1.0.2"]).splitlines() == [
+        "patch  dataset: title changed",
+        "patch  main.v.a: title changed",
+        "patch  main.v: description changed",
     ]
     assert "no version 9.0.0" in refused(["diff", "1.0.0", "9.0.0"])
 
@@ -1289,14 +1289,14 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
         return fdl(root, ["restore", version, "--data-only", "-m", "Only the data"]).strip()
 
     stale = data_only("1.0.0")
-    latest = fdl(root, ["restore", "1.1.0", "-m", "Descriptions are back"]).strip()
-    assert release() == "2.2.0"
+    latest = fdl(root, ["restore", "1.0.2", "-m", "Descriptions are back"]).strip()
+    assert release() == "2.1.1"
     fdl(root, ["push", stale])
     assert "make the commit again" in refused(["publish", stale])
     cid2 = data_only("1.0.0")
-    assert release() == "2.2.1"
+    assert release() == "2.1.2"
     again = fdl(root, ["publish", cid2])
-    assert again.strip().rsplit(" ", 1)[-1] == "2.2.1"
+    assert again.strip().rsplit(" ", 1)[-1] == "2.1.2"
     m = manifest(cid2)
     assert m["fdl:base"] == latest
     assert m["title"] == "Values"
@@ -1394,7 +1394,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     describe("b", "")
     assert "missing.db" in refused(editor, ["commit"])
     version, second = release(editor, descriptions)
-    assert version == "1.1.0"
+    assert version == "1.0.1"
     assert second["fdl:parent"] == first["fdl:commit"]
     assert second["fdl:base"] == first["fdl:commit"]
     assert second["title"] == "Second"
@@ -1413,7 +1413,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert fdl(root, data_args).strip() == "nothing to commit"
     add("v.csv", "a,b\n1,2\n3,4\n")
     version, third = release(root, data_args)
-    assert version == "1.1.1"
+    assert version == "1.0.2"
     assert third["title"] == "Second"
     v = resource(third, "main.v")
     assert "description" not in v
@@ -1423,7 +1423,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     add("w.csv", "x\n1\n")
     edit_source(root, lambda doc: doc["resources"].append({"name": "main.w", "title": "New table"}))
     version, fourth = release(root, data_args)
-    assert version == "1.2.0"
+    assert version == "1.1.0"
     assert resource(fourth, "main.w")["title"] == "New table"
 
     # A commit of one part does not undo a version published since it was made.
@@ -2474,7 +2474,7 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     fdl(root, ["push"])
     assert held.exists()
 
-    fdl(root, ["expire", "1.0.1", "1.1.0", "--yes"])
+    fdl(root, ["expire", "1.0.1", "1.0.2", "--yes"])
     assert not (site / f"assets/{c}").exists()
     assert (site / f"assets/{a}").exists()
 
@@ -2858,7 +2858,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
 
     edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
     version, meta = release(down, ["commit", "--meta-only"])
-    assert version == "1.2.0"
+    assert version == "1.1.1"
     assert meta["dependencies"] == one["dependencies"]
     assert resource(meta, "main.u")["fdl:dependsOn"] == ["main.t"]
     assert resource(meta, "main.u")["fdl:sql"] == "SELECT * FROM t"
@@ -2866,10 +2866,10 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
 
     add(down, "t.csv", "a\n1\n2\n3\n")
     version, data = release(down, ["commit", "--data-only"])
-    assert version == "1.2.1"
+    assert version == "1.1.2"
     assert data["dependencies"][0]["version"] == "1.0.1"
     assert resource(data, "main.t")["dependencies"] == ["shop.main.t"]
-    diff_out = fdl(down, ["diff", "1.2.0", "1.2.1"])
+    diff_out = fdl(down, ["diff", "1.1.1", "1.1.2"])
     assert "patch  dependency shop: version 1.0.0 to 1.0.1" in diff_out, diff_out
 
     _, restored = release(down, ["restore", "1.1.0", "--data-only", "-m", "Wrong rows"])
@@ -3562,14 +3562,14 @@ def _continue_release(tmp_path: Path, version: str) -> None:
     doc["title"] = "Updated shop"
     write_json(source, doc)
     nxt = fdl(root, ["commit", "--to", "h"]).strip()
-    expected = "minor  dataset: title changed"
+    expected = "patch  dataset: title changed"
     assert fdl(root, ["diff", old, nxt]).strip() == expected
-    assert "as 1.1.0" in fdl(root, ["publish"])
-    assert fdl(root, ["diff", "1.0.0", "1.1.0"]).strip() == expected
+    assert "as 1.0.1" in fdl(root, ["publish"])
+    assert fdl(root, ["diff", "1.0.0", "1.0.1"]).strip() == expected
 
     restored = fdl(root, ["restore", "1.0.0", "-m", "Back"]).strip()
-    assert "as 1.2.0" in fdl(root, ["publish"])
-    assert fdl(root, ["diff", "1.0.0", "1.2.0"]).strip() == "no difference"
+    assert "as 1.0.2" in fdl(root, ["publish"])
+    assert fdl(root, ["diff", "1.0.0", "1.0.2"]).strip() == "no difference"
     if version == "alpha.8":
         index = site / "datapackage.json"
         vlist = read_json(index)
@@ -3588,7 +3588,7 @@ def _continue_release(tmp_path: Path, version: str) -> None:
         cat_dir = site / f"catalog/{restored}/{tbl}"
         assert (cat_dir / "metadata/data.avro").is_file()
         assert (cat_dir / "data/deletes.puffin").is_file() == (tbl == "main.trimmed")
-    assert fdl(root, ["diff", "1.2.0", "1.1.0"]).strip() == expected
+    assert fdl(root, ["diff", "1.0.2", "1.0.1"]).strip() == expected
 
 
 def test_66_legacy_alpha_8(tmp_path: Path) -> None:

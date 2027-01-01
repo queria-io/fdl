@@ -110,9 +110,9 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 
 `fdl publish` chooses the number from the difference to the previously published version (#15, #54):
 
-- patch when only rows or the versions of upstreams change
-- minor when tables or columns are added, or descriptions or upstreams change
-- major when tables or columns are removed or their types change
+- major — Remove or rename a table or column, change a column type, change or remove a primary key, or remove a unique or foreign key
+- minor — Add a table, column or key, add or remove a document, or replace an upstream dataset
+- patch — Update rows, edit a title or description, revise an existing document, or update the version of the same upstream dataset
 
 Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`).
 
