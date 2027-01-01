@@ -403,7 +403,7 @@ def _add_hashes(
         path = df.file.path
         local_p = project.root / path
         if local_p.is_file():
-            if local_p.stat().st_size != df.file.require_bytes():
+            if df.file.key() in known_hashes and local_p.stat().st_size != df.file.require_bytes():
                 raise FdlError(f"{path} has another size than the DuckLake catalog says")
             df.file.hash = f"sha256:{sha256_file(local_p)}"
         elif df.file.key() in known_hashes:

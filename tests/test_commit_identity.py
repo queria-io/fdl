@@ -39,3 +39,13 @@ def test_remote_identity_requires_matching_length(tmp_path: Path) -> None:
         missing = _add_hashes(Project(tmp_path), {"t": [cur]}, parent, None, None)
         assert missing == int(size != 3)
         assert cur.file.hash == (old.file.hash if size == 3 else None)
+
+
+def test_prior_file_must_not_mask_local_size_change(tmp_path: Path) -> None:
+    from fdl.errors import FdlError
+
+    old = DataFile(StoredFile("data", 3, digest(b"old")), 2)
+    parent = Snapshot({"resources": [{"name": "t", "type": "table"}]}, {"t": [old]})
+    (tmp_path / "data").write_bytes(b"longer")
+    with pytest.raises(FdlError, match="another size"):
+        _add_hashes(Project(tmp_path), {"t": [DataFile(StoredFile("data", 3), 2)]}, parent, None, None)
