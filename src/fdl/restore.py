@@ -1,21 +1,20 @@
-"""Create a local commit from a published version (`fdl restore` and `fdl repackage`)."""
+"""Create a local commit from a published version (`fdl restore`)."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 import copy
-import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
-from fdl import authorship as authorship_mod, commit as commit_mod, local, manifest, parts, versions as versions_mod
+from fdl import commit as commit_mod, local, manifest, parts, versions as versions_mod
 from fdl.authorship import Authorship
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import BASE, CIRCUMSTANCES, KEPT, MANIFEST_SCHEMA, RESTORED, dataset_id
+from fdl.manifest import BASE, CIRCUMSTANCES, KEPT, RESTORED, dataset_id
 from fdl.project import LOCKFILE, SOURCE, STATE_DIR, Project
 
 
@@ -227,55 +226,3 @@ def _restore_files(
                     rollback.callback(dest.unlink, missing_ok=True)
             yield
             rollback.pop_all()
-
-
-def repackage(
-    project: Project,
-    host: Host,
-    message: list[str],
-) -> str | None:
-    """`fdl repackage`: create a local commit upgrading a legacy published descriptor."""
-    source = project.source()
-    ds_id = dataset_id(source)
-    if ds_id is None:
-        raise FdlError("datapackage.json has no dataset id")
-    _, vlist = versions_mod.read_list(host)
-    if "id" in vlist and vlist["id"] != ds_id:
-        raise FdlError("the version list has another dataset id")
-    listed = versions_mod.Listed.read(vlist)
-    latest = versions_mod.Listed.latest(listed)
-    manifest.commit_ms(latest.commit)
-    target = manifest.manifest_name(latest.commit)
-    if latest.path not in (target, manifest.legacy_manifest_name(latest.commit)):
-        raise FdlError(f"unsupported manifest path {latest.path}")
-    raw = host.store.read(latest.path)
-    if raw is None:
-        raise FdlError(f"missing published manifest {latest.path}")
-    descriptor = latest.verified(raw.bytes)
-    if dataset_id(descriptor) != ds_id:
-        raise FdlError("the latest version has another dataset id")
-
-    raw_obj = json.loads(raw.bytes.decode("utf-8"))
-    if latest.path == target and raw_obj.get("$schema") == MANIFEST_SCHEMA:
-        return None
-
-    author = authorship_mod.read_authorship(project, message)
-    if author.message is None:
-        raise FdlError("say why the version is repackaged")
-    author.git_head = None
-
-    snap = local.remote(host, descriptor)
-    manifest.all_files(snap)
-    for key in CIRCUMSTANCES:
-        if key != KEPT:
-            snap.descriptor.pop(key, None)
-    snap.descriptor[BASE] = latest.commit
-    head = project.head()
-    parent = max(head, latest.commit) if head is not None else latest.commit
-    return commit_mod.record(
-        project,
-        snap,
-        parent,
-        author,
-        local.PublishedInputs(host),
-    )

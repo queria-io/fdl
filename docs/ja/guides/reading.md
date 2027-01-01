@@ -3,36 +3,36 @@ title: 読む
 description: 公開されたデータセットを HTTP 経由で DuckDB、JavaScript、Data Package のツール、認証付き公開先から読む方法。
 ---
 
-公開されたデータセットは HTTP で読みます。このページでは、公開先の読み取り用 URL（`https://data.example.org/shop` など）を `<url>` と書きます。末尾のスラッシュを除いた URL に置き換えてください。[はじめての公開](/ja/getting-started)の `shop` を使う場合は、`shop` で `fdl serve` を実行し、別のターミナルで `<url>` に `http://localhost:8000` を指定します。
+`<url>` には末尾のスラッシュを除いたデータセットの URL を指定します。[はじめての公開](/ja/getting-started)の例では、HTTP Range に対応するサーバーで `site` を配信し、`http://localhost:8000` を使います。
 
 ## DuckDB に ATTACH する
 
-`fdl url --sql` は、データセットを DuckDB に ATTACH する文を出力します。バージョンを一覧にし、最新のバージョンと `1.1.0` を読む SQL をそれぞれ表示します。ほかのデータセットでは、一覧からバージョンを選び、そのスキーマ名とテーブル名をクエリに使います。
+バージョンを一覧にし、最新版と `1.1.0` の接続先をそれぞれ確認します。
 
 ```sh
 fdl log --from <url>
-fdl url --sql --from <url>
-fdl url --sql --from <url> 1.1.0
+fdl url --from <url>
+fdl url --from <url> 1.1.0
 ```
 
-出力された文は、公開先の Iceberg REST カタログに接続します。`fdl` がなくても、DuckDB で直接この文を書けます。最新のバージョンには `/rest`、特定のバージョンには `/rest/<commit>` を使います。`<commit>` は `fdl log` または[バージョンの一覧](#バージョンを確認する)で確認したコミット ID に置き換えます。
+`fdl url` は `version`、`commit`、検証済みの目録の URL `manifest` を JSON で返します。表がある場合は `catalog` も返します。下の `<latest-catalog>` と `<older-catalog>` に、それぞれ取得した `catalog` の値を指定します。新しい版が公開されても、どちらの URL も同じ版を指します。
 
 DuckDB を起動し、同じセッションで 2 つのカタログに別々の名前を付けて接続します。`shop` の最新のバージョンが `1.1.1` で、固定したバージョンが `1.1.0` の場合、1 つ目のクエリは 4 行、2 つ目は 3 行を返します。
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
 
-ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<url>/rest',
+ATTACH 'shop' AS shop (TYPE iceberg, ENDPOINT '<latest-catalog>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
-ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<url>/rest/<commit>',
+ATTACH 'shop_pinned' AS shop_pinned (TYPE iceberg, ENDPOINT '<older-catalog>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales;
 SELECT * FROM shop_pinned.main.sales;
 ```
 
-- `/rest` は、`ATTACH` した時点の最新のバージョンを指します。リーダーはその応答を 60 秒キャッシュすることがあります。新しいバージョンを読むには、もう一度 ATTACH します
-- DuckDB 2.0 より前では、スキーマ `main` のテーブルを見つけるために `DEFAULT_SCHEMA 'main'` が必要です。`fdl url --sql` は、`main` にテーブルのあるバージョンならこれを追加します。`main` スキーマの無いデータセットでは追加しないでください。DuckDB 2.0 は、既定のスキーマが存在しないと ATTACH を拒否します
+- 新しい版を使うには、再度 `fdl url` を実行し、返されたカタログに接続します。
+- 旧版の DuckDB で `main` の表を使う場合は `DEFAULT_SCHEMA 'main'` が必要です。`main` がない場合は省略します。
 
 ## オフラインで読む
 
@@ -88,7 +88,7 @@ HTTP Bearer トークンやカスタムヘッダーが必要な非公開の公�
 - `fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from <url>` と一緒に `FDL_TOKEN=<token>` を渡します
 - または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に公開先 URL ごとの認証情報を設定します
 
-認証が必要な公開先に対して `fdl url --sql --from <url>` を実行すると、その公開先のカタログ・メタデータ・データファイルのすべてに効く DuckDB の `CREATE SECRET` 文も出力します。生のトークンは出力せず、プレースホルダー（`<FDL_TOKEN>`、独自ヘッダーでは `<ヘッダー名>`）を書きます。DuckDB で実行するときに、実際の値へ置き換えてください。公開先が別のホストへリダイレクトすると、DuckDB は独自ヘッダーをリダイレクト先にも送ります。独自ヘッダーは、ファイルを自分で配信するホストにだけ使ってください。
+DuckDB の認証情報はデータセットの URL に範囲を限定して別途設定します。独自ヘッダーは、別のホストへのリダイレクトがない配信元に限って使用します。
 
 ## バージョンを確認する
 

@@ -62,7 +62,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 - 最新のバージョンは、`resources` の中で SemVer の `fdl:version` が最も大きい項目です（`fdl:expired` や `fdl:withdrawn` が付いた項目は除きます）。
 - 読む人はディレクトリを決め打ちせず、必ず各項目の `path` をたどってコミットの目録を取得する必要があります。以前のプレビュー公開先に残る `commits/<commit>.json` も、公開済みファイルを動かさずに `path` 経由で互換性を保ちます。
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
-- `fdl:expired` は `fdl expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上からコミット専用の Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json` または従来の `commits/<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
+- `fdl:expired` は `fdl host expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上からコミット専用の Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json` または従来の `commits/<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
 - `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。読み手は `fdl:withdrawn` の付いた行を読めないバージョンとして扱います（バージョン解決から除外し、データ読み取りを拒否します）。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL が新しく `fdl:withdrawn` を書き込むことはありません。
 
 ## キャッシュと不変性
@@ -73,17 +73,17 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 - `commits/HEAD`（`no-cache`）
 - `rest/v1/config`（`max-age=60`）
 
-それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl expire` はオブジェクトを上書きせず削除し、途中中断しても安全に再開できるよう一覧の `path` が指すコミットの目録を最後に削除します。誤って公開したデータをホストから削除したい場合は、まず問題のデータを含まない新しいバージョンを公開したうえで、対象のバージョンに `fdl expire` を実行します。データファイルやプロファイルなど共有されているファイルは、ほかにそれを参照するバージョンやバージョンの無い push 済みのコミットが残っていると削除されないため、該当するすべてのバージョンを expire する必要があります（すでに読み手や外部キャッシュへ取得済みのコピーは取り消せません）。
+それ以外のすべての公開オブジェクト（`datapackage-<commit>.json`、`releases/<version>.json`、`profiles/<SHA-256>.json`、`assets/<SHA-256>`、`tables/…`、`catalog/<commit>/…`、`rest/…/<commit>/…`）は、一度書き込んだら**不変（immutable）**であり、長期キャッシュ（例：`max-age=31536000, immutable`）できます。`fdl host expire` はオブジェクトを上書きせず削除し、途中中断しても安全に再開できるよう一覧の `path` が指すコミットの目録を最後に削除します。誤って公開したデータをホストから削除したい場合は、まず問題のデータを含まない新しいバージョンを公開したうえで、対象のバージョンに `fdl host expire` を実行します。データファイルやプロファイルなど共有されているファイルは、ほかにそれを参照するバージョンやバージョンの無い push 済みのコミットが残っていると削除されないため、該当するすべてのバージョンを expire する必要があります（すでに読み手や外部キャッシュへ取得済みのコピーは取り消せません）。
 
 ## 公開の記録
 
-`releases/<version>.json` は、公開時点のバージョン一覧の項目（行データや列の境界値を含まない一覧メタデータのみ）をそのまま持ちます。記録は変更しません。`fdl expire` は `releases/<version>.expired.json` を追加します。`fdl repair` は `releases/` から `datapackage.json` を作り直します。読む人には必要ありません。
+`releases/<version>.json` は、公開時点のバージョン一覧の項目（行データや列の境界値を含まない一覧メタデータのみ）をそのまま持ちます。記録は変更しません。`fdl host expire` は `releases/<version>.expired.json` を追加します。`fdl host repair` は `releases/` から `datapackage.json` を作り直します。読む人には必要ありません。
 
-`fdl expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。 共有表の削除はデータの整理後、固定 REST の削除前に行います。記録に表ごとの共有パスのハッシュを残し、再開時に残った REST 応答と照合します。最後の参照が消えたときだけ JSON と Avro 2 件を削除します。
+`fdl host expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。 共有表の削除はデータの整理後、固定 REST の削除前に行います。記録に表ごとの共有パスのハッシュを残し、再開時に残った REST 応答と照合します。最後の参照が消えたときだけ JSON と Avro 2 件を削除します。
 
 初回の push でパッケージ ID を予約します。公開先の `commits/ID` は UUID と改行を保存し、読み取りと条件付き作成の権限が必要です。push と publish は予約、版一覧、最新の有効な目録の ID を照合します。失効処理で予約は削除しません。
 
-`fdl push`、`fdl publish`、`fdl repair`、`fdl expire --yes` は、配信先への書き込みが重ならないように `.fdl-publish.lock` を使います。ローカルでは一時ファイルを作ります。S3 では JSON に所有者の UUID（`owner`）、取得時刻（`acquiredAt`）、実行元（`source`）を記録し、書き込み中は約 10 秒ごとに `heartbeat` を更新します。解放時は条件付き PUT で `owner` を `null` にします。強制終了後の復旧は[公開の手順](/ja/guides/publishing)を参照してください。
+`fdl push`、`fdl publish`、`fdl host repair`、`fdl host expire --yes` は、配信先への書き込みが重ならないように `.fdl-publish.lock` を使います。ローカルでは一時ファイルを作ります。S3 では JSON に所有者の UUID（`owner`）、取得時刻（`acquiredAt`）、実行元（`source`）を記録し、書き込み中は約 10 秒ごとに `heartbeat` を更新します。解放時は条件付き PUT で `owner` を `null` にします。強制終了後の復旧は[公開の手順](/ja/guides/publishing)を参照してください。
 
 ## コミットの目録
 
@@ -219,7 +219,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 - **読み取り**：読み取り用 URL の下のファイルを HTTP(S) の `GET` とバイト範囲（`Range`）リクエストで配信すること。ブラウザのリーダー（Icebird や DuckDB-Wasm など）から読む場合は、`GET`・`HEAD`・`Range` を許可し、`Content-Length`・`Content-Range`・`Accept-Ranges` を公開する CORS ヘッダも必要です。
 - **認証（任意）**：非公開・エンタープライズ運用では、同じ静的ファイル配置の手前に認証プロキシやゲートウェイを置けます（[認証情報](/ja/spec/credentials)を参照してください）。
-- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` は既定ではファイルの一覧を取得しません。`FDL_LIST_RELEASES=1` を指定すると、S3 の `releases/` の一覧を使える場合があります。一覧の取得を拒否された場合は個別に確認します。別途 `FDL_LIST_CATALOG=1` を指定すると、`fdl publish` は対象コミットの Iceberg と REST のキーを一覧で確認できます。Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl repair` と `fdl expire` には一覧の権限、`fdl expire` には削除の権限も必要です。
+- **書き込み**：読み取り・書き込み・条件付き PUT（`If-None-Match` / `If-Match`）が必要です。`fdl push` と `fdl publish` は既定ではファイルの一覧を取得しません。`FDL_LIST_RELEASES=1` を指定すると、S3 の `releases/` の一覧を使える場合があります。一覧の取得を拒否された場合は個別に確認します。別途 `FDL_LIST_CATALOG=1` を指定すると、`fdl publish` は対象コミットの Iceberg と REST のキーを一覧で確認できます。Amazon S3 は一覧の権限が無いと、存在しないファイルに 404 ではなく 403 を返します。`fdl host repair` と `fdl host expire` には一覧の権限、`fdl host expire` には削除の権限も必要です。
 
 ## 前方互換性
 

@@ -132,7 +132,7 @@ See [Describe the dataset](/guides/publishing#describe-the-dataset).
 
 ## While both layouts are on the host
 
-- `fdl expire` refuses the host, because a version under `versions/` may read the same data files
+- `fdl host expire` refuses the host, because a version under `versions/` may read the same data files
 - A version written by FDL 0.51 or later does not move `refs/heads/main`. To keep readers of the old layout up to date, publish there with FDL 0.50.2 as well
 
 See [Attach the DuckLake catalog](/guides/reading#attach-the-ducklake-catalog) to read the published copy.

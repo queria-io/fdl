@@ -65,7 +65,7 @@ credential_process = ["acme-auth", "print-token", "--audience", "fdl"]
 
 ### GitHub Actions で非公開の依存データセットを検証・ビルドする例
 
-リポジトリ変数 `FDL_REF` には、`fdl config migrate` を含む、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
+リポジトリ変数 `FDL_REF` には、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
 
 ```yaml
 jobs:
@@ -82,7 +82,8 @@ jobs:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
         run: |
           fdl lock --verify
-          fdl run -- python build.py
+          fdl check
+          python build.py
       - name: 非公開 R2 バケットへ公開する
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -98,26 +99,11 @@ jobs:
 読み取り用と書き込み用の認証情報は分かれています。
 
 - **HTTPS での読み取り**（`fdl lock`・`fdl update`・`fdl log --from`・`fdl export --from`）は `FDL_DEP_<NAME>_TOKEN`・`FDL_TOKEN`・`credentials.toml` を使います。
-- **`s3://` ストアへの書き込み**（`fdl push`・`fdl publish`・`fdl expire`・`fdl repair`）は AWS / S3 互換ストレージの環境変数（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_ENDPOINT_URL`・`AWS_REGION`・`AWS_PROFILE`）を使います。
+- **`s3://` ストアへの書き込み**（`fdl push`・`fdl publish`・`fdl host expire`・`fdl host repair`）は AWS / S3 互換ストレージの環境変数（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_ENDPOINT_URL`・`AWS_REGION`・`AWS_PROFILE`）を使います。
 
 ## DuckDB から非公開ホストへ問い合わせる
 
-認証が必要なホストに対して `fdl url --sql --from <url>` を実行します。
-
-```sh
-FDL_TOKEN="$MY_TOKEN" fdl url --sql --from https://data.acme.internal/shop/
-```
-
-FDL はトークンの生の値を標準出力へ出さず、カタログだけでなくメタデータや Parquet ファイルの取得にも認証が付くように、対象ホストの URL を `SCOPE` にした DuckDB の `TYPE http` シークレットテンプレートを出力します。
-
-```sql
-CREATE SECRET fdl_auth (TYPE http, BEARER_TOKEN '<FDL_TOKEN>', SCOPE 'https://data.acme.internal/shop/');
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'https://data.acme.internal/shop/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
-```
-
-独自ヘッダーで認証するホストでは、`BEARER_TOKEN` の代わりに `EXTRA_HTTP_HEADERS MAP {'X-API-Key': '<X-API-Key>'}` が出力されます。
-
-DuckDB セッション内で `<FDL_TOKEN>`（または独自ヘッダーのプレースホルダー）を実際の値に置き換えて実行すると、非公開の Iceberg テーブルへ問い合わせできます。
+`fdl url --from URL` で取得した catalog を Iceberg の接続先にします。読み取り側でホストとパッケージのパスに限定した認証情報を設定します。
 
 ## 組み込みの安全ルール
 
@@ -127,4 +113,4 @@ FDL はすべての HTTP 認証経路で次のルールを強制します（厳�
 - **パス境界の一致**: `https://data.example.org/a` の設定は `https://data.example.org/ab` には適用しません。
 - **別オリジンへのリダイレクトで送信しない**: リダイレクト先のスキーム・ホスト・ポートが異なる場合、トークンとカスタムヘッダーを外します。
 - **ファイル権限の確認**: Unix 環境で `credentials.toml` がグループや他ユーザーから読める状態になっていた場合、読み込みを拒否します。
-- **標準出力への秘密情報漏洩を防止**: `fdl env` と `fdl url --sql` は、`credentials.toml` 内の秘密情報を標準出力へ出力しません。
+- **標準出力への秘密情報漏洩を防止**: `fdl list --json` と `fdl url` は、`credentials.toml` 内の秘密情報を標準出力へ出力しません。

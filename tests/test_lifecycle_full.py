@@ -606,7 +606,7 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
         commit_val("four")
         fdl(root, ["publish"])
         if os.name == "posix":
-            assert run(root, ["repair"]).returncode != 0
+            assert run(root, ["host", "repair"]).returncode != 0
     finally:
         os.chmod(releases_dir, 0o700)
 
@@ -617,13 +617,13 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     manifest_path = site / f"datapackage-{cid0}.json"
     manifest_bytes = manifest_path.read_bytes()
     data = site / first_key(site, cid0, "main.daily")
-    fdl(root, ["expire", "1.0.0", "1.0.1", "1.0.2", "--yes"])
+    fdl(root, ["host", "expire", "1.0.0", "1.0.1", "1.0.2", "--yes"])
     whole = get_list()
     whole["title"] = "Written by hand"
     write_json(vlist_path, whole)
 
     def repair() -> str:
-        return fdl(root, ["repair"])
+        return fdl(root, ["host", "repair"])
 
     assert "is complete" in repair()
 
@@ -639,7 +639,7 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     def refused(args: list[str]) -> None:
         out = run(root, args)
         assert out.returncode != 0, f"expected failure for {args!r}"
-        assert "fdl repair" in out.stderr, f"{args!r}: {out.stderr}"
+        assert "fdl host repair" in out.stderr, f"{args!r}: {out.stderr}"
 
     # Versions and marks come back, and the rest of the list stays.
     damaged = json.loads(json.dumps(whole))
@@ -648,9 +648,9 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     write_json(vlist_path, damaged)
     refused(["publish"])
     refused(["push"])
-    refused(["expire", "1.0.2", "--yes"])
+    refused(["host", "expire", "1.0.2", "--yes"])
     assert "4 versions" in repair()
-    fdl(root, ["expire", "1.0.1", "--yes", "--resume"])
+    fdl(root, ["host", "expire", "1.0.1", "--yes", "--resume"])
     assert get_list() == whole
 
     # Only newest version lost
@@ -672,9 +672,9 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     damaged["resources"][0].pop("fdl:commit", None)
     write_json(vlist_path, damaged)
     shown = repair()
-    assert "fdl expire 1.0.0 --resume" in shown, shown
+    assert "fdl host expire 1.0.0 --resume" in shown, shown
     assert get_list()["title"] == "Written by hand"
-    fdl(root, ["expire", "1.0.0", "--yes", "--resume"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes", "--resume"])
     assert get_list() == whole
 
     # Next publication adds records that interrupted ones left out.
@@ -698,7 +698,7 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
         assert "4 versions" in repair()
         assert manifest_path.exists()
         assert "--resume" in repair()
-        fdl(root, ["expire", "1.0.0", "1.0.1", "1.0.2", "--yes", "--resume"])
+        fdl(root, ["host", "expire", "1.0.0", "1.0.1", "1.0.2", "--yes", "--resume"])
         assert get_list() == whole
         assert not data.exists()
         assert not manifest_path.exists()
@@ -789,7 +789,7 @@ def test_12_commit_requires_a_dataset_id(tmp_path: Path) -> None:
     write_json(source, doc)
     result = run(root, ["commit", "-m", "Update"])
     assert result.returncode != 0
-    assert '"id"' in result.stderr
+    assert "datapackage.json/id" in result.stderr
 
 
 def test_13_geometry_preserves_field_ids_and_manifest_schema(tmp_path: Path) -> None:
@@ -1003,12 +1003,9 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
     assert resource(m2, "main.t")["fdl:profile"] == kept
     assert profile(site, resource(m2, "main.kinds"))["rows"] == 1
 
-    # A hidden table has no profile.
+    # Catalog display preferences do not belong in package descriptions.
     (root / "kinds.fdl.yml").write_text("table: main.kinds\nhidden: true\n", encoding="utf-8")
-    third = fdl(root, ["commit", "-m", "Update"]).strip()
-    fdl(root, ["push"])
-    m3 = read_json(site / f"datapackage-{third}.json")
-    assert "fdl:profile" not in resource(m3, "main.kinds")
+    assert run(root, ["commit"]).returncode != 0
     db.close()
 
 
@@ -1305,7 +1302,7 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     assert tbl["schema"]["fields"][0]["title"] == "Values"
     assert data_manifest(site, cid2, "main.v")[1][0]["data_file"] == data_manifest(site, good, "main.v")[1][0]["data_file"]
 
-    fdl(root, ["expire", "1.0.0", "--yes"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes"])
     assert not (site / f"catalog/{good}").exists()
     assert rows(site, cid2, "main.v") == 1
 
@@ -1437,18 +1434,10 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert again["fdl:commit"] != stale
     assert resource(again, "main.v")["description"] == "Third"
 
-    # A hidden table loses its profile.
-    describe("b", "hidden: true\n")
-    _, fifth = release(editor, descriptions)
-    v = resource(fifth, "main.v")
-    assert v["fdl:hidden"] is True
-    assert "fdl:profile" not in v
-    assert "title" not in resource(fifth, "main.w")
-
-    # Hidden schema
+    # Schema metadata alone does not affect the availability of profiles.
     describe("b", "primary_key: [b]\n")
     (editor / "docs/main.fdl.yml").write_text(
-        "$schema: https://fdl.queria.io/schemas/v2/schema.json\nschema: main\ntitle: All\nhidden: true\n",
+        "$schema: https://fdl.queria.io/schemas/v2/schema.json\nschema: main\ntitle: All\n",
         encoding="utf-8",
     )
     release(editor, descriptions)
@@ -1456,8 +1445,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     edit_source(root, lambda doc: doc["resources"][0].__setitem__("primary_key", ["a"]))
     _, sixth = release(root, data_args)
     x = resource(sixth, "main.x")
-    assert x["fdl:hidden"] is True
-    assert "fdl:profile" not in x
+    assert "fdl:hidden" not in x and "fdl:profile" in x
     assert resource(sixth, "main.v")["schema"]["primaryKey"] == ["b"]
     assert fdl(root, data_args).strip() == "nothing to commit"
     assert fdl(editor, descriptions).strip() == "nothing to commit"
@@ -1758,13 +1746,6 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     assert str(root).encode("utf-8") not in raw
 
     nxt = checkout("next")
-    source = read_json(nxt / "datapackage.json")
-    source["fdl:id"] = source.pop("id")
-    write_json(nxt / "datapackage.json", source)
-    assert "config migrate" in run(nxt, ["ducklake", "fetch"]).stderr
-    fdl(nxt, ["config", "migrate"])
-    migrated = read_json(nxt / "datapackage.json")
-    assert migrated["id"] == source["fdl:id"] and "fdl:id" not in migrated
     assert "1.0.0" in fdl(nxt, ["ducklake", "fetch"])
 
     def data_path(file: Path) -> str:
@@ -1817,7 +1798,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     fdl(nxt, ["push"])
     fdl(nxt, ["publish", restored])
 
-    fdl(nxt, ["expire", "1.0.1", "--yes"])
+    fdl(nxt, ["host", "expire", "1.0.1", "--yes"])
     assert not (site / f"commits/{added}.db").exists()
     assert kept.exists()
 
@@ -2207,19 +2188,19 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
     fdl(root, ["push"])
     vlist_path = site / "datapackage.json"
 
-    assert "is the latest" in refused(["expire", "1.0.2", "--yes"])
-    assert "no version" in refused(["expire", "9.0.0", "--yes"])
+    assert "is the latest" in refused(["host", "expire", "1.0.2", "--yes"])
+    assert "no version" in refused(["host", "expire", "9.0.0", "--yes"])
     before = read_json(vlist_path)
-    shown = fdl(root, ["expire", "1.0.0", "1.0.1"])
+    shown = fdl(root, ["host", "expire", "1.0.0", "1.0.1"])
     assert "nothing is deleted yet" in shown, shown
     assert read_json(vlist_path) == before
 
     (site / "versions").mkdir()
     (site / "versions/x").write_text("", encoding="utf-8")
-    assert "Python CLI" in refused(["expire", "1.0.0"])
+    assert "Python CLI" in refused(["host", "expire", "1.0.0"])
     shutil.rmtree(site / "versions")
 
-    fdl(root, ["expire", "1.0.0", "1.0.1", "--yes"])
+    fdl(root, ["host", "expire", "1.0.0", "1.0.1", "--yes"])
     assert not daily0.exists()
     assert not (site / f"datapackage-{ids[0]}.json").exists()
     assert not (site / f"catalog/{ids[0]}").exists()
@@ -2228,7 +2209,7 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
     entry = read_json(vlist_path)["resources"][0]
     assert isinstance(entry.get("fdl:expired"), str)
     assert "fdl:expiring" not in entry and "fdl:catalog" not in entry and "hash" not in entry
-    assert "nothing left to delete" in fdl(root, ["expire", "1.0.0", "--yes"])
+    assert "nothing left to delete" in fdl(root, ["host", "expire", "1.0.0", "--yes"])
 
     assert "was expired" in refused(["diff", "1.0.0", "1.0.2"])
     assert "was expired" in refused(["restore", "1.0.0", "-m", "x"])
@@ -2240,8 +2221,8 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
     write_json(vlist_path, stopped)
     assert "is being deleted" in refused(["push"])
     assert "is being deleted" in refused(["publish"])
-    assert "--resume" in refused(["expire", "1.0.1", "--yes"])
-    fdl(root, ["expire", "1.0.1", "--yes", "--resume"])
+    assert "--resume" in refused(["host", "expire", "1.0.1", "--yes"])
+    fdl(root, ["host", "expire", "1.0.1", "--yes", "--resume"])
     assert "fdl:expiring" not in read_json(vlist_path)["resources"][0]
     assert "1.0.3" in fdl(root, ["publish"])
     assert daily2.exists()
@@ -2377,7 +2358,7 @@ def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
     assert asset.exists()
 
     only = site / resource(second, "README.md")["path"]
-    fdl(root, ["expire", "1.1.0", "1.2.0", "2.0.0", "--yes"])
+    fdl(root, ["host", "expire", "1.1.0", "1.2.0", "2.0.0", "--yes"])
     assert not only.exists()
     assert asset.exists()
 
@@ -2474,7 +2455,7 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     fdl(root, ["push"])
     assert held.exists()
 
-    fdl(root, ["expire", "1.0.1", "1.0.2", "--yes"])
+    fdl(root, ["host", "expire", "1.0.1", "1.0.2", "--yes"])
     assert not (site / f"assets/{c}").exists()
     assert (site / f"assets/{a}").exists()
 
@@ -2746,7 +2727,7 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
             },
         ),
     )
-    assert "unknown entity" not in fdl(down, ["check"])
+    assert "run `fdl lock`" in run(down, ["check"]).stderr
     assert "run `fdl lock`" in run(down, ["commit"]).stderr
     fdl(down, ["lock"])
     _, one = release(down, ["commit"])
@@ -2792,38 +2773,15 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     assert "dependencies" not in before
 
     url = file_url(tmp_path / "up/site")
-    src_node = {"database": "shop", "schema": "main", "identifier": "t"}
-    model = {
-        "resource_type": "model",
-        "name": "t",
-        "schema": "main",
-        "config": {"materialized": "table"},
-        "depends_on": {"nodes": ["source.up.t"]},
-        "compiled_code": "def model(dbt, session): pass",
-        "language": "python",
-    }
-    reader = {
-        "resource_type": "model",
-        "name": "u",
-        "schema": "main",
-        "config": {"materialized": "table"},
-        "depends_on": {"nodes": ["model.t"]},
-        "compiled_code": "\nSELECT * FROM t\n",
-    }
-    dbt = {"nodes": {"model.t": model, "model.u": reader}, "sources": {"source.up.t": src_node}}
     add(down, "u.csv", "a\n1\n")
-    write_json(down / "dbt.json", dbt)
     edit_source(down, lambda doc: doc.__setitem__("dependencies", {"shop": {"url": url, "version": "^1.0.0"}}))
-    configure(down, dbt={"manifest": "dbt.json", "sql": True})
     out = run(down, ["commit"])
     assert out.returncode != 0
     assert "run `fdl lock`" in out.stderr
 
     fdl(down, ["lock"])
-    env_out = fdl(down, ["env"])
     first_commit = first["fdl:commit"]
-    assert f"FDL_DEP_SHOP={url}rest/{first_commit}\n" in env_out, env_out
-    assert "FDL_DEP_SHOP_VERSION=1.0.0\n" in env_out, env_out
+    assert first_commit in fdl(down, ["list", "--json"])
     version, one = release(down, ["commit"])
     assert version == "1.1.0"
     entry = one["dependencies"][0]
@@ -2832,51 +2790,32 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     assert entry["id"] == first["id"]
     assert entry["version"] == "1.0.0"
     assert entry["commit"] == first["fdl:commit"]
-    assert resource(one, "main.t")["dependencies"] == ["shop.main.t"]
-    assert "fdl:dependsOn" not in resource(one, "main.t")
-    assert resource(one, "main.u")["fdl:dependsOn"] == ["main.t"]
-    assert "fdl:sql" not in resource(one, "main.t")
-    assert resource(one, "main.u")["fdl:sql"] == "SELECT * FROM t"
-    (down / "dbt.json").write_text(json.dumps(dbt).replace("SELECT *", "SELECT a"), encoding="utf-8")
+    for table in ("main.t", "main.u"):
+        assert not {"dependencies", "fdl:sql", "fdl:dependsOn"} & resource(one, table).keys()
     assert fdl(down, ["commit"]).strip() == "nothing to commit"
-
-    saved_src = (down / "datapackage.json").read_bytes()
-    edit_source(down, lambda doc: doc.__setitem__("title", "Without SQL"))
-    configure(down, dbt={"manifest": "dbt.json"})
-    cid = fdl(down, ["commit"]).strip()
-    silent = read_json(down / f".fdl/commits/{cid}/datapackage.json")
-    assert "fdl:sql" not in resource(silent, "main.u")
-    (down / "datapackage.json").write_bytes(saved_src)
-    (down / ".fdl/HEAD").write_text(one["fdl:commit"], encoding="utf-8")
 
     add(up, "t.csv", "a\n1\n2\n")
     _, second = release(up, ["commit"])
     fdl(down, ["update"])
     second_commit = second["fdl:commit"]
-    assert f"FDL_DEP_SHOP={url}rest/{second_commit}\n" in fdl(down, ["env"])
+    assert second_commit in fdl(down, ["list", "--json"])
     assert fdl(down, ["commit"]).strip() == "nothing to commit"
 
     edit_source(down, lambda doc: doc.__setitem__("title", "Down"))
     version, meta = release(down, ["commit", "--meta-only"])
     assert version == "1.1.1"
     assert meta["dependencies"] == one["dependencies"]
-    assert resource(meta, "main.u")["fdl:dependsOn"] == ["main.t"]
-    assert resource(meta, "main.u")["fdl:sql"] == "SELECT * FROM t"
-    assert resource(meta, "main.t")["dependencies"] == ["shop.main.t"]
 
     add(down, "t.csv", "a\n1\n2\n3\n")
     version, data = release(down, ["commit", "--data-only"])
     assert version == "1.1.2"
     assert data["dependencies"][0]["version"] == "1.0.1"
-    assert resource(data, "main.t")["dependencies"] == ["shop.main.t"]
     diff_out = fdl(down, ["diff", "1.1.1", "1.1.2"])
     assert "patch  dependency shop: version 1.0.0 to 1.0.1" in diff_out, diff_out
 
     _, restored = release(down, ["restore", "1.1.0", "--data-only", "-m", "Wrong rows"])
     assert restored["title"] == "Down"
     assert restored["dependencies"] == one["dependencies"]
-    assert resource(restored, "main.u")["fdl:dependsOn"] == ["main.t"]
-    assert resource(restored, "main.u")["fdl:sql"] == "SELECT * FROM t"
 
     vlist_path = tmp_path / "up/site/datapackage.json"
     published = vlist_path.read_text(encoding="utf-8")
@@ -3106,82 +3045,6 @@ def test_54_imported_tables_with_a_schema_stand_beside_a_ducklake_catalog(tmp_pa
         assert isinstance(resource(manifest, tbl).get("fdl:profile"), dict)
 
 
-def test_55_serve_answers_at_the_url_of_the_host(tmp_path: Path) -> None:
-    root = tmp_path / "ds"
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        host, port = s.getsockname()
-    address = f"{host}:{port}"
-
-    (tmp_path / "t.csv").write_text("a\n1\n", encoding="utf-8")
-    (tmp_path / "secret").write_text("x", encoding="utf-8")
-    fdl(root, ["init"])
-    fdl(root, ["table", "add", str(tmp_path / "t.csv")])
-    url = f"http://{address}/shop/"
-    fdl(root, ["host", "add", "../site", "--url", url])
-    fdl(root, ["host", "add", "../far", "--url", "https://example.com/", "--name", "far"])
-    fdl(root, ["host", "add", "s3://b/x/", "--url", "http://localhost/", "--name", "bucket"])
-    fdl(root, ["commit"])
-    fdl(root, ["publish"])
-
-    for hname, reason in [("far", "not on this computer"), ("bucket", "not a local folder")]:
-        out = run(
-            root,
-            ["serve", "--to", hname],
-            env_extra={"AWS_ACCESS_KEY_ID": "x", "AWS_SECRET_ACCESS_KEY": "x", "AWS_REGION": "x"},
-        )
-        assert reason in out.stderr, out.stderr
-
-    proc = subprocess.Popen(
-        [FDL_BIN, "-C", str(root), "serve"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-    )
-    try:
-        assert proc.stdout is not None
-        said = proc.stdout.readline()
-
-        def raw_get(path: str, range_hdr: str = "") -> str:
-            with socket.create_connection((host, port), timeout=5) as sock:
-                req = (
-                    f"GET {path} HTTP/1.1\r\nHost: x\r\nOrigin: https://a.example\r\n"
-                    f"{range_hdr}Connection: close\r\n\r\n"
-                )
-                sock.sendall(req.encode("utf-8"))
-                chunks = []
-                while True:
-                    chunk = sock.recv(4096)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
-                return b"".join(chunks).decode("utf-8", errors="replace")
-
-        vlist_resp = raw_get("/shop/datapackage.json")
-        part_resp = raw_get("/shop/datapackage.json", "Range: bytes=0-0\r\n")
-        commit_id = read_json(tmp_path / "site/datapackage.json")["resources"][0]["fdl:commit"]
-        tables_resp = raw_get(f"/shop/rest/{commit_id}/v1/namespaces/main/tables")
-        root_only = raw_get("/shop")
-        outside = [
-            raw_get(p)
-            for p in ["/", "/shop/../secret", "/shop/%2e%2e/secret", "/shop//etc/passwd"]
-        ]
-    finally:
-        proc.kill()
-        proc.wait(timeout=10)
-
-    assert url in said, said
-    vlist_low = vlist_resp.lower()
-    assert vlist_resp.startswith("HTTP/1.1 200") and "1.0.0" in vlist_resp, vlist_resp
-    assert "access-control-allow-origin: *" in vlist_low, vlist_resp
-    assert "cache-control: no-cache" in vlist_low, vlist_resp
-    assert part_resp.startswith("HTTP/1.1 206") and part_resp.endswith("\r\n\r\n{"), part_resp
-    assert tables_resp.startswith("HTTP/1.1 200") and "identifiers" in tables_resp, tables_resp
-    assert "location: /shop/" in root_only.lower(), root_only
-    for ans in outside:
-        assert ans.startswith("HTTP/1.1 404"), ans
-
-
 def test_56_upstreams_are_read_over_http(tmp_path: Path) -> None:
     root = project(tmp_path)
     cid = fdl(root, ["commit"]).strip()
@@ -3194,8 +3057,8 @@ def test_56_upstreams_are_read_over_http(tmp_path: Path) -> None:
         doc["dependencies"] = {"shop": {"url": f"{url}/site/", "version": "^1.0.0"}}
         write_json(source, doc)
         fdl(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
-        env_out = fdl(root, ["env"])
-        assert f"FDL_DEP_SHOP={url}/site/rest/{cid}\n" in env_out, env_out
+        env_out = fdl(root, ["list", "--json"])
+        assert cid in env_out, env_out
 
         doc["dependencies"] = {"shop": {"url": f"{url}/gone/", "version": "^1.0.0"}}
         write_json(source, doc)
@@ -3414,14 +3277,16 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
 
     rest = "https://example.com/ds/rest"
     pinned = f"{rest}/{first}"
-    assert fdl(root, ["url"]).strip() == rest
-    assert fdl(root, ["url", "1.0.0"]).strip() == pinned
-    sql_out = fdl(root, ["url", "--sql", first])
-    assert sql_out.startswith("ATTACH ") and f"ENDPOINT '{pinned}'" in sql_out
-    served = fdl(tmp_path, ["url", "--from", from_url])
-    assert served.startswith(f"{from_url}/catalog/{second}/main.t/"), served
+    assert json.loads(fdl(root, ["url"]))["catalog"] == f"{rest}/{second}"
+    assert json.loads(fdl(root, ["url", "1.0.0"]))["catalog"] == pinned
+    served = json.loads(fdl(tmp_path, ["url", "--from", from_url]))
+    assert served == {
+        "version": "1.0.1", "commit": second,
+        "manifest": f"{from_url}/datapackage-{second}.json",
+        "catalog": f"{from_url}/rest/{second}",
+    }
 
-    fdl(root, ["expire", "1.0.0", "--yes"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes"])
     assert "  Tester  (expired)\n" in fdl(root, ["log"])
     assert "was expired" in refused(["url", "1.0.0"])
 
@@ -3580,8 +3445,8 @@ def _continue_release(tmp_path: Path, version: str) -> None:
         vlist = read_json(index)
         vlist.pop("id", None)
         write_json(index, vlist)
-        fdl(root, ["expire", "1.0.0"])
-    fdl(root, ["expire", "1.0.0", "--yes"])
+        fdl(root, ["host", "expire", "1.0.0"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes"])
     assert not old_path.exists()
     for tbl in ["main.plain", "main.trimmed"]:
         res = resource(descriptor, tbl)
@@ -3644,11 +3509,11 @@ def test_69_push_and_publish_again_with_legacy_catalogs(tmp_path: Path) -> None:
         if version == "alpha.8":
             assert not (site / f"datapackage-{cid}.json").exists()
             assert "id" not in vlist
-            out = run(root, ["expire", "1.0.0", "--yes"])
+            out = run(root, ["host", "expire", "1.0.0", "--yes"])
             assert out.returncode != 0
             assert "is the latest" in out.stderr
             mpath.write_bytes(raw_bytes + b" ")
-            out = run(root, ["expire", "1.0.0", "--yes"])
+            out = run(root, ["host", "expire", "1.0.0", "--yes"])
             assert out.returncode != 0
             assert "SHA-256 mismatch" in out.stderr
             assert read_json(index) == vlist
@@ -3690,7 +3555,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     (root / "sales.fdl.yml").write_text(
         "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\n"
         "columns:\n  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
-        "  - name: flag\n    dimension: categorical\n  - name: amount\n    granularity: year\n",
+        "  - name: flag\n    example:dimension: categorical\n  - name: amount\n    example:granularity: year\n",
         encoding="utf-8",
     )
 
@@ -3740,8 +3605,8 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
                 "schema": {
                     "fields": [
                         {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "rdfType": "https://example.org/Sale", "description": {"en": "Sale ID"}},
-                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "dimension": "categorical"},
-                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "granularity": "year"},
+                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "example:dimension": "categorical"},
+                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "example:granularity": "year"},
                     ]
                 },
                 "fdl:files": [legacy_file],
@@ -3789,99 +3654,6 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
     (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
     assert fdl(root, ["commit", "--to", "default", "--meta-only", "-m", "meta"]).strip() != "nothing to commit"
-
-
-def test_71_repackage_uses_only_the_latest_legacy_release(tmp_path: Path) -> None:
-    root = tmp_path / "shop"
-    site = tmp_path / "site"
-    copy_tree(LEGACY_FIXTURES / "common", site)
-    copy_tree(LEGACY_FIXTURES / "alpha.8", site)
-    vlist_bytes = (site / "datapackage.json").read_bytes()
-    release = read_json(site / "releases/1.0.0.json")
-    old = release["fdl:commit"]
-    mpath = site / release["path"]
-    original = mpath.read_bytes()
-    descriptor = read_json(mpath)
-    source = root / "datapackage.json"
-    root.mkdir(parents=True, exist_ok=True)
-    doc: dict[str, Any] = {
-        "name": "shop",
-        "id": str(now_v7()),
-        "resources": [],
-        "title": "Uncommitted",
-    }
-    write_json(source, doc)
-    local_host(root, "https://example.com/shop/")
-    args = ["repackage", "--to", "h", "-m", "Upgrade descriptor"]
-
-    def failed(a: list[str]) -> str:
-        out = run(root, a)
-        assert out.returncode != 0
-        return out.stderr
-
-    assert "another dataset id" in failed(args)
-    assert not (root / ".fdl/HEAD").exists()
-    doc["id"] = descriptor["fdl:id"]
-    write_json(source, doc)
-
-    deletes = descriptor["resources"][1]["fdl:files"][0]["deletes"]
-    collision = root / deletes["path"]
-    collision.parent.mkdir(parents=True, exist_ok=True)
-    collision.write_text("not Parquet", encoding="utf-8")
-    first = fdl(root, args).strip()
-    nxt = fdl(root, args).strip()
-    assert first != nxt
-    collision.unlink()
-    assert (site / "datapackage.json").read_bytes() == vlist_bytes
-    assert not (site / f"datapackage-{nxt}.json").exists()
-    assert read_json(source) == doc
-
-    commit_dir = root / ".fdl/commits" / nxt
-    package = read_json(commit_dir / "datapackage.json")
-    assert package["fdl:base"] == old
-    assert package["fdl:message"] == "Upgrade descriptor"
-    assert package["fdl:ducklakeCatalog"] == descriptor["fdl:ducklakeCatalog"]
-    assert "fdl:gitHead" not in package
-    assert "title" not in package
-    assert (commit_dir / "catalog/main.trimmed/data/deletes.puffin").is_file()
-    assert (commit_dir / "catalog/main.plain/metadata/data.avro").is_file()
-    assert fdl(root, ["diff", "1.0.0", nxt]).strip() == "no difference"
-    fdl(root, ["push", "--to", "h", nxt])
-    assert "as 1.0.1" in fdl(root, ["publish", "--to", "h", nxt])
-    assert fdl(root, ["diff", "1.0.0", "1.0.1"]).strip() == "no difference"
-    assert fdl(root, args).strip() == "nothing to repackage"
-    assert (root / ".fdl/HEAD").read_text(encoding="utf-8").strip() == nxt
-    assert mpath.read_bytes() == original
-    fdl(root, ["push", "--to", "h", first])
-    assert "was not made from version" in failed(["publish", "--to", "h", first])
-
-
-def test_72_repackage_skips_current_descriptors_with_legacy_inventories(tmp_path: Path) -> None:
-    for version in ["rc.1", "rc.2"]:
-        sub = tmp_path / version.replace(".", "_")
-        sub.mkdir()
-        root = sub / "shop"
-        site = sub / "site"
-        copy_tree(LEGACY_FIXTURES / version, site)
-        release = read_json(site / "releases/1.0.0.json")
-        descriptor = read_json(site / release["path"])
-        root.mkdir(parents=True, exist_ok=True)
-        write_json(
-            root / "datapackage.json",
-            {
-                "name": "shop",
-                "id": descriptor["id"],
-                "resources": [],
-            },
-        )
-        local_host(root, "https://example.com/shop/")
-        assert fdl(root, ["repackage", "--to", "h", "-m", "Upgrade"]).strip() == "nothing to repackage"
-        assert not (root / ".fdl/HEAD").exists()
-
-
-# ---------------------------------------------------------------------------
-# 73-74. A build that restores only the published descriptor
-# ---------------------------------------------------------------------------
 
 
 def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Path) -> None:

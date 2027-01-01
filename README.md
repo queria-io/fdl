@@ -35,7 +35,7 @@ time. Keep the name when moving the file. Readers use the published path, and
 ## Key concepts
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + FDL metadata). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
-- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl add`, `fdl remove`, `fdl list`, `fdl lock`, `fdl update`), and inject endpoints into build commands (`fdl env`, `fdl run`).
+- **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl add`, `fdl remove`, `fdl list`, `fdl lock`, `fdl update`), and read the validated lock offline (`fdl list --json`).
 - **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, column class URIs, metrics, and Markdown guides live alongside your data and export as JSON (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data updates or text edits, minor for new tables, columns or keys, major for removed keys or breaking schema changes. Use `fdl publish --major` when a change alters the meaning of existing values.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
@@ -46,7 +46,7 @@ FDL resolves package names on Queria by default. To use your own static host, se
 
 ```sh
 fdl log --from queria/calendar
-fdl url --from queria/calendar 1.2.1 --sql
+fdl url --from queria/calendar 1.2.1
 ```
 
 In a project, run `fdl add queria/calendar@^1.0.0` to lock the release. The declaration stores `queria/calendar@^1.0.0`. Direct URLs and custom registries store a URL and version instead. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
@@ -78,13 +78,7 @@ and keeps data under `tables/`. Commit freezes local Iceberg metadata. Use
 `fdl publish --minor` for a first release at 0.1.0. Automatic updates then
 stay in 0.x until you publish a new commit with `--major`.
 
-Serve the folder locally and query it with DuckDB:
-
-```sh
-fdl serve
-# In another terminal:
-fdl url --sql
-```
+Run `fdl url` to print the fixed manifest and catalog URLs as JSON. Serve the folder at the configured URL with HTTP Range support.
 
 ## Incremental builds from Python
 
@@ -116,14 +110,7 @@ the host before committing. Run `fdl config ducklake metadata.db --path tables/`
 
 ## Local settings
 
-Use `fdl host add` to select a destination and `fdl config dbt target/manifest.json`
-to read dbt metadata. Add `--sql` to publish compiled SQL. Inspect these settings
-with `fdl config show`. The CLI keeps them in the ignored `.fdl/config.json`.
-Run `fdl config migrate` once for a checkout with settings in `datapackage.json`.
-Migration keeps the dataset UUID under `id`. For projects that hide undescribed
-tables, run `fdl config listing --hide-undescribed` in each fresh checkout and
-CI job. Hidden tables remain queryable. Use `hidden: true` in a schema or
-table description for a rule shared through Git.
+Run `fdl config show` to inspect destinations and external DuckLake settings in `.fdl/config.json`.
 
 ## Commands
 
@@ -132,28 +119,27 @@ table description for a rule shared through Git.
 | `fdl init [--name NAME]` | Initialize `datapackage.json`, `README.md`, and `.gitignore` |
 | `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
 | `fdl table remove TABLE` | Remove a table from the next commit |
-| `fdl check` | Validate descriptions and list documents, tables, columns, guides, and keys |
+| `fdl check` | Check local files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
-| `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
+| `fdl host add\|list\|remove` | Configure local folder or `s3://` publish hosts |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
-| `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
-| `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
+| `fdl publish [--to HOST] [-m MSG] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized FDL metadata (with `--meta-only` for data-less catalogs) |
 | `fdl add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
+| `fdl list --json` | Check local pins against declarations and print the lock |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |
 | `fdl update [NAME...]` | Update locked dependency versions within their declared SemVer ranges |
-| `fdl env` | Print `FDL_DEP_<NAME>*` environment variables from `fdl-lock.json` |
-| `fdl run -- COMMAND [ARGS...]` | Run a build command with locked dependency variables injected |
 | `fdl log [--to HOST \| --from URL]` | List published versions |
-| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Print reader URL or DuckDB `ATTACH` SQL |
+| `fdl url [--to HOST \| --from URL] [VERSION]` | Print fixed manifest and optional catalog URLs as JSON |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Compare two versions or commits |
-| `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Republish an earlier version under a new version number |
-| `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
-| `fdl repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |
+| `fdl restore [--to HOST] [--data-only] VERSION -m REASON` | Create a local commit from a published version |
+| `fdl host expire [--to HOST] VERSION... [--yes] [--resume]` | Delete data, Iceberg metadata, and commit manifests of retired versions |
+| `fdl host unlock [--stopped-owner UUID]` | Inspect a writer lock or explicitly release a stopped writer’s lock |
+| `fdl host repair [--to HOST]` | Rebuild `datapackage.json` from `releases/` records |
 
-On S3-compatible storage, `fdl push` and `fdl publish` require read and write permissions on the dataset prefix (and list permission on Amazon S3, which answers 403 instead of 404 for a missing file without it); `fdl repair` also requires list permission, and `fdl expire` list and delete permission.
+On S3-compatible storage, `fdl push` and `fdl publish` require read and write permissions on the dataset prefix (and list permission on Amazon S3, which answers 403 instead of 404 for a missing file without it); `fdl host repair` also requires list permission, and `fdl host expire` list and delete permission.
 
 ## Earlier releases
 

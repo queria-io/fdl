@@ -240,9 +240,8 @@ schemas:
             ),
         )
         result = self.invoke()
-        self.assertIn("fdl config dbt target/manifest.json", result.stderr)
         self.assertNotIn("fdl:dbt", self.package())
-        self.assertIn("fdl config listing --hide-undescribed", result.stderr)
+        self.assertNotIn("fdl config", result.stderr)
         self.assertNotIn("fdl:undescribed", self.package())
         self.assertFalse((self.root / "side_effect").exists())
         self.assertEqual(self.record("models/foo.fdl.yml")["table"], "sales.totals")
@@ -331,13 +330,21 @@ schemas:
         self.write("scripts/build.sh", "FDL_UNDESCRIBED=hidden\n")
         self.write("dbt_project.yml", "name: sample\n")
         self.write("datapackage.json", '{"fdl:dbt":{"manifest":"custom.json"}}')
-        self.assertIn("fdl config migrate", self.invoke(code=1).stderr)
+        self.assertIn("remove obsolete package settings", self.invoke(code=1).stderr)
         self.assertEqual(self.package()["fdl:dbt"]["manifest"], "custom.json")
         self.write("datapackage.json", '{"fdl:undescribed": "hidden"}')
         before = self.snapshot()
-        self.assertIn("fdl config migrate", self.invoke(code=1).stderr)
+        self.assertIn("remove obsolete package settings", self.invoke(code=1).stderr)
         self.assertEqual(self.snapshot(), before)
         self.write("datapackage.json", "{}")
         result = self.invoke()
-        self.assertIn("fdl config listing --hide-undescribed", result.stderr)
+        self.assertNotIn("fdl config", result.stderr)
         self.assertNotIn("fdl:undescribed", self.package())
+
+    def test_display_and_analysis_rules_need_explicit_relocation(self):
+        for value in ("hidden: true", "metrics: []", "columns: [{name: x, unit: JPY}]"):
+            with self.subTest(value=value):
+                self.write("a.tabledoc.yml", value)
+                before = self.snapshot()
+                self.assertIn("move", self.invoke(code=1).stderr)
+                self.assertEqual(self.snapshot(), before)

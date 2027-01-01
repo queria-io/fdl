@@ -5,7 +5,7 @@ description: 上流データセットへの依存関係を SemVer 範囲で宣�
 
 データセットは、パッケージマネージャーが `package.json` とロックファイルで依存関係を管理するのと同じように、ほかの公開済み FDL データセットに依存できます。
 
-このガイドでは、[はじめての公開](/ja/getting-started)でバージョン `1.1.1` まで公開した `shop` を使います。`shop` で `fdl serve` を起動したまま、別のターミナルで空のフォルダを開きます。このページでは DuckDB 2.0 の CLI を使います。
+1.1.1 まで公開した shop を静的 HTTP サーバーで http://localhost:8000/ に配信して、新しいディレクトリで始めます。
 
 Git の `user.name` を設定していない場合は、環境変数 `FDL_AUTHOR_NAME` に公開する名前を設定してください。
 
@@ -57,46 +57,12 @@ CI でもチームメンバーの手元でも同じ上流スナップショッ�
 
 ## ロックした入力でビルドを実行する
 
-`fdl env` は `fdl-lock.json` をオフラインで読み込み、ロック済みの依存関係ごとの環境変数を出力します。
+手元のロックを確認します。各依存先の url と commit から固定カタログを取得できます。
 
 ```sh
-fdl env
+fdl check
+fdl list --json | jq -r '.dependencies.shop | .url + "rest/" + .commit'
 ```
-
-```
-FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-…
-FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-….json
-FDL_DEP_SHOP_VERSION=1.1.1
-```
-
-`fdl run -- <command>` を使うと、これらの環境変数をビルドスクリプト、DuckDB、dbt、Python ジョブに直接注入して実行できます。
-
-```sh
-fdl run -- sh -c '
-  duckdb -c "
-    INSTALL iceberg; LOAD iceberg;
-    ATTACH '\''x'\'' AS shop (TYPE iceberg, ENDPOINT '\''$FDL_DEP_SHOP'\'',
-      AUTHORIZATION_TYPE '\''none'\'', ACCESS_DELEGATION_MODE '\''none'\'', DEFAULT_SCHEMA '\''main'\'');
-    COPY (SELECT store, sum(amount) AS total FROM shop.main.sales
-          GROUP BY store ORDER BY store) TO '\''totals.csv'\'' (HEADER);
-  "
-'
-cat totals.csv
-fdl table add totals.csv
-fdl commit -m "Build totals from shop 1.1.1"
-```
-
-`cat totals.csv` の出力です。
-
-```csv
-store,total
-Shibuya,2700
-Ueno,1750
-```
-
-最初のターミナルで Ctrl+C を押して `fdl serve` を停止します。
-
-コミットの目録の `dependencies` に、各依存関係の `name`・`url`・`id`・`version`・`commit`・`hash` が記録されます。
 
 ## ロック済みバージョンを更新・検証する
 
@@ -107,16 +73,6 @@ Ueno,1750
 - `fdl remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
 
 ロックファイルの更新だけでは `nothing to commit` になります。新しい上流バージョンは、次にデータや説明を変更したコミットで記録されます。
-
-## ほかのデータセットの識別子定義を使う
-
-語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。
-
-```sh
-fdl add entities https://data.example.org/entities/ --version "^1.0.0"
-```
-
-既存の宣言とバージョン2のロックは `fdl config migrate` で統合できます。別名が同じで宣言や固定版が異なる場合は停止します。別々の名前を付けてから再実行してください。非公開の依存先には依存先ごとの認証情報を設定してください。
 
 ## 認証が必要な依存先
 

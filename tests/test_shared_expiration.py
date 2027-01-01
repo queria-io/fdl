@@ -160,7 +160,9 @@ def test_named_resource_change_and_offline_reads(
     fdl(root, ["push"])
     assert leaf.read_bytes() == saved
     expire(host, [Version.parse("1.0.0")], delete=True, resume=False)
-    assert fdl(root, ["url"]).strip() == (meta / "v1.metadata.json").as_uri()
+    resolved = json.loads(fdl(root, ["url"]))
+    assert resolved["catalog"] == (site / "rest" / second).as_uri()
+    assert read_json(leaf)["metadata-location"] == (meta / "v1.metadata.json").as_uri()
     target = root.parent / "mirror"
     assert mirror(site.as_uri(), target)["commit"] == second
     assert scan(target, second, "main.t") == [(1,)]

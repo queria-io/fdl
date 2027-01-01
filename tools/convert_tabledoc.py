@@ -205,10 +205,16 @@ def project_files(root):
 
 
 def check_vocabulary(record, path):
-    if "entities" in record or "relations" in record:
+    if {"entities", "relations", "register", "entity"} & record.keys():
         raise ValueError(f"{path}: move vocabulary definitions and relations to namespaced extensions first")
+    if "metrics" in record or "hidden" in record:
+        raise ValueError(f"{path}: move metrics and catalog display settings outside the package")
     for col in record.get("columns") or []:
-        if isinstance(col, dict) and ("entity" in col or "form" in col or col.get("role") == "entity"):
+        if not isinstance(col, dict):
+            continue
+        if {"role", "dimension", "granularity", "unit", "aggregate", "metrics"} & col.keys():
+            raise ValueError(f"{path}: move analytical metadata to a separate resource")
+        if "entity" in col or "form" in col:
             raise ValueError(f"{path}: replace entity with an explicit rdfType URI and move form to an extension")
 
 
@@ -325,7 +331,6 @@ def configure_dbt(root, records, files):
             and any(guide.is_relative_to(d) for d in dirs)
         ) and any(guide.with_suffix(ext).is_file() for ext in (".sql", ".py")):
             records.setdefault(guide.with_suffix(".tabledoc.yml"), {})
-    print("Run `fdl config dbt target/manifest.json` in the build. Review compiled SQL before enabling --sql.", file=sys.stderr)
     if not (root / "target/manifest.json").exists():
         print(
             "warning: target/manifest.json unavailable, verify inferred dbt names",
@@ -421,6 +426,7 @@ def convert(root, drop, url=None):
     package = json.loads(dest.read_bytes()) if dest.exists() else {}
     dataset = records.pop(source)
     for entry in dataset.pop("schemas", []):
+        check_vocabulary(entry, source)
         name = entry.pop("name")
         if not name or name.startswith(".") or Path(name).name != name:
             raise ValueError(f"invalid schema name: {name}")
@@ -443,14 +449,8 @@ def convert(root, drop, url=None):
     package.setdefault("id", uuid7())
     if "repository" not in package and (url := repository(root)):
         package["repository"] = url
-    build = root / "scripts/build.sh"
-    if build.is_file() and re.search(
-        r"""(?m)^\s*(?:export\s+)?FDL_UNDESCRIBED=["']?(?:hidden|\$\{FDL_UNDESCRIBED:-hidden\})["']?(?:\s|;|$)""",
-        build.read_text(encoding="utf-8"),
-    ):
-        print("Run `fdl config listing --hide-undescribed` before building in each checkout.", file=sys.stderr)
     if {"fdl:dbt", "fdl:ducklake", "fdl:publish", "fdl:undescribed"} & package.keys():
-        raise ValueError("move existing settings with `fdl config migrate` before converting")
+        raise ValueError("remove obsolete package settings and configure hosts and DuckLake separately")
     dirs = configure_dbt(root, records, files)
     plan(
         dest,

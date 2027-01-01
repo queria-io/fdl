@@ -43,7 +43,7 @@ def test_retained_release_keeps_iceberg_deletes_and_its_named_file(tmp_path: Pat
     assert model.read_bytes() == original
     fdl(root, ["push"])
     fdl(root, ["publish"])
-    fdl(root, ["expire", first, second, "--yes"])
+    fdl(root, ["host", "expire", first, second, "--yes"])
 
     assert not (site / "assets" / sha256_hex(replacement)).exists()
     retained = read_json(site / f"datapackage-{restored}.json")

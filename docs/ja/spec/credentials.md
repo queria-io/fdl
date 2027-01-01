@@ -52,11 +52,7 @@ credential_process = ["acme-auth", "print-token"]
 
 ## 安全な CLI 出力
 
-接続用 SQL や環境変数を出力するコマンド（`fdl url --sql`、`fdl env`）は、`credentials.toml` の生トークンを標準出力へ漏らしてはいけません。
-
-- 公開ホストでは、`fdl url --sql` は `AUTHORIZATION_TYPE 'none'` を出力します。
-- 認証が必要なホストでは、`fdl url --sql` は生トークンではなくシークレット参照やプレースホルダーを含むテンプレートを出力します。
-- `fdl run` は、明示的に設定された場合のみ子プロセスの環境へ認証情報を渡します。
+`fdl url` と `fdl list --json` は認証情報を出力しません。
 
 ## OAuth 2.0 / OIDC（`fdl login`）への前方互換性
 

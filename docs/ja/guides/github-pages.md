@@ -29,7 +29,7 @@ git switch "$default_branch"
 
 次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、ワークフロー内の取り込みコマンドの前にダウンロードの手順を追加します。
 
-リポジトリ変数 `FDL_REF` には、`fdl config migrate` を含む、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
+リポジトリ変数 `FDL_REF` には、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
 
 ```yaml
 name: Publish
@@ -83,13 +83,13 @@ jobs:
 ## 読む
 
 ```sh
-fdl url --sql --from https://example.github.io/shop/
+fdl url --from https://example.github.io/shop/
 ```
 
-DuckDB で `INSTALL iceberg; LOAD iceberg;` を実行し、出力された文を実行します。Pages は、すべてのファイルを 10 分間キャッシュすることをリーダーに許可します。そのため、新しいバージョンが読めるまで 10 分ほどかかることがあります。ブラウザのリーダーに必要な Range リクエストと、ほかのサイトのページからのリクエスト（CORS）も使えます。
+返された catalog の URL を Iceberg REST の接続先として使います。Pages はファイルを10分間キャッシュすることがあります。
 
 ## 制限
 
-- [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) のサイトは 1 GB までで、転送量の目安は月 100 GB です。GitHub の Git に入れられるファイルは 100 MB までです。`fdl expire` で古いバージョンのデータを削除するか、大きいデータセットは [S3 互換ストレージ](/ja/guides/publishing#s3-互換ストレージ)に公開してください
-- バージョンは FDL が管理するので、ブランチのコミットは 1 つだけにします。`fdl expire` で削除したファイルは、ブランチからも消えます。ただし GitHub は、古いコミットの ID を知っている人には、そのコミットを返すことがあります。公開したままにできないデータは、GitHub Support に削除を依頼してください
+- [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) のサイトは 1 GB までで、転送量の目安は月 100 GB です。GitHub の Git に入れられるファイルは 100 MB までです。`fdl host expire` で古いバージョンのデータを削除するか、大きいデータセットは [S3 互換ストレージ](/ja/guides/publishing#s3-互換ストレージ)に公開してください
+- バージョンは FDL が管理するので、ブランチのコミットは 1 つだけにします。`fdl host expire` で削除したファイルは、ブランチからも消えます。ただし GitHub は、古いコミットの ID を知っている人には、そのコミットを返すことがあります。公開したままにできないデータは、GitHub Support に削除を依頼してください
 - FDL は公開先のルートに人向けの `index.html` を生成しません。以前のプレビュー版が作った `index.html` が `site` ブランチに残っている場合は、古いバージョンが表示され続けないよう手動で削除してください（`site` ブランチで `git rm index.html` を実行して push します）

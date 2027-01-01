@@ -19,7 +19,7 @@ Run `fdl add queria/calendar` to add a dependency from Queria, the default regis
 | `fdl table` | Groups the commands for importing and removing tables |
 | `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
 | `fdl table remove TABLE` | Takes a table out of the next commit. Published versions keep it |
-| `fdl check` | Validates identifiers, [descriptions](/reference/descriptions), and table references, then lists the documents, table titles, column counts, described columns, guides, and keys |
+| `fdl check` | Check files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Outputs a normalized FDL manifest to stdout or `-o FILE`, or writes a host-identical `datapackage.json` + `assets/<sha256>` bundle to `--out-dir DIR`. With `--meta-only`, exports descriptions without local data files |
 
@@ -33,14 +33,10 @@ Run `fdl add queria/calendar` to add a dependency from Queria, the default regis
 | `fdl host remove NAME` | Removes the local entry. Published files stay in place |
 | `fdl config show` | Prints settings for this checkout as JSON |
 | `fdl config ducklake CATALOG [--path PREFIX]` | Uses an external DuckLake catalog. The data prefix on the host defaults to `tables/` |
-| `fdl config dbt MANIFEST [--sql] [--import-constraints]` | Sets the dbt manifest and replaces both options. Include each flag you want to keep |
-| `fdl config unset ducklake` / `fdl config unset dbt` | Clears one setting without deleting the input files |
-| `fdl config listing --hide-undescribed` / `fdl config unset listing` | Hide undescribed tables from listings or restore the default |
-| `fdl config migrate` | Temporary. Run once per existing checkout to preserve the UUID under `id` and move host, DuckLake, dbt and listing settings into local configuration. Conflicting IDs stop migration. Keep this command out of builds and CI. |
-| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
+| `fdl config unset ducklake` | Clears one setting without deleting the input files |
+| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |
-| `fdl serve [--to HOST]` | Serves the local folder of a host at its URL, which must be on this computer (such as `http://localhost:8000/`) |
 | `fdl ducklake` | Groups the commands for DuckLake catalogs |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
 
@@ -60,8 +56,7 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | `fdl list` | Lists declared dependencies with their ranges and locked versions |
 | `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
-| `fdl env` | Prints `FDL_DEP_<NAME>`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_VERSION` from `fdl-lock.json` (offline) |
-| `fdl run -- COMMAND [ARGS...]` | Runs a command with the `FDL_DEP_<NAME>*` variables from `fdl-lock.json` injected into its environment |
+| `fdl list --json` | Check pins offline and print the lock as JSON. |
 
 ## Work with versions
 
@@ -69,21 +64,16 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | Lists the published versions, newest first |
 | `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [Mirror one release](/guides/reading#read-offline) for local queries. Prints JSON with the commit ID and the number of distinct data, delete, asset and profile files |
-| `fdl url [--to HOST \| --from URL] [--sql] [VERSION]` | Prints where to read a version, or the DuckDB `ATTACH` SQL |
+| `fdl url [VERSION] [--from SOURCE \| --to HOST]` | Print JSON with version, commit, manifest URL and a catalog URL for packages with tables. |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Shows what changed between two versions or commits |
-| `fdl repackage --to HOST (-m REASON \| --message REASON)...` | Creates a local commit in the current format using the latest published data and descriptions |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | Commits the content of an earlier version again. With `--data-only`, keeps the latest descriptions |
-| `fdl expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced assets, and commit manifests of retired versions |
-| `fdl repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records |
-| `fdl unlock [--to HOST] [--stopped-owner UUID]` | Inspects an S3 writer lock. Supply the UUID of a confirmed stopped writer to release an unchanged lock |
-
-`fdl repackage --to HOST -m "Update descriptor"` reads the latest published version and creates a local commit that excludes working changes. The dataset ID must match the host. If the manifest is already at `datapackage-<ID>.json` with `$schema` set to `https://fdl.queria.io/schemas/v2/manifest.json`, the command prints `nothing to repackage` even if the tables still include `fdl:files`.
-
-If the command prints a new commit ID, check it with `fdl diff --to HOST latest ID`. To write to the host, run `fdl push --to HOST ID` and `fdl publish --to HOST ID` separately. If another version is published in the meantime, create the commit again from the new latest version.
+| `fdl host expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced assets, and commit manifests of retired versions |
+| `fdl host repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records |
+| `fdl host unlock [--to HOST] [--stopped-owner UUID]` | Inspects an S3 writer lock. Supply the UUID of a confirmed stopped writer to release an unchanged lock |
 
 For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or commit ID; the first three default to `latest`. Each side of `diff` also accepts `latest`. Repeat `-m` on `commit`, `publish`, or `restore` for separate paragraphs.
 
-Use version numbers for `expire`. `fdl expire` prints what it would delete until you add `--yes`. Add `--resume` to finish an interrupted deletion. Deletion cannot be undone.
+Use version numbers for `expire`. `fdl host expire` prints what it would delete until you add `--yes`. Add `--resume` to finish an interrupted deletion. Deletion cannot be undone.
 
 ## Environment variables
 

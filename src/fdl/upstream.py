@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import copy as _copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import json
-import os
 from pathlib import Path
-import subprocess
 from typing import TYPE_CHECKING, Any
 
 from fdl import http_auth
@@ -16,15 +14,11 @@ from fdl.errors import FdlError
 from fdl.http_auth import Scope
 from fdl.manifest import (
     DEPENDENCIES,
-    DEPENDS_ON,
     LOCK_SCHEMA,
-    SQL,
     Part,
     dataset_id,
-    is_document,
     legacy_manifest_name,
     manifest_name,
-    qualified,
 )
 from fdl.project import LOCKFILE, SOURCE, Project, dependency_name
 from fdl.semver import Version, VersionReq
@@ -47,13 +41,6 @@ class DeclaredDep:
     version: str
     req: VersionReq
     requested: str | dict[str, str]
-
-
-@dataclass
-class _Read:
-    upstreams: set[str] = field(default_factory=set)
-    own: set[str] = field(default_factory=set)
-    sql: str | None = None
 
 
 def _get_lock_validator() -> Draft202012Validator:
@@ -207,7 +194,7 @@ def read_lock(project: Project) -> dict[str, Any] | None:
         return None
     obj = read_object(path)
     if "definitions" in obj:
-        raise FdlError(f"{LOCKFILE}: run `fdl config migrate` before reading legacy definitions")
+        raise FdlError(f"{LOCKFILE}: legacy definitions are unsupported")
     check_lockfile(obj)
     for name, entry in obj.get(DEPENDENCIES, {}).items():
         validate_lock_entry(DEPENDENCIES, name, entry)
@@ -525,37 +512,13 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
     return messages
 
 
-def env_vars(project: Project) -> list[tuple[str, str]]:
-    """Return offline environment variables from `fdl-lock.json` (`fdl env` / `fdl run`).
-
-    Never includes secret tokens from `credentials.toml`.
-    """
-    lock_obj = read_lock(project)
-    if lock_obj is None:
-        raise FdlError("fdl-lock.json not found: run `fdl lock` first")
-    _check_declarations(project.source(), lock_obj)
-    vars_out: list[tuple[str, str]] = []
-    for name, entry in lock_obj.get("dependencies", {}).items():
-        upper = name.upper()
-        url, commit = entry["url"], entry["commit"]
-        vars_out.append((f"FDL_DEP_{upper}", f"{url}rest/{commit}"))
-        vars_out.append((f"FDL_DEP_{upper}_MANIFEST", f"{url}{manifest_name(commit)}"))
-        vars_out.append((f"FDL_DEP_{upper}_VERSION", entry["version"]))
-    return vars_out
-
-
-def run_command(project: Project, command: list[str]) -> int:
-    """`fdl run -- <command...>`: inject dependency env vars offline and run command."""
-    if not command:
-        raise FdlError("expected a command after `--`")
-    injected = dict(env_vars(project))
-    env = dict(os.environ)
-    env.update(injected)
-    try:
-        completed = subprocess.run(command, env=env, check=False)
-    except OSError as exc:
-        raise FdlError(f"failed to execute {command[0]!r}: {exc}") from exc
-    return completed.returncode
+def checked_lock(project: Project) -> dict[str, Any]:
+    """Check local pins without resolving names or contacting a host."""
+    existing = read_lock(project)
+    if existing is None:
+        existing = {**_empty_lock(), DEPENDENCIES: {}}
+    _check_declarations(project.source(), existing)
+    return existing
 
 
 def _to_manifest_entry(
@@ -575,72 +538,15 @@ def attach(
     published: dict[str, Any] | None = None,
 ) -> None:
     """Verify `fdl-lock.json` against `datapackage.json` and attach locked info to `manifest`."""
-    source = project.source()
     if part == Part.META:
         copy(published, manifest)
         return
 
-    deps = declared(source, DEPENDENCIES)
-    lock_obj = read_lock(project)
-
-    if lock_obj is not None:
-        locked_deps = lock_obj.get("dependencies")
-        if isinstance(locked_deps, dict):
-            for name in locked_deps:
-                if name not in deps:
-                    raise FdlError(
-                        f"fdl-lock.json has stale dependency {name!r} not in {SOURCE}: run `fdl lock`"
-                    )
-
-    lock_deps = lock_obj.get("dependencies") if isinstance(lock_obj, dict) else None
-    entries: list[dict[str, Any]] = []
-    for name, dep in deps.items():
-        locked = lock_deps.get(name) if isinstance(lock_deps, dict) else None
-        if locked is None or not _lock_entry_satisfies(locked, dep):
-            raise FdlError(
-                f"fdl-lock.json is missing or out of date for dependency {name!r}: run `fdl lock`"
-            )
-        entries.append(_to_manifest_entry(name, locked))
-
+    pins = checked_lock(project).get(DEPENDENCIES, {})
+    entries = [_to_manifest_entry(name, pins[name]) for name in sorted(pins)]
     manifest.pop(DEPENDENCIES, None)
     if entries:
         manifest[DEPENDENCIES] = entries
-
-    resources = manifest.get("resources")
-    table_objs = (
-        [r for r in resources if isinstance(r, dict) and not is_document(r)]
-        if isinstance(resources, list)
-        else []
-    )
-    names = {
-        qualified(t["name"]).lower(): qualified(t["name"])
-        for t in table_objs
-        if isinstance(t.get("name"), str)
-    }
-    dbt_cfg = project.settings().get("dbt")
-    with_sql = isinstance(dbt_cfg, dict) and dbt_cfg.get("sql") is True
-    dbt_manifest_path = dbt_cfg.get("manifest") if isinstance(dbt_cfg, dict) else None
-    if isinstance(dbt_manifest_path, str):
-        dbt_obj = read_object(project.root / dbt_manifest_path)
-        table_lineage = read_tables(dbt_obj, deps, names)
-    else:
-        table_lineage = {}
-
-    for tbl in table_objs:
-        tbl.pop(DEPENDENCIES, None)
-        tbl.pop(DEPENDS_ON, None)
-        tbl.pop(SQL, None)
-        tname = tbl.get("name")
-        if not isinstance(tname, str):
-            continue
-        info = table_lineage.get(qualified(tname).lower())
-        if info is not None:
-            if info.upstreams:
-                tbl[DEPENDENCIES] = sorted(info.upstreams)
-            if info.own:
-                tbl[DEPENDS_ON] = sorted(info.own)
-            if with_sql and info.sql is not None:
-                tbl[SQL] = info.sql
 
 
 def copy(
@@ -650,85 +556,6 @@ def copy(
     to_manifest.pop(DEPENDENCIES, None)
     if isinstance(from_manifest, dict) and DEPENDENCIES in from_manifest:
         to_manifest[DEPENDENCIES] = _copy.deepcopy(from_manifest[DEPENDENCIES])
-
-
-def read_tables(
-    dbt: dict[str, Any],
-    declared_deps: dict[str, DeclaredDep],
-    names: dict[str, str],
-) -> dict[str, _Read]:
-    """Extract upstream sources, intra-dataset model dependencies, and SQL from a dbt manifest."""
-    nodes = dbt.get("nodes") if isinstance(dbt.get("nodes"), dict) else {}
-    sources = dbt.get("sources") if isinstance(dbt.get("sources"), dict) else {}
-
-    def _node_name(node: Any) -> str:
-        if not isinstance(node, dict):
-            return "."
-        schema = node.get("schema") if isinstance(node.get("schema"), str) else ""
-        alias = node.get("alias")
-        if not isinstance(alias, str) or not alias:
-            raw_name = node.get("name")
-            alias = raw_name if isinstance(raw_name, str) else ""
-        return f"{schema}.{alias}".lower()
-
-    def _next_nodes(node_id: str) -> list[str]:
-        node = nodes.get(node_id)
-        if not isinstance(node, dict):
-            return []
-        dep_on = node.get("depends_on")
-        if not isinstance(dep_on, dict):
-            return []
-        dep_nodes = dep_on.get("nodes")
-        if not isinstance(dep_nodes, list):
-            return []
-        return [n for n in dep_nodes if isinstance(n, str)]
-
-    out: dict[str, _Read] = {}
-    for node_id, node in nodes.items():
-        if not isinstance(node, dict) or node.get("resource_type") != "model":
-            continue
-        info = _Read()
-
-        # Walk transitively to find all declared upstream sources.
-        seen: set[str] = set()
-        pending = [node_id]
-        while pending:
-            cur = pending.pop()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            src = sources.get(cur)
-            if isinstance(src, dict):
-                db = src.get("database") if isinstance(src.get("database"), str) else ""
-                if db in declared_deps:
-                    sch = src.get("schema") if isinstance(src.get("schema"), str) else ""
-                    ident = src.get("identifier") if isinstance(src.get("identifier"), str) else ""
-                    info.upstreams.add(f"{db}.{sch}.{ident}")
-            pending.extend(_next_nodes(cur))
-
-        # Walk to find direct (or through unexposed models) intra-dataset tables.
-        seen_own: set[str] = {node_id}
-        pending_own = _next_nodes(node_id)
-        while pending_own:
-            cur = pending_own.pop()
-            if cur in seen_own:
-                continue
-            seen_own.add(cur)
-            table_name = names.get(_node_name(nodes.get(cur)))
-            if table_name is not None:
-                info.own.add(table_name)
-            else:
-                pending_own.extend(_next_nodes(cur))
-
-        if node.get("language") != "python":
-            compiled = node.get("compiled_code")
-            if isinstance(compiled, str):
-                stripped = compiled.strip()
-                if stripped:
-                    info.sql = stripped
-
-        out[_node_name(node)] = info
-    return out
 
 
 def identities(manifest: dict[str, Any], key: str) -> list[dict[str, Any]]:

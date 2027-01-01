@@ -4,7 +4,7 @@
 
 DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
 
-The CLI stores hosts, external DuckLake and dbt settings per checkout in `.fdl/config.json`. Supply credentials through the environment. Settings stay out of packages and locks (#82).
+The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`. Keep credentials separate. Use `id` for package identity. Catalog listing policies and build tool settings belong to the consuming tools (#90).
 
 Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. Use `rdfType` for column class URIs. Distribute vocabulary files as named resources. Consumers resolve identifiers and check for missing or conflicting definitions.
 
@@ -22,7 +22,7 @@ The first push reserves the package ID. Writers need read and conditional create
 
 1. Resolve the root and selector once to a live release and its commit. An explicit expired version fails. A new resolution may pick up a newer release. A pinned connection cannot.
 2. Use `<root>/rest/<commit>` for every table. The CLI can print this address once. Do not repeat it in table paths. The base URL identifies a catalog containing multiple tables. Each table has its own snapshot ID.
-3. Let the catalog supply namespaces, tables and metadata. Use Iceberg for schema, field IDs, data and delete files, bounds and counts. Missing metadata is an error. Empty tables have a schema. Never fall back to a raw file list or a different commit. In the sharing experiment, pinned REST `metadata-location` can select a shared snapshot of the same table within this package. Never resolve the originating commit (#90).
+3. Let the catalog supply namespaces, tables and metadata. Use Iceberg for schema, field IDs, data and delete files, bounds and counts. Missing metadata is an error. Empty tables have a schema. Never fall back to a raw file list or a different commit. In the sharing experiment, pinned REST `metadata-location` can select a shared snapshot of the same table within this package. Never resolve the originating commit (#91).
 4. Fetch a description only when needed. Associate descriptions and logical constraints with qualified table names. Verify the commit before combining results. The description can reuse Data Package terms. A table may be described simply as follows.
 
 ```json

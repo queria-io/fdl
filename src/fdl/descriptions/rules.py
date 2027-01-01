@@ -308,50 +308,6 @@ def validate(
             if isinstance(uri, str) and _is_valid_uri(uri) and not _class_uri(uri):
                 errors.append(f"/columns/{i}/rdfType: expected an absolute class URI")
 
-    for i, metric in enumerate(_items(value, "metrics")):
-        if isinstance(metric, dict) and "agg" not in metric:
-            mname = json.dumps(metric.get("name"), ensure_ascii=False)
-            warnings.append(f"/metrics/{i}: metric {mname} has no agg")
-
-
-def roles(table: Any) -> list[str]:
-    """Give each column one `role`, from the properties that only one role has."""
-    errors: list[str] = []
-    if not isinstance(table, dict):
-        return errors
-    columns = table.get("columns")
-    if not isinstance(columns, list):
-        return errors
-    for i, column in enumerate(columns):
-        if not isinstance(column, dict):
-            continue
-        dimension = column.pop("dimension", None)
-        given = column.get("role") if isinstance(column.get("role"), str) else None
-        implied: list[tuple[str, str]] = [
-            (key, role_name)
-            for key, role_name in (
-                ("granularity", "time"),
-                ("unit", "measure"),
-                ("aggregate", "measure"),
-            )
-            if key in column
-        ]
-        if dimension == "time":
-            implied.append(("dimension", "time"))
-        elif dimension == "categorical":
-            implied.append(("dimension", "category"))
-
-        role = given if given is not None else (implied[0][1] if implied else None)
-        if role is None:
-            continue
-        for key, other in implied:
-            if other != role:
-                errors.append(
-                    f"/columns/{i}/{key}: for the role {other}, but the role of the column is {role}"
-                )
-        column["role"] = role
-    return errors
-
 
 def _present(value: Any) -> bool:
     if value is None:
@@ -369,7 +325,7 @@ def _normalize_fields(value: Any, language: str) -> None:
     # Canonicalize legacy `topics` alias into `keywords`.
     if "keywords" not in value and "topics" in value:
         value["keywords"] = value.pop("topics")
-    for key in ("title", "description", "keywords", "synonyms", "unit"):
+    for key in ("title", "description", "keywords", "synonyms"):
         if key not in value:
             continue
         field = value[key]

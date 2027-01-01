@@ -101,11 +101,9 @@ fdl host add site --name local
 fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/samples/shop/ --name remote
 ```
 
-`fdl config show` で `hosts`・`ducklake`・`dbt` の設定を確認できます。`fdl host remove local` は手元の登録だけを解除し、公開したファイルは残します。
+`fdl config show` で公開先と外部 DuckLake の設定を確認できます。
 
-手元の `datapackage.json` に `fdl:id`・`fdl:undescribed`・`fdl:publish`・`fdl:ducklake`・`fdl:dbt` が残っている場合は、最初に一度 `fdl config migrate` で移します。`fdl config show` で確認し、設定を除いたソースと設定用スクリプトを Git に登録します。`.fdl/` と認証情報は Git に登録しません。
-
-- `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで `fdl serve` を使って読むためのものです
+- `--url` を付けずに追加したフォルダの `url` は `http://localhost:8000/` になります。自分のコンピューターで 静的 HTTP サーバー を使って読むためのものです
 - `url` は、読む人がファイルを取得する場所です。Iceberg メタデータに書き込まれるので、ストアはこの URL そのものから、HTTP の GET と Range リクエストで配信する必要があります
 - `store` は、FDL が書き込む場所です。相対パスのフォルダは、データセットのディレクトリから解決します
 - データセットごとに別のプレフィックスを使ってください
@@ -139,7 +137,7 @@ credential_process = /path/to/print-credentials
 
 コマンドは、AWS CLI の場合と同じく `Version`（`1`）、`AccessKeyId`、`SecretAccessKey`、`SessionToken`、`Expiration` を含む JSON を出力します。
 
-ストアは条件付き PUT に対応している必要があります。ストアが条件付きの書き込みを未対応として拒否すると、FDL は止まります。`fdl push` と `fdl publish` には、データセットのプレフィックスに対する読み取りと書き込みの権限が必要です。Amazon S3 では一覧の権限も必要です。無いと、存在しないファイルに 404 ではなく 403 を返すためです。`fdl repair` には一覧の権限、`fdl expire` には一覧と削除の権限が必要です。
+ストアは条件付き PUT に対応している必要があります。ストアが条件付きの書き込みを未対応として拒否すると、FDL は止まります。`fdl push` と `fdl publish` には、データセットのプレフィックスに対する読み取りと書き込みの権限が必要です。Amazon S3 では一覧の権限も必要です。無いと、存在しないファイルに 404 ではなく 403 を返すためです。`fdl host repair` には一覧の権限、`fdl host expire` には一覧と削除の権限が必要です。
 
 ## 公開する
 
@@ -168,9 +166,9 @@ fdl publish --to local -m "Add the December sales"
 
 ローカルのストアでは、書き込みを始めるとルートに `.fdl-publish.lock` を作ります。強制終了でファイルが残った場合は、書き込みが停止したことを確認してから削除してください。
 
-S3 の場合は `fdl unlock --to HOST` でロックを確認します。所有者の UUID、取得時刻、実行元が表示されます。実行元にはプロセス ID と、`FDL_WRITER_ID`、`GITHUB_RUN_ID`、OS 名の順で最初に使える値を記録します。公開先から読める情報なので、`FDL_WRITER_ID` には公開できるジョブ名などを指定してください。
+S3 の場合は `fdl host unlock --to HOST` でロックを確認します。所有者の UUID、取得時刻、実行元が表示されます。実行元にはプロセス ID と、`FDL_WRITER_ID`、`GITHUB_RUN_ID`、OS 名の順で最初に使える値を記録します。公開先から読める情報なので、`FDL_WRITER_ID` には公開できるジョブ名などを指定してください。
 
-表示されたプロセスまたはジョブが終了し、書き込みが残っていないことを確認できた場合だけ、`fdl unlock --to HOST --stopped-owner UUID` を実行してください。所有者が違う場合や、30 秒の確認中にロックの更新があった場合は解放しません。通信障害や一時停止でも更新が途絶えるため、時刻だけで停止を判断しないでください。復旧に必要な操作はロックの読み取りと条件付き PUT です。一覧の取得や削除は行いません。
+表示されたプロセスまたはジョブが終了し、書き込みが残っていないことを確認できた場合だけ、`fdl host unlock --to HOST --stopped-owner UUID` を実行してください。所有者が違う場合や、30 秒の確認中にロックの更新があった場合は解放しません。通信障害や一時停止でも更新が途絶えるため、時刻だけで停止を判断しないでください。復旧に必要な操作はロックの読み取りと条件付き PUT です。一覧の取得や削除は行いません。
 
 同じコミットを S3 の公開先にも公開する場合は、次のコマンドを実行します。
 
@@ -192,7 +190,7 @@ fdl publish --to local "$id"
 - `fdl commit` はテーブルと説明を固定してコミット ID を出力します（変更が無ければ `nothing to commit`）。新しいチェックアウトでは `fdl host add` で公開先を登録し、 `--to HOST` を指定して公開先の最新バージョンの続きにします
 - `fdl push` はデータ・Iceberg v3 メタデータ・コミットの目録を公開先へコピーします。バージョン番号はまだ付かないため、最新のバージョンを読む人には見えません
 - 未公開のコミットがある場合、`fdl publish` は作業内容がそのコミットと一致するときだけ再試行します。差分がある場合や検査に失敗した場合は停止します。固定した内容を公開するには `fdl publish COMMIT`、変更を含めるには先に `fdl commit` を実行してください。`-m` は新しく作るコミットの説明だけに使います。
-- データと説明を分けて公開するときは、`--data-only` または `--meta-only` を `fdl publish` でも `fdl commit` でも使えます
+- 部分更新には `fdl commit --data-only` または `fdl commit --meta-only` を使い、`fdl publish COMMIT` で公開します。
 
 ### データだけ、または説明だけをコミットする
 
@@ -245,10 +243,6 @@ fdl check
 
 `fdl check` は、重複した定義、存在しないテーブルと列、不正な値を報告したうえで、読む人に届く文書、テーブル、ガイド、キーを一覧にします。エラーがあるとコミットは止まります。警告では止まりません。このコマンドは何も変更しません。
 
-一覧から外す表やスキーマには `hidden: true` を指定します。非表示のスキーマが最優先で、次に表の指定、スキーマの表示指定の順です。どれもない場合、説明のない表も既定では一覧に載ります。
-
-旧 `fdl:undescribed` が `hidden` の場合、移行時に手元の設定に引き継ぎます。新しい作業場所や CI でも公開前に `fdl config listing --hide-undescribed` を実行してください。以後追加する表にも適用されます。表のガイドや列の説明があれば一覧に表示します。dbt が列名を列挙しただけの表は説明なしと扱います。`fdl config unset listing` で既定に戻せます。非表示の表にも直接問い合わせられます。
-
 ### ライセンス
 
 ほかの人がどのライセンスでデータを使えるかを、`datapackage.json` かテーブルの説明に書きます。
@@ -263,54 +257,7 @@ fdl check
 
 ### 識別子
 
-次の例では、以下の内容を `companies.csv` に保存して取り込みます。
-
-```csv
-company_id,name,parent_id
-C000001,North,
-C000002,South,C000001
-```
-
-```sh
-fdl table add companies.csv
-```
-
-列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
-
-次の内容を `companies.fdl.yml` に記載します。
-
-```yaml
-table: main.companies
-columns:
-  - name: company_id
-    rdfType: https://schema.org/Organization
-  - name: parent_id
-    rdfType: https://schema.org/Organization
-```
-
-### 列の役割
-
-`role` は、列の値が何かを表します。役割は 1 列に 1 つです。自由記述や URL のように、どれにも当てはまらない列には書きません。
-
-| `role` | 値 | 一緒に書く項目 |
-| --- | --- | --- |
-| `time` | 年、日付、時刻 | `granularity`。`year`・`month`・`day` など |
-| `category` | 業種など、限られた種類の値 | |
-| `measure` | 数量 | `unit` と `aggregate`。`aggregate` は `sum`・`average`・`min`・`max` のどれかで、行をまとめられない値は `none` |
-
-```yaml
-table: main.sales
-columns:
-  - { name: city_code, rdfType: https://schema.org/City }
-  - { name: city_name }
-  - { name: year, role: time, granularity: year }
-  - { name: industry, role: category }
-  - { name: sales, role: measure, unit: JPY, aggregate: sum }
-```
-
-`unit` から役割が決まる場合などは `role` を省略できます。
-
-`unit` は `{ en: people, ja: 人 }` のように、言語ごとに書けます。比率など、複数の列を使う計算は `metrics` に書きます。
+結合には主キーと外部キーを使います。必要に応じて `rdfType` に意味を示す URI を指定します。
 
 ### 範囲
 
@@ -371,10 +318,6 @@ document docs/sales.fdl.ja.md (ja of docs/sales.fdl.md)
 document docs/sales.fdl.md
 descriptions checked
 ```
-
-### dbt の説明
-
-dbt から説明を取り込むには、`fdl config dbt target/manifest.json` を実行し、`fdl check` の前に manifest を生成します。FDL は、スキーマとエイリアスでモデルを対応させ、モデルと列の説明、主キーを取り込みます。`*.fdl.yml` のファイルが dbt のモデルのパスの下にある場合は、`.dbtignore` に `*.fdl.yml` を追加してください。
 
 ## DuckLake カタログの続きをビルドする
 
@@ -454,7 +397,7 @@ S3 にある DuckLake の初回コミットでは、データファイルと削�
 
 公開一覧、履歴、公開先の記述子とその SHA-256 は毎回検査します。最新の公開が手元の HEAD と同じで、記述子のバイト列が一致し、手元の Iceberg カタログを検証できる場合だけ使います。記述子のハッシュは表のファイル一覧を保証しません。変更がない場合は、公開後に生じた表の欠損や破損を見逃す可能性があります。公開先を再確認するにはこの設定を外してください。
 
-対象は全体の変更判定のみです。新しい公開では書き込みロックの下で公開先を再検証します。`--data-only`、`--meta-only` やコミット ID を指定した場合の確認は省きません。`FDL_LIST_RELEASES` とは独立しています。
+対象は全体の変更判定のみです。新しい公開では書き込みロックの下で公開先を再検証します。コミット ID を指定した場合の確認は省きません。`FDL_LIST_RELEASES` とは独立しています。
 
 ## S3 で公開履歴を確認する
 

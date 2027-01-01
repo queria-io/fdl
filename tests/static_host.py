@@ -1,13 +1,11 @@
-"""`fdl serve`: local static HTTP server for a published host folder."""
+"""Test-only local static HTTP server for a published host folder."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import mimetypes
 from pathlib import Path
-import signal
 import socket
 import threading
 from urllib.parse import unquote, urlparse
@@ -246,54 +244,3 @@ def create_server(host: Host) -> _StaticHTTPServer:
         return _StaticHTTPServer((address, port), handler_cls, ipv6=(address == "::1"))
     except OSError as exc:
         raise FdlError(f"cannot listen on {address}:{port}: {exc}") from exc
-
-
-def serve(
-    host: Host,
-    ready: Callable[[], None] | None = None,
-    stop_event: threading.Event | None = None,
-) -> None:
-    """Serve `host` until interrupted (SIGINT/SIGTERM) or `stop_event` is set.
-
-    Calls `ready()` once the listening socket is bound and ready to accept requests.
-    """
-    server = create_server(host)
-    is_main = threading.current_thread() is threading.main_thread()
-    prev_handlers: dict[int, object] = {}
-
-    def _shutdown_async() -> None:
-        threading.Thread(target=server.shutdown, daemon=True).start()
-
-    if stop_event is not None:
-
-        def _watch_stop() -> None:
-            stop_event.wait()
-            server.shutdown()
-
-        threading.Thread(target=_watch_stop, daemon=True).start()
-
-    if is_main:
-
-        def _handle_signal(_sig: int, _frame: object) -> None:
-            _shutdown_async()
-
-        for sig_num in (signal.SIGINT, signal.SIGTERM):
-            try:
-                prev_handlers[sig_num] = signal.signal(sig_num, _handle_signal)
-            except (ValueError, OSError):
-                pass
-
-    try:
-        if ready is not None:
-            ready()
-        server.serve_forever(poll_interval=0.1)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        server.server_close()
-        if is_main:
-            for sig_num, handler in prev_handlers.items():
-                try:
-                    signal.signal(sig_num, handler)  # type: ignore[arg-type]
-                except (ValueError, OSError):
-                    pass

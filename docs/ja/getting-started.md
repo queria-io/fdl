@@ -9,7 +9,7 @@ description: 空のフォルダから CSV ファイルを公開し、DuckDB で�
 
 FDL は Linux、macOS、Windows で動きます。[uv](https://docs.astral.sh/uv/) でインストールします。Python 3.11 以降がないときは、uv が用意します。
 
-`FDL_REF` には `fdl config migrate` を含む `queria-io/fdl` のコミット SHA を省略せず指定します。この例では開発版を使います。
+`FDL_REF` にインストールする開発版の `queria-io/fdl` のコミット SHA を省略せず指定します。
 
 ```sh
 uv tool install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
@@ -112,10 +112,10 @@ site/
 
 ## フォルダを配信する
 
-読む人は公開先の URL から HTTP でファイルを取得します。別のターミナルで同じ `shop` ディレクトリに移動します。次のコマンドを実行したままにして、ファイルを HTTP で配信します。
+別のターミナルで同じ作業ディレクトリを開き、HTTP Range に対応するサーバーで `site` だけを配信します。ここでは Caddy を使います。
 
 ```sh
-fdl serve
+caddy file-server --root site --listen 127.0.0.1:8000
 ```
 
 以降のコマンドは元のターミナルの `shop` で実行します。
@@ -133,21 +133,26 @@ fdl log
     First sales
 ```
 
-`fdl url --sql` は、最新のバージョンを DuckDB で読む文を出力します。
+最新版の目録とカタログの固定 URL を確認します。
 
 ```sh
-fdl url --sql
+fdl url
 ```
 
-```
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+```json
+{
+  "version": "1.0.0",
+  "commit": "01a2ab74-24a2-7329-a29c-a9b8f54c74f8",
+  "manifest": "http://localhost:8000/datapackage-01a2ab74-24a2-7329-a29c-a9b8f54c74f8.json",
+  "catalog": "http://localhost:8000/rest/01a2ab74-24a2-7329-a29c-a9b8f54c74f8"
+}
 ```
 
-`duckdb` を起動し、次のように iceberg 拡張を読み込んで、出力された文を実行します。DuckDB 2 では `endpoint` が非推奨だという警告が出ます。クエリは 3 行を返します。
+DuckDB を起動し、下の `ENDPOINT` を手元で取得した `catalog` の値に置き換えて実行します。
 
 ```sql
 INSTALL iceberg; LOAD iceberg;
-ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
+ATTACH 'x' AS "shop" (TYPE iceberg, ENDPOINT 'http://localhost:8000/rest/01a2ab74-24a2-7329-a29c-a9b8f54c74f8', AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 
 SELECT * FROM shop.main.sales ORDER BY date, store;
 ```
@@ -250,7 +255,7 @@ patch  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
 
-別のデータセットでポート 8000 を使う前に、Ctrl+C で `fdl serve` を停止します。
+別のデータセットでポート 8000 を使う前に、Ctrl+C で Caddy を停止します。
 
 ## 次に読むページ
 

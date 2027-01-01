@@ -60,7 +60,7 @@ def attach(
     parent: Snapshot | None,
     sources: Sources,
 ) -> None:
-    """Add `fdl:profile` to non-hidden tables, reusing parent profiles when unchanged."""
+    """Add `fdl:profile` to tables, reusing parent profiles when unchanged."""
     previous: list[dict[str, Any]] = []
     if parent is not None:
         raw_prev = parent.get("resources")
@@ -69,7 +69,7 @@ def attach(
 
     for resource in resources:
         name = resource.get("name") if isinstance(resource.get("name"), str) else ""
-        if manifest.is_hidden(resource) or not manifest.is_table(resource):
+        if not manifest.is_table(resource):
             continue
         kept: Any = None
         for p in previous:

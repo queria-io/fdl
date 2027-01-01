@@ -5,7 +5,8 @@
   "description": "Source datapackage.json authored in a dataset repository. Supports shorthand syntax and multilingual text maps, which fdl commit and fdl export normalize into Data Package 2.0 manifests.",
   "type": "object",
   "required": [
-    "name"
+    "name",
+    "id"
   ],
   "additionalProperties": false,
   "patternProperties": {

@@ -10,7 +10,6 @@ from fdl import manifest as manifest_mod
 from fdl.manifest import (
     ABOUT,
     ASSET_FIELD,
-    HIDDEN,
     LANGUAGE,
     LINKS,
     PROFILE,
@@ -19,7 +18,6 @@ from fdl.manifest import (
     TRANSLATION_OF,
     is_asset,
     is_document,
-    is_hidden,
     primary_key,
     qualified,
 )
@@ -188,17 +186,9 @@ def with_descriptions(
             tname = table.get("name", "") if isinstance(table.get("name"), str) else ""
             if qualified(tname).startswith(prefix):
                 used = True
-                # A hidden schema hides tables that `new` lacks too.
-                if isinstance(schema, dict) and is_hidden(schema):
-                    table[HIDDEN] = True
         if used:
             used_schemas.append(schema)
     schemas = used_schemas
-
-    # Profiles show rows, so hidden tables have none.
-    for table in resources:
-        if HIDDEN in table:
-            table.pop(PROFILE, None)
 
     manifest.pop(SCHEMAS, None)
     if schemas:

@@ -357,7 +357,7 @@ class Store:
         raise NotImplementedError
 
     def unlock(self, stopped_owner: uuid.UUID | None) -> str:
-        raise FdlError("fdl unlock requires an S3 host")
+        raise FdlError("fdl host unlock requires an S3 host")
 
 
 class LocalStore(Store):
@@ -633,7 +633,7 @@ class S3Store(Store):
                     obj = self.read(WRITER)
                     status = _lock_status(obj) if obj else f"{WRITER} disappeared"
                     raise FdlError(
-                        f"{status}; retry after the writer finishes or inspect with fdl unlock"
+                        f"{status}; retry after the writer finishes or inspect with fdl host unlock"
                     )
         except BaseException:
             if claimed is None:

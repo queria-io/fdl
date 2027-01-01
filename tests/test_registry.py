@@ -1,5 +1,6 @@
 """A static registry is just a base URL. Lock and read ordinary releases."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -55,7 +56,7 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
     assert entries["fixed"]["commit"] == commits[0]
     assert entries["sales"]["commit"] == entries["direct"]["commit"] == new
     assert entries["other"]["commit"] == commits[1]
-    assert new in fdl(consumer, ["env"], {"FDL_REGISTRY": "invalid"})
+    assert new in fdl(consumer, ["list", "--json"], {"FDL_REGISTRY": "invalid"})
 
     # No project or per-registry inventory is required to read.
     for args in (["log"], ["url", "1.0.0"], ["diff", "1.0.0", "1.0.1"], ["export", "1.0.0"]):
@@ -137,10 +138,11 @@ def test_http_registry_reads_only_static_objects(tmp_path: Path) -> None:
             commit, _ = publish_sample(writer, site, "id,amount\n1,42\n", "first")
             fdl(consumer, ["init"])
             fdl(consumer, ["add", "city/sales", "--registry", root])
-            assert commit in fdl(consumer, ["env"])
+            assert commit in fdl(consumer, ["list", "--json"])
             query = ["url", "--from", "city/sales", "--registry", root]
-            assert fdl(base, query) == root + "/city/sales/rest"
-            assert fdl(base, [*query, "1.0.0"]) == root + "/city/sales/rest/" + commit
+            resolved = json.loads(fdl(base, query))
+            assert resolved == json.loads(fdl(base, [*query, "1.0.0"]))
+            assert resolved["catalog"] == root + "/city/sales/rest/" + commit
             assert requests and all(p.startswith("/data/city/sales/") for p in requests)
             assert "/data/city/sales/datapackage.json" in requests
         finally:
@@ -154,3 +156,28 @@ def test_top_level_dependency_commands(tmp_path: Path) -> None:
     for args in (["dep", "list"], ["dep", "add", "city/sales"], ["dep", "remove", "sales"]):
         assert run(tmp_path, args).returncode == 2
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(("source", "alias"), [
+    ("city/abc-def", "abc_def"), ("city/123", "_123"),
+    ("city/new_token", "new_token_data"), ("city/My.Table", "my_table"),
+])
+def test_default_alias_is_a_portable_identifier(source, alias):
+    assert dependency(None, source, None, None)[0] == alias
+    assert dependency("chosen", source, None, None)[0] == "chosen"
+
+
+def test_offline_check_rejects_missing_and_stale_pins(tmp_path):
+    fdl(tmp_path, ["init"])
+    source = tmp_path / "datapackage.json"
+    doc = read_json(source)
+    doc["dependencies"] = {"shop": "city/shop@^1.0.0"}
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    for args in [["check"], ["list", "--json"]]:
+        result = run(tmp_path, args, {"FDL_REGISTRY": "invalid"})
+        assert result.returncode == 1 and "fdl lock" in result.stderr
+        assert not (tmp_path / "fdl-lock.json").exists()
+    doc.pop("dependencies")
+    source.write_text(json.dumps(doc), encoding="utf-8")
+    assert json.loads(fdl(tmp_path, ["list", "--json"]))["dependencies"] == {}
+    assert not (tmp_path / "fdl-lock.json").exists()

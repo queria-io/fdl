@@ -1,4 +1,4 @@
-"""`fdl expire`: delete all host files and commit manifests of retired versions."""
+"""`fdl host expire`: delete all host files and commit manifests of retired versions."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
             if v.expiring and not resume:
                 raise FdlError(
                     f"the data of version {v.number} is being deleted: wait, or add --resume "
-                    "if you are sure that no other `fdl expire` is running"
+                    "if you are sure that no other `fdl host expire` is running"
                 )
         if "id" in vlist:
             ds_id = vlist["id"]

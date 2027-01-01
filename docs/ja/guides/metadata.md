@@ -11,9 +11,9 @@ FDL は [Data Package 2.0](https://datapackage.org/) のプロパティを利用
 
 | ファイル | 記述する対象 | 必須のプロパティ |
 | --- | --- | --- |
-| `datapackage.json` | データセットのタイトル、説明、言語、ライセンス、出典、コントリビュータ、収録範囲、文書 | `name`（`id` は `fdl init` が生成） |
+| `datapackage.json` | データセットのタイトル、説明、言語、ライセンス、出典、コントリビュータ、収録範囲、文書 | `name` と `id`（`id` は `fdl init` が生成） |
 | `*.fdl.yml` または `*.fdl.md`（`schema:` を持つもの） | スキーマのタイトル、説明、キーワード、同義語、文書 | `schema` |
-| `*.fdl.yml` または `*.fdl.md`（`table:` を持つもの） | テーブルのタイトル、説明、キー、列、メトリクス、テーブル単位のライセンス・出典・収録範囲 | `table`（`<schema>.<table>`） |
+| `*.fdl.yml` または `*.fdl.md`（`table:` を持つもの） | テーブルのタイトル、説明、キー、列、テーブル単位のライセンス・出典・収録範囲 | `table`（`<schema>.<table>`） |
 
 `*.fdl.yml` と `*.fdl.md` はデータセットのディレクトリ内の好きな場所（例: `docs/` 配下）に置けます。`*.fdl.md` では先頭の `---` で囲んだフロントマターに YAML を書き、本文の Markdown にテーブルの解説を書きます。解説本文が不要な場合は `*.fdl.yml` に YAML だけを書きます。
 
@@ -92,9 +92,9 @@ FDL は、よく使われるオープンデータ・ソフトウェアのライ�
 
 テーブルファイルに `licenses` を書くと、そのテーブルについてはデータセット全体のライセンスを上書きします。
 
-## テーブル・列・キー・メトリクスの記述
+## テーブル・列・キーの記述
 
-`*.fdl.md`（または `*.fdl.yml`）に、1 つのテーブル（`<schema>.<table>`）のキー、列、集計メトリクス、列のクラス URIを記述します。
+`*.fdl.md`（または `*.fdl.yml`）に、1 つのテーブル（`<schema>.<table>`）のキー、列、列のクラス URI を記述します。
 
 ```markdown
 ---
@@ -117,8 +117,6 @@ columns:
   - name: month
     title: 対象月
     description: 集計対象月の初日。
-    role: time
-    granularity: month
   - name: store_id
     title: 店舗 ID
     rdfType: https://schema.org/Store
@@ -128,14 +126,6 @@ columns:
   - name: amount
     title: 売上金額（円）
     description: 税込の合計売上金額。
-    role: measure
-    unit: JPY
-    aggregate: sum
-metrics:
-  - name: total_sales
-    agg: sum
-    expr: amount
-    description: 月次売上金額の合計（円）。
 ---
 各行は、1 つの店舗における 1 か月分の確定済み取引を集計した値です。
 
@@ -157,14 +147,12 @@ columns:
     title: 店舗名
 ```
 
-### カタログ UI と検索のための列属性
+### 列の説明
 
-- `role` は `time`、`category`、`measure` のいずれかです。
 - 列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
-- **`granularity`**: `time` の列の時間粒度（`nanosecond` から `year` まで）を指定します。
-- **`unit`** と **`aggregate`**: `measure` の列について、値の単位と集計方法を指定します。
 - **`asset: true`**: 添付アセット（`assets/` 配下）の小文字 SHA-256 を格納する列であることを示します。詳しくは[ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets)を参照してください。
-- `hidden: true` で表やスキーマを一覧から外します。説明のない表をまとめて隠す場合は `fdl config listing --hide-undescribed` を実行します。直接の問い合わせは可能です。
+
+指標や集計式は、分析ツールのモデルファイルを `resources` に追加して表と一緒に配布できます。FDL はこのファイルの内容を解釈しません。
 
 ### ツール固有の拡張（`annotations` と名前空間付きキー）
 
@@ -187,6 +175,7 @@ fdl check
 `fdl check` は次の項目を検証します。
 
 - `datapackage.json`・各 `*.fdl.yml` / `*.fdl.md`・`fdl-lock.json` の JSON Schema 適合性
+- 依存宣言とロックの一致。公開先との照合には `fdl lock --verify` を使います。
 - 取り込んだテーブルや DuckLake カタログのテーブル・列名との一致
 - 主キー・一意キー・外部キーの定義
 - `README.md`・`*.fdl.md` 内のリンク先と添付文書ファイルの存在
@@ -195,10 +184,10 @@ fdl check
 
 ## メタデータの単体エクスポート（`fdl export`）
 
-FDL 本体は特定の HTML テンプレートを持たず、正規化した Data Package 2.0 JSON（およびアセット一式）を `fdl export` で出力します。静的サイトジェネレーターやデータポータルはこの出力を読み込んでカタログページを生成します。
+FDL 本体は特定の HTML テンプレートを持たず、正規化した FDL JSON（およびアセット一式）を `fdl export` で出力します。静的サイトジェネレーターやデータポータルはこの出力を読み込んでカタログページを生成します。
 
 ```sh
-# 手元のプロジェクトを検証し、正規化済み Data Package 2.0 JSON を標準出力へ出す
+# 手元のプロジェクトを検証し、正規化済み FDL JSON を標準出力へ出す
 fdl export
 
 # 正規化済みメタデータをファイルへ保存する
@@ -216,7 +205,7 @@ fdl export --from https://data.example.org/shop/ 1.2.0 -o shop-1.2.0.json
 
 ### カタログ生成を切り離した運用フロー
 
-1. `datapackage.json`・`README.md`・`*.fdl.md` / `*.fdl.yml` を Git で管理します（dbt を使う場合は `fdl config dbt target/manifest.json` でモデル説明を取り込めます）。
+1. `datapackage.json`・`README.md`・`*.fdl.md` / `*.fdl.yml` を Git で管理します。
 2. Pull Request の CI で `fdl check` を実行します。データファイルを定期実行ジョブでのみ生成する場合は `fdl export --meta-only` でメタデータ単体の整合性を確認します。
 3. ローカルでカタログ表示を確認したい場合は `fdl export --out-dir preview/` の出力を静的サイトジェネレーターへ渡し、本番環境では同じ読み取り処理をそのまま公開済み HTTPS ホスト（`datapackage.json` → `datapackage-<commit>.json`）へ向けます。
 
