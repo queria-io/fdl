@@ -11,7 +11,6 @@ from threading import Thread
 import duckdb
 import pytest
 
-from published import catalog_only
 from fdl import disk
 from fdl.errors import FdlError
 from fdl.mirror import mirror
@@ -121,7 +120,6 @@ def test_http_two_releases(tmp_path, monkeypatch):
             commit = run_fdl(work, "commit", "-m", f"release {stage}").stdout.strip()
             commits.append(commit)
             run_fdl(work, "publish", commit)
-            catalog_only(site, commit)
             descriptor = disk.read_object(site / f"datapackage-{commit}.json")
             assert all("fdl:files" not in r for r in descriptor["resources"])
             if stage:
@@ -170,7 +168,9 @@ def test_reject_untrusted_keys_and_reuse(tmp_path):
     release = listing["resources"][0]
     doc = site / release["path"]
     descriptor = disk.read_object(doc)
-    descriptor["resources"][0]["fdl:files"][0]["path"] = "tables/../../escape"
+    descriptor["resources"][0]["fdl:files"] = [
+        {"path": "tables/../../escape", "bytes": 1, "rows": 1}
+    ]
     disk.write_json(doc, descriptor)
     with pytest.raises(FdlError, match="SHA-256 mismatch"):
         mirror(site.as_uri(), tmp_path / "check")

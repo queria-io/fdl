@@ -765,7 +765,8 @@
           "const": "application/vnd.apache.parquet"
         },
         "path": {
-          "description": "Present only when the table has no delete files and every Parquet file matches the current logical schema (column names and types).",
+          "deprecated": true,
+          "description": "Legacy direct Parquet paths. New commits omit this field. Read tables through the Iceberg REST catalog.",
           "oneOf": [
             {
               "type": "string",
@@ -1060,7 +1061,8 @@
           }
         },
         "fdl:files": {
-          "description": "A record that fdl keeps for its own commands. Read tables through the Iceberg REST catalog instead: a later 2.x release may leave this out.",
+          "deprecated": true,
+          "description": "Legacy file inventory. New commits omit this field. Read files and deletes through the Iceberg REST catalog.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/dataFile"

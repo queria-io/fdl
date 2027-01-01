@@ -34,6 +34,15 @@ jobs:
       - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run --no-sync python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg; INSTALL spatial')"
       - run: uv run --no-sync pytest -q -n auto
+      - uses: actions/setup-node@v5
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        with:
+          node-version: 24
+      - name: Read two fixed releases with DuckDB and Icebird
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: |
+          npm install --prefix tools/pinned-catalog --no-save --package-lock=false --ignore-scripts icebird@0.10.10
+          uv run --no-sync python tools/pinned-catalog/check.py .venv/bin/fdl
 
   docs:
     runs-on: ubuntu-latest

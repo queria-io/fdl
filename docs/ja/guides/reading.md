@@ -77,26 +77,9 @@ Icebird は DECIMAL を JavaScript の数値で返すため、正確に表せる
 
 ### Data Package のツール
 
-目録 `<url>/datapackage-<commit>.json` は、バージョンの説明です。タイトル・説明・ライセンス・列・関係・依存・文書を記録した、標準の Data Package 2.0 です。削除した行や列の変更が無く、Parquet ファイルをそのまま読めるテーブルには `path` もあるため、[Frictionless](https://framework.frictionlessdata.io/) などのツールで開けます。
+コミットの目録にはタイトル、説明、列、ライセンス、依存関係や文書があります。テーブルのデータは上記の Iceberg カタログから読みます。旧形式のテーブルにある `path` や `fdl:files` は使いません。
 
-```python
-import urllib.request, json, polars as pl
-
-base = "http://localhost:8000/"
-catalog = json.loads(urllib.request.urlopen(base + "datapackage.json").read())
-latest = [r for r in catalog["resources"] if "fdl:expired" not in r and "fdl:withdrawn" not in r][-1]
-manifest = json.loads(urllib.request.urlopen(base + latest["path"]).read())
-
-sales = next(r for r in manifest["resources"] if r["name"] == "main.sales")
-paths = [sales["path"]] if isinstance(sales["path"], str) else sales["path"]
-urls = [base + p for p in paths]
-df = pl.read_parquet(urls)
-print(df)
-```
-
-`path` の無いテーブルは、Iceberg 経由でだけ読めます。`fdl:files` は読まないでください。`fdl` のコマンドが使う内部の記録で、今後のリリースで出力をやめることがあります。
-
-FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + Data Package 2.0）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
+FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + FDL）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
 
 ## 認証が必要な公開先から読む
 
