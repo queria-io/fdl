@@ -281,7 +281,7 @@ def test_commit_cleans_scan_directory_on_error(tmp_path: Path, monkeypatch: pyte
 
     monkeypatch.setattr(commit, "_draft", fail)
     with pytest.raises(RuntimeError, match="interrupted"):
-        commit.commit(Project(tmp_path), None, None, Host("test", "https://example.org/", _s3()), None, None)
+        commit.commit(Project(tmp_path), None, None, Host("test", "https://example.org/", _s3()), None)
     assert not list(scratch.iterdir())
 
 

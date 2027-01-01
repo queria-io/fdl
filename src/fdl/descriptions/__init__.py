@@ -29,7 +29,6 @@ from fdl.manifest import (
     TRANSLATIONS,
     Tables,
     is_table,
-    paths as manifest_paths,
     qualified,
 )
 from fdl.project import LOCKFILE, SOURCE, Project, identifier
@@ -832,7 +831,6 @@ class _Sources:
 
     def check_targets(
         self,
-        root: Path,
         dataset: dict[str, Any],
         input_tables: Tables | None,
     ) -> None:
@@ -856,15 +854,10 @@ class _Sources:
             names.add(name)
             schemas.add(schema_part)
 
-            # A source import requires a path. Check explicit paths even for metadata-only exports.
-            if "path" in r or (input_tables is not None and name not in input_tables):
-                try:
-                    rpaths = manifest_paths(r)
-                    for p in rpaths:
-                        if not (root / p).is_file():
-                            self.missing.append(f"{label}/path: missing file {p}")
-                except FdlError as exc:
-                    self.report.errors.append(f"{label}/path: {exc}")
+            if input_tables is not None and name not in input_tables:
+                self.report.errors.append(
+                    f"{label}: {name} is not in DuckLake; import it with `fdl table add`"
+                )
 
             table = self.tables.setdefault(name, {})
             fields = _array(r.get("schema", {}).get("fields") if isinstance(r.get("schema"), dict) else None)
@@ -1083,27 +1076,28 @@ def _load_with(
     if meta_only:
         resources = dataset.setdefault("resources", [])
         existing = {
-            qualified(r["name"])
+            qualified(r["name"]): r
             for r in resources
             if isinstance(r, dict) and isinstance(r.get("name"), str)
         }
-        for name in sorted(sources.tables):
-            if name in existing:
-                continue
-            table = sources.tables[name]
-            fields = [
-                {"name": c["name"], "type": "any"}
-                for c in _array(table.get("columns"))
-                if isinstance(c, dict) and isinstance(c.get("name"), str)
+        for name in sorted(sources.tables.keys() | existing.keys()):
+            if name not in existing:
+                existing[name] = {"name": name}
+                resources.append(existing[name])
+            resource = existing[name]
+            resource.update({"name": name, "type": "table", "format": "parquet"})
+            # Inline field descriptions also omit types. The metadata-only
+            # view must not require (or infer) a physical schema.
+            schema = resource.get("schema")
+            columns = [
+                *_array(schema.get("fields") if isinstance(schema, dict) else None),
+                *_array(sources.tables.get(name, {}).get("columns")),
             ]
-            resources.append(
-                {
-                    "name": name,
-                    "type": "table",
-                    "format": "parquet",
-                    "schema": {"fields": fields},
-                }
+            names = dict.fromkeys(
+                c["name"] for c in columns
+                if isinstance(c, dict) and isinstance(c.get("name"), str)
             )
+            resource["schema"] = {"fields": [{"name": col, "type": "any"} for col in names]}
 
     # An automatically included README must not turn a missing table build into a release.
     documents_only = ducklake_cfg is None and bool(named_files or _array(dataset.get("documents")))
@@ -1113,7 +1107,7 @@ def _load_with(
         )
 
     input_tables = merged if (published is None and not meta_only) else None
-    sources.check_targets(root, dataset, input_tables)
+    sources.check_targets(dataset, input_tables)
 
     schemas = sources.schemas
     tables = sources.tables

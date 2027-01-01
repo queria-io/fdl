@@ -79,6 +79,7 @@ DuckLake を入力に使う場合は、作成時に現在のファイル一覧�
 ```text
 datapackage.json                 バージョン一覧
 datapackage-<ID>.json            commit の目録（どの置き場所でも同じバイト列）
+commits/ID                       パッケージ ID の予約（決定89）
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
@@ -90,7 +91,7 @@ assets/…                         名前付きファイル、文書、表の行
 
 目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` に既定の場所を記録します。共有表の場所は固定 REST から取得します（決定89）。読み手は選んだバージョンの `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
+Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` に既定の場所を記録します。共有表の場所は固定 REST から取得します（決定90）。読み手は選んだバージョンの `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
 
 ## バージョン
 

@@ -27,7 +27,7 @@ Run `fdl config migrate` to combine existing declarations and version 2 locks. C
 
 - Keys are local identifiers matching `[a-z_][a-z0-9_]*` and must **not** end with `_version`, `_manifest`, or `_token`. Those suffixes are reserved for the generated environment variables (`FDL_DEP_<NAME>_VERSION`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_TOKEN`) so names like `x` and `x_version` cannot collide. Both `dataset.json` and `lock.json` reject these suffixes.
 - `url` is the dataset's reader URL (`https://`, `http://`, or `file://`) and must never contain credentials, queries or fragments.
-- `version` is a SemVer requirement (such as `^2.0.0`, `~2.1.0`, `=2.0.3`, `>=1.0.0 <2.0.0`, or `*`).
+- `version` accepts exact `1.2.3`, `^1.2.3`, `~1.2.3`, `*`, or comma-separated comparisons such as `>=1.0.0, <2.0.0`. Comparisons allow `=`, `>`, `>=`, `<` and `<=`. Each version uses three nonnegative integers up to 9007199254740991 without leading zeros, prerelease labels or build metadata. Stored declarations reject abbreviated versions such as `1.*` or `^1` and the selector `latest`.
 - Because `fdl publish` bumps the major version on breaking schema changes, `^2.0.0` tracks compatible minor and patch updates while preventing unexpected breaking changes.
 
 ## Lockfile (`fdl-lock.json`)
@@ -123,12 +123,12 @@ export FDL_REGISTRY=https://data.example.org/packages/
 fdl log --from city/calendar
 fdl url --from city/calendar 1.0.0 --sql
 fdl add city/calendar@1.0.0
-fdl add holidays city/calendar@^1 --registry https://other.example.org/
+fdl add holidays city/calendar@^1.0.0 --registry https://other.example.org/
 ```
 
 - An explicit `--registry` overrides `FDL_REGISTRY`. When neither is set, names go to Queria (`https://data.queria.io/datasets/`). Set a private base before resolving private names. Lookup errors never trigger a retry on another registry. Use HTTP(S) or a local file URL without credentials, query or fragment.
 - The first name resolves to `https://data.example.org/packages/city/calendar/`. Both parts start with a letter, digit or underscore and continue with letters, digits, underscores, hyphens or dots. Names are ASCII and case sensitive. Publishers serve a regular dataset at that URL.
 - DATASET supplies the local dependency name unless an alias is given. Use an explicit alias if DATASET is not a valid dependency name. Remove an existing alias before binding it by name to a different URL or dataset ID.
-- A dependency suffix `@1.0.0` means exact, `@^1` means compatible. Omitting the suffix or using `@latest` records a caret range based on the latest active stable release. A full version such as `--version 1.0.0` is also exact. Do not combine it with a suffix.
+- A dependency suffix `@1.0.0` means exact, `@^1.0.0` means compatible. Omitting the suffix or using `@latest` records a caret range based on the latest active stable release. A full version such as `--version 1.0.0` is also exact. Do not combine it with a suffix.
 - Names also work with `--from` on `log`, `url`, `diff` and `export`, and as the URL of `mirror`. Use the existing version arguments of these commands.
 - Default registry declarations store the package name and range. Other hosts use explicit URL objects. Locks always contain the resolved URL. Changing the environment does not redirect updates. Direct URLs ignore the environment and reject an explicit `--registry`. No other registry is tried on failure. Authentication follows the same rules as for a direct URL. Configure only trusted bases.

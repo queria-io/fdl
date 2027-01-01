@@ -79,6 +79,7 @@ For DuckLake inputs, read the current files from its catalog at build time. Once
 ```text
 datapackage.json                 version list
 datapackage-<ID>.json            commit manifest (the same bytes on every host)
+commits/ID                       package ID reservation (#89)
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
@@ -90,7 +91,7 @@ assets/…                         named files, documents and files referenced b
 
 Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the default directory in `fdl:catalog`. Shared tables use the pinned REST location (#89). Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the default directory in `fdl:catalog`. Shared tables use the pinned REST location (#90). Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
 
 ## Versions
 

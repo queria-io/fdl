@@ -190,7 +190,7 @@ fdl publish --to local "$id"
 
 - `fdl commit` freezes the tables and descriptions and prints the commit ID (or `nothing to commit` when unchanged). Pass `--to HOST` after `fdl host add` in a fresh checkout so the commit continues from that host's latest version
 - `fdl push` uploads the data, Iceberg v3 metadata, and commit manifest without assigning a version number, so readers of the latest version do not see it yet
-- Running `fdl publish` without `-m`, `--data-only`, `--meta-only`, or a `COMMIT` ID publishes an unpublished local `HEAD` commit (such as one from `fdl commit` or `fdl restore`) and warns on stderr if the source has uncommitted changes
+- If a local commit is pending, `fdl publish` retries it only when the working contents match. Differences or inspection errors stop publication. Use `fdl publish COMMIT` to select the frozen contents or run `fdl commit` first to include edits. `-m` only describes a newly created commit.
 - You can pass `--data-only` or `--meta-only` directly to either `fdl publish` or `fdl commit` to publish data and descriptions separately
 
 ### Commit only the data or only the descriptions
@@ -472,11 +472,3 @@ Enable this only on stores that return current listings. A stale listing could i
 By default, `fdl push` reads back Iceberg files and pinned REST table responses for validation. This also applies when `fdl publish` pushes first. On stores that validate and return SHA-256 for conditional object creation, set `FDL_VERIFY_CATALOG_PUT=1` to parse the sent bytes locally when the response digest matches. Leave it unset if you also need to confirm that the stored objects can be read back.
 
 When publish also pushes a shared table, the same checksum rule applies to the second REST response. Tables with delete files or geometry still use GET. FDL also reads back existing objects, responses without a full checksum and objects beyond the 8 MiB budget per push. If the endpoint rejects checksum headers as unsupported, FDL retries with a regular conditional PUT. A mismatched full SHA-256 stops the push. Data and profile checks are unchanged. This setting requires no list permission.
-
-## Rechecking local files
-
-`fdl table add` writes to DuckLake, which already reuses hashes for immutable files. The following option only applies to older sources declaring a table schema and a single file at `tables/<schema>/<table>/<sha256>.parquet`. FDL hashes that file again by default. On a trusted POSIX filesystem with reliable change times, you can set `FDL_TRUST_FILE_STAT=1` for repeated builds. Use it only when you control both the files and the local `.fdl/` directory and no other process writes during a build.
-
-FDL records the device, inode, size, modification time and change time in `.fdl/file-stat.json` when it hashes a regular file. On a later draft, a single imported file can reuse its local parent's hash and metrics if the path, expected digest, fields and all five observations match. Missing records, changed attributes and symbolic links require reading the file. The first run may still read every file. Unset the variable to check the bytes again.
-
-These attributes cannot prove byte equality. Coarse timestamps, a restored filesystem or a forged cache could hide a change. Leave the option off for shared storage, untrusted workspaces and independent verification.

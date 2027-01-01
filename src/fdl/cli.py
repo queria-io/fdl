@@ -217,7 +217,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_exp.add_argument("--meta-only", action="store_true")
     p_exp.add_argument("--to", default=None)
     p_exp.add_argument("--from", dest="from_url", metavar="URL", default=None)
-    p_exp.add_argument("version", nargs="?", default=None)
+    p_exp.add_argument("version", nargs="?", default=None, help="Published version (requires --from or --to).")
 
     # check
     sub.add_parser("check", help="Validate descriptions and list documents, tables, guides, and keys without committing.")
@@ -346,6 +346,8 @@ def _resolve_commit(project: Project, commit_arg: str | None) -> str:
 def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     cmd = args.command
     if cmd == "export":
+        if args.version is not None and args.to is None and args.from_url is None:
+            parser.error("export VERSION requires --from URL or --to HOST")
         if args.output is not None and args.out_dir is not None:
             parser.error("the argument '--output' cannot be used with '--out-dir'")
         if args.meta_only and args.from_url is not None:
@@ -555,7 +557,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
     if cmd == "commit":
         from fdl import (
-            add as add_mod,
             authorship as authorship_mod,
             commit as commit_mod,
             host as host_mod,
@@ -573,15 +574,13 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         )
         target_host = host_mod.open_host(proj, args.to) if (part is not None or args.to is not None) else None
         latest = versions_mod.latest(target_host) if target_host is not None else None
-        with add_mod.file_info_reader() as read_info:
-            cid = commit_mod.commit(
-                proj,
-                part,
-                latest,
-                target_host,
-                read_info,
-                lambda: authorship_mod.read_authorship(proj, args.message),
-            )
+        cid = commit_mod.commit(
+            proj,
+            part,
+            latest,
+            target_host,
+            lambda: authorship_mod.read_authorship(proj, args.message),
+        )
         print(cid if cid is not None else "nothing to commit")
         return 0
 
@@ -611,7 +610,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
     if cmd == "publish":
         from fdl import (
-            add as add_mod,
             authorship as authorship_mod,
             commit as commit_mod,
             diff as diff_mod,
@@ -631,7 +629,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             if args.minor
             else None
         )
-        has_commit_opts = bool(args.message) or args.data_only or args.meta_only
         # Check history before creating a commit. For an explicit ID, push
         # and publish already check history under their respective locks.
         cur_list = releases.current(target_host.store) if args.commit is None else None
@@ -646,7 +643,21 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         )
         if args.commit is not None:
             cid, created_now = args.commit, False
-        elif has_commit_opts:
+        elif unpublished_head is not None:
+            # A message describes a new commit. It never selects what to publish.
+            if args.data_only or args.meta_only:
+                raise FdlError(
+                    f"unpublished commit {unpublished_head}: publish it explicitly or "
+                    "create a new partial commit with fdl commit first"
+                )
+            changes = commit_mod.uncommitted(proj, None, target_host)
+            if changes:
+                raise FdlError(
+                    f"uncommitted changes since {unpublished_head}: run `fdl commit` "
+                    f"to include them or `fdl publish {unpublished_head}` to publish the frozen commit"
+                )
+            cid, created_now = unpublished_head, False
+        else:
             part = (
                 manifest.Part.DATA
                 if args.data_only
@@ -660,56 +671,13 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                     versions_mod.publication_base(target_host, listed, proj)
                     if part is None else versions_mod.latest_from(target_host, listed, project=proj)
                 )
-            # The working catalog now follows a restore. Compare a subsequent
-            # full edit with that local commit so -m cannot erase its provenance.
-            if (
-                part is None and unpublished_head is not None
-                and manifest.RESTORED in proj.commit_manifest(unpublished_head).descriptor
-            ):
-                latest = None
-            with add_mod.file_info_reader() as read_info:
-                cid = commit_mod.commit(
-                    proj,
-                    part,
-                    latest,
-                    target_host,
-                    read_info,
-                    lambda: authorship_mod.read_authorship(proj, args.message),
-                )
-            if cid is None:
-                # Such as a commit of `fdl restore`, which the source does not have.
-                if unpublished_head is not None:
-                    print(
-                        f"warning: commit {unpublished_head} is not published: "
-                        f"run `fdl publish {unpublished_head}` to publish it",
-                        file=sys.stderr,
-                    )
-                print("nothing to publish")
-                return 0
-            created_now = True
-        elif unpublished_head is not None:
-            try:
-                with add_mod.file_info_reader() as read_info:
-                    changes = commit_mod.uncommitted(proj, None, target_host, read_info)
-                if changes:
-                    print(
-                        f"warning: uncommitted changes in the source are not included in commit {unpublished_head}",
-                        file=sys.stderr,
-                    )
-            except Exception:
-                pass
-            cid, created_now = unpublished_head, False
-        else:
-            latest = versions_mod.publication_base(target_host, listed, proj) if cur_list else None
-            with add_mod.file_info_reader() as read_info:
-                cid = commit_mod.commit(
-                    proj,
-                    None,
-                    latest,
-                    target_host,
-                    read_info,
-                    lambda: authorship_mod.read_authorship(proj, args.message),
-                )
+            cid = commit_mod.commit(
+                proj,
+                part,
+                latest,
+                target_host,
+                lambda: authorship_mod.read_authorship(proj, args.message),
+            )
             if cid is None:
                 print("nothing to publish")
                 return 0

@@ -19,6 +19,8 @@ from fdl.manifest import (
     WITHDRAWN,
     Published,
     Snapshot,
+    commit_ms,
+    dataset_id,
     legacy_manifest_name,
     manifest_name,
     parse_manifest,
@@ -26,6 +28,7 @@ from fdl.manifest import (
 from fdl.project import SOURCE, Project
 from fdl.semver import Version
 from fdl.store import Object, Store
+from fdl.uuidv7 import parse_uuid
 
 T = TypeVar("T")
 
@@ -239,6 +242,62 @@ def publication_base(host: Host, listed: Sequence[Listed], project: Project) -> 
 def latest_commit(data: dict[str, Any]) -> str:
     """Return the commit ID with the highest active version number in a list."""
     return Listed.latest(Listed.read(data)).commit
+
+
+def check_writer_identity(
+    host: Host,
+    index: dict[str, Any],
+    listed: Sequence[Listed],
+    expected: str,
+    known: tuple[str, Object] | None,
+    *,
+    verified: tuple[Listed, Snapshot] | None = None,
+) -> dict[str, Any] | None:
+    """Under the writer lock, bind the first push and verify subsequent writes.
+
+    A release list is not created until publish. Persist the first writer's ID
+    independently so even two unpublished, table-free packages cannot mix.
+    Reuse the verified latest descriptor for hash checks and version selection.
+    """
+    try:
+        parse_uuid(expected)
+    except ValueError as exc:
+        raise FdlError(f"invalid dataset id: {exc}") from exc
+    mismatch = f"dataset id mismatch on host {host.name}"
+    if "id" in index and index["id"] != expected:
+        raise FdlError(mismatch + " (version list)")
+
+    descriptor = None
+    if listed:
+        # Older lists have no id. Never infer it from the incoming commit.
+        latest = Listed.latest(listed)
+        commit_ms(latest.commit)
+        if latest.path not in (manifest_name(latest.commit), legacy_manifest_name(latest.commit)):
+            raise FdlError(f"unsupported manifest path: {latest.path}")
+        # Only the exact listing entry verified by this lock holder can
+        # supply the latest descriptor. Still check the host reservation.
+        if verified is not None and verified[0] == latest:
+            descriptor = verified[1].descriptor
+        else:
+            obj = known[1] if known and latest.path == known[0] else host.store.read(latest.path)
+            if obj is None:
+                raise FdlError("missing latest manifest")
+            descriptor = latest.verified(obj.bytes)
+        if dataset_id(descriptor) != expected:
+            raise FdlError(mismatch + " (latest manifest)")
+
+    key = "commits/ID"
+    binding = host.store.read(key)
+    if binding is None and not listed:
+        # Conditional create also protects hosts where a writer lost its lease.
+        if host.store.create(key, (expected + "\n").encode("ascii")):
+            return None
+        binding = host.store.read(key)
+        if binding is None:
+            raise FdlError("missing dataset id reservation after concurrent push")
+    if binding is not None and binding.bytes.strip() != expected.encode("ascii"):
+        raise FdlError(mismatch + " (first push)")
+    return descriptor
 
 
 def write_list(store: Store, current: Object | None, data: dict[str, Any]) -> bool:

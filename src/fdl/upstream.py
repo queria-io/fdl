@@ -115,13 +115,7 @@ def validate_url(url: str, at: str) -> str:
 
 def _requirement(value: str, at: str) -> VersionReq:
     try:
-        Version.parse(value)
-    except ValueError:
-        expression = value
-    else:
-        expression = "=" + value
-    try:
-        return VersionReq.parse(expression)
+        return VersionReq.parse(value)
     except ValueError as exc:
         raise FdlError(f"{at}: invalid SemVer requirement {value!r}: {exc}") from exc
 
@@ -188,7 +182,9 @@ def validate_lock_entry(section: str, name: str, entry: dict[str, Any]) -> None:
     if not isinstance(version, str):
         raise FdlError(f'{at}: missing "version"')
     try:
-        Version.parse(version)
+        parsed = Version.parse(version)
+        if not parsed.is_portable() or str(parsed) != version:
+            raise ValueError("expected a complete stable version")
     except ValueError as exc:
         raise FdlError(f"{at}: invalid SemVer version {version!r}: {exc}") from exc
     commit = entry.get("commit")
@@ -335,12 +331,12 @@ def dep_add(
             raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
 
     catalog = None
-    if version is not None:
+    if version is not None and version != "latest":
         req_str = version
     else:
         catalog = _read_list(norm_url, name)
         versions = Listed.read(catalog)
-        newest = Listed.latest([v for v in versions if not v.number.pre])
+        newest = Listed.latest([v for v in versions if v.number.is_portable()])
         req_str = f"^{newest.number}"
 
     from fdl.registry import DEFAULT_REGISTRY, resolve

@@ -77,10 +77,8 @@ def push_locked(
     current_list = releases.current(host.store)
     if checks is not None and os.environ.get("FDL_LIST_RELEASES") != "1":
         checks.probed = current_list
-    listed = (
-        versions.Listed.read(versions.parse_list(current_list.bytes))
-        if current_list is not None else []
-    )
+    index = versions.parse_list(current_list.bytes) if current_list is not None else {}
+    listed = versions.Listed.read(index) if current_list is not None else []
     if listed:
         versions.check_expired(listed, commit_id)
 
@@ -89,14 +87,15 @@ def push_locked(
     did = dataset_id(snap.descriptor)
     if not did:
         raise FdlError("missing dataset id")
-    try:
-        ns = parse_uuid(did)
-    except ValueError as exc:
-        raise FdlError(f"invalid dataset id: {exc}") from exc
+    distribution = manifest.parse_manifest(bytes_to_write)
+    if dataset_id(distribution) != did:
+        raise FdlError("dataset id mismatch between frozen and distribution manifests")
+    latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair)
+    ns = parse_uuid(did)
     resources = manifest.tables(snap.descriptor)
     previous = None
     sharing = os.environ.get("FDL_SHARE_ICEBERG") == "1" and not any(
-        "fdl:files" in r for r in manifest.tables(manifest.parse_manifest(bytes_to_write))
+        "fdl:files" in r for r in manifest.tables(distribution)
     )
 
     if existing is not None:
@@ -105,7 +104,8 @@ def push_locked(
         latest = versions.Listed.latest(listed) if listed else None
         checked = {}
         if latest:
-            previous = latest.manifest(host, project=project)
+            assert latest_desc is not None
+            previous = local.remote(host, latest_desc)
             checked = manifest.hashes(previous)
             if checks is not None:
                 checks.latest = (latest, previous)

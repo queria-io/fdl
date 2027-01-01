@@ -1231,9 +1231,9 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
         assert out.returncode != 0, f"expected failure for {args!r}"
         return out.stderr
 
-    def release() -> str:
+    def release(*selection: str) -> str:
         fdl(root, ["push"])
-        out = fdl(root, ["publish"])
+        out = fdl(root, ["publish", *selection])
         return out.strip().rsplit(" ", 1)[-1]
 
     def add(content: str) -> str:
@@ -1274,7 +1274,7 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     assert cid > bad
     shutil.rmtree(root / "tables")
     shutil.rmtree(root / ".fdl/profiles")
-    assert release() == "2.1.0"
+    assert release(cid) == "2.1.0"
     restored, original = manifest(cid), manifest(good)
     assert restored["resources"] == original["resources"]
     assert restored["fdl:restored"] == good
@@ -1290,11 +1290,11 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
 
     stale = data_only("1.0.0")
     latest = fdl(root, ["restore", "1.0.2", "-m", "Descriptions are back"]).strip()
-    assert release() == "2.1.1"
+    assert release(latest) == "2.1.1"
     fdl(root, ["push", stale])
     assert "make the commit again" in refused(["publish", stale])
     cid2 = data_only("1.0.0")
-    assert release() == "2.1.2"
+    assert release(cid2) == "2.1.2"
     again = fdl(root, ["publish", cid2])
     assert again.strip().rsplit(" ", 1)[-1] == "2.1.2"
     m = manifest(cid2)
@@ -1336,7 +1336,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     def release(d: Path, args: list[str]) -> tuple[str, dict[str, Any]]:
         cid = fdl(d, args).strip()
         fdl(d, ["push"])
-        version = fdl(d, ["publish"]).strip().rsplit(" ", 1)[-1]
+        version = fdl(d, ["publish", cid]).strip().rsplit(" ", 1)[-1]
         return version, read_json(site / f"datapackage-{cid}.json")
 
     assert "nothing is published" in refused(root, ["commit", "--data-only"])
@@ -1432,7 +1432,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     fdl(root, ["push"])
     describe("b", "description: Third\n")
     release(editor, descriptions)
-    assert "make the commit again from that host" in refused(root, ["publish"])
+    assert "make the commit again from that host" in refused(root, ["publish", stale])
     _, again = release(root, data_args)
     assert again["fdl:commit"] != stale
     assert resource(again, "main.v")["description"] == "Third"
@@ -1815,7 +1815,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     assert cat_path(described) == f"commits/{added}.db"
     assert cat_path(restored) == f"commits/{cid}.db"
     fdl(nxt, ["push"])
-    fdl(nxt, ["publish"])
+    fdl(nxt, ["publish", restored])
 
     fdl(nxt, ["expire", "1.0.1", "--yes"])
     assert not (site / f"commits/{added}.db").exists()
@@ -1917,16 +1917,16 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     d = read_json(src)
     d["title"] = "Other"
     write_json(src, d)
-    fdl(describe, ["commit", "--meta-only"])
+    description = fdl(describe, ["commit", "--meta-only"]).strip()
     fdl(describe, ["push"])
-    fdl(describe, ["publish"])
+    fdl(describe, ["publish", description])
     going = checkout("going")
     assert saved2 in fdl(going, ["ducklake", "fetch", "--pushed"])
 
     fdl(other, ["publish", saved2])
-    fdl(other, ["restore", "1.1.0", "-m", "Wrong"])
+    restored = fdl(other, ["restore", "1.1.0", "-m", "Wrong"]).strip()
     fdl(other, ["push"])
-    restored_ver = fdl(other, ["publish"]).strip().rsplit(" ", 1)[-1]
+    restored_ver = fdl(other, ["publish", restored]).strip().rsplit(" ", 1)[-1]
 
     def refused(name: str) -> None:
         o = run(checkout(name), ["ducklake", "fetch", "--pushed"])
@@ -2174,7 +2174,7 @@ def test_40_deleted_rows_are_restored_without_local_files(tmp_path: Path) -> Non
     configure(clone, **read_json(root / ".fdl/config.json"))
     back = fdl(clone, ["restore", "1.0.0", "-m", "Back"]).strip()
     fdl(clone, ["push"])
-    fdl(clone, ["publish"])
+    fdl(clone, ["publish", back])
     puffin = (site / f"catalog/{back}/main.a/data/deletes.puffin").read_bytes()
     assert b'"created-by":"fdl"' in puffin or b'"created-by": "fdl"' in puffin
 
@@ -2324,7 +2324,7 @@ def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
     def release(args: list[str]) -> tuple[str, dict[str, Any]]:
         cid = fdl(root, args).strip()
         fdl(root, ["push"])
-        version = fdl(root, ["publish"]).strip().rsplit(" ", 1)[-1]
+        version = fdl(root, ["publish", cid]).strip().rsplit(" ", 1)[-1]
         return version, read_json(site / f"datapackage-{cid}.json")
 
     def text_of(manifest: dict[str, Any], name: str) -> str:
@@ -2405,7 +2405,7 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     def release(args: list[str]) -> dict[str, Any]:
         cid = fdl(root, args).strip()
         fdl(root, ["push"])
-        fdl(root, ["publish"])
+        fdl(root, ["publish", cid])
         return read_json(site / f"datapackage-{cid}.json")
 
     def listed(manifest: dict[str, Any]) -> list[str]:
@@ -2564,7 +2564,7 @@ def test_46_a_build_on_the_published_version_adds_files_to_its_rows(tmp_path: Pa
     def release(d: Path, args: list[str]) -> str:
         cid = fdl(d, args).strip()
         fdl(d, ["push"])
-        fdl(d, ["publish"])
+        fdl(d, ["publish", cid])
         return cid
 
     assert listed(release(root, ["commit"])) == sorted([a, b])
@@ -2700,7 +2700,7 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
         cid = fdl(root, args).strip()
         assert cid != "nothing to commit"
         fdl(root, ["push"])
-        version = fdl(root, ["publish"]).strip().rsplit(" ", 1)[-1]
+        version = fdl(root, ["publish", cid]).strip().rsplit(" ", 1)[-1]
         site = root.parent / "site"
         return version, read_json(site / f"datapackage-{cid}.json")
 
@@ -3573,7 +3573,7 @@ def _continue_release(tmp_path: Path, version: str) -> None:
     assert fdl(root, ["diff", "1.0.0", "1.0.1"]).strip() == expected
 
     restored = fdl(root, ["restore", "1.0.0", "-m", "Back"]).strip()
-    assert "as 1.0.2" in fdl(root, ["publish"])
+    assert "as 1.0.2" in fdl(root, ["publish", restored])
     assert fdl(root, ["diff", "1.0.0", "1.0.2"]).strip() == "no difference"
     if version == "alpha.8":
         index = site / "datapackage.json"

@@ -69,7 +69,7 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         assert res["format"] == "yaml"
         assert (site / res["path"]).read_bytes() == content
         assert not (site / "tables").exists()
-        fdl(root, ["publish"])
+        fdl(root, ["publish", cid])
         latest = read_json(site / "datapackage.json")["resources"][-1]
         assert latest["fdl:commit"] == cid
         return latest["fdl:version"]

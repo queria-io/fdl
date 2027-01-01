@@ -8,7 +8,6 @@ from enum import Enum
 import json
 from typing import Any
 
-from fdl.disk import inside
 from fdl.errors import FdlError
 from fdl.uuidv7 import parse_uuid
 
@@ -581,20 +580,6 @@ def documents(manifest: dict[str, Any]) -> list[dict[str, Any]]:
 
 def assets(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return [r for r in documents(manifest) if is_asset(r)]
-
-
-def paths(resource: dict[str, Any]) -> list[str]:
-    raw = resource.get("path")
-    if isinstance(raw, str):
-        items = [raw]
-    elif isinstance(raw, list) and all(isinstance(p, str) for p in raw):
-        items = list(raw)
-    else:
-        raise FdlError(f"resource {resource.get('name')!r} has no path")
-    for p in items:
-        if not inside(p):
-            raise FdlError(f"path {p!r} must be relative to the dataset root")
-    return items
 
 
 def table_files(scans: Tables, resource: dict[str, Any]) -> list[StoredFile]:

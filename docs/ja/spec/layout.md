@@ -14,6 +14,7 @@ description: FDL が公開先に書くファイル、Data Package 2.0 と Iceber
 | `releases/<version>.json` | 公開ごとの不変な記録 |
 | `releases/<version>.expired.json` | バージョンのデータを削除したときの記録 |
 | `commits/<commit>.db` | DuckLake カタログのコピー（データセットにカタログがある場合） |
+| `commits/ID` | 初回の push で予約したパッケージ ID |
 | `commits/HEAD` | DuckLake カタログを最後に push したコミット |
 | `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg v3 メタデータ |
 | `catalog/shared/<origin>/<schema>.<table>/metadata/` | 複数のコミットが参照できる Iceberg メタデータ（試験中） |
@@ -79,6 +80,8 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 `releases/<version>.json` は、公開時点のバージョン一覧の項目（行データや列の境界値を含まない一覧メタデータのみ）をそのまま持ちます。記録は変更しません。`fdl expire` は `releases/<version>.expired.json` を追加します。`fdl repair` は `releases/` から `datapackage.json` を作り直します。読む人には必要ありません。
 
 `fdl expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。 共有表の削除はデータの整理後、固定 REST の削除前に行います。記録に表ごとの共有パスのハッシュを残し、再開時に残った REST 応答と照合します。最後の参照が消えたときだけ JSON と Avro 2 件を削除します。
+
+初回の push でパッケージ ID を予約します。公開先の `commits/ID` は UUID と改行を保存し、読み取りと条件付き作成の権限が必要です。push と publish は予約、版一覧、最新の有効な目録の ID を照合します。失効処理で予約は削除しません。
 
 `fdl push`、`fdl publish`、`fdl repair`、`fdl expire --yes` は、配信先への書き込みが重ならないように `.fdl-publish.lock` を使います。ローカルでは一時ファイルを作ります。S3 では JSON に所有者の UUID（`owner`）、取得時刻（`acquiredAt`）、実行元（`source`）を記録し、書き込み中は約 10 秒ごとに `heartbeat` を更新します。解放時は条件付き PUT で `owner` を `null` にします。強制終了後の復旧は[公開の手順](/ja/guides/publishing)を参照してください。
 

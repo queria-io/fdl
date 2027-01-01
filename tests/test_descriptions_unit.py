@@ -13,6 +13,7 @@ from typing import Any
 import duckdb
 import pytest
 
+from fdl import add
 from fdl import assets as assets_mod
 from fdl import documents as doc_store
 from fdl.descriptions import (
@@ -47,38 +48,39 @@ from fdl.uuidv7 import now_v7
 
 
 def _fixture(tmp_path: Path) -> Project:
-    (tmp_path / "data.parquet").write_bytes(b"")
+    csv = tmp_path / "t.csv"
+    csv.write_text("id,file\n1,text\n", encoding="utf-8")
     project = Project(tmp_path)
     project.write_source(
         {
             "name": "test",
             "resources": [
                 {
-                    "name": "t",
-                    "path": "data.parquet",
+                    "name": "main.t",
                     "schema": {
                         "fields": [
-                            {"name": "id", "type": "integer"},
-                            {"name": "file", "type": "string"},
+                            {"name": "id"},
+                            {"name": "file"},
                         ]
                     },
                 }
             ],
         }
     )
+    add.add(project, csv)
     return project
 
 
 def _errors(project: Project) -> str:
-    settings = project.root / ".fdl/config.json"
-    before = settings.read_bytes() if settings.exists() else None
+    state = project.root / ".fdl"
+
+    def snapshot() -> dict[Path, bytes]:
+        return {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
+
+    before = snapshot()
     with pytest.raises(FdlError) as exc_info:
         read(project, None)
-    if before is None:
-        assert not settings.parent.exists()
-    else:
-        assert list(settings.parent.iterdir()) == [settings]
-        assert settings.read_bytes() == before
+    assert snapshot() == before
     return str(exc_info.value)
 
 
@@ -380,19 +382,19 @@ def test_rules_conflicts_and_unresolved_ids() -> None:
 
 def test_constraints_legacy_self_reference_and_merge(tmp_path: Path) -> None:
     p = Project(tmp_path)
-    (tmp_path / "t.parquet").write_bytes(b"")
+    csv = tmp_path / "t.csv"
+    csv.write_text("id,parent,code\n1,1,abc\n", encoding="utf-8")
     p.write_source(
         {
             "name": "tree",
             "resources": [
                 {
-                    "name": "t",
-                    "path": "t.parquet",
+                    "name": "main.t",
                     "schema": {
                         "fields": [
-                            {"name": "id", "type": "integer"},
-                            {"name": "parent", "type": "integer"},
-                            {"name": "code", "type": "string"},
+                            {"name": "id"},
+                            {"name": "parent"},
+                            {"name": "code"},
                         ],
                         "primaryKey": "id",
                         "foreignKeys": [
@@ -406,6 +408,7 @@ def test_constraints_legacy_self_reference_and_merge(tmp_path: Path) -> None:
             ],
         }
     )
+    add.add(p, csv)
     yaml_file = tmp_path / "t.fdl.yml"
     yaml_file.write_text("table: main.t\nunique_keys: [[CODE]]", encoding="utf-8")
     m = read(p, None).manifest()

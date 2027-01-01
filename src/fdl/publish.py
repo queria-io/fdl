@@ -13,6 +13,7 @@ from fdl.host import Host
 from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, catalog_dir, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
+from fdl.store import Object
 from fdl.uuidv7 import parse_uuid
 
 
@@ -58,10 +59,12 @@ def publish(
             remote_snap = checks.uploaded or local.remote(
                 host, manifest.parse_manifest(remote_obj.bytes), read_keys=checks.read_keys
             )
+            if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
+                raise FdlError("dataset id mismatch between frozen and distribution manifests")
             if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
                 raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
             result = _publish_once(
-                host, commit_id, path, remote_snap, expected_hash, at_least, checks, project
+                host, commit_id, path, remote_snap, expected_hash, at_least, checks, remote_obj
             )
             # On conflict, check every object again against the new list.
             checks.read_keys.clear()
@@ -115,7 +118,7 @@ def _publish_once(
     hash_hex: str,
     at_least: Level | None,
     checks: push_mod.Checks,
-    project: Project,
+    remote_obj: Object,
 ) -> tuple[Version, dict[str, Any] | None] | None:
     from fdl import releases, versions
 
@@ -128,8 +131,6 @@ def _publish_once(
         vlist = versions.parse_list(current.bytes)
         vlist["$schema"] = CATALOG_SCHEMA
         vlist["profile"] = "data-package-catalog"
-        if "id" not in vlist:
-            vlist["id"] = ds_id
     else:
         vlist = {
             "$schema": CATALOG_SCHEMA,
@@ -141,6 +142,10 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
+    latest_desc = versions.check_writer_identity(
+        host, vlist, listed, ds_id, (path, remote_obj), verified=checks.latest
+    )
+    vlist["id"] = ds_id
     missing_keys = push_mod.missing(
         host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes,
         confirmed_aliases=checks.confirmed_aliases,
@@ -169,9 +174,10 @@ def _publish_once(
             )
         # The listing was fetched again. Only reuse a snapshot whose entry
         # (including path, commit and digest) is identical under this lock.
+        assert latest_desc is not None
         previous = (
             checks.latest[1] if checks.latest is not None and checks.latest[0] == latest
-            else latest.manifest(host, reuse=snap, project=project)
+            else local.remote(host, latest_desc, reuse=snap)
         )
         changes = compare(previous, snap)
         # Keep the breaking-change classification in diff and status. Only
