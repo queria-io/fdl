@@ -747,6 +747,10 @@ Compare with the latest release only. This avoids searching history on push or m
 
 Only with `FDL_REUSE_LOCAL_SNAPSHOT=1`, a full publication comparison may use a validated local catalog when HEAD matches the latest release. Always read the list, check history and verify the remote descriptor against the listing digest and local bytes. This trusts local state, so a no-change run can miss damage to published tables. Validate remote tables under the writer lock for a new publication. Reuse push verification only on the first publication attempt under that same lock. Repeat validation on a conflict. No new wire fields are required.
 
+### 94. Reuse release checks only with explicit storage and checkout trust
+
+Keep the public release records unchanged. When both `FDL_LIST_RELEASES=1` and `FDL_CACHE_RELEASES=1` are set, push and publish may store local fingerprints of verified assignments and reuse them after a fresh list with matching ETags and sizes. Scope each check to the S3 destination and package. A list alone does not establish an assignment. Do not use this evidence on conflict retries or during expiration. Keep checking lifecycle markers. The cache can be discarded at any time.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

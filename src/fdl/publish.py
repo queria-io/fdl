@@ -76,6 +76,7 @@ def publish(
             checks.confirmed_aliases.clear()
             checks.latest = None
             checks.probed = None
+            checks.retrying = True
             return result
 
         version, new_list = versions.retry_conflicts(_attempt)
@@ -138,7 +139,7 @@ def _publish_once(
     # carry a pending read across a conditional list write or a retry.
     with ThreadPoolExecutor(max_workers=1) as pool:
         pending = pool.submit(_missing) if store.is_s3 else None
-        current = releases.current(store, probed=checks.probed)
+        current = releases.current(store, probed=checks.probed, retrying=checks.retrying)
         ds_id = dataset_id(snap.descriptor)
         if not ds_id:
             raise FdlError("commit manifest has no dataset id")

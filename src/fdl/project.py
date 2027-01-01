@@ -22,6 +22,7 @@ class Project:
 
     def __init__(self, root: Path) -> None:
         self.root = root
+        self._validated_settings: dict[str, Any] | None = None
 
     @classmethod
     def open(cls, root: Path) -> Project:
@@ -46,8 +47,15 @@ class Project:
         path = self.root / SETTINGS
         if not path.exists():
             return {}
+        # A command may consult the same checkout for the host and for
+        # several DuckLake operations. Always read it again, but validate
+        # each new value only once. Callers can mutate their own copies.
         value = read_object(path)
-        _validate_settings(value)
+        if value != self._validated_settings:
+            from copy import deepcopy
+
+            _validate_settings(value)
+            self._validated_settings = deepcopy(value)
         return value
 
     def write_settings(self, value: dict[str, Any]) -> None:

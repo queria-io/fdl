@@ -30,6 +30,7 @@ from fdl.uuidv7 import now_v7
 
 if TYPE_CHECKING:
     import boto3
+    from botocore.session import Session
 
 
 T = TypeVar("T")
@@ -258,7 +259,7 @@ class Store:
             region = environment("AWS_REGION")
             session = create_s3_session()
             endpoint = os.environ.get("AWS_ENDPOINT_URL") or None
-            return S3Store(
+            store = S3Store(
                 bucket=bucket,
                 prefix=prefix,
                 region=region,
@@ -266,6 +267,8 @@ class Store:
                 session=session,
                 retries=retries,
             )
+            store.project_root = root
+            return store
         if not value or "://" in value:
             raise FdlError("store must be a local folder or s3://<bucket>/<prefix>/")
         return LocalStore(root / value, retries=retries)
@@ -491,10 +494,9 @@ class S3Store(Store):
         access_key_id: str | None = None,
         secret_access_key: str | None = None,
         session_token: str | None = None,
-        session: boto3.Session | None = None,
+        session: Session | boto3.Session | None = None,
         retries: int = RETRIES,
     ) -> None:
-        import boto3
         from botocore.config import Config as BotoConfig
 
         super().__init__(retries=retries)
@@ -511,13 +513,18 @@ class S3Store(Store):
             request_checksum_calculation="when_required",
         )
         if session is not None:
-            self.client = session.client(
+            # The CLI uses botocore's low-level operations only. Continue to
+            # accept an explicitly supplied boto3 session from an embedder.
+            client = session.create_client if hasattr(session, "create_client") else session.client
+            self.client = client(
                 "s3",
                 region_name=region,
                 endpoint_url=endpoint,
                 config=cfg,
             )
         else:
+            import boto3
+
             self.client = boto3.client(
                 "s3",
                 region_name=region,
@@ -867,7 +874,12 @@ class S3Store(Store):
             token = resp.get("NextContinuationToken")
         return sorted(names)
 
-    def listed_subset(self, dir_key: str, keys: set[str]) -> set[str] | None:
+    project_root: Path | None = None
+
+    def listed_subset(
+        self, dir_key: str, keys: set[str], *,
+        validators: dict[str, tuple[str, int]] | None = None,
+    ) -> set[str] | None:
         """Probe exact relative keys using LIST. None requires individual probes."""
         from botocore.parsers import ResponseParserError
 
@@ -899,6 +911,13 @@ class S3Store(Store):
                     return None
                 relative = dir_key + key[len(prefix):]
                 if relative in keys:
+                    if validators is not None:
+                        if relative in found:
+                            return None
+                        tag, size = item.get("ETag"), item.get("Size")
+                        if (isinstance(tag, str) and len(tag) > 2 and tag.startswith('"')
+                                and tag.endswith('"') and type(size) is int and size > 0):
+                            validators[relative] = (tag, size)
                     found.add(relative)
             token = page.get("NextContinuationToken")
             if page.get("IsTruncated") is False:

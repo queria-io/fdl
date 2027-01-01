@@ -31,6 +31,7 @@ class Checks:
     uploaded: manifest.Snapshot | None = None
     confirmed_aliases: set[str] = field(default_factory=set)
     probed: Object | None = None
+    retrying: bool = False
     latest: tuple[Listed, manifest.Snapshot] | None = None
 
 

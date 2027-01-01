@@ -408,6 +408,12 @@ FDL reads each release record to check its commit assignment. A combined publish
 
 Enable this only if listings include **all current keys** under that prefix. A successful but stale or filtered response can hide a missing history entry. If listing is denied or pagination fails, FDL checks individual keys. A listing can transfer more bytes than HEAD requests. Leave the variable unset if your credentials or endpoint restrict listings.
 
+### Reuse verified release records
+
+On a trusted checkout, set both `FDL_LIST_RELEASES=1` and `FDL_CACHE_RELEASES=1` for `fdl push` or `fdl publish`. The first check reads every record. Later checks still list `releases/` and verify lifecycle markers. FDL reuses an assignment only when the destination, package, version entry, quoted ETag and byte length match a previous successful verification. New or changed records need a GET. Unusable listings, missing validators or unreadable cache entries fall back to individual reads. Retries after a writer conflict and expiration check the records without this cache.
+
+Use this only if listings are complete and current, ETags change when content changes, and you control the local cache. An unchanged ETag and size can hide a replacement. The cache is not proof of independent verification. Unset either option or remove `.fdl/release-checks-v1.json` to force fresh reads on the next command. The option saves requests, but listing bytes and local comparisons still grow with history.
+
 ## Check S3 catalog files in batches
 
 By default, `fdl publish` checks individual files. Set `FDL_LIST_CATALOG=1` to use ListObjectsV2 for each prefix with two or more remaining existence checks. Only `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/` are eligible. Data and profile sizes still require individual checks. This setting is independent of `FDL_LIST_RELEASES`.

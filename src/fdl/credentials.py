@@ -14,7 +14,7 @@ from fdl.sql import sql_string
 
 
 if TYPE_CHECKING:
-    import boto3
+    from botocore.session import Session
 
 
 @dataclass(frozen=True)
@@ -32,23 +32,21 @@ def environment(name: str) -> str:
     return value
 
 
-def create_s3_session() -> boto3.Session:
-    """Create a boto3 Session with IMDS disabled and 120s refresh buffer matching reqsign."""
-    import boto3
+def create_s3_session() -> Session:
+    """Create a botocore Session with IMDS disabled and 120s refresh buffer matching reqsign."""
+    from botocore.session import Session
 
     key = os.environ.get("AWS_ACCESS_KEY_ID", "")
     if key:
         secret = environment("AWS_SECRET_ACCESS_KEY")
         token = os.environ.get("AWS_SESSION_TOKEN", "") or None
-        return boto3.Session(
-            aws_access_key_id=key,
-            aws_secret_access_key=secret,
-            aws_session_token=token,
-        )
+        session = Session()
+        session.set_credentials(key, secret, token)
+        return session
     prev_imds = os.environ.get("AWS_EC2_METADATA_DISABLED")
     os.environ["AWS_EC2_METADATA_DISABLED"] = "true"
     try:
-        session = boto3.Session()
+        session = Session()
         creds = session.get_credentials()
         if creds is None:
             raise FdlError(

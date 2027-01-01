@@ -17,9 +17,10 @@ from typing import Any
 from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.manifest import CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id
-from fdl.project import SOURCE
+from fdl.project import SOURCE, STATE_DIR
 from fdl.semver import Version
-from fdl.store import Object, S3Store, Store
+from fdl.store import Object, S3Store, Store, _atomic_write_file
+from fdl.disk import sha256_bytes
 from fdl.versions import (
     Listed,
     next_versions,
@@ -97,7 +98,53 @@ def _key(number: Version, mark: str | None) -> str:
     return f"{DIR}{number}{suffix}.json"
 
 
-def check_records(store: Store, versions: Sequence[Listed]) -> None:
+class _RecordCache:
+    """Evidence for verified GETs, never a replacement for a fresh LIST."""
+
+    def __init__(self, store: S3Store) -> None:
+        assert store.project_root is not None
+        self.path = store.project_root / STATE_DIR / "release-checks-v1.json"
+        self.scope = (store.client.meta.endpoint_url, store.region, store.bucket, store.prefix)
+        self.listed: dict[str, tuple[str, int]] = {}
+        self.checked: set[str] = set()
+        self.observed: dict[str, tuple[str, int]] = {}
+        try:
+            data = json.loads(self.path.read_bytes())
+            if isinstance(data, list) and all(isinstance(t, str) for t in data):
+                self.checked = set(data)
+        except (OSError, ValueError, RecursionError):
+            pass
+
+    def token(self, v: Listed) -> str | None:
+        validator = self.listed.get(_key(v.number, None))
+        if validator is None:
+            return None
+        fields = (self.scope, v.package_id, v.package_name, str(v.number), v.commit,
+                  v.path, v.hash, v.withdrawn, v.expired, v.expiring, validator)
+        return sha256_bytes(json.dumps(fields, separators=(",", ":")).encode())
+
+    def pending(self, versions: Sequence[Listed]) -> list[Listed]:
+        return [v for v in versions if self.token(v) not in self.checked]
+
+    def save(self, versions: Sequence[Listed]) -> None:
+        tokens = set()
+        for version in versions:
+            key = _key(version.number, None)
+            token = self.token(version)
+            if token and (token in self.checked or self.observed.get(key) == self.listed[key]):
+                tokens.add(token)
+        if tokens == self.checked:
+            return
+        try:
+            body = json.dumps(sorted(tokens)).encode()
+            _atomic_write_file(self.path, True, lambda file: file.write(body))
+        except OSError:
+            pass
+
+
+def check_records(
+    store: Store, versions: Sequence[Listed], *, cache: _RecordCache | None = None,
+) -> None:
     """A mutable index cannot reassign an already recorded version, even after expiration."""
     def check(version: Listed) -> None:
         key = _key(version.number, None)
@@ -116,12 +163,17 @@ def check_records(store: Store, versions: Sequence[Listed]) -> None:
         ):
             raise FdlError(f"version {version.number} conflicts with {key}: run `fdl host repair` first")
 
+        if cache and obj.etag:
+            cache.observed[key] = (obj.etag, len(obj.bytes))
+
     if versions:
         with ThreadPoolExecutor(max_workers=16) as pool:
             list(pool.map(check, versions))
 
 
-def current(store: Store, *, probed: Object | None = None) -> Object | None:
+def current(
+    store: Store, *, probed: Object | None = None, retrying: bool = False,
+) -> Object | None:
     """Read the version list unless it lost its newest versions or marks.
 
     Publish-only credentials need not allow LIST. By default probe individual
@@ -132,7 +184,8 @@ def current(store: Store, *, probed: Object | None = None) -> Object | None:
         cur = store.read(SOURCE)
         # Only the original lock holder can reuse immutable record checks.
         # Keep fresh opt-in marker listings. A retry must redo both checks.
-        nonlocal probed
+        nonlocal probed, retrying
+        first, retrying = not retrying, True
         previous, probed = probed, None
         if previous is not None and cur is not None and cur.bytes == previous.bytes:
             if os.environ.get("FDL_LIST_RELEASES") == "1":
@@ -140,21 +193,35 @@ def current(store: Store, *, probed: Object | None = None) -> Object | None:
                     return None
             return (cur,)
         versions = Listed.read(parse_list(cur.bytes)) if cur is not None else []
-        # Marker presence cannot prove the immutable version assignment.
-        # Check both on S3 concurrently, keeping lifecycle/retry errors first.
-        if versions and isinstance(store, S3Store):
+        cache = None
+        if (
+            first and versions and isinstance(store, S3Store) and store.project_root is not None
+            and os.environ.get("FDL_LIST_RELEASES") == "1"
+            and os.environ.get("FDL_CACHE_RELEASES") == "1"
+        ):
+            cache = _RecordCache(store)
+        if cache and cache.checked:
+            if not _markers(cur, versions, cache):
+                return None
+            check_records(store, cache.pending(versions), cache=cache)
+        elif versions and isinstance(store, S3Store):
+            # A cold cache has no hits. Overlap all GETs with the LIST.
             with ThreadPoolExecutor(max_workers=1) as pool:
-                records = pool.submit(check_records, store, versions)
-                if not _markers(cur, versions):
+                records = pool.submit(check_records, store, versions, cache=cache)
+                if not _markers(cur, versions, cache):
                     return None
                 records.result()
         else:
             if not _markers(cur, versions):
                 return None
             check_records(store, versions)
+        if cache:
+            cache.save(versions)
         return (cur,)
 
-    def _markers(cur: Object | None, versions: Sequence[Listed]) -> bool:
+    def _markers(
+        cur: Object | None, versions: Sequence[Listed], cache: _RecordCache | None = None,
+    ) -> bool:
         kept = [v for v in versions if v.withdrawn is None and v.expired is None]
         checks: list[tuple[Version, str | None]] = [(num, None) for num in next_versions(versions)]
         for v in kept:
@@ -171,10 +238,16 @@ def current(store: Store, *, probed: Object | None = None) -> Object | None:
             # A missing ordinary record can indicate an incomplete listing
             # or an interrupted publication. Use individual checks in either case.
             expected = {_key(v.number, None) for v in kept}
-            present = store.listed_subset(DIR, expected.union(keys))
+            if cache:
+                wanted = expected.union(keys, (_key(v.number, None) for v in versions))
+                present = store.listed_subset(DIR, wanted, validators=cache.listed)
+            else:
+                present = store.listed_subset(DIR, expected.union(keys))
             if present is not None and not expected.issubset(present):
                 present = None
         if present is None:
+            if cache:
+                cache.listed.clear()
             with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:
                 present = {key for key, exists in zip(keys, pool.map(store.exists, keys)) if exists}
 

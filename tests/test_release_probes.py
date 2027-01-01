@@ -189,3 +189,153 @@ def test_checked_records_do_not_replace_a_fresh_marker_listing(monkeypatch):
     store.records.append("releases/1.0.1.expired.json")
     with pytest.raises(FdlError, match="lost"):
         releases.current(store, probed=previous)
+
+
+@pytest.fixture
+def cached(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("FDL_LIST_RELEASES", "1")
+    monkeypatch.setenv("FDL_CACHE_RELEASES", "1")
+    store = History(3)
+    store.project_root = tmp_path
+    store.region = "test"
+    store.meta = SimpleNamespace(endpoint_url="https://example.org")
+    reads = []
+    read, listing_page = store.read, store.list_objects_v2
+
+    def tagged(key):
+        obj = read(key)
+        if key.startswith("releases/") and obj:
+            reads.append(key)
+            return Object(obj.bytes, '"tag"')
+        return obj
+
+    def page(**kwargs):
+        result = listing_page(**kwargs)
+        for item in result["Contents"]:
+            obj = read(item["Key"].removeprefix("nested/"))
+            item.update(ETag='"tag"', Size=len(obj.bytes))
+        return result
+
+    monkeypatch.setattr(store, "read", tagged)
+    monkeypatch.setattr(store, "list_objects_v2", page)
+    releases.current(store)
+    assert sorted(reads) == store.records
+    reads.clear()
+    return store, reads
+
+
+def test_cache_requires_current_validators_and_same_destination(cached):
+    store, reads = cached
+    releases.current(store)
+    assert not reads and store.pages == [None, None]
+    store.meta.endpoint_url = "https://other.example.org"
+    releases.current(store)
+    assert sorted(reads) == store.records
+
+
+@pytest.mark.parametrize("reason", ["disabled", "no_list", "retry", "corrupt", "denied", "partial"])
+def test_cache_full_fallback(cached, monkeypatch, reason):
+    store, reads = cached
+    if reason == "disabled":
+        monkeypatch.delenv("FDL_CACHE_RELEASES")
+    elif reason == "no_list":
+        monkeypatch.delenv("FDL_LIST_RELEASES")
+    elif reason == "corrupt":
+        (store.project_root / ".fdl/release-checks-v1.json").write_bytes(b"{")
+    elif reason in ("denied", "partial"):
+        def unavailable(*args, validators):
+            validators.update({key: ('"tag"', 50) for key in store.records})
+            return None if reason == "denied" else set(store.records[:-1])
+        monkeypatch.setattr(store, "listed_subset", unavailable)
+    releases.current(store, retrying=reason == "retry")
+    assert sorted(reads) == store.records
+
+
+@pytest.mark.parametrize("field,value", [("Size", 1), ("ETag", '"new"'), ("ETag", None), ("ETag", 'W/"tag"')])
+def test_changed_validator_fetches_only_one_body(cached, monkeypatch, field, value):
+    store, reads = cached
+    page = store.list_objects_v2
+
+    def changed(**kwargs):
+        response = page(**kwargs)
+        response["Contents"][1][field] = value
+        return response
+
+    monkeypatch.setattr(store, "list_objects_v2", changed)
+    releases.current(store)
+    assert reads == [store.records[1]]
+
+
+def test_cached_record_cannot_authorize_reassignment_or_expiration(cached):
+    store, reads = cached
+    data = json.loads(store.current.bytes)
+    releases.check_records(store, releases.Listed.read(data))
+    assert sorted(reads) == store.records
+    reads.clear()
+    data["resources"][0]["fdl:commit"] = "replacement"
+    store.current = Object(json.dumps(data).encode())
+    with pytest.raises(FdlError, match="conflicts with"):
+        releases.current(store)
+    assert reads == [store.records[0]]
+
+
+def test_cache_wont_learn_a_racing_get_or_skip_new_records(cached, monkeypatch):
+    store, reads = cached
+    read = store.read
+    store.current = listing(4)
+    store.records.append("releases/1.0.3.json")
+
+    def raced(key):
+        obj = read(key)
+        if key == store.records[-1]:
+            return Object(obj.bytes, '"other"')
+        return obj
+
+    monkeypatch.setattr(store, "read", raced)
+    for _ in range(2):
+        releases.current(store)
+    assert reads == [store.records[-1]] * 2
+
+
+def test_failed_validation_never_commits_partial_cache(cached, monkeypatch):
+    store, _ = cached
+    path = store.project_root / ".fdl/release-checks-v1.json"
+    before = path.read_bytes()
+    store.current = listing(4)
+    store.records.append("releases/1.0.3.json")
+    read = store.read
+
+    def invalid(key):
+        if key == store.records[-1]:
+            return Object(b'{}', '"tag"')
+        return read(key)
+
+    monkeypatch.setattr(store, "read", invalid)
+    with pytest.raises(FdlError, match="invalid release record"):
+        releases.current(store)
+    assert path.read_bytes() == before
+
+
+def test_cache_requires_complete_pagination(cached, monkeypatch):
+    store, reads = cached
+    store.current = listing(1001)
+    store.records = [f"releases/1.0.{i}.json" for i in range(1001)]
+    releases.current(store)
+    assert len(reads) == 998
+    assert store.pages[-2:] == [None, "1000"]
+    reads.clear()
+    releases.current(store)
+    assert not reads
+    page = store.list_objects_v2
+
+    def broken(**kwargs):
+        result = page(**kwargs)
+        if "ContinuationToken" in kwargs:
+            result["KeyCount"] += 1
+        return result
+
+    monkeypatch.setattr(store, "list_objects_v2", broken)
+    releases.current(store)
+    assert sorted(reads) == sorted(store.records)
