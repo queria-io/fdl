@@ -129,6 +129,8 @@ While creating the commit, FDL also checks:
 - It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row
 - It computes a [profile](/guides/reading#profiles) for each visible table with the row count, column statistics and up to 10 sample rows
 
+When `fdl publish` also pushes a commit, it holds one writer lock across both steps. Metadata read back and verified during the push counts toward the first completeness check. A separate publish command or a retry after a version list conflict checks the files again.
+
 If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Running `fdl publish` again finishes pushing and publishing that same commit.
 
 On SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows), FDL stops starting writes, waits for in-flight writes to finish, releases the lock and exits with an error. Completed writes remain in place. If a forced exit or a network failure prevents release, follow the steps below.

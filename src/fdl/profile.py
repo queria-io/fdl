@@ -209,6 +209,7 @@ class Sources:
         self._ducklake = ducklake
         self._store = store
         self._credential: AwsCredential | None = None
+        self._need_spatial = True
         _scan_memory_mib()  # Reject invalid configuration before optional scans.
         self._here: Source | None = None
         self._here_err: Exception | None = None
@@ -238,8 +239,15 @@ class Sources:
                 self._stored_err = None
                 self._credential = cred
 
-    def set_tables(self, tables: Tables) -> None:
+    def set_tables(self, tables: Tables, *, resources: list[dict[str, Any]] | None = None) -> None:
         self.tables = tables
+        # Extensions must be loaded before restricting file access.
+        self._need_spatial = resources is None or any(
+            field.get("fdl:type") == "geometry"
+            for table in resources if manifest.is_table(table)
+            for field in (table.get("schema") or {}).get("fields") or []
+            if isinstance(field, dict)
+        )
 
     def can_read(self, resource: dict[str, Any]) -> bool:
         return _is_here(self.tables, self._project, resource) or (
@@ -260,7 +268,8 @@ class Sources:
             if self._stored is None and self._stored_err is None:
                 try:
                     self._stored = Source.open_stored(
-                        self._project, self._ducklake, self._store, self._credential
+                        self._project, self._ducklake, self._store, self._credential,
+                        need_spatial=self._need_spatial,
                     )
                 except Exception as exc:
                     self._stored_err = exc
@@ -272,7 +281,7 @@ class Sources:
 
         if self._here is None and self._here_err is None:
             try:
-                self._here = Source.open(self._project, self._ducklake)
+                self._here = Source.open(self._project, self._ducklake, need_spatial=self._need_spatial)
             except Exception as exc:
                 self._here_err = exc
         if self._here_err is not None:
@@ -297,14 +306,18 @@ class Source:
         self._project = project
         self._ducklake = ducklake
         self._spatial = spatial
+        self.checked_primary: dict[str, str] = {}
+        self._catalog_tables: set[tuple[str, str]] | None = None
 
     @classmethod
-    def open(cls, project: Project, catalog: Catalog | None) -> Source:
+    def open(
+        cls, project: Project, catalog: Catalog | None, *, need_spatial: bool = True
+    ) -> Source:
         import duckdb
 
         cat_path = catalog.path if catalog is not None else None
         cat_data: Path | str | None = catalog.data if catalog is not None else None
-        return cls._attach(project, duckdb.connect(), cat_path, cat_data)
+        return cls._attach(project, duckdb.connect(), cat_path, cat_data, need_spatial)
 
     @classmethod
     def open_stored(
@@ -313,6 +326,8 @@ class Source:
         catalog: Catalog,
         store: Store,
         credential: AwsCredential | None,
+        *,
+        need_spatial: bool = True,
     ) -> Source:
         import duckdb
 
@@ -332,7 +347,7 @@ class Source:
             data_loc = f"{base}{rel}/" if rel else base
         else:
             raise FdlError(f"unsupported store type: {type(store).__name__}")
-        return cls._attach(project, db, catalog.path, data_loc)
+        return cls._attach(project, db, catalog.path, data_loc, need_spatial)
 
     @classmethod
     def _attach(
@@ -341,6 +356,7 @@ class Source:
         db: duckdb.DuckDBPyConnection,
         catalog_path: Path | None,
         catalog_data: Path | str | None,
+        need_spatial: bool = True,
     ) -> Source:
         budget = _scan_memory_mib()
         if budget is not None:
@@ -357,11 +373,13 @@ class Source:
             )
         for ext in ("json", "parquet"):
             load(db, ext)
-        try:
-            load(db, "spatial")
-            spatial = True
-        except FdlError:
-            spatial = False
+        spatial = False
+        if need_spatial:
+            try:
+                load(db, "spatial")
+                spatial = True
+            except FdlError:
+                pass
         if catalog_path is not None and catalog_data is not None:
             restrict(db, catalog_data)
         return cls(db=db, project=project, ducklake=catalog_path is not None, spatial=spatial)
@@ -386,12 +404,12 @@ class Source:
         return f"read_parquet([{', '.join(paths)}])"
 
     def _in_catalog(self, schema_name: str, table_name: str) -> bool:
-        row = self.db.execute(
-            "SELECT count(*) > 0 FROM duckdb_tables() "
-            "WHERE database_name = 'lake' AND schema_name = ? AND table_name = ?",
-            [schema_name, table_name],
-        ).fetchone()
-        return bool(row[0]) if row is not None else False
+        # This connection reads one frozen catalog for both keys and profiles.
+        if self._catalog_tables is None:
+            self._catalog_tables = set(self.db.execute(
+                "SELECT schema_name, table_name FROM duckdb_tables() WHERE database_name = 'lake'"
+            ).fetchall())
+        return (schema_name, table_name) in self._catalog_tables
 
     def json(self, sql: str) -> Any:
         """Execute a single-column JSON-text SQL query and parse the result."""
@@ -411,15 +429,27 @@ class Source:
         count_row = self.db.execute(f"SELECT count(*) FROM {rel}").fetchone()
         rows = int(count_row[0]) if count_row is not None else 0
 
+        # Only use a key checked on this source in the current draft. For
+        # these types converting to VARCHAR also preserves uniqueness.
+        checked = self.checked_primary.get(resource.get("name", ""))
+        unique = {
+            c.name for c in columns
+            if c.name == checked and c.iceberg_type in ("string", "int", "long", "uuid")
+            and c.kind in (_Kind.TEXT, _Kind.NUMERIC)
+        }
         statistics: list[dict[str, Any]] = []
         for start in range(0, len(columns), COLUMNS_PER_QUERY):
             part = columns[start : start + COLUMNS_PER_QUERY]
-            expressions = [_aggregate(c, rows) for c in part]
+            expressions = [_aggregate(c, rows, c.name in unique) for c in part]
             found = self.json(
                 f"SELECT to_json([{', '.join(expressions)}])::VARCHAR FROM {rel}"
             )
+            histograms = self._histograms(rel, part, found)
             for idx, col in enumerate(part):
-                statistics.append(self._column(rel, col, rows, found[idx]))
+                summary = self._column(rel, col, rows, found[idx], col.name in unique)
+                if col.kind == _Kind.NUMERIC:
+                    summary["histogram"] = histograms.get(idx, [])
+                statistics.append(summary)
 
         shown: list[str] = []
         for col in columns:
@@ -456,7 +486,7 @@ class Source:
         return profile_obj
 
     def _column(
-        self, relation: str, col: _Column, rows: int, found: dict[str, Any]
+        self, relation: str, col: _Column, rows: int, found: dict[str, Any], unique: bool = False
     ) -> dict[str, Any]:
         out: dict[str, Any] = {"name": col.name, "type": col.iceberg_type}
         if col.kind == _Kind.GEOMETRY:
@@ -491,16 +521,22 @@ class Source:
 
         if col.kind in (_Kind.NUMERIC, _Kind.TEMPORAL, _Kind.TEXT):
             estimate = int(found.get("distinct") or 0)
-            self._values(relation, col, estimate, out)
-
-        if col.kind == _Kind.NUMERIC:
-            out["histogram"] = self._histogram(
-                relation, col.name, found.get("min"), found.get("max")
-            )
+            if unique and present == rows and rows > ALL_VALUES:
+                q = sql_ident(col.name)
+                top = self.db.execute(
+                    f"SELECT {q}::VARCHAR FROM {relation} ORDER BY 1 LIMIT {TOP_VALUES}"
+                ).fetchall()
+                out["distinct_count"] = max(estimate, ALL_VALUES + 1)
+                out["values"] = [{"value": str(v), "count": 1} for (v,) in top]
+            elif present:
+                self._values(relation, col, estimate, out, exact=rows <= EXACT_DISTINCT_ROWS)
+            else:
+                out["distinct_count"] = 0
+                out["values"] = []
         return out
 
     def _values(
-        self, relation: str, col: _Column, distinct: int, out: dict[str, Any]
+        self, relation: str, col: _Column, distinct: int, out: dict[str, Any], *, exact: bool = False
     ) -> None:
         q = sql_ident(col.name)
         # Preserve the existing string tie-break, including both signed zeros.
@@ -509,11 +545,15 @@ class Source:
             group = q
             if col.iceberg_type in ("float", "double"):
                 group += f", signbit({q})"
+        # Numeric groups use the native key, possibly split further by sign.
+        # An approximate distinct count cannot prove the top-only threshold.
+        top_only = exact and col.kind == _Kind.NUMERIC and distinct > ALL_VALUES
+        limit = TOP_VALUES if top_only else ALL_VALUES + 1
         found = self.db.execute(
             f"SELECT {q}::VARCHAR, count(*) FROM {relation} WHERE {q} IS NOT NULL "
-            f"GROUP BY {group} ORDER BY 2 DESC, 1 LIMIT {ALL_VALUES + 1}"
+            f"GROUP BY {group} ORDER BY 2 DESC, 1 LIMIT {limit}"
         ).fetchall()
-        if len(found) <= ALL_VALUES:
+        if not top_only and len(found) <= ALL_VALUES:
             distinct_count = len(found)
         else:
             found = found[:TOP_VALUES]
@@ -521,35 +561,46 @@ class Source:
         out["distinct_count"] = distinct_count
         out["values"] = [{"value": str(val), "count": int(cnt)} for val, cnt in found]
 
-    def _histogram(
-        self, relation: str, name: str, min_val: Any, max_val: Any
-    ) -> list[dict[str, Any]]:
-        if (
-            not isinstance(min_val, (int, float))
-            or isinstance(min_val, bool)
-            or not isinstance(max_val, (int, float))
-            or isinstance(max_val, bool)
-        ):
-            return []
-        lo = float(min_val)
-        hi = float(max_val)
-        width = (hi - lo) / HISTOGRAM_BUCKETS if hi > lo else 1.0
-        if not math.isfinite(width) or abs(width) < sys.float_info.min:
-            return []
-        v = f"{sql_ident(name)}::DOUBLE"
-        buckets = self.db.execute(
-            f"SELECT greatest(least(floor(({v} - ?) / ?)::BIGINT, {HISTOGRAM_BUCKETS - 1}), 0), "
-            f"count(*) FROM {relation} WHERE isfinite({v}) GROUP BY 1 ORDER BY 1",
-            [lo, width],
-        ).fetchall()
-        return [
-            {
-                "start": lo + int(b) * width,
-                "end": lo + (int(b) + 1) * width,
-                "count": int(cnt),
-            }
-            for b, cnt in buckets
-        ]
+    def _histograms(
+        self, relation: str, columns: list[_Column], statistics: list[dict[str, Any]]
+    ) -> dict[int, list[dict[str, Any]]]:
+        """Compute histograms for numeric columns with finite bucket widths."""
+        expressions: list[str] = []
+        parameters: list[float] = []
+        ranges: list[tuple[int, float, float]] = []
+        for idx, col in enumerate(columns):
+            if col.kind != _Kind.NUMERIC:
+                continue
+            min_val, max_val = statistics[idx].get("min"), statistics[idx].get("max")
+            if not all(type(x) in (int, float) for x in (min_val, max_val)):
+                continue
+            lo, hi = float(min_val), float(max_val)
+            width = (hi - lo) / HISTOGRAM_BUCKETS if hi > lo else 1.0
+            if not math.isfinite(width) or abs(width) < sys.float_info.min:
+                continue
+            v = f"{sql_ident(col.name)}::DOUBLE"
+            expressions.append(
+                f"histogram(CASE WHEN isfinite({v}) THEN "
+                f"greatest(least(floor(({v} - ?) / ?)::BIGINT, {HISTOGRAM_BUCKETS - 1}), 0) END)"
+            )
+            parameters.extend((lo, width))
+            ranges.append((idx, lo, width))
+        # Each histogram has per-thread state. Pair columns to bound peak
+        # memory independently of the much wider statistics batch.
+        result: dict[int, list[dict[str, Any]]] = {}
+        for start in range(0, len(ranges), 2):
+            pair = expressions[start : start + 2]
+            buckets = self.db.execute(
+                f"SELECT {', '.join(pair)} FROM {relation}",
+                parameters[2 * start : 2 * (start + 2)],
+            ).fetchone()
+            assert buckets is not None
+            for (idx, lo, width), values in zip(ranges[start : start + 2], buckets, strict=True):
+                result[idx] = [
+                    {"start": lo + b * width, "end": lo + (b + 1) * width, "count": count}
+                    for b, count in sorted((values or {}).items())
+                ]
+        return result
 
     def _geometry(self, relation: str, name: str) -> dict[str, Any]:
         q = sql_ident(name)
@@ -623,7 +674,7 @@ def load(db: duckdb.DuckDBPyConnection, extension: str) -> None:
         raise FdlError(f"cannot load the DuckDB extension {extension}: {err}") from err
 
 
-def _aggregate(col: _Column, rows: int) -> str:
+def _aggregate(col: _Column, rows: int, unique: bool = False) -> str:
     if col.kind == _Kind.GEOMETRY:
         # _geometry computes its own count. Avoid decoding other geometry columns.
         return "to_json({'present': count(*)})"
@@ -633,6 +684,11 @@ def _aggregate(col: _Column, rows: int) -> str:
         if rows <= EXACT_DISTINCT_ROWS
         else f"approx_count_distinct({q})"
     )
+    # Small tables return every group from _values, including signed zeros.
+    if rows <= ALL_VALUES:
+        distinct = "NULL"
+    if unique and rows <= EXACT_DISTINCT_ROWS:
+        distinct = str(rows)
     if col.kind == _Kind.NUMERIC:
         v = f"CASE WHEN isfinite({q}::DOUBLE) THEN {q}::DOUBLE END"
         rest = (

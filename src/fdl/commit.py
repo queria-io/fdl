@@ -331,7 +331,7 @@ def _draft(
                 ):
                     f.vector = before.vector
 
-    sources.set_tables(copy.deepcopy(scans))
+    sources.set_tables(copy.deepcopy(scans), resources=resources)
     assets.attach(project, desc["resources"], earlier, part, sources)
     snap = Snapshot(descriptor=desc, tables=scans)
     return _Draft(

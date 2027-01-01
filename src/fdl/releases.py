@@ -147,14 +147,19 @@ def current(store: Store) -> Object | None:
     return retry_conflicts(_attempt)[0]
 
 
-def append(host: Host) -> None:
+def append(host: Host, *, new_list: dict[str, Any] | None = None) -> None:
     """Record the newest versions of the list back to one that already has a record."""
     store = host.store
-    _, data = read_list(host)
+    # Only the winner of the conditional write can supply the list just
+    # installed under this lock. current() already probed its new record.
+    if new_list is None:
+        _, data = read_list(host)
+    else:
+        data = new_list
     try:
         entries: list[Any] = []
         for version in reversed(Listed.read(data)):
-            if store.exists(_key(version.number, None)):
+            if (new_list is None or entries) and store.exists(_key(version.number, None)):
                 break
             entries.append(data["resources"][version.position])
         # Write oldest first so an interrupted run leaves no gap.

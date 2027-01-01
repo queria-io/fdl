@@ -299,6 +299,8 @@ def _check_kind(
                 found = _references(source, table, key, other)
             else:
                 found = _violations(source, table, key, kind == PRIMARY)
+                if kind == PRIMARY and not found and len(key) == 1:
+                    source.checked_primary[name] = key[0]
         except Exception as exc:
             if _unavailable(exc):
                 warn(str(exc))
@@ -362,23 +364,27 @@ def _violations(
     shown = ", ".join(cols)
     found: list[str] = []
     empty = " OR ".join(f"{q} IS NULL" for q in quoted)
-    if primary:
-        row = source.db.execute(
-            f"SELECT count(*) FROM {relation} WHERE {empty}"
-        ).fetchone()
-        null_rows = int(row[0]) if row is not None else 0
-        if null_rows > 0:
-            found.append(f"({shown}) is empty in {null_rows} rows")
-
     col_list = ", ".join(quoted)
+    # Primary keys report every row with a missing component, even singleton
+    # groups. NULL keys are ignored by count(key) and arg_min.
+    key_text = f"concat_ws(', ', {col_list})"
+    where = f"WHERE NOT ({empty})"
+    having = "count(*) > 1"
+    if primary:
+        key_text = f"CASE WHEN NOT ({empty}) THEN {key_text} END"
+        where = ""
+        having += f" OR ({empty})"
     repeated = source.json(
         f"""SELECT to_json({{
-                'keys': count(*), 'rows': sum(n),
+                'empty': sum(n) FILTER (key IS NULL),
+                'keys': count(key), 'rows': sum(n) FILTER (key IS NOT NULL),
                 'examples': arg_min(key, (-n, key), {_EXAMPLES})
             }})::VARCHAR FROM (
-                SELECT count(*) AS n, concat_ws(', ', {col_list}) AS key
-                FROM {relation} WHERE NOT ({empty}) GROUP BY {col_list} HAVING count(*) > 1)"""
+                SELECT count(*) AS n, {key_text} AS key
+                FROM {relation} {where} GROUP BY {col_list} HAVING {having})"""
     )
+    if primary and isinstance(repeated, dict) and repeated.get("empty"):
+        found.append(f"({shown}) is empty in {repeated['empty']} rows")
     if isinstance(repeated, dict) and (repeated.get("keys") or 0) > 0:
         raw_examples = repeated.get("examples")
         examples = [

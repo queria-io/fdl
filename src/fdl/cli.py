@@ -550,7 +550,6 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             host as host_mod,
             manifest,
             publish as publish_mod,
-            push as push_mod,
             releases,
             versions as versions_mod,
         )
@@ -637,10 +636,10 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             created_now = True
 
         try:
-            if not host_mod.is_pushed(target_host, cid):
-                push_mod.push(proj, target_host, cid)
+            def pushed() -> None:
                 print(f"pushed {cid} to {target_host.url}")
-            ver = publish_mod.publish(proj, target_host, cid, lvl)
+
+            ver = publish_mod.publish(proj, target_host, cid, lvl, on_push=pushed)
             print(f"published {cid} as {ver}")
         except Exception as exc:
             if created_now:

@@ -398,11 +398,15 @@ def distribution(project: Project, commit_id: str, *, existing: bytes | None = N
     return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
 
 
-def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
+def remote(
+    host: Host, descriptor: dict[str, Any], *, read_keys: set[str] | None = None
+) -> manifest.Snapshot:
     """Load a published snapshot from a host store."""
 
     def _fetch(key: str) -> bytes | None:
         obj = host.store.read(key)
+        if obj is not None and read_keys is not None:
+            read_keys.add(key)
         return obj.bytes if obj is not None else None
 
     return load(host.url, descriptor, _fetch)
