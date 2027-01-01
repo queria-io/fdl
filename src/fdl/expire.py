@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 import json
 from typing import Any
 
-from fdl import checksum, local, manifest, releases, rest, store as store_mod, versions as versions_mod
+from fdl import checksum, local, manifest, releases, rest, shared, table
+from fdl import store as store_mod, versions as versions_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
@@ -99,9 +100,11 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
         return plan
 
     releases.record(host)
-    if plan.delete:
+    shared_keys = {key for key in plan.delete if key.startswith("catalog/shared/")}
+    ordinary = plan.delete - shared_keys if shared_keys else plan.delete
+    if ordinary:
         with ThreadPoolExecutor(max_workers=16) as pool:
-            list(pool.map(store.delete, sorted(plan.delete)))
+            list(pool.map(store.delete, sorted(ordinary)))
 
     # Durable checkpoints barrier before removing Iceberg catalogs.
     for key, payload in plan.checkpoints:
@@ -109,6 +112,11 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
             existing = store.read(key)
             if existing is None or existing.bytes != payload:
                 raise FdlError(f"conflicting expiration checkpoint {key}")
+
+    # Keep both REST copies for recovery until all shared deletes have succeeded.
+    if shared_keys:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            list(pool.map(store.delete, sorted(shared_keys)))
 
     for _, cid, mpath in plan.versions:
         _delete_catalog(store, cid, mpath)
@@ -138,6 +146,74 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
 
 def _hash_prefixed(data: bytes) -> str:
     return f"sha256:{sha256_bytes(data)}"
+
+
+def _shared_keys(store: Store, prefix: str) -> set[str]:
+    keys = {key for key, _ in table.table_keys(prefix, [])}
+    for key in keys:
+        check_local_path(store, key)
+    return keys
+
+
+def _response(store: Store, key: str) -> dict[str, Any] | None:
+    store_mod.check_key(key)
+    check_local_path(store, key)
+    obj = store.read(key)
+    if obj is None:
+        return None
+    try:
+        response = json.loads(obj.bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FdlError(f"invalid REST response at {key}") from exc
+    if not isinstance(response, dict) or not isinstance(response.get("metadata"), dict):
+        raise FdlError(f"invalid REST response at {key}")
+    return response
+
+
+def _shared_catalog(
+    host: Host, cid: str, catalog: dict[str, dict[str, Any]]
+) -> tuple[set[str], dict[str, str]]:
+    keys: set[str] = set()
+    hashes: dict[str, str] = {}
+    for name, doc in catalog.items():
+        prefix, _ = local.table_location(host.url, cid, name, doc.get("location"))
+        if not prefix.startswith("catalog/shared/"):
+            continue
+        alias = _response(host.store, shared.response_key(cid, name, alias=True))
+        if (
+            alias is None or alias["metadata"] != doc
+            or alias.get("metadata-location") != f"{host.url}{prefix}/metadata/v1.metadata.json"
+        ):
+            raise FdlError(f"inconsistent shared REST alias for {name}")
+        keys.update(_shared_keys(host.store, prefix))
+        hashes[name] = _hash_prefixed(prefix.encode())
+    return keys, hashes
+
+
+def _resume_shared(host: Host, cid: str, desc: dict[str, Any], hashes: object) -> set[str]:
+    """Derive keys from the descriptor and remaining REST copies, never the checkpoint."""
+    names = {r["name"] for r in manifest.tables(desc) if isinstance(r.get("name"), str)}
+    if not isinstance(hashes, dict) or not hashes.keys() <= names:
+        raise FdlError(f"invalid shared checkpoint for {cid}")
+    keys: set[str] = set()
+    for name, digest in hashes.items():
+        pinned = _response(host.store, shared.response_key(cid, name))
+        alias = _response(host.store, shared.response_key(cid, name, alias=True))
+        if pinned is not None and alias is not None and pinned != alias:
+            raise FdlError(f"inconsistent shared REST alias for {name}")
+        response = pinned or alias
+        if response is None:
+            # REST removal starts only after all shared objects are gone or retained.
+            continue
+        prefix, _ = local.table_location(host.url, cid, name, response["metadata"].get("location"))
+        if (
+            not prefix.startswith("catalog/shared/")
+            or _hash_prefixed(prefix.encode()) != digest
+            or response.get("metadata-location") != f"{host.url}{prefix}/metadata/v1.metadata.json"
+        ):
+            raise FdlError(f"invalid shared checkpoint for {name}")
+        keys.update(_shared_keys(host.store, prefix))
+    return keys
 
 
 def _plan(
@@ -198,7 +274,7 @@ def _plan(
 
     def _inspect(
         item: tuple[str, str, versions_mod.Listed | None, bool],
-    ) -> tuple[bool, set[str], tuple[str, bytes] | None]:
+    ) -> tuple[bool, set[str], tuple[str, bytes] | None, list[str]]:
         cid, path, ver, is_target = item
         marker = f"expiration/{cid}.json"
         if is_target:
@@ -208,6 +284,7 @@ def _plan(
             check_local_path(store, f"rest/v1/{cid}")
         done_obj = store.read(marker)
         obj = store.read(path)
+        ckpt = None
         if done_obj is not None:
             try:
                 ckpt = json.loads(done_obj.bytes.decode("utf-8"))
@@ -224,11 +301,12 @@ def _plan(
                 raise FdlError(f"invalid checkpoint {marker}")
             if obj is not None and ckpt["hash"] != _hash_prefixed(obj.bytes):
                 raise FdlError(f"changed descriptor {path}")
-            return (is_target, set(), None)
+            if obj is None or not ver.expiring or "shared" not in ckpt:
+                return (is_target, set(), None, [])
         if ver is not None and ver.expired is not None and not ver.expiring:
             if obj is not None or store.read(f"releases/{ver.number}.expired.json") is None:
                 raise FdlError(f"missing expiration checkpoint {marker}")
-            return (is_target, set(), None)
+            return (is_target, set(), None, [])
         if obj is None:
             raise FdlError(f"missing manifest {path}")
         digest = _hash_prefixed(obj.bytes)
@@ -258,32 +336,54 @@ def _plan(
             or manifest.WITHDRAWN in desc
         ):
             raise FdlError(f"wrong dataset or commit in {path}")
+        if ckpt is not None:
+            return (is_target, _resume_shared(host, cid, desc, ckpt["shared"]), None, [])
         snap = local.remote(host, desc)
         paths_set = all_paths(snap)
         for key in paths_set:
             check_shared(store, key)
+        shared_keys, hashes = _shared_catalog(host, cid, snap.catalog)
+        paths_set.update(shared_keys)
         checkpoint = None
         if ver is not None and is_target:
-            rec_bytes = json.dumps(
-                {"commit": cid, "version": str(ver.number), "hash": digest},
-                separators=(",", ":"),
-            ).encode("utf-8")
+            record: dict[str, Any] = {"commit": cid, "version": str(ver.number), "hash": digest}
+            if hashes:
+                record["shared"] = hashes
+            rec_bytes = json.dumps(record, separators=(",", ":")).encode("utf-8")
             checkpoint = (marker, rec_bytes)
-        return (is_target, paths_set, checkpoint)
+        aliases = [
+            shared.response_key(cid, name, alias=True)
+            for name in snap.catalog if not is_target and name not in hashes
+        ]
+        return (is_target, paths_set, checkpoint, aliases)
+
+    def _check_private_alias(key: str) -> None:
+        # A retained private table must not secretly depend on shared metadata
+        # through the second REST route. No extra GETs for private-only hosts.
+        response = _response(store, key)
+        if response is not None and any(
+            isinstance(value, str) and value.startswith(host.url + "catalog/shared/")
+            for value in (response.get("metadata-location"), response["metadata"].get("location"))
+        ):
+            raise FdlError(f"inconsistent shared REST alias at {key}")
 
     old_paths: set[str] = set()
     needed_paths: set[str] = set()
+    private_aliases: list[str] = []
     with ThreadPoolExecutor(max_workers=8) as pool:
-        for is_target, paths_set, ckpt in pool.map(_inspect, commits):
+        for is_target, paths_set, ckpt, aliases in pool.map(_inspect, commits):
             if is_target:
                 old_paths.update(paths_set)
                 if ckpt is not None:
                     plan.checkpoints.append(ckpt)
             else:
                 needed_paths.update(paths_set)
+                private_aliases.extend(aliases)
 
-    plan.kept = len(old_paths & needed_paths)
-    plan.delete = old_paths - needed_paths
+        plan.kept = len(old_paths & needed_paths)
+        plan.delete = old_paths - needed_paths
+        if any(key.startswith("catalog/shared/") for key in plan.delete):
+            list(pool.map(_check_private_alias, private_aliases))
     return plan
 
 

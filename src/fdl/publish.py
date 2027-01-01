@@ -42,14 +42,15 @@ def publish(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"
             )
         local.recover_catalog(project, host, commit_id)
-        remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
         local_snap = project.commit_manifest(commit_id)
-        if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
-            raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 
-        version = versions.retry_conflicts(
-            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least)
-        )
+        def _attempt() -> Version | None:
+            remote_snap = local.remote(host, manifest.parse_manifest(remote_obj.bytes))
+            if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
+                raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
+            return _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, project)
+
+        version = versions.retry_conflicts(_attempt)
         releases.append(host)
         releases.sync_latest(host)
         return version
@@ -91,6 +92,7 @@ def _publish_once(
     snap: manifest.Snapshot,
     hash_hex: str,
     at_least: Level | None,
+    project: Project,
 ) -> Version | None:
     from fdl import releases, versions
 
@@ -139,7 +141,7 @@ def _publish_once(
                 f"commit {commit_id} was not made from version {latest.number}, "
                 f"the latest one of host {host.name}: make the commit again from that host"
             )
-        changes = compare(latest.manifest(host), snap)
+        changes = compare(latest.manifest(host, reuse=snap, project=project), snap)
         # Keep the breaking-change classification in diff and status. Only
         # the automatic version increment is capped during development.
         automatic = level(changes)

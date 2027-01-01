@@ -88,9 +88,9 @@ profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         named files, documents and files referenced by rows (#59, #64, #87)
 ```
 
-Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the metadata directory in `fdl:catalog`. Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
+Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the default directory in `fdl:catalog`. Shared tables use the pinned REST location (#89). Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
 
 ## Versions
 
@@ -99,7 +99,7 @@ The datapackage.json at the root is the version list. It uses the Data Package d
 | Property | Content |
 | --- | --- |
 | `path` | Relative path to the commit manifest |
-| `fdl:catalog` | Directory of the version's Iceberg metadata |
+| `fdl:catalog` | Default directory for private Iceberg tables |
 | `hash` | SHA-256 of the commit manifest's bytes |
 | `fdl:version` | Semver number. Versions have no other names (#61) |
 | `fdl:published` | When the version was published |

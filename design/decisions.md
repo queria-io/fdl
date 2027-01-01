@@ -702,6 +702,12 @@ FDL treats these files as bytes. The consuming application interprets the model 
 
 Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file.
 
+### 89. Share unchanged Iceberg tables across commits (experimental proposal)
+
+Each commit has its own REST responses but may return the same Iceberg snapshot. No new descriptor or dependency lock fields are needed. The shared directory uses the creating UUIDv7 so snapshot IDs and timestamps survive reuse. Reading it requires no access to the originating commit.
+
+Compare with the latest release only. This avoids searching history on push or maintaining mutable reference counts. Expiration verifies retained references instead. Never share a commit directory because expiration removes it as a unit. The first opt-in push creates a separate shared location. Older readers may reject it, so writing requires explicit opt-in.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

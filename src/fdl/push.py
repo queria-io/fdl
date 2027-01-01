@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from fdl import local, manifest, rest, table as table_mod
+from fdl import local, manifest, rest, shared, table as table_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host, absent, place
@@ -58,11 +60,16 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             raise FdlError(f"invalid dataset id: {exc}") from exc
         resources = manifest.tables(snap.descriptor)
 
+        previous = None
+        sharing = os.environ.get("FDL_SHARE_ICEBERG") == "1" and not any(
+            "fdl:files" in r for r in manifest.tables(manifest.parse_manifest(bytes_to_write))
+        )
         if existing is not None:
             checked = manifest.hashes(snap)
         else:
             latest = versions.Listed.latest(listed) if listed else None
-            checked = manifest.hashes(latest.manifest(host)) if latest else {}
+            previous = latest.manifest(host, project=project) if latest else None
+            checked = manifest.hashes(previous) if previous else {}
             parent_id = snap.descriptor.get("fdl:parent")
             # A legacy listing can point to a different object for the same ID.
             if isinstance(parent_id, str) and not (
@@ -124,12 +131,32 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             t_uuid = uuid5(ns, qual)
             tbl_key = f"{catalog_dir(commit_id)}{qual}"
             files = manifest.scan(snap.tables, name)
+            stamp = sequence
+            bound = shared.existing_table(host, commit_id, qual) if existing is not None else None
+            if bound is not None:
+                tbl_key, stamp = bound
+            elif existing is not None:
+                # Neither REST copy survived. Only a private table that still
+                # exists can establish its original binding without guessing.
+                if not host.store.exists(f"{tbl_key}/metadata/v1.metadata.json"):
+                    raise FdlError(f"missing original REST binding for {qual}")
+            elif sharing and shared.eligible(res, files):
+                prior = previous.catalog.get(name) if previous else None
+                if (
+                    prior and prior["location"].startswith(host.url + "catalog/shared/")
+                    and previous.tables[name] == files
+                    and shared.matches(prior, t_uuid, res, language, files)
+                ):
+                    return qual, prior["location"] + "/metadata/v1.metadata.json", prior
+                tbl_key = f"catalog/shared/{commit_id}/{qual}"
             keys = table_mod.table_keys(tbl_key, files)
             if not _needs_write(host.store, keys, existing is None):
-                meta = table_mod.verify_table(host, tbl_key, t_uuid, sequence)
+                meta = table_mod.verify_table(host, tbl_key, t_uuid, stamp)
+            elif bound and tbl_key.startswith("catalog/shared/"):
+                raise FdlError(f"incomplete shared table {tbl_key}, restore its original metadata")
             else:
                 meta = table_mod.write_table(
-                    host, sequence, res, language, tbl_key, t_uuid, None, files
+                    host, stamp, res, language, tbl_key, t_uuid, None, files
                 )
             loc = f"{host.url}{tbl_key}/metadata/v1.metadata.json"
             return qual, loc, meta
@@ -148,7 +175,7 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             if existing is not None
             else snap.descriptor
         )
-        uploaded = local.remote(host, desc_for_check)
+        uploaded = local.remote(host, desc_for_check, reuse=previous)
         tables_match = uploaded.tables == snap.tables or (
             existing is not None
             and _tables_to_json(uploaded.tables) == _tables_to_json(snap.tables)
@@ -212,11 +239,45 @@ def missing(host: Host, commit_id: str, snap: manifest.Snapshot) -> list[str]:
     """Return host keys required by `commit_id` that are missing or incomplete."""
     needed: list[tuple[str, int | None]] = [sf.key() for sf in manifest.all_files(snap)]
     tables_list = manifest.tables(snap.descriptor)
+    verified: set[str] = set()
+    aliases: dict[str, dict[str, Any]] = {}
     for res in tables_list:
         name = res.get("name")
         if not isinstance(name, str):
             raise FdlError("resource without name")
         tbl_key = f"{catalog_dir(commit_id)}{manifest.qualified(name)}"
+        if name in snap.catalog:
+            tbl_key, _ = local.table_location(host.url, commit_id, name, snap.catalog[name]["location"])
+            if tbl_key.startswith("catalog/shared/"):
+                # local.remote read all three objects and the pinned leaf under
+                # this publish lock. Verify the second REST copy independently.
+                verified.add(shared.response_key(commit_id, name))
+                aliases[shared.response_key(commit_id, name, alias=True)] = snap.catalog[name]
+                continue
         needed.extend(table_mod.table_keys(tbl_key, manifest.scan(snap.tables, name)))
-    needed.extend((k, None) for k in rest.keys(host.store, commit_id, tables_list))
-    return absent(host.store, needed)
+    needed.extend(
+        (k, None) for k in rest.keys(host.store, commit_id, tables_list)
+        if k not in verified and k not in aliases
+    )
+    if not aliases:
+        return absent(host.store, needed)
+
+    def _check(key: str) -> str | None:
+        obj = host.store.read(key)
+        if obj is None:
+            return key
+        try:
+            response = json.loads(obj.bytes)
+        except ValueError as exc:
+            raise FdlError(f"invalid shared REST alias at {key}") from exc
+        doc = aliases[key]
+        if (
+            not isinstance(response, dict) or response.get("metadata") != doc
+            or response.get("metadata-location") != doc["location"] + "/metadata/v1.metadata.json"
+        ):
+            raise FdlError(f"inconsistent shared REST alias at {key}")
+        return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        checks = pool.map(_check, aliases)
+        return absent(host.store, needed) + [key for key in checks if key is not None]

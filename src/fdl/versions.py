@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import Enum
 import json
@@ -21,7 +22,7 @@ from fdl.manifest import (
     manifest_name,
     parse_manifest,
 )
-from fdl.project import SOURCE
+from fdl.project import SOURCE, Project
 from fdl.semver import Version
 from fdl.store import Object, Store
 
@@ -124,13 +125,32 @@ class Listed:
         if self.expired is not None:
             raise FdlError(f"the data of version {self.number} was deleted at {self.expired}")
 
-    def manifest(self, host: Host) -> Snapshot:
-        obj = host.store.read(self.path)
-        if obj is None:
-            raise FdlError(f"missing published manifest {self.path}")
+    def manifest(
+        self, host: Host, *, reuse: Snapshot | None = None, project: Project | None = None
+    ) -> Snapshot:
         from fdl import local
 
-        return local.remote(host, self.verified(obj.bytes))
+        def _descriptor() -> dict[str, Any]:
+            obj = host.store.read(self.path)
+            if obj is None:
+                raise FdlError(f"missing published manifest {self.path}")
+            return self.verified(obj.bytes)
+
+        # New package descriptors are byte-identical on disk and on the host.
+        # If the listing authenticates the local copy, start pinned REST reads
+        # while independently verifying the host still has the same descriptor.
+        if project is not None and host.store.is_s3 and self.path == manifest_name(self.commit):
+            try:
+                source = local.distribution(project, self.commit)
+            except (OSError, FdlError):
+                source = None
+            if source is not None and f"sha256:{sha256_bytes(source)}" == self.hash:
+                desc = self.verified(source)
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(local.remote, host, desc, reuse=reuse)
+                    _descriptor()
+                    return pending.result()
+        return local.remote(host, _descriptor(), reuse=reuse)
 
     def verified(self, data: bytes) -> dict[str, Any]:
         """Read the manifest if it matches the published SHA-256 hash and commit ID."""
@@ -179,10 +199,10 @@ def latest(host: Host) -> Published | None:
     return latest_from(host, Listed.read(parse_list(current.bytes)))
 
 
-def latest_from(host: Host, listed: Sequence[Listed]) -> Published:
+def latest_from(host: Host, listed: Sequence[Listed], *, project: Project | None = None) -> Published:
     """Resolve a snapshot against the version list already read by the caller."""
     newest = Listed.latest(listed)
-    return (newest.commit, newest.manifest(host))
+    return (newest.commit, newest.manifest(host, project=project))
 
 
 def latest_commit(data: dict[str, Any]) -> str:

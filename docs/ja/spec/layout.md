@@ -16,6 +16,7 @@ description: FDL が公開先に書くファイル、Data Package 2.0 と Iceber
 | `commits/<commit>.db` | DuckLake カタログのコピー（データセットにカタログがある場合） |
 | `commits/HEAD` | DuckLake カタログを最後に push したコミット |
 | `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg v3 メタデータ |
+| `catalog/shared/<origin>/<schema>.<table>/metadata/` | 複数のコミットが参照できる Iceberg メタデータ（試験中） |
 | `rest/v1/config` | 最新のバージョンを指す静的 Iceberg REST カタログの入口 |
 | `rest/v1/<commit>/…` | 最新のバージョンを読む人への静的 REST 応答 |
 | `rest/<commit>/v1/…` | 固定した 1 つのコミットを読む人への静的 REST 応答 |
@@ -60,7 +61,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 - 最新のバージョンは、`resources` の中で SemVer の `fdl:version` が最も大きい項目です（`fdl:expired` や `fdl:withdrawn` が付いた項目は除きます）。
 - 読む人はディレクトリを決め打ちせず、必ず各項目の `path` をたどってコミットの目録を取得する必要があります。以前のプレビュー公開先に残る `commits/<commit>.json` も、公開済みファイルを動かさずに `path` 経由で互換性を保ちます。
 - 各項目は `created`・`fdl:author`・`fdl:published` を持ちます。メッセージがある場合は `fdl:message`、復元した場合は `fdl:restored` も持ちます。
-- `fdl:expired` は `fdl expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上から Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json` または従来の `commits/<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
+- `fdl:expired` は `fdl expire` で失効・削除したバージョンに付きます。バージョンを expire すると、ホスト上からコミット専用の Iceberg/REST メタデータ、一覧の `path` が指すコミットの目録（`datapackage-<commit>.json` または従来の `commits/<commit>.json`）、および残るバージョンからもバージョンの無い push 済みのコミットからも参照されていないデータファイル・プロファイル・アセット・DuckLake カタログを削除し、一覧の項目から `hash` と `fdl:catalog` を除きます。`datapackage.json` には履歴の 1 行（バージョン番号・日時・作者・メッセージ・`fdl:expired`）だけを残し、バージョン番号は再利用しません。読み手は `fdl:expired` の付いた行を読めないバージョンとして扱います。
 - `fdl:withdrawn` は、公開済みバージョン一覧に残る取り下げ済みエントリを読むための読み取り専用プロパティです。読み手は `fdl:withdrawn` の付いた行を読めないバージョンとして扱います（バージョン解決から除外し、データ読み取りを拒否します）。取り下げ済みの行は `hash`・`created`・`fdl:published`・`fdl:catalog` を持たないことがあります。FDL が新しく `fdl:withdrawn` を書き込むことはありません。
 
 ## キャッシュと不変性
@@ -77,7 +78,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 `releases/<version>.json` は、公開時点のバージョン一覧の項目（行データや列の境界値を含まない一覧メタデータのみ）をそのまま持ちます。記録は変更しません。`fdl expire` は `releases/<version>.expired.json` を追加します。`fdl repair` は `releases/` から `datapackage.json` を作り直します。読む人には必要ありません。
 
-`fdl expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。
+`fdl expire` は、保持するバージョンと未公開の転送済みコミットが参照するファイルを保護します。共有ファイルの整理後、カタログと目録の削除前に、コミット ID、バージョン番号、目録のハッシュを `expiration/<commit>.json` に保存します。再開時はこの記録を確認します。記録がない時点で必要な目録や Iceberg メタデータが欠けている場合は削除を中止します。 共有表の削除はデータの整理後、固定 REST の削除前に行います。記録に表ごとの共有パスのハッシュを残し、再開時に残った REST 応答と照合します。最後の参照が消えたときだけ JSON と Avro 2 件を削除します。
 
 `fdl push`、`fdl publish`、`fdl repair`、`fdl expire --yes` は、配信先への書き込みが重ならないように `.fdl-publish.lock` を使います。ローカルでは一時ファイルを作ります。S3 では JSON に所有者の UUID（`owner`）、取得時刻（`acquiredAt`）、実行元（`source`）を記録し、書き込み中は約 10 秒ごとに `heartbeat` を更新します。解放時は条件付き PUT で `owner` を `null` にします。強制終了後の復旧は[公開の手順](/ja/guides/publishing)を参照してください。
 
@@ -188,7 +189,7 @@ FDL コアは公開先のルートに人向けの HTML ページ（ルート直�
 
 FDL は、すべてのテーブルについて **Apache Iceberg Format Version 3** を書き出します。
 
-- テーブルメタデータは `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` に置きます。
+- 表の場所は固定 REST 応答の `metadata-location` から取得します。既定は `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json` です。共有時は `catalog/shared/<origin>/<schema>.<table>/metadata/v1.metadata.json` を使います。共有先は同じ配信ルートと同じ表に限ります。`<origin>` は作成時の小文字の UUIDv7 です。`fdl:catalog` を表の場所として使ったり、作成元の公開を読み直したりしません。
 - データファイルは公開先の読み取り用 URL の下の完全な URL で指します。
 - DuckLake の削除ファイルは、Puffin ファイル（`data/deletes.puffin`）内の Iceberg v3 削除ベクタに変換します。
 - トップレベルのジオメトリ列は、Parquet フッターの CRS を保ったまま Iceberg v3 の `geometry` 型として公開します。
@@ -201,7 +202,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 読み手は次の手順でコミットを固定します。
 
-1. 公開済みのバージョン番号や範囲を指定した場合は、`datapackage.json` から有効なバージョンを選び、その `fdl:commit` をすべてのテーブルに使います。一覧の `fdl:catalog` は Iceberg メタデータのディレクトリを指します。REST の接続先は `<host>/rest/<commit>` です。
+1. 公開済みのバージョン番号や範囲を指定した場合は、`datapackage.json` から有効なバージョンを選び、その `fdl:commit` をすべてのテーブルに使います。一覧の `fdl:catalog` はコミット専用の既定の場所だけを示します。REST の接続先は `<host>/rest/<commit>` です。
 2. テーブルの応答にあるスキーマと現在のスナップショットを使います。スナップショットのマニフェスト一覧と各マニフェストからデータと削除情報の場所を取得します。Iceberg のフィールド ID で列を照合し、削除ベクタを適用してから行を返します。
 3. Iceberg メタデータが欠けている場合や形式に対応していない場合はエラーを返します。resource の `path` や `fdl:files` を代わりに使ったり、別のコミットに切り替えたりしません。
 

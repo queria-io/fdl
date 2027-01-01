@@ -16,6 +16,7 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 | `commits/<commit>.db` | A copy of the DuckLake catalog, if the dataset has one |
 | `commits/HEAD` | The commit whose DuckLake catalog was pushed last |
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
+| `catalog/shared/<origin>/<schema>.<table>/metadata/` | Experimental immutable Iceberg metadata shared across commits |
 | `rest/v1/config` | Static Iceberg REST catalog entry pointing at the latest version |
 | `rest/v1/<commit>/…` | Static REST responses for readers of the latest version |
 | `rest/<commit>/v1/…` | Static REST responses for readers of one pinned commit |
@@ -60,7 +61,7 @@ FDL core does not generate a human-facing HTML page (such as a root `index.html`
 - The latest version is the entry in `resources` with the highest SemVer `fdl:version` (excluding entries marked `fdl:expired` or `fdl:withdrawn`).
 - Readers must locate each commit manifest by following the entry's `path` rather than assuming a hard-coded directory. Earlier preview hosts may still list `commits/<commit>.json`; following `path` preserves compatibility without moving published files.
 - Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
-- `fdl:expired` marks a version retired by `fdl expire`. Expiring a version deletes its Iceberg/REST metadata, the commit manifest referenced by the entry's `path` (whether `datapackage-<commit>.json` or a legacy `commits/<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are referenced by neither any remaining version nor any unpublished pushed commit. It also removes `hash` and `fdl:catalog` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
+- `fdl:expired` marks a version retired by `fdl expire`. Expiring a version deletes its private Iceberg/REST metadata, the commit manifest referenced by the entry's `path` (whether `datapackage-<commit>.json` or a legacy `commits/<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are referenced by neither any remaining version nor any unpublished pushed commit. It also removes `hash` and `fdl:catalog` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
 - `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`, and `fdl:catalog`. FDL does not write new `fdl:withdrawn` entries.
 
 ## Caching and immutability
@@ -77,7 +78,7 @@ Every other published object — including `datapackage-<commit>.json`, `release
 
 `releases/<version>.json` holds the version list entry as originally published (metadata entry only, without row data or column bounds). A record never changes. `fdl expire` adds `releases/<version>.expired.json`. `fdl repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
 
-`fdl expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion.
+`fdl expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion. Shared table metadata is removed after this checkpoint and before REST removal. The checkpoint includes per-table shared path hashes to verify against remaining REST responses on resume. Delete only the JSON and two Avro objects after the last reference is gone.
 
 `fdl push`, `fdl publish`, `fdl repair` and `fdl expire --yes` use `.fdl-publish.lock` to serialize host writes. Local hosts use a temporary file. S3 hosts record a UUID (`owner`), acquisition time (`acquiredAt`) and origin (`source`) in JSON. Writers update `heartbeat` about every 10 seconds and set `owner` to `null` with a conditional PUT on release. See [Publishing](/guides/publishing) for crash recovery.
 
@@ -188,7 +189,7 @@ The static Iceberg REST catalog is the one supported way to read tables. The com
 
 FDL writes **Apache Iceberg Format Version 3** for every table:
 
-- Table metadata lives at `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`.
+- Resolve each table through pinned REST `metadata-location`. The default is `catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json`. Shared tables use `catalog/shared/<origin>/<schema>.<table>/metadata/v1.metadata.json` within the same package root for that exact table. The origin is its creating lowercase UUIDv7. Never derive a table URL from `fdl:catalog` or fetch the originating release.
 - Data files are named by their full reader URL under the host's `url`.
 - Deleted rows from DuckLake become Iceberg v3 deletion vectors in a Puffin file (`data/deletes.puffin`).
 - Top-level geometry columns are published as Iceberg v3 `geometry` with CRS preserved from the Parquet footer.
@@ -201,7 +202,7 @@ An Iceberg v3 client can read a published table given the catalog URL and the ta
 
 Readers pin the commit as follows.
 
-1. For a published version number or range, select a live entry in `datapackage.json` and use its `fdl:commit` for every table in the read. The entry's `fdl:catalog` points to the Iceberg metadata directory. The REST endpoint is `<host>/rest/<commit>`.
+1. For a published version number or range, select a live entry in `datapackage.json` and use its `fdl:commit` for every table in the read. The `fdl:catalog` field records only the default private directory. The REST endpoint is `<host>/rest/<commit>`.
 2. Use the schema and current snapshot in the table response. Follow the snapshot's manifest list and manifests to locate data and deletes. Match columns by Iceberg field ID and apply deletion vectors before returning rows.
 3. Report missing or unsupported Iceberg metadata. Never fall back to a resource's `path` or `fdl:files`, or switch to a different commit.
 

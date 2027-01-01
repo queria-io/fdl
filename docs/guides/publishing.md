@@ -15,6 +15,12 @@ When you want to inspect changes before publishing, or publish data and metadata
 
 [Getting started](/getting-started) walks through these commands on a local folder.
 
+## Share unchanged tables (experimental)
+
+Use `FDL_SHARE_ICEBERG=1 fdl push` or `FDL_SHARE_ICEBERG=1 fdl publish -m "update"` only where all readers and expiration tools support [shared locations](/spec/layout). New commits default to private metadata. Unsetting the option leaves existing bindings intact.
+
+Reuse requires the same table name, schema, field IDs, Iceberg comments, files and metrics as the latest release. Tables with unhashed files, geometry or deletion vectors stay private. The originating release can expire while the snapshot remains readable. Damage to shared objects affects all references. Restore the original objects if needed.
+
 ## The dataset directory
 
 Start in an empty folder. Save the [sample CSV](/getting-started#make-a-dataset) as `sales.csv` in it.

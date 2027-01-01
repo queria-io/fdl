@@ -145,7 +145,30 @@ class Dataset:
                 return [stmt]
             return [endpoint]
 
-        files = [f"{url}{catalog}{name}/metadata/v1.metadata.json" for name in names]
+        # A file:// view may point at the staging directory of an HTTP
+        # host. Emit local paths only, never a URL taken from a response.
+        from fdl import local, shared
+
+        files = []
+        for resource in manifest_mod.tables(verified):
+            name = resource["name"]
+            qualified = manifest_mod.qualified(name)
+            prefix = manifest_mod.catalog_dir(wanted.commit) + qualified
+            if "fdl:files" not in resource:
+                key = shared.response_key(wanted.commit, name)
+                data = self.find(key)
+                if data is None:
+                    raise FdlError(f"missing {key}")
+                response = local._parse_json(data, key)
+                doc = response.get("metadata") if isinstance(response, dict) else None
+                location = doc.get("location") if isinstance(doc, dict) else None
+                if not isinstance(location, str) or (
+                    response.get("metadata-location") != location + "/metadata/v1.metadata.json"
+                ):
+                    raise FdlError(f"inconsistent Iceberg REST response at {key}")
+                if not (url.startswith("file://") and location.endswith("/" + prefix)):
+                    prefix, _ = local.table_location(url, wanted.commit, name, location)
+            files.append(f"{url}{prefix}/metadata/v1.metadata.json")
         if sql:
             return [f"SELECT * FROM iceberg_scan('{_quoted(file, chr(39))}');" for file in files]
         return files

@@ -166,6 +166,8 @@ class Snapshot:
 
     descriptor: dict[str, Any]
     tables: Tables = field(default_factory=dict)
+    # Validated remote Iceberg documents. Never serialized with the descriptor.
+    catalog: dict[str, dict[str, Any]] = field(default_factory=dict, compare=False, repr=False)
 
     def __getitem__(self, key: str) -> Any:
         return self.descriptor[key]

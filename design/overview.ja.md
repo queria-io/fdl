@@ -88,9 +88,9 @@ profiles/<ハッシュ>.json         commit 間で共有する表ごとの profi
 assets/…                         名前付きファイル、文書、表の行が参照するファイル（決定59・64・87）
 ```
 
-目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
+目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` にメタデータのディレクトリを記録します。読み手は選んだ版の `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
+Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` に既定の場所を記録します。共有表の場所は固定 REST から取得します（決定89）。読み手は選んだバージョンの `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
 
 ## バージョン
 
@@ -99,7 +99,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | 項目 | 内容 |
 | --- | --- |
 | `path` | commit の目録への相対パス |
-| `fdl:catalog` | そのバージョンの Iceberg メタデータのディレクトリ |
+| `fdl:catalog` | コミット専用の既定の場所。表の解決には REST を使う |
 | `hash` | commit の目録のバイト列の SHA-256 |
 | `fdl:version` | semver の番号。番号のほかに名前は付けない（決定61） |
 | `fdl:published` | publish した時刻 |

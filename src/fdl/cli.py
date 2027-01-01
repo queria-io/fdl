@@ -655,7 +655,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 if args.meta_only
                 else None
             )
-            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
+            latest = versions_mod.latest_from(target_host, listed, project=proj) if cur_list else None
             # The working catalog now follows a restore. Compare a subsequent
             # full edit with that local commit so -m cannot erase its provenance.
             if (
@@ -696,7 +696,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 pass
             cid, created_now = unpublished_head, False
         else:
-            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
+            latest = versions_mod.latest_from(target_host, listed, project=proj) if cur_list else None
             with add_mod.file_info_reader() as read_info:
                 cid = commit_mod.commit(
                     proj,

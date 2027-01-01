@@ -30,7 +30,7 @@ import pyroaring
 from fdl import bounds, disk, manifest
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.project import SOURCE, STATE_DIR, Project
+from fdl.project import SOURCE, STATE_DIR, Project, identifier
 from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
@@ -382,40 +382,98 @@ def distribution(project: Project, commit_id: str, *, existing: bytes | None = N
     return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
 
 
-def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
+def table_location(base: str, commit_id: str, name: str, location: object) -> tuple[str, int]:
+    """Accept only this pinned table or its exact, package-local shared location."""
+    qual = manifest.qualified(name)
+    parts = qual.split(".")
+    if len(parts) != 2 or not all(identifier(part) for part in parts):
+        raise FdlError(f"invalid table name {name}")
+    private = f"{manifest.catalog_dir(commit_id)}{qual}"
+    if location == base + private:
+        return private, manifest.commit_ms(commit_id)
+    if isinstance(location, str) and location.startswith(base + "catalog/shared/"):
+        key = location[len(base):]
+        origin = key.split("/")[2]
+        if key == f"catalog/shared/{origin}/{qual}" and re.fullmatch(
+            r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", origin
+        ):
+            return key, manifest.commit_ms(origin)
+    raise FdlError(f"inconsistent Iceberg REST response for {name}: invalid table location")
+
+
+def remote(
+    host: Host, descriptor: dict[str, Any], *, reuse: manifest.Snapshot | None = None
+) -> manifest.Snapshot:
     """Load a published snapshot from a host store."""
 
     def _fetch(key: str) -> bytes | None:
         obj = host.store.read(key)
         return obj.bytes if obj is not None else None
 
-    return load(host.url, descriptor, _fetch)
+    return load(host.url, descriptor, _fetch, reuse=reuse)
 
 
 def load(
     base: str,
     descriptor: dict[str, Any],
     fetch: Callable[[str], bytes | None],
+    *,
+    reuse: manifest.Snapshot | None = None,
 ) -> manifest.Snapshot:
-    """Read only fixed keys under the selected commit and validate every URI."""
+    """Select a table through pinned REST before following any Iceberg pointer."""
+    from fdl import shared as sharing
+
     desc = copy.deepcopy(descriptor)
     tables = _unpack(desc)
     commit_id = desc.get("fdl:commit")
     if not isinstance(commit_id, str):
         raise FdlError("missing commit ID")
     ns = _namespace(desc)
-    sequence = manifest.commit_ms(commit_id)
+    manifest.commit_ms(commit_id)
+    catalog: dict[str, dict[str, Any]] = {}
     language = manifest.default_language(desc)
     pending = [tbl for tbl in manifest.tables(desc) if _table_name(tbl) not in tables]
 
     def _read_table(tbl: dict[str, Any]) -> manifest.Tables:
         name = _table_name(tbl)
         qualified_name = manifest.qualified(name)
-        prefix = f"{manifest.catalog_dir(commit_id)}{qualified_name}/"
-        if "." not in qualified_name:
-            raise FdlError("invalid table name")
-        ns_part, ident_part = qualified_name.split(".", 1)
-        response_key = f"rest/{commit_id}/v1/namespaces/{ns_part}/tables/{ident_part}"
+        response_key = sharing.response_key(commit_id, name)
+
+        resp_bytes = fetch(response_key)
+        if resp_bytes is None:
+            raise FdlError(f"missing {response_key}")
+        response = _parse_json(resp_bytes, response_key)
+        doc = response.get("metadata") if isinstance(response, dict) else None
+        if not isinstance(doc, dict):
+            raise FdlError(f"inconsistent Iceberg REST response at {response_key}")
+        table_key, sequence = table_location(base, commit_id, name, doc.get("location"))
+        prefix = table_key + "/"
+        if response.get("metadata-location") != f"{base}{prefix}metadata/v1.metadata.json":
+            raise FdlError(f"inconsistent Iceberg REST response at {response_key}")
+        shared = prefix.startswith("catalog/shared/")
+        if shared and (
+            doc.get("last-sequence-number") != sequence
+            or doc.get("last-updated-ms") != sequence
+            or any(f.get("fdl:type") == "geometry" for f in tbl["schema"]["fields"])
+        ):
+            raise FdlError(f"unsupported shared snapshot for {name}")
+
+        def _validate(files: list[manifest.DataFile]) -> None:
+            if shared and not (
+                sharing.eligible(tbl, files)
+                and sharing.matches(doc, uuid5(ns, qualified_name), tbl, language, files)
+            ):
+                raise FdlError(f"inconsistent shared snapshot for {name}")
+
+        catalog[name] = doc
+        # The same lock already validated this complete immutable table.
+        # Still compare the new REST response and the logical schema.
+        if shared and reuse and reuse.catalog.get(name) == doc and (
+            manifest.dataset_id(reuse.descriptor) == manifest.dataset_id(desc)
+        ):
+            files = manifest.scan(reuse.tables, name)
+            _validate(files)
+            return {name: files}
 
         def _get(rel: str) -> bytes:
             key = f"{prefix}{rel}"
@@ -424,29 +482,11 @@ def load(
                 raise FdlError(f"missing Iceberg metadata {key}")
             return data
 
-        def _get_response() -> bytes:
-            data = fetch(response_key)
-            if data is None:
-                raise FdlError(f"missing {response_key}")
-            return data
-
-        with ThreadPoolExecutor(max_workers=4) as inner:
-            f_meta = inner.submit(_get, "metadata/v1.metadata.json")
-            f_list = inner.submit(_get, "metadata/snap-1.avro")
-            f_data = inner.submit(_get, "metadata/data.avro")
-            f_resp = inner.submit(_get_response)
-            meta_bytes = f_meta.result()
-            list_bytes = f_list.result()
-            data_bytes = f_data.result()
-            resp_bytes = f_resp.result()
-
-        doc = _parse_json(meta_bytes, f"{prefix}metadata/v1.metadata.json")
-        response = _parse_json(resp_bytes, response_key)
-        if not (
-            isinstance(response, dict)
-            and response.get("metadata-location") == f"{base}{prefix}metadata/v1.metadata.json"
-            and response.get("metadata") == doc
-        ):
+        with ThreadPoolExecutor(max_workers=3) as inner:
+            meta_bytes, list_bytes, data_bytes = inner.map(
+                _get, ("metadata/v1.metadata.json", "metadata/snap-1.avro", "metadata/data.avro")
+            )
+        if _parse_json(meta_bytes, f"{prefix}metadata/v1.metadata.json") != doc:
             raise FdlError(f"inconsistent Iceberg REST response at {response_key}")
 
         snapshots = doc.get("snapshots") if isinstance(doc, dict) else None
@@ -463,6 +503,8 @@ def load(
             "metadata/data.avro": data_bytes,
         }
         if has_deletes:
+            if shared:
+                raise FdlError("unexpected shared deletion vector")
             with ThreadPoolExecutor(max_workers=2) as inner_del:
                 f_del = inner_del.submit(_get, "metadata/deletes.avro")
                 f_puf = inner_del.submit(_get, "data/deletes.puffin")
@@ -481,10 +523,11 @@ def load(
             reader.scan(tbl, result)
         except FdlError as exc:
             raise FdlError(f"reading Iceberg snapshot {prefix}: {exc}") from exc
+        _validate(manifest.scan(result, name))
         return result
 
-    # Four tables with four reads each cap in-flight requests at 16.
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    # Bound simultaneous metadata reads across tables.
+    with ThreadPoolExecutor(max_workers=8) as pool:
         scans = list(pool.map(_read_table, pending))
 
     for scan_map in scans:
@@ -492,7 +535,7 @@ def load(
             if name in tables:
                 raise FdlError("duplicate table")
             tables[name] = files
-    return manifest.Snapshot(descriptor=desc, tables=tables)
+    return manifest.Snapshot(descriptor=desc, tables=tables, catalog=catalog)
 
 
 @dataclass
