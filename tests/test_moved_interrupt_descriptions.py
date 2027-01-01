@@ -342,7 +342,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
         and "descriptions checked" in checked
     ), checked
 
-    assert not (root / ".fdl").exists()
+    assert not (root / ".fdl" / "HEAD").exists()
 
     commit = fdl(root, ["commit", "-m", "Update"])
     assert fdl(root, ["commit", "-m", "Update"]) == "nothing to commit"

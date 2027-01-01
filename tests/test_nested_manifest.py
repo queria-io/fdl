@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from fdl.add import parse_type
+from fdl import ducklake
 from fdl.descriptions import check_manifest
 from fdl.errors import FdlError
 from fdl.manifest import MANIFEST_SCHEMA
@@ -12,10 +12,16 @@ from fdl.uuidv7 import now_v7
 
 
 def _manifest() -> dict[str, Any]:
-    node = parse_type("MAP(VARCHAR, STRUCT(xs INTEGER[]))[]")
-    assert node is not None
-    field, _ = node.assign_ids(1, [2], False)
-    field["name"] = "entries"
+    # DuckLake stores MAP(VARCHAR, STRUCT(xs INTEGER[]))[] as parent-linked rows.
+    rows = [
+        (2, "element", "map", 1),
+        (3, "key", "varchar", 2),
+        (4, "value", "struct", 2),
+        (5, "xs", "list", 4),
+        (6, "element", "int32", 5),
+    ]
+    field = ducklake._nested(rows, 1, "list")
+    field.update({"name": "entries", "type": "array", "fdl:id": 1})
     return {
         "$schema": MANIFEST_SCHEMA,
         "id": str(now_v7()),
