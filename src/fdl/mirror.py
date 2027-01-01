@@ -107,14 +107,13 @@ def _copy(remote: _Remote, root: Path, staging: Path, obj: manifest.StoredFile) 
 
     if dest.is_file() and obj.hash and matches(dest):
         return
-    dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=staging, delete=False) as stream:
         temp = Path(stream.name)
         if not remote.get(key, stream, size):
             raise FdlError(f"missing {key}")
     if temp.stat().st_size != size or (obj.hash and not matches(temp)):
         raise FdlError(f"size or SHA-256 mismatch: {key}")
-    temp.replace(dest)
+    temp.replace(_path(root, key))
 
 
 def _install(root: Path, source: Path, prefix: str = "") -> None:
@@ -229,6 +228,11 @@ def _run(remote: _Remote, root: Path, version: str, staging: Path) -> dict:
     for path, value in catalog.responses(lambda key: f"{key}/index.html"):
         if path.endswith("/index.html") or path == "config":
             save(f"rest/{commit}/v1/{path}", json.dumps(value).encode())
+
+    # On Windows, resolving a missing path can race with another worker
+    # creating its parents. Establish the directory tree before downloads.
+    for key in entries:
+        _path(root, key).parent.mkdir(parents=True, exist_ok=True)
 
     pool = ThreadPoolExecutor(max_workers=8)
     try:
