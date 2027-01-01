@@ -3,15 +3,9 @@ title: コマンド
 description: fdl CLI のすべてのコマンドと環境変数、およびそれぞれが読み書きするもの。
 ---
 
-ソースの `datapackage.json` があるディレクトリで実行します。スクリプトなどで別の場所から実行するには、`git -C` と同じように、コマンドの前に `-C DIR` または `--dir DIR` を指定します。各コマンドに `-h` を付けると概要、`--help` を付けると詳しい使い方を表示します。`fdl -V` または `fdl --version` で CLI のバージョンを表示します。
+ソースの `datapackage.json` があるディレクトリで実行します。スクリプトなどで別の場所から実行するには、`git -C` と同じように、コマンドの前に `-C DIR` または `--dir DIR` を指定します。各コマンドに `-h` または `--help` を付けると使い方を表示します。`fdl -V` または `fdl --version` で CLI のバージョンを表示します。
 
-| コマンド | すること |
-| --- | --- |
-| `fdl help [COMMAND]` | FDL または指定したコマンドの使い方を表示します |
-| `fdl table help [COMMAND]` | テーブルを操作するコマンドの使い方を表示します |
-| `fdl host help [COMMAND]` | 公開先を操作するコマンドの使い方を表示します |
-| `fdl dep help [COMMAND]` | 依存関係を操作するコマンドの使い方を表示します |
-| `fdl ducklake help [COMMAND]` | DuckLake カタログを操作するコマンドの使い方を表示します |
+たとえば、`fdl table --help` で表の操作を一覧し、`fdl table add --help` で表の追加方法を確認できます。
 
 `--to HOST` で `fdl:publish` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
