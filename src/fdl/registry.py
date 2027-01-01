@@ -21,7 +21,7 @@ def resolve(source: str, registry: str | None) -> str:
             raise FdlError("--registry requires a package name, not a URL")
         return source
     if not _PACKAGE.fullmatch(source):
-        raise FdlError("expected OWNER/DATASET or a dataset URL")
+        raise FdlError("expected OWNER/DATASET or a URL (must start with https://, http:// or file://)")
     base = os.environ.get("FDL_REGISTRY") if registry is None else registry
     if not base:
         raise FdlError("set --registry or FDL_REGISTRY to resolve OWNER/DATASET")

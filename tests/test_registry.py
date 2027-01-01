@@ -126,7 +126,9 @@ def test_http_registry_reads_only_static_objects(tmp_path: Path) -> None:
             fdl(consumer, ["init"])
             fdl(consumer, ["dep", "add", "city/sales", "--registry", root])
             assert commit in fdl(consumer, ["env"])
-            assert commit in fdl(base, ["url", "--from", "city/sales", "--registry", root])
+            query = ["url", "--from", "city/sales", "--registry", root]
+            assert fdl(base, query) == root + "/city/sales/rest"
+            assert fdl(base, [*query, "1.0.0"]) == root + "/city/sales/rest/" + commit
             assert requests and all(p.startswith("/data/city/sales/") for p in requests)
             assert "/data/city/sales/datapackage.json" in requests
         finally:
