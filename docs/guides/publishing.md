@@ -129,7 +129,7 @@ While creating the commit, FDL also checks:
 - It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row
 - It computes a [profile](/guides/reading#profiles) for each visible table with the row count, column statistics and up to 10 sample rows
 
-When `fdl publish` also pushes a commit, it holds one writer lock across both steps. The first completeness check can reuse metadata read back during the push and size checks of existing files under that lock. FDL still checks newly uploaded files. A separate publish command or a retry after a version list conflict checks the files again.
+When `fdl publish` also pushes a commit, it holds one writer lock across both steps. The first completeness check can reuse metadata read back during the push and size checks of existing files under that lock. FDL still checks newly uploaded data and profile files. A separate publish command or a retry after a version list conflict checks the files again.
 
 If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Running `fdl publish` again finishes pushing and publishing that same commit.
 
@@ -452,6 +452,12 @@ Enable this only if listings include **all current keys** under that prefix. A s
 By default, `fdl publish` checks individual files. Set `FDL_LIST_CATALOG=1` to use ListObjectsV2 for each prefix with two or more remaining existence checks. Only `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/` are eligible. Data and profile sizes still require individual checks. This setting is independent of `FDL_LIST_RELEASES`.
 
 Enable this only on stores that return current listings. A stale listing could include a deleted key and hide a missing file. On denial, invalid pagination or a missing required key, FDL checks that prefix individually. Fewer requests can still mean more response bytes or higher costs.
+
+## Verify S3 metadata during upload
+
+By default, `fdl push` reads back Iceberg files and pinned REST table responses for validation. This also applies when `fdl publish` pushes first. On stores that validate and return SHA-256 for conditional object creation, set `FDL_VERIFY_CATALOG_PUT=1` to parse the sent bytes locally when the response digest matches. Leave it unset if you also need to confirm that the stored objects can be read back.
+
+Tables with delete files or geometry still use GET. FDL also reads back existing objects, responses without a full checksum and objects beyond the 8 MiB budget per push. If the endpoint rejects checksum headers as unsupported, FDL retries with a regular conditional PUT. A mismatched full SHA-256 stops the push. Data and profile checks are unchanged. This setting requires no list permission.
 
 ## Rechecking local files
 

@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import math
 from pathlib import Path
 import struct
 import tempfile
-from typing import Any
+from typing import Any, BinaryIO
 import uuid
 import zlib
 
@@ -19,7 +22,7 @@ import pyroaring
 from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.manifest import DataFile
-from fdl.store import Store, check_key
+from fdl.store import CatalogWrites, LocalStore, S3Store, Store, check_key
 
 # The Iceberg files of a table. The last one makes the table readable.
 METADATA: tuple[str, ...] = (
@@ -320,15 +323,34 @@ def write_table(
     table_uuid: uuid.UUID,
     local_commit: Any | None,
     data_files: list[DataFile],
+    *,
+    uploads: CatalogWrites | None = None,
 ) -> dict[str, Any]:
     """Write Iceberg v3 metadata, manifests, deletion vectors, and table metadata JSON."""
     from fdl import ducklake, geometry as geometry_mod, local as local_mod
 
     check_key(table)
-    # Iceberg's filesystem writer stages one table at a time. Only public
-    # URLs enter the manifests, regardless of the destination backend.
-    with tempfile.TemporaryDirectory() as staging_str:
-        staging = Path(staging_str)
+    # Small append-only tables need just two Avro objects. Keep the
+    # disk-backed path for deletion vectors and large inventories.
+    in_memory = (
+        isinstance(host.store, (LocalStore, S3Store))
+        and len(data_files) <= 64
+        and not any(df.deletes is not None for df in data_files)
+    )
+    avro: dict[str, bytes] = {}
+    with nullcontext() if in_memory else tempfile.TemporaryDirectory() as directory:
+        staging = Path(directory) if directory is not None else None
+
+        @contextmanager
+        def _output(rel: str) -> Iterator[BinaryIO]:
+            if staging is None:
+                with io.BytesIO() as buffer:
+                    yield buffer
+                    avro[rel] = buffer.getvalue()
+            else:
+                with (staging / rel).open("wb") as f:
+                    yield f
+
         location = f"{host.url}{table}"
 
         def public(rel: str) -> str:
@@ -344,7 +366,8 @@ def write_table(
                 return local_commit.data_url(key)
             return f"{host.url}{key}"
 
-        (staging / "metadata").mkdir(parents=True, exist_ok=True)
+        if staging is not None:
+            (staging / "metadata").mkdir(parents=True, exist_ok=True)
 
         schema_dict = schema(resource, language)
         field_map = _collect_primitive_fields(schema_dict)
@@ -417,16 +440,9 @@ def write_table(
                 }
             )
 
-        data_avro_path = staging / "metadata" / "data.avro"
-        _write_manifest_avro(
-            data_avro_path,
-            schema_dict,
-            content="data",
-            entries=data_entries,
-        )
-        data_manifest_length = geo.patch_manifest(str(data_avro_path))
-        if data_manifest_length is None:
-            data_manifest_length = data_avro_path.stat().st_size
+        with _output("metadata/data.avro") as f:
+            _write_manifest_avro(f, geo.schema, content="data", entries=data_entries)
+            data_manifest_length = f.tell()
 
         manifests: list[dict[str, Any]] = [
             {
@@ -458,6 +474,7 @@ def write_table(
         ]
         deleted_rows = 0
         if deletes:
+            assert staging is not None
             puffin_rel = "data/deletes.puffin"
             puffin_path = staging / puffin_rel
             puffin_path.parent.mkdir(parents=True, exist_ok=True)
@@ -550,16 +567,9 @@ def write_table(
                     }
                 )
 
-            deletes_avro_path = staging / "metadata" / "deletes.avro"
-            _write_manifest_avro(
-                deletes_avro_path,
-                schema_dict,
-                content="deletes",
-                entries=delete_entries,
-            )
-            deletes_manifest_length = geo.patch_manifest(str(deletes_avro_path))
-            if deletes_manifest_length is None:
-                deletes_manifest_length = deletes_avro_path.stat().st_size
+            with _output("metadata/deletes.avro") as f:
+                _write_manifest_avro(f, geo.schema, content="deletes", entries=delete_entries)
+                deletes_manifest_length = f.tell()
 
             manifests.append(
                 {
@@ -582,8 +592,8 @@ def write_table(
                 }
             )
 
-        snap_avro_path = staging / "metadata" / "snap-1.avro"
-        _write_manifest_list_avro(snap_avro_path, snapshot_id, sequence, manifests)
+        with _output("metadata/snap-1.avro") as f:
+            _write_manifest_list_avro(f, snapshot_id, sequence, manifests)
 
         summary: dict[str, str] = {
             "operation": "append",
@@ -662,22 +672,35 @@ def write_table(
         # Dependencies first. Concurrent pushes of this commit may have already
         # installed a complete object. Never overwrite it beneath a reader.
         for rel in METADATA[:4]:
-            staged_file = staging / rel
-            if staged_file.exists():
-                key = f"{table}/{rel}"
-                if (
-                    not host.store.upload(key, staged_file, None)
-                    and host.store.matches(key, None, staged_file.stat().st_size) is not True
-                ):
-                    raise FdlError(
-                        f"missing or conflicting Iceberg object after concurrent push: {key}"
-                    )
+            key = f"{table}/{rel}"
+            if staging is None:
+                if rel not in avro:
+                    continue
+                data = avro[rel]
+                size = len(data)
+                if uploads:
+                    created = uploads.create(key, data, binary=True)
+                elif isinstance(host.store, S3Store):
+                    created = host.store.create_binary(key, data, "application/octet-stream")
+                else:
+                    created = host.store.create(key, data)
+            else:
+                staged_file = staging / rel
+                if not staged_file.exists():
+                    continue
+                size = staged_file.stat().st_size
+                created = host.store.upload(key, staged_file, None)
+            if not created and host.store.matches(key, None, size) is not True:
+                raise FdlError(
+                    f"missing or conflicting Iceberg object after concurrent push: {key}"
+                )
 
         meta_key = f"{table}/metadata/v1.metadata.json"
         meta_bytes = json.dumps(document, separators=(",", ":"), ensure_ascii=False).encode(
             "utf-8"
         )
-        if not host.store.create(meta_key, meta_bytes):
+        create = uploads.create if uploads else host.store.create
+        if not create(meta_key, meta_bytes):
             return verify_table(host, table, table_uuid, sequence)
         return document
 
@@ -748,32 +771,32 @@ def _write_puffin(
 
 
 def _write_manifest_avro(
-    path: Path,
+    f: BinaryIO,
     schema_dict: dict[str, Any],
     content: str,
     entries: list[dict[str, Any]],
 ) -> None:
     metadata = {
-        "schema": json.dumps(schema_dict, separators=(",", ":"), ensure_ascii=False),
+        # Match the former header rewrite, including escaped non-ASCII text.
+        "schema": json.dumps(schema_dict, separators=(",", ":")),
         "schema-id": "0",
         "partition-spec": "[]",
         "partition-spec-id": "0",
         "format-version": "3",
         "content": content,
     }
-    with path.open("wb") as f:
-        fastavro.writer(
-            f,
-            _PARSED_MANIFEST_ENTRY_SCHEMA,
-            entries,
-            codec="deflate",
-            metadata=metadata,
-            sync_marker=_AVRO_SYNC_MARKER,
-        )
+    fastavro.writer(
+        f,
+        _PARSED_MANIFEST_ENTRY_SCHEMA,
+        entries,
+        codec="deflate",
+        metadata=metadata,
+        sync_marker=_AVRO_SYNC_MARKER,
+    )
 
 
 def _write_manifest_list_avro(
-    path: Path,
+    f: BinaryIO,
     snapshot_id: int,
     sequence: int,
     manifests: list[dict[str, Any]],
@@ -784,15 +807,14 @@ def _write_manifest_list_avro(
         "sequence-number": str(sequence),
         "format-version": "3",
     }
-    with path.open("wb") as f:
-        fastavro.writer(
-            f,
-            _PARSED_MANIFEST_LIST_SCHEMA,
-            manifests,
-            codec="deflate",
-            metadata=metadata,
-            sync_marker=_AVRO_SYNC_MARKER,
-        )
+    fastavro.writer(
+        f,
+        _PARSED_MANIFEST_LIST_SCHEMA,
+        manifests,
+        codec="deflate",
+        metadata=metadata,
+        sync_marker=_AVRO_SYNC_MARKER,
+    )
 
 
 def _kv_list(mapping: dict[int, Any]) -> list[dict[str, Any]] | None:

@@ -474,6 +474,8 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
 - Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes. The first REST update may reuse the namespace check for the same commit.
 - Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
+- Write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. Serialize identical REST responses once for the two paths.
+- Read back Iceberg and pinned REST table objects by default. Only with `FDL_VERIFY_CATALOG_PUT=1` on S3, for tables without delete files or geometry, allow the same validation under one lock to use sent bytes when a successful conditional create returns their full SHA-256. Read back existing objects, unsupported responses and objects beyond the budget. Fail on a mismatched full digest.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
 

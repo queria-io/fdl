@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from itertools import groupby
+from itertools import groupby, islice
 import json
 from typing import Any
 
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import SOURCE, identifier
-from fdl.store import LocalStore, Store
+from fdl.store import CatalogWrites, LocalStore, Store
 
 
 def _config() -> dict[str, Any]:
@@ -89,28 +89,40 @@ class Catalog:
             out.append((f"rest/{commit_id}/v1/{path}", value))
         return out
 
-    def write(self, store: Store, commit_id: str) -> None:
-        def _create(item: tuple[str, dict[str, Any]]) -> None:
-            key, value = item
-            data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-            if not store.create(key, data):
+    def write(
+        self, store: Store, commit_id: str, *, verify: dict[str, CatalogWrites] | None = None
+    ) -> None:
+        def _create(item: tuple[str, dict[str, Any], bytes]) -> None:
+            key, value, data = item
+            uploads = verify.get(key) if verify else None
+            created = uploads.create(key, data) if uploads else store.create(key, data)
+            if not created:
                 existing = store.read(key)
                 if existing is None:
                     raise FdlError(f"missing {key} after conditional write")
                 if json.loads(existing.bytes.decode("utf-8")) != value:
                     raise FdlError(f"conflicting catalog response at {key}")
 
-        objects = self.objects(store, commit_id)
+        def _encoded():
+            # The two adjacent paths for each response share one body.
+            previous = None
+            for key, value in self.objects(store, commit_id):
+                if value is not previous:
+                    data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                    previous = value
+                yield key, value, data
+
         if not store.is_s3:
-            for item in objects:
+            for item in _encoded():
                 _create(item)
             return
 
-        # Both REST prefixes have the same depth. Finish each run of siblings
-        # before writing their listing, and publish config only after all runs.
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            for _, siblings in groupby(objects, key=lambda item: item[0].count("/")):
-                list(pool.map(_create, siblings))
+        # Finish each level before publishing its parent or the config.
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            for _, siblings in groupby(_encoded(), key=lambda item: item[0].count("/")):
+                # Bound the number of serialized bodies queued for a large catalog.
+                while batch := list(islice(siblings, 32)):
+                    list(pool.map(_create, batch))
 
 
 def keys(store: Store, commit_id: str, resources: list[dict[str, Any]]) -> list[str]:

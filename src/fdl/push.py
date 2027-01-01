@@ -14,7 +14,7 @@ from fdl.errors import FdlError
 from fdl.host import Host, absent, place
 from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, manifest_name
 from fdl.project import Project
-from fdl.store import Object, S3Store, Store, check_key
+from fdl.store import CatalogWrites, Object, S3Store, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ def push_locked(
     sequence = manifest.commit_ms(commit_id)
     target = manifest_name(commit_id)
     existing = existing_pair[1] if existing_pair is not None else None
-    bytes_to_write = local.distribution(
+    bytes_to_write, opened = local.prepare_distribution(
         project, commit_id, existing=existing.bytes if existing is not None else None
     )
 
@@ -82,7 +82,7 @@ def push_locked(
         versions.check_expired(listed, commit_id)
 
     local.recover_catalog(project, host, commit_id)
-    snap = project.commit_manifest(commit_id)
+    snap = opened or project.commit_manifest(commit_id)
     did = dataset_id(snap.descriptor)
     if not did:
         raise FdlError("missing dataset id")
@@ -147,10 +147,18 @@ def push_locked(
     # A new S3 catalog uses conditional creation throughout. A partial tree
     # left by an interrupted push is verified on conflict and never replaced.
     create_first = existing is None and host.store.is_s3
+    uploads = (
+        CatalogWrites(host.store)
+        if create_first and isinstance(host.store, S3Store)
+        and os.environ.get("FDL_VERIFY_CATALOG_PUT") == "1"
+        else None
+    )
     write_catalog = create_first or _needs_write(
         host.store, [(k, None) for k in rest.keys(host.store, commit_id, resources)], existing is None
     )
     language = default_language(snap.descriptor)
+
+    verify_rest: dict[str, CatalogWrites] = {}
 
     def _write_one(res: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
         name = res.get("name")
@@ -170,8 +178,13 @@ def push_locked(
             meta = table_mod.verify_table(host, tbl_key, t_uuid, sequence)
         else:
             meta = table_mod.write_table(
-                host, sequence, res, language, tbl_key, t_uuid, None, files
+                host, sequence, res, language, tbl_key, t_uuid, None, files,
+                uploads=uploads if create_table_first else None,
             )
+            if uploads and create_table_first:
+                namespace, ident = qual.split(".", 1)
+                key = f"rest/{commit_id}/v1/namespaces/{namespace}/tables/{ident}"
+                verify_rest[key] = uploads
         loc = f"{host.url}{tbl_key}/metadata/v1.metadata.json"
         return qual, loc, meta
 
@@ -182,7 +195,7 @@ def push_locked(
         catalog = rest.Catalog()
         for qual, loc, meta in written:
             catalog.add(qual, loc, meta)
-        catalog.write(host.store, commit_id)
+        catalog.write(host.store, commit_id, verify=verify_rest)
 
     desc_for_check = (
         manifest.parse_manifest(existing.bytes)
@@ -190,7 +203,8 @@ def push_locked(
         else snap.descriptor
     )
     uploaded = local.remote(
-        host, desc_for_check, read_keys=checks.read_keys if checks is not None else None
+        host, desc_for_check, read_keys=checks.read_keys if checks is not None else None,
+        confirmed=uploads.confirmed if uploads else None,
     )
     tables_match = uploaded.tables == snap.tables or (
         existing is not None

@@ -373,8 +373,10 @@ def _fields(resource: dict[str, Any]) -> list[dict[str, Any]]:
     return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
 
 
-def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
-    """Choose a local encoding for a new or previously published commit.
+def prepare_distribution(
+    project: Project, commit_id: str, *, existing: bytes | None = None,
+) -> tuple[bytes, manifest.Snapshot | None]:
+    """Return the local encoding and any snapshot already opened to build it.
 
     Never normalize bytes supplied by the host. An adopted publication has
     exactly one encoding. Otherwise a host may already have the frozen
@@ -384,26 +386,32 @@ def distribution(project: Project, commit_id: str, *, existing: bytes | None = N
     commit_dir = project.commit_dir(commit_id)
     published = commit_dir / "published.json"
     if published.exists():
-        return published.read_bytes()
+        return published.read_bytes(), None
     source = (commit_dir / SOURCE).read_bytes()
     if existing == source or not (commit_dir / "catalog").exists():
-        return source
+        return source, None
     snapshot = open_commit(project, commit_id)
-    for table in manifest.tables(snapshot.descriptor):
+    descriptor = copy.deepcopy(snapshot.descriptor)
+    for table in manifest.tables(descriptor):
         name = _table_name(table)
         files = manifest.scan(snapshot.tables, name)
         if (commit_dir / "catalog" / name / DIRECT).is_file():
             table["path"] = [f.file.path for f in files]
         table["fdl:files"] = [f.to_dict() for f in files]
-    return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
+    return json.dumps(descriptor, indent=2, ensure_ascii=False).encode("utf-8"), snapshot
 
 
 def remote(
-    host: Host, descriptor: dict[str, Any], *, read_keys: set[str] | None = None
+    host: Host, descriptor: dict[str, Any], *, read_keys: set[str] | None = None,
+    confirmed: dict[str, bytes] | None = None,
 ) -> manifest.Snapshot:
     """Load a published snapshot from a host store."""
 
     def _fetch(key: str) -> bytes | None:
+        if confirmed and key in confirmed:
+            if read_keys is not None:
+                read_keys.add(key)
+            return confirmed[key]
         obj = host.store.read(key)
         if obj is not None and read_keys is not None:
             read_keys.add(key)

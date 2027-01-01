@@ -42,9 +42,9 @@ def publish(
         if stored is None:
             raise FdlError(f"commit {commit_id} is not on host {host.name}; run `fdl push` first")
         path, remote_obj = stored
-        expected_hash = sha256_bytes(
-            local.distribution(project, commit_id, existing=remote_obj.bytes)
-        )
+        encoded, opened = local.prepare_distribution(project, commit_id, existing=remote_obj.bytes)
+        expected_hash = sha256_bytes(encoded)
+        del encoded
         if expected_hash != sha256_bytes(remote_obj.bytes):
             raise FdlError(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"
@@ -53,7 +53,7 @@ def publish(
         remote_snap = local.remote(
             host, manifest.parse_manifest(remote_obj.bytes), read_keys=checks.read_keys
         )
-        local_snap = project.commit_manifest(commit_id)
+        local_snap = opened or project.commit_manifest(commit_id)
         if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
             raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
 

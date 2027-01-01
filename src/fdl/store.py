@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import base64
 import hashlib
 import json
 import os
@@ -984,36 +985,32 @@ class S3Store(Store):
 
             return self.retry_s3(_get)
 
+    def create_binary(self, key: str, data: bytes, content_type: str) -> bool:
+        check_key(key)
+        with self.writing():
+            try:
+                self.retry_s3(lambda: self.client.put_object(
+                    Bucket=self.bucket, Key=self.full_key(key), Body=data,
+                    ContentType=content_type, IfNoneMatch="*",
+                ))
+                return True
+            except ClientError as exc:
+                if self._is_precondition_failed(exc):
+                    return False
+                raise FdlError(
+                    f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
+                ) from exc
+
     def upload(self, key: str, path: Path, mediatype: str | None = None) -> bool:
         check_key(key)
         if key.endswith(".json"):
             return self.create(key, path.read_bytes())
+        size = path.stat().st_size
+        content_type = mediatype or "application/octet-stream"
+        if size <= CHUNK:
+            return self.create_binary(key, path.read_bytes(), content_type)
         with self.writing():
-            size = path.stat().st_size
-            content_type = mediatype or "application/octet-stream"
             full = self.full_key(key)
-            if size <= CHUNK:
-                data = path.read_bytes()
-
-                def _put():
-                    self.client.put_object(
-                        Bucket=self.bucket,
-                        Key=full,
-                        Body=data,
-                        ContentType=content_type,
-                        IfNoneMatch="*",
-                    )
-
-                try:
-                    self.retry_s3(_put)
-                    return True
-                except ClientError as exc:
-                    if self._is_precondition_failed(exc):
-                        return False
-                    raise FdlError(
-                        f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
-                    ) from exc
-
             chunk_size = max(CHUNK, (size + 9999) // 10000)
             mpu = self.retry_s3(
                 lambda: self.client.create_multipart_upload(
@@ -1063,3 +1060,56 @@ class S3Store(Store):
                 except Exception:
                     pass
                 raise
+
+
+class CatalogWrites:
+    """Keep at most 8 MiB of checksum-confirmed metadata for one push."""
+
+    def __init__(self, store: S3Store) -> None:
+        self.store = store
+        self.confirmed: dict[str, bytes] = {}
+        self._remaining = 8 * 1024 * 1024
+        self._lock = threading.Lock()
+
+    def create(self, key: str, data: bytes, *, binary: bool = False) -> bool:
+        check_key(key)
+        store = self.store
+        with self._lock:
+            verify = len(data) <= self._remaining
+            if verify:
+                self._remaining -= len(data)
+        if verify:
+            digest = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+            headers = {"ContentType": "application/octet-stream"} if binary else {
+                "ContentType": "application/json", "CacheControl": json_cache_control(key)
+            }
+            try:
+                with store.writing():
+                    response = store.retry_s3(lambda: store.client.put_object(
+                        Bucket=store.bucket, Key=store.full_key(key), Body=data,
+                        ContentLength=len(data), IfNoneMatch="*", ChecksumAlgorithm="SHA256",
+                        ChecksumSHA256=digest, **headers,
+                    ))
+            except ClientError as exc:
+                if store._is_precondition_failed(exc):
+                    return False
+                # Retry only unsupported checksum headers without them.
+                code = exc.response.get("Error", {}).get("Code")
+                status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if status != 501 and code not in (
+                    "NotImplemented", "InvalidArgument", "InvalidRequest", "UnsupportedHeader"
+                ):
+                    raise FdlError(f"conditional metadata PUT failed for {key}: {exc}") from exc
+                with self._lock:
+                    self._remaining = 0
+            else:
+                returned = response.get("ChecksumSHA256")
+                if returned and response.get("ChecksumType", "FULL_OBJECT") == "FULL_OBJECT":
+                    if returned != digest:
+                        raise FdlError(f"SHA-256 mismatch after uploading {key}")
+                    with self._lock:
+                        self.confirmed[key] = data
+                return True
+        if binary:
+            return store.create_binary(key, data, "application/octet-stream")
+        return store.create(key, data)
