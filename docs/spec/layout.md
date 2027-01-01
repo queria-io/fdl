@@ -1,6 +1,6 @@
 ---
 title: Layout
-description: The files that FDL writes to a host, their Data Package 2.0 and Iceberg v3 formats, and host requirements.
+description: The FDL index, immutable descriptors, Iceberg v3 tables and writer records.
 ---
 
 A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root.
@@ -9,30 +9,28 @@ Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with 
 
 | Path | Contents |
 | --- | --- |
-| `datapackage.json` | The version list (Data Package Catalog) |
-| `datapackage-<commit>.json` | The immutable commit manifest (Data Package 2.0) |
+| `datapackage.json` | FDL version index |
+| `datapackage-<commit>.json` | Immutable FDL manifest |
 | `releases/<version>.json` | Immutable publication record for one version |
 | `releases/<version>.expired.json` | Record written when a version's data is expired |
-| `commits/<commit>/ducklake.json` | Optional writer recovery record with a relative catalog path, size, SHA-256 and optional base catalog path. |
+| `commits/<commit>/recovery.json` | Required writer recovery record |
 | `commits/<commit>.db` | A copy of the DuckLake catalog, if the dataset has one |
 | `commits/ID` | Reserved package name and ID |
 | `commits/HEAD` | The commit whose DuckLake catalog was pushed last |
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
 | `catalog/shared/<origin>/<schema>.<table>/metadata/` | Experimental immutable Iceberg metadata shared across commits |
-| `rest/v1/config` | Static Iceberg REST catalog entry pointing at the latest version |
-| `rest/v1/<commit>/…` | Static REST responses for readers of the latest version |
 | `rest/<commit>/v1/…` | Static REST responses for readers of one pinned commit |
 | `tables/…` | Parquet data files |
 | `assets/<SHA-256>` | Named files, documents, guides and files referenced by asset columns |
-| `profiles/<SHA-256>.json` | Statistical summary and sample rows of one table |
+| `profiles/<SHA-256>.json` | Optional table statistics and sample rows |
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a SemVer label that the version list assigns to a commit.
 
-FDL core does not generate a human-facing HTML page (such as a root `index.html`) at the host root. Static catalog websites and human-readable renderings are built separately from the normalized Data Package 2.0 manifests.
+This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
 
 ## The version list
 
-`datapackage.json` at the host root is a [Data Package](https://datapackage.org/) following the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Readers start here to resolve a version number or range.
+The version index borrows properties from the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Each resource points to one FDL manifest.
 
 ```json
 {
@@ -48,36 +46,31 @@ FDL core does not generate a human-facing HTML page (such as a root `index.html`
       "mediatype": "application/json",
       "path": "datapackage-<commit>.json",
       "hash": "sha256:<SHA-256 of the manifest>",
-      "created": "2026-12-25T01:19:50Z",
-      "fdl:version": "1.0.0",
       "fdl:commit": "<commit>",
-      "fdl:published": "2026-12-25T01:20:00Z",
-      "fdl:author": { "name": "Alice" }
+      "fdl:published": "2026-12-25T01:20:00Z"
     }
   ]
 }
 ```
 
 - Both `$schema` and `profile: "data-package-catalog"` are required.
-- The latest version is the entry in `resources` with the highest SemVer `fdl:version` (excluding entries marked `fdl:expired` or `fdl:withdrawn`).
-- Readers must locate each commit manifest by following the entry's `path` rather than assuming a hard-coded directory. Earlier preview hosts may still list `commits/<commit>.json`; following `path` preserves compatibility without moving published files.
-- Each entry includes `created`, `fdl:author` and `fdl:published`, plus `fdl:message` if provided and `fdl:restored` for a restore.
-- `fdl:expired` marks a version retired by `fdl host expire`. Expiring a version deletes its private Iceberg/REST metadata, the commit manifest referenced by the entry's `path` (whether `datapackage-<commit>.json` or a legacy `commits/<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are referenced by neither any remaining version nor any unpublished pushed commit. It also removes `hash` from the entry. Only the entry in `datapackage.json` (version number, timestamps, author, message, and `fdl:expired`) remains so expired version numbers are never reused. Readers treat entries with `fdl:expired` as unreadable versions.
-- `fdl:withdrawn` is a read-only marker for compatibility with existing published version lists that contain withdrawn entries. Readers treat entries with `fdl:withdrawn` as unreadable versions (skipping them during version resolution and refusing to read their data); withdrawn entries may omit `hash`, `created`, `fdl:published`. FDL does not write new `fdl:withdrawn` entries.
+- The root `id` and `name` must match the manifest. The highest active SemVer in `resources[].name` is the latest version.
+- Follow `path`, verify the manifest bytes against `hash` and check `fdl:commit` before combining metadata and tables.
+- `fdl:published` records the publication time. Author and message belong to the commit manifest.
+- An expired version retains its number and `fdl:expired` UTC timestamp (`YYYY-MM-DDTHH:mm:ssZ`). Its hash is removed. Reject an explicit request for it.
 
 ## Caching and immutability
 
-Only three paths are mutated in place:
+Revalidate these pointers on each read.
 
 - `datapackage.json` (`no-cache`)
 - `commits/HEAD` (`no-cache`)
-- `rest/v1/config` (`max-age=60`)
 
-Every other published object — including `datapackage-<commit>.json`, `releases/<version>.json`, `profiles/<SHA-256>.json`, `assets/<SHA-256>`, `tables/…`, `catalog/<commit>/…` and `rest/…/<commit>/…` — is **immutable** once written and may be cached aggressively (for example `max-age=31536000, immutable`). `fdl host expire` deletes objects rather than overwriting them, removing the commit manifest at the entry's `path` last so an interrupted run can resume safely. To remove mistakenly published data from a host, publish a clean version without the data first and then run `fdl host expire` on every affected version — any shared file that is still referenced by another remaining version or an unpublished pushed commit is kept and is not deleted while another version or pushed commit references it (copies already fetched by readers or external caches cannot be retracted).
+Use long cache lifetimes for immutable commit manifests, pinned REST responses, metadata and data files. Expiration cannot recall cached copies.
 
 ## Publication records
 
-`releases/<version>.json` holds the version list entry as originally published (metadata entry only, without row data or column bounds). A record never changes. `fdl host expire` adds `releases/<version>.expired.json`. `fdl host repair` rebuilds `datapackage.json` from `releases/`. Readers do not need these files.
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. By default, writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 `fdl host expire` protects files referenced by retained releases and unpublished pushed commits. After shared-file cleanup and before catalog and descriptor removal, it records the commit ID, version and descriptor hash in `expiration/<commit>.json`. Resume checks this record. Without the record, missing required descriptors or Iceberg metadata stop deletion. Shared table metadata is removed after this checkpoint and before REST removal. The checkpoint includes per-table shared path hashes to verify against remaining REST responses on resume. Delete only the JSON and two Avro objects after the last reference is gone.
 
@@ -98,7 +91,7 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json`. 
 - New commits omit `path` and `fdl:files` on tables. Read files, columns, deleted rows and statistics from Iceberg. Version entries and documents keep their paths.
 Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
 
-Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
+Writers require `commits/<commit>/recovery.json`. It contains `commit` and, when needed, `catalog` (saved DuckLake database), `parent`, `base`, `files` (original relative paths) and `deletes` (DuckLake delete sources). This record falls outside the manifest hash. Restore only from trusted storage. Package readers need no access to writer records.
 
 ### Keys in the commit manifest
 
@@ -112,13 +105,12 @@ Table constraints follow Table Schema 2.0 under `schema`:
 
 ### Named file resources
 
-A [file declared in the source `resources`](/guides/publishing#named-files) has no `type`. Readers find its `name` in the selected commit manifest and resolve `path` from the host root. Authors use `fdl:sourcePath` to restore the file. Files with identical bytes share one object. Each `<SHA-256>` below stands for the same 64 lowercase hexadecimal digits.
+Look up a [named file](/guides/publishing#named-files) by `name` and resolve its `path` relative to the package root. Identical files share one object.
 
 ```json
 {
   "name": "financials",
   "path": "assets/<SHA-256>",
-  "fdl:sourcePath": "semantic/financials.ossie.yml",
   "bytes": 2048,
   "hash": "sha256:<SHA-256>",
   "format": "yaml",
@@ -152,16 +144,14 @@ Guides and row-referenced files also use `assets/<SHA-256>`. A guide uses its or
 | --- | --- |
 | `id` | Permanent UUID of the dataset |
 | `fdl:commit` | UUIDv7 of this commit |
-| `fdl:parent` | Parent commit ID, if any |
 | `created`, `fdl:author`, `fdl:message` | Timestamp, author and message of the commit |
 | `fdl:gitHead` | Checked-out Git commit hash, if any |
 | `fdl:restored` | Commit whose content was restored, if any |
-| `fdl:base` | Commit from which the other part was taken for `--data-only` / `--meta-only` |
 | `dependencies` | Locked versions of upstream datasets used to build the data |
 
 ## Iceberg metadata and static REST catalog
 
-The static Iceberg REST catalog is the one supported way to read tables. The commit manifest describes them and lists versions and dependencies.
+Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
 
 FDL writes **Apache Iceberg Format Version 3** for every table:
 
@@ -169,7 +159,6 @@ FDL writes **Apache Iceberg Format Version 3** for every table:
 - Data files are named by their full reader URL under the host's `url`.
 - Deleted rows from DuckLake become Iceberg v3 deletion vectors in a Puffin file (`data/deletes.puffin`).
 - Top-level geometry columns are published as Iceberg v3 `geometry` with CRS preserved from the Parquet footer.
-- `fdl push` writes read-only static Iceberg REST catalog responses under both `rest/<commit>/v1/` (pinned commit) and `rest/v1/<commit>/` (latest alias). `fdl publish` updates `rest/v1/config` with `overrides.prefix = "<commit>"`.
 - On local filesystems (including static folders deployed to GitHub Pages), directory listings cannot share a path with a subdirectory, so listings are written as `index.html` inside each directory (for example `namespaces/index.html`). The HTTP server must serve `index.html` for directory paths.
 
 ### Reading tables through the catalog
@@ -184,6 +173,22 @@ Readers pin the commit as follows.
 
 The commit manifest provides package information such as licenses, sources and descriptions. Fetch it when that information is needed. Its file list plays no part in the table read.
 
+## Version paths on a gateway
+
+A gateway in front of a host may accept a version as one path segment that starts with `@`. Static hosts do not need this: readers resolve the version from `datapackage.json` and use the commit paths.
+
+| Path under the dataset URL | Served from |
+| --- | --- |
+| `@1.2.0/datapackage.json` | The manifest at the `path` of the version list entry, normally `datapackage-<commit>.json` |
+| `@1.2.0/iceberg/…` | `rest/<commit>/…` |
+| `@1.2.0/` and a relative path from the manifest, such as `tables/…`, `assets/…` or `profiles/…` | The same path without the version segment |
+
+- The segment is `@` and a complete version number, or `@latest`. The gateway finds the commit in the version list and ignores expired versions. Files are not copied for each version.
+- For `@latest/iceberg/v1/config`, the gateway sets `overrides.prefix` to the selected commit and serves `@latest/iceberg/v1/<commit>/…` from `rest/<commit>/v1/…`. A client then reads one version even if another is published while it is connected.
+- Responses for `@latest/datapackage.json`, and for `@latest/iceberg/…` paths without a commit, change with each publication and need a short cache (for example `max-age=60`).
+- A first path segment that starts with `@` is reserved for versions. Nothing under a host root uses such a name.
+- Package names keep the version after the name, as in `owner/name@1.2.0`. The URL of the same version is `<dataset URL>/@1.2.0/`.
+
 ## Data files
 
 Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl config ducklake --path`.
@@ -196,4 +201,4 @@ Data files are immutable and shared across versions. Tables imported with `fdl t
 
 ## Forward compatibility
 
-Published descriptors (`datapackage.json`, `datapackage-<commit>.json`, `fdl-lock.json`) allow unknown properties (`additionalProperties: true`). Readers must ignore properties they do not recognize. This guarantees that future additions — such as Iceberg partition specs or archiving old version entries out of `datapackage.json` — remain non-breaking for FDL readers.
+Ignore unknown optional properties. Reject obsolete release keys (`fdl:version`, `fdl:withdrawn` and `fdl:expiring`) to avoid ambiguous release selection.

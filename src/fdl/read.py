@@ -76,10 +76,7 @@ class Dataset:
             parse_uuid(wanted.commit)
         except ValueError as exc:
             raise FdlError("invalid commit ID") from exc
-        if wanted.path not in (
-            manifest_mod.manifest_name(wanted.commit),
-            manifest_mod.legacy_manifest_name(wanted.commit),
-        ):
+        if wanted.path != manifest_mod.manifest_name(wanted.commit):
             raise FdlError(f"unsupported manifest path: {wanted.path}")
         raw = self.find(wanted.path)
         if raw is None:
@@ -128,26 +125,12 @@ class Dataset:
 
 
 def _describe(version: Listed, entry: dict[str, Any]) -> list[str]:
-    if version.withdrawn is not None:
-        mark = f"  (withdrawn: {version.withdrawn})"
-    elif version.expired is not None:
+    if version.expired is not None:
         mark = "  (expired)"
     else:
         mark = ""
 
     published = entry.get("fdl:published")
     pub_str = published if isinstance(published, str) else ""
-    author = entry.get("fdl:author")
-    author_name = (
-        author.get("name")
-        if isinstance(author, dict) and isinstance(author.get("name"), str)
-        else ""
-    )
-    first = "  ".join([str(version.number), version.commit, pub_str, author_name]).rstrip()
-    lines = [f"{first}{mark}"]
-
-    message = entry.get("fdl:message")
-    if isinstance(message, str) and message:
-        for line in message.splitlines():
-            lines.append(f"    {line}".rstrip())
-    return lines
+    first = "  ".join([str(version.number), version.commit, pub_str]).rstrip()
+    return [f"{first}{mark}"]

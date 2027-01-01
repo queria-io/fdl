@@ -309,7 +309,7 @@ _PARSED_MANIFEST_LIST_SCHEMA = fastavro.parse_schema(_MANIFEST_LIST_SCHEMA_V3)
 
 def table_keys(table: str, files: list[DataFile]) -> list[tuple[str, int | None]]:
     """The Iceberg files of a table, in the order they are written."""
-    has_deletes = any(f.deletes is not None for f in files)
+    has_deletes = any(f.deletes is not None or f.vector is not None for f in files)
     names = [name for name in METADATA if has_deletes or "deletes" not in name]
     return [(f"{table}/{name}", None) for name in names]
 
@@ -335,7 +335,7 @@ def write_table(
     in_memory = (
         isinstance(host.store, (LocalStore, S3Store))
         and len(data_files) <= 64
-        and not any(df.deletes is not None for df in data_files)
+        and not any(df.deletes is not None or df.vector is not None for df in data_files)
     )
     avro: dict[str, bytes] = {}
     with nullcontext() if in_memory else tempfile.TemporaryDirectory() as directory:
@@ -468,9 +468,7 @@ def write_table(
         # Deleted rows become deletion vectors in one Puffin file per table.
         # The vectors name data files by URL, so they are generated for each host.
         deletes = [
-            (df.file.path, df.deletes, df.vector)
-            for df in data_files
-            if df.deletes is not None
+            df for df in data_files if df.deletes is not None or df.vector is not None
         ]
         deleted_rows = 0
         if deletes:
@@ -484,12 +482,15 @@ def write_table(
             blobs_meta: list[dict[str, Any]] = []
             vectors: list[tuple[str, int, int, int]] = []
 
-            for data_path, delete_df, cached_vector in deletes:
-                del_path = delete_df.file.path
-                del_rows = delete_df.row_count()
-                if cached_vector is not None:
-                    blob_bytes = bytes(cached_vector)
+            for deleted in deletes:
+                data_path = deleted.file.path
+                if deleted.vector is not None:
+                    blob_bytes = deleted.vector
+                    del_rows = deleted.deletes.row_count() if deleted.deletes else deleted.vector_rows
                 else:
+                    assert deleted.deletes is not None
+                    del_path = deleted.deletes.file.path
+                    del_rows = deleted.deletes.row_count()
                     obj = input_store(del_path).read(del_path)
                     if obj is None:
                         raise FdlError(f"missing {del_path}")

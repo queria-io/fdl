@@ -54,7 +54,7 @@ def test_no_change_checks_the_descriptor_and_history(published, monkeypatch, cap
     (site / "releases/1.0.0.expired.json").write_text("{}")
     with pytest.raises(SystemExit):
         cli.main(["publish"])
-    assert "lost" in capsys.readouterr().err
+    assert "invalid releases/1.0.0.expired.json" in capsys.readouterr().err
 
 
 def test_changed_publication_still_validates_the_host(published, monkeypatch, capsys):

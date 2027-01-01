@@ -1,101 +1,30 @@
-"""`releases/`: immutable per-version records backing the host's version list.
-
-The version list is what everyone reads, and the only thing that decides
-which versions exist. The records are written after it, so that `fdl host repair`
-can rebuild the list if it is lost or damaged.
-"""
+"""Immutable release records. Only these records can populate the public index."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
-import copy
+from concurrent.futures import Future, ThreadPoolExecutor
 import json
 import os
 from typing import Any
 
+from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import CATALOG_SCHEMA, EXPIRED, EXPIRING, WITHDRAWN, dataset_id
+from fdl.manifest import CATALOG_SCHEMA, EXPIRED
 from fdl.project import SOURCE, STATE_DIR
 from fdl.semver import Version
 from fdl.store import Object, S3Store, Store, _atomic_write_file
-from fdl.disk import sha256_bytes
 from fdl.versions import (
-    Listed,
-    next_versions,
-    parse_list,
-    read_list,
-    reservation,
-    retry_conflicts,
-    stored_manifest,
-    write_list,
+    Listed, check_expired, expiration, next_versions, parse_list,
+    retry_conflicts, write_list,
 )
 
 DIR = "releases/"
-PROBE_WORKERS = 16
-# What happened to a version later goes to a file of its own.
-MARKS: tuple[tuple[str, str], ...] = (
-    (WITHDRAWN, ".withdrawn"),
-    (EXPIRED, ".expired"),
-)
 
 
-class Recorded:
-    """The records of a host: each version and any later lifecycle mark."""
-
-    def __init__(self, records: list[tuple[Version, str | None]]) -> None:
-        self.records = records
-
-    @classmethod
-    def read(cls, store: Store) -> Recorded:
-        """Read records before the version list.
-
-        A record follows its list, so the list then has at least as much,
-        even while other writers publish concurrently.
-        """
-        names = store.list(DIR)
-        records: list[tuple[Version, str | None]] = []
-        for name in names:
-            if not name.endswith(".json"):
-                continue
-            stem = name[: -len(".json")]
-            matched_mark: str | None = None
-            number_str = stem
-            for mark, suffix in MARKS:
-                if stem.endswith(suffix):
-                    matched_mark = mark
-                    number_str = stem[: -len(suffix)]
-                    break
-            try:
-                version = Version.parse(number_str)
-            except ValueError:
-                continue
-            records.append((version, matched_mark))
-        return cls(records)
-
-    def check(self, versions: Sequence[Listed]) -> None:
-        """Refuse to proceed from a version list that lost recorded history."""
-        for number, mark in self.records:
-            listed = next((v for v in versions if v.number == number), None)
-            if listed is None:
-                complete = False
-            elif mark == WITHDRAWN:
-                complete = listed.withdrawn is not None
-            elif mark is not None:
-                complete = listed.expired is not None
-            else:
-                complete = True
-            if not complete:
-                raise FdlError(
-                    f"the version list lost what `releases/` records about version {number}: "
-                    "run `fdl host repair` first"
-                )
-
-
-def _key(number: Version, mark: str | None) -> str:
-    suffix = next((s for m, s in MARKS if m == mark), "")
-    return f"{DIR}{number}{suffix}.json"
+def _key(number: Version, expired: bool = False) -> str:
+    return f"{DIR}{number}{'.expired' if expired else ''}.json"
 
 
 class _RecordCache:
@@ -115,24 +44,15 @@ class _RecordCache:
         except (OSError, ValueError, RecursionError):
             pass
 
-    def token(self, v: Listed) -> str | None:
-        validator = self.listed.get(_key(v.number, None))
-        if validator is None:
+    def token(self, version: Listed, entry: dict[str, Any], previous: Version | None) -> str | None:
+        record = self.listed.get(_key(version.number))
+        marker = self.listed.get(_key(version.number, True))
+        if record is None or (marker is None) != version.is_active():
             return None
-        fields = (self.scope, v.package_id, v.package_name, str(v.number), v.commit,
-                  v.path, v.hash, v.withdrawn, v.expired, v.expiring, validator)
-        return sha256_bytes(json.dumps(fields, separators=(",", ":")).encode())
+        fields = (self.scope, version.package_id, version.package_name, str(previous), entry, record, marker)
+        return sha256_bytes(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode())
 
-    def pending(self, versions: Sequence[Listed]) -> list[Listed]:
-        return [v for v in versions if self.token(v) not in self.checked]
-
-    def save(self, versions: Sequence[Listed]) -> None:
-        tokens = set()
-        for version in versions:
-            key = _key(version.number, None)
-            token = self.token(version)
-            if token and (token in self.checked or self.observed.get(key) == self.listed[key]):
-                tokens.add(token)
+    def save(self, tokens: set[str]) -> None:
         if tokens == self.checked:
             return
         try:
@@ -142,323 +62,247 @@ class _RecordCache:
             pass
 
 
-def check_records(
-    store: Store, versions: Sequence[Listed], *, cache: _RecordCache | None = None,
-) -> None:
-    """A mutable index cannot reassign an already recorded version, even after expiration."""
-    def check(version: Listed) -> None:
-        key = _key(version.number, None)
-        obj = store.read(key)
-        if obj is None:
-            # The release may have reached the index just before an interrupted append.
-            return
-        try:
-            record, = Listed.read({"resources": [json.loads(obj.bytes)]})
-        except (ValueError, FdlError) as exc:
-            raise FdlError(f"invalid release record {key}: {exc}") from exc
-        if (
-            record.number != version.number or record.commit != version.commit
-            or record.path != version.path
-            or (version.is_active() and record.hash != version.hash)
-        ):
-            raise FdlError(f"version {version.number} conflicts with {key}: run `fdl host repair` first")
+def _read(store: Store, key: str, cache: _RecordCache | None = None) -> dict[str, Any]:
+    obj = store.read(key)
+    if obj is None:
+        raise FdlError(f"missing {key}")
+    try:
+        data = json.loads(obj.bytes)
+    except (UnicodeError, ValueError) as exc:
+        raise FdlError(f"invalid {key}") from exc
+    if not isinstance(data, dict):
+        raise FdlError(f"invalid {key}")
+    if cache and obj.etag:
+        cache.observed[key] = (obj.etag, len(obj.bytes))
+    return data
 
-        if cache and obj.etag:
-            cache.observed[key] = (obj.etag, len(obj.bytes))
 
+def _create(store: Store, key: str, data: dict[str, Any]) -> None:
+    raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode()
+    if not store.create(key, raw) and _read(store, key) != data:
+        raise FdlError(f"conflicting reservation {key}: run `fdl host repair` first")
+
+
+def reserve(store: Store, number: Version, entry: dict[str, Any], versions: Sequence[Listed]) -> None:
+    """Bind a number before updating the index. Only the record carries the predecessor."""
+    record = entry.copy()
     if versions:
-        with ThreadPoolExecutor(max_workers=16) as pool:
-            list(pool.map(check, versions))
+        record["previous"] = str(max(v.number for v in versions))
+    _create(store, _key(number), record)
+
+
+def retire(store: Store, number: Version, when: str) -> None:
+    _create(store, _key(number, True), {EXPIRED: when})
+
+
+def _project(
+    store: Store, number: Version, previous: Version | None, *,
+    listing: Future[set[str] | None] | None = None, cache: _RecordCache | None = None,
+) -> dict[str, Any]:
+    """Derive one public entry. Never trust a lifecycle state supplied by the index."""
+    key = _key(number)
+    entry = _read(store, key, cache)
+    expected = str(previous) if previous is not None else None
+    if entry.pop("previous", None) != expected:
+        raise FdlError(f"missing or inconsistent predecessor of {key}: run `fdl host repair` first")
+    if entry.get("name") != str(number) or EXPIRED in entry:
+        raise FdlError(f"invalid release record {key}")
+    marker = _key(number, True)
+    present = listing.result() if listing else None
+    expired = marker in present if present is not None else store.exists(marker)
+    if expired:
+        try:
+            entry[EXPIRED] = expiration(_read(store, marker, cache).get(EXPIRED))
+        except FdlError as exc:
+            raise FdlError(f"invalid {marker}: {exc}") from exc
+        entry.pop("hash", None)
+    return entry
+
+
+def _pending(store: Store, version: Listed) -> None:
+    if version.expired is not None:
+        # Expiration deletes the descriptor last, after the shared-file barrier.
+        version.expiring = store.exists(version.path)
+        if not version.expiring and not store.exists(f"expiration/{version.commit}.json"):
+            raise FdlError(f"missing expiration checkpoint for version {version.number}")
+
+
+def check_records(
+    store: Store, versions: Sequence[Listed], index: dict[str, Any], *,
+    listing: Future[set[str] | None] | None = None, cache: _RecordCache | None = None,
+    probed: bool = False,
+) -> set[str]:
+    """Verify the chain and lifecycle. Expiration always uses direct reads."""
+    ordered = sorted(versions, key=lambda v: v.number)
+    # Start cold GETs without waiting for LIST. A warm cache must see all pages first.
+    present = listing.result() if listing and (probed or (cache and cache.checked)) else None
+
+    tokens: set[str] = set()
+    pending: list[int] = []
+    # Keep cache hits out of the I/O pool, including for long histories.
+    for i, version in enumerate(ordered):
+        if present is not None and (_key(version.number, True) in present) == (version.expired is not None):
+            if probed:
+                continue
+            if cache:
+                previous = ordered[i - 1].number if i else None
+                token = cache.token(version, index["resources"][version.position], previous)
+                if token and token in cache.checked:
+                    tokens.add(token)
+                    continue
+        pending.append(i)
+
+    def check(i: int) -> str | None:
+        version = ordered[i]
+        previous = ordered[i - 1].number if i else None
+        expected = index["resources"][version.position]
+        key, marker = _key(version.number), _key(version.number, True)
+        entry = _project(store, version.number, previous, listing=listing, cache=cache)
+        if entry != expected:
+            raise FdlError(f"version {version.number} conflicts with {key}: run `fdl host repair` first")
+        if cache and cache.observed.get(key) == cache.listed.get(key):
+            if version.is_active() or cache.observed.get(marker) == cache.listed.get(marker):
+                return cache.token(version, expected, previous)
+        return None
+
+    with ThreadPoolExecutor(max_workers=16) as pool:
+        tokens.update(token for token in pool.map(check, pending) if token)
+        # Completion of an expiration is mutable, even for verified records.
+        list(pool.map(lambda v: _pending(store, v), (v for v in ordered if v.expired is not None)))
+    return tokens
 
 
 def current(
     store: Store, *, probed: Object | None = None, retrying: bool = False,
 ) -> Object | None:
-    """Read the version list unless it lost its newest versions or marks.
-
-    Publish-only credentials need not allow LIST. By default probe individual
-    keys, and do the same if the optional listing cannot be trusted.
-    """
-
+    """Check that the index neither omitted nor reassigned a recorded release."""
     def _attempt() -> tuple[Object | None] | None:
-        cur = store.read(SOURCE)
-        # Only the original lock holder can reuse immutable record checks.
-        # Keep fresh opt-in marker listings. A retry must redo both checks.
-        nonlocal probed, retrying
+        nonlocal retrying
         first, retrying = not retrying, True
-        previous, probed = probed, None
-        if previous is not None and cur is not None and cur.bytes == previous.bytes:
-            if os.environ.get("FDL_LIST_RELEASES") == "1":
-                if not _markers(cur, Listed.read(parse_list(cur.bytes))):
-                    return None
-            return (cur,)
-        versions = Listed.read(parse_list(cur.bytes)) if cur is not None else []
-        cache = None
-        if (
-            first and versions and isinstance(store, S3Store) and store.project_root is not None
-            and os.environ.get("FDL_LIST_RELEASES") == "1"
-            and os.environ.get("FDL_CACHE_RELEASES") == "1"
-        ):
-            cache = _RecordCache(store)
-        if cache and cache.checked:
-            if not _markers(cur, versions, cache):
-                return None
-            check_records(store, cache.pending(versions), cache=cache)
-        elif versions and isinstance(store, S3Store):
-            # A cold cache has no hits. Overlap all GETs with the LIST.
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                records = pool.submit(check_records, store, versions, cache=cache)
-                if not _markers(cur, versions, cache):
-                    return None
-                records.result()
-        else:
-            if not _markers(cur, versions):
-                return None
-            check_records(store, versions)
-        if cache:
-            cache.save(versions)
-        return (cur,)
+        cur = store.read(SOURCE)
+        index = parse_list(cur.bytes) if cur else {}
+        versions = Listed.read(index) if cur else []
+        same = first and probed is not None and cur is not None and probed.bytes == cur.bytes
+        candidates = {_key(n) for n in next_versions(versions)}
+        try:
+            if versions and isinstance(store, S3Store) and os.environ.get("FDL_LIST_RELEASES") == "1":
+                cache = None
+                if first and not same and store.project_root is not None and os.environ.get("FDL_CACHE_RELEASES") == "1":
+                    cache = _RecordCache(store)
 
-    def _markers(
-        cur: Object | None, versions: Sequence[Listed], cache: _RecordCache | None = None,
-    ) -> bool:
-        kept = [v for v in versions if v.withdrawn is None and v.expired is None]
-        checks: list[tuple[Version, str | None]] = [(num, None) for num in next_versions(versions)]
-        for v in kept:
-            for mark, _ in MARKS:
-                checks.append((v.number, mark))
+                def list_keys() -> set[str] | None:
+                    required = {_key(v.number) for v in versions}
+                    wanted = required | candidates | {_key(v.number, True) for v in versions}
+                    if cache:
+                        present = store.listed_subset(DIR, wanted, validators=cache.listed)
+                    else:
+                        present = store.listed_subset(DIR, wanted)
+                    if present is None or not required.issubset(present):
+                        if cache:
+                            cache.listed.clear()
+                        return None
+                    return present
 
-        keys = [_key(number, mark) for number, mark in checks]
-        present = None
-        if (
-            kept
-            and isinstance(store, S3Store)
-            and os.environ.get("FDL_LIST_RELEASES") == "1"
-        ):
-            # A missing ordinary record can indicate an incomplete listing
-            # or an interrupted publication. Use individual checks in either case.
-            expected = {_key(v.number, None) for v in kept}
-            if cache:
-                wanted = expected.union(keys, (_key(v.number, None) for v in versions))
-                present = store.listed_subset(DIR, wanted, validators=cache.listed)
-            else:
-                present = store.listed_subset(DIR, expected.union(keys))
-            if present is not None and not expected.issubset(present):
-                present = None
-        if present is None:
-            if cache:
-                cache.listed.clear()
-            with ThreadPoolExecutor(max_workers=PROBE_WORKERS) as pool:
-                present = {key for key, exists in zip(keys, pool.map(store.exists, keys)) if exists}
-
-        for (number, _), key in zip(checks, keys):
-            if key not in present:
-                continue
-            # Another run may have updated the list in the meantime.
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    listing = pool.submit(list_keys)
+                    tokens = check_records(store, versions, index, listing=listing, cache=cache, probed=same)
+                    present = listing.result()
+                found = bool(present & candidates) if present is not None else any(map(store.exists, candidates))
+                if found:
+                    raise FdlError("unindexed release: run `fdl host repair` first")
+                check_expired(versions, None)
+                if cache:
+                    cache.save(tokens)
+            elif not same:
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    probes = [pool.submit(store.exists, key) for key in candidates]
+                    check_records(store, versions, index)
+                    if any(probe.result() for probe in probes):
+                        raise FdlError("unindexed release: run `fdl host repair` first")
+                check_expired(versions, None)
+        except FdlError:
+            # Another publisher may have advanced the index during an unlocked preflight.
             reread = store.read(SOURCE)
-            old_bytes = cur.bytes if cur is not None else None
-            new_bytes = reread.bytes if reread is not None else None
-            if new_bytes != old_bytes:
-                return False
-            raise FdlError(
-                f"the version list lost what `releases/` records about version {number}: "
-                "run `fdl host repair` first"
-            )
-        return True
+            if (cur.bytes if cur else None) != (reread.bytes if reread else None):
+                return None
+            raise
+        return (cur,)
 
     return retry_conflicts(_attempt)[0]
 
 
-def append(host: Host, *, new_list: dict[str, Any] | None = None) -> None:
-    """Record the newest versions of the list back to one that already has a record."""
-    store = host.store
-    # Only the winner of the conditional write can supply the list just
-    # installed under this lock. current() already probed its new record.
-    if new_list is None:
-        _, data = read_list(host)
-    else:
-        data = new_list
-    try:
-        entries: list[Any] = []
-        for version in reversed(Listed.read(data)):
-            if (new_list is None or entries) and store.exists(_key(version.number, None)):
-                break
-            entries.append(data["resources"][version.position])
-        # Write oldest first so an interrupted run leaves no gap.
-        entries.reverse()
-        _write(store, {"resources": entries}, Recorded([]))
-    except FdlError as exc:
-        raise FdlError(f"version published but not recorded; run the command again: {exc}") from exc
-
-
-def record(host: Host) -> None:
-    """Record everything in the version list that does not have a record yet."""
-    _, data = read_list(host)
-    recorded = Recorded.read(host.store)
-    try:
-        _write(host.store, data, recorded)
-    except FdlError as exc:
-        raise FdlError(
-            f"version list updated but not recorded; run the command again: {exc}"
-        ) from exc
-
-
-def _write(store: Store, data: dict[str, Any], recorded: Recorded) -> None:
-    """Write missing release records for entries in `data`."""
-    resources = data.get("resources")
-    if not isinstance(resources, list):
-        return
-    existing = set(recorded.records)
-    for entry in resources:
-        try:
-            versions = Listed.read({"resources": [entry]})
-        except FdlError:
+def recorded(store: Store) -> list[Version]:
+    numbers: set[Version] = set()
+    expired: set[Version] = set()
+    for filename in store.list(DIR):
+        if not filename.endswith(".json"):
             continue
-        entry_copy = copy.deepcopy(entry)
-        records: list[tuple[str | None, Any]] = []
-        if isinstance(entry_copy, dict):
-            entry_copy.pop(EXPIRING, None)
-            for mark, _ in MARKS:
-                if mark in entry_copy:
-                    value = entry_copy.pop(mark)
-                    records.append((mark, {mark: value}))
-        # A mark means nothing without the publication record.
-        records.insert(0, (None, entry_copy))
-        for version in versions:
-            for mark, rec in records:
-                if (version.number, mark) not in existing:
-                    raw = json.dumps(rec, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-                    store.create(_key(version.number, mark), raw)
+        stem = filename.removesuffix(".json")
+        number = stem.removesuffix(".expired")
+        try:
+            version = Version.parse(number)
+        except ValueError as exc:
+            raise FdlError(f"invalid release key {filename}") from exc
+        if str(version) != number:
+            raise FdlError(f"invalid release key {filename}")
+        (numbers if stem == number else expired).add(version)
+    if expired - numbers:
+        raise FdlError(f"missing {_key(min(expired - numbers))}")
+    return sorted(numbers)
 
 
 def repair(host: Host) -> tuple[list[Listed], bool]:
-    """Rebuild the version list from `releases/`. Returns `(versions, changed)`."""
-
-    def _work() -> tuple[list[Listed], bool]:
-        store = host.store
-
-        def _attempt() -> tuple[dict[str, Any], bool] | None:
-            cur = store.read(SOURCE)
-            old: dict[str, Any] | None = None
-            if cur is not None:
-                try:
-                    parsed = json.loads(cur.bytes.decode("utf-8"))
-                    if isinstance(parsed, dict):
-                        old = parsed
-                except (UnicodeDecodeError, json.JSONDecodeError):
-                    old = None
-            if old is not None:
-                _write(store, old, Recorded.read(store))
-            rebuilt = _rebuild(host, old)
-            if old == rebuilt:
-                return (rebuilt, False)
-            written = write_list(store, cur, rebuilt)
-            return (rebuilt, True) if written else None
-
-        rebuilt, changed = retry_conflicts(_attempt)
-        # An earlier run may have stopped before updating the REST catalog.
-        sync_latest(host)
-        return Listed.read(rebuilt), changed
-
-    return host.store.exclusive(_work)
-
-
-def _rebuild(host: Host, old: dict[str, Any] | None) -> dict[str, Any]:
+    """Rebuild the index only from the identity reservation and verified records."""
     store = host.store
-    records = Recorded.read(store).records
 
-    def _load(item: tuple[Version, str | None]) -> tuple[Version, str | None, Any]:
-        number, mark = item
-        k = _key(number, mark)
-        obj = store.read(k)
-        if obj is None:
-            raise FdlError(f"missing {k}")
-        try:
-            parsed = json.loads(obj.bytes.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise FdlError(f"invalid {k}: {exc}") from exc
-        return (number, mark, parsed)
+    def _attempt() -> tuple[list[Listed], bool] | None:
+        cur = store.read(SOURCE)
+        identity = _read(store, "commits/ID")
+        numbers = recorded(store)
+        if not numbers:
+            raise FdlError(f"host {host.name} has no records in {DIR} to make the version list from")
 
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        loaded = list(pool.map(_load, records))
+        def project(i: int) -> dict[str, Any]:
+            return _project(store, numbers[i], numbers[i - 1] if i else None)
 
-    marks: list[tuple[Version, str | None, Any]] = []
-    entries: dict[Version, Any] = {}
-    for number, mark, rec in loaded:
-        if mark is not None:
-            marks.append((number, mark, rec))
-        else:
-            if not isinstance(rec, dict) or rec.get("fdl:version") != str(number):
-                raise FdlError(f"version mismatch in {_key(number, None)}")
-            entries[number] = rec
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            rebuilt = {
+                "$schema": CATALOG_SCHEMA,
+                "profile": "data-package-catalog",
+                "name": identity.get("name"),
+                "id": identity.get("id"),
+                "resources": list(pool.map(project, range(len(numbers)))),
+            }
+            versions = Listed.read(rebuilt)
 
-    if not entries:
-        raise FdlError(f"host {host.name} has no records in {DIR} to make the version list from")
+            def verify(version: Listed) -> None:
+                if version.expired is not None:
+                    _pending(store, version)
+                else:
+                    manifest = store.read(version.path)
+                    if manifest is None:
+                        raise FdlError(f"missing {version.path}")
+                    version.verified(manifest.bytes)
 
-    for number, mark, rec in marks:
-        assert mark is not None
-        entry = entries.get(number)
-        if not isinstance(entry, dict):
-            raise FdlError(f"missing {_key(number, None)}")
-        entry[mark] = rec.get(mark) if isinstance(rec, dict) else None
-        # Neither is true once the files and manifest are gone.
-        entry.pop("fdl:catalog", None)
-        entry.pop("hash", None)
+            list(pool.map(verify, versions))
+        old = None
+        if cur is not None:
+            try:
+                old = parse_list(cur.bytes)
+            except FdlError:
+                pass
+        if old is not None:
+            # A missing last record could otherwise let a published number be reassigned.
+            entries = old.get("resources")
+            if isinstance(entries, list):
+                known = {str(n) for n in numbers}
+                for entry in entries:
+                    if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"] not in known:
+                        raise FdlError(f"unrecorded version {entry.get('name')!r}: check release history")
+            if "title" in old:
+                rebuilt["title"] = old["title"]
+        if old == rebuilt:
+            return versions, False
+        return (versions, True) if write_list(store, cur, rebuilt) else None
 
-    sorted_entries = [entries[v] for v in sorted(entries)]
-    old_resources = old.get("resources") if isinstance(old, dict) else None
-    for entry in sorted_entries:
-        if not isinstance(entry, dict):
-            continue
-        listed = isinstance(old_resources, list) and any(e == entry for e in old_resources)
-        # Nothing records that the files are gone: `fdl host expire --resume` has to
-        # delete them again before anybody relies on them.
-        if EXPIRED in entry and WITHDRAWN not in entry and not listed:
-            entry[EXPIRING] = True
-
-    if old is not None:
-        result = copy.deepcopy(old)
-    else:
-        active = next(
-            (
-                e
-                for e in reversed(sorted_entries)
-                if isinstance(e, dict) and EXPIRED not in e and WITHDRAWN not in e
-            ),
-            sorted_entries[-1],
-        )
-        commit_id = active.get("fdl:commit") if isinstance(active, dict) else None
-        if not isinstance(commit_id, str):
-            raise FdlError("invalid record")
-        manifest = stored_manifest(store, commit_id)
-        result = {
-            "$schema": CATALOG_SCHEMA,
-            "profile": "data-package-catalog",
-            "name": manifest.get("name", "dataset"),
-        }
-        ds_id = dataset_id(manifest)
-        if ds_id is not None:
-            result["id"] = ds_id
-
-    result["resources"] = sorted_entries
-    if "id" in result:
-        reservation(store, result["id"], result.get("name", ""))
-    Listed.read(result)
-    return result
-
-
-def sync_latest(host: Host, *, verified: str | None = None) -> None:
-    """Point readers of the REST catalog to the latest version in the list."""
-    from fdl import rest
-
-    try:
-        def _attempt() -> bool | None:
-            nonlocal verified
-            checked, verified = verified, None
-            return True if rest.sync_latest(host.store, verified=checked) else None
-
-        retry_conflicts(_attempt)
-    except FdlError as exc:
-        raise FdlError(
-            f"version list updated but catalog update failed; run the command again: {exc}"
-        ) from exc
+    return store.exclusive(lambda: retry_conflicts(_attempt))

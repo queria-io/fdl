@@ -60,9 +60,8 @@ def test_new_release_reuses_only_reads_under_the_lock(pushed, monkeypatch):
     data = f"catalog/{cid}/main.items/metadata/data.avro"
     assert data in reads and data not in probes
     assert any(key.startswith("tables/") for key in probes)
-    assert f"rest/v1/{cid}/namespaces/main/tables/items" in probes
-    # Read the list under the lock and before and after updating REST.
-    assert reads.count("datapackage.json") == 3
+    assert not any(key.startswith("rest/v1/") for key in probes)
+    assert reads.count("datapackage.json") == 1
     assert probes.count("releases/1.0.0.json") == 1
     assert (site / "releases/1.0.0.json").is_file()
 
@@ -72,6 +71,8 @@ def test_conflict_rechecks_even_previously_read_objects(pushed, monkeypatch):
     data = site / f"catalog/{cid}/main.items/metadata/data.avro"
 
     def lose_race(store, current, doc):
+        # Simulate an independent conflict without leaving an unindexed reservation.
+        (site / "releases/1.0.0.json").unlink()
         data.unlink()
         return False
 
@@ -82,7 +83,7 @@ def test_conflict_rechecks_even_previously_read_objects(pushed, monkeypatch):
     assert not (site / "releases/1.0.0.json").exists()
 
 
-def test_interrupted_append_resumes_against_the_installed_list(pushed, monkeypatch):
+def test_interrupted_reservation_leaves_index_unpublished(pushed, monkeypatch):
     project, cid, target, site = pushed
     create = target.store.create
 
@@ -92,10 +93,10 @@ def test_interrupted_append_resumes_against_the_installed_list(pushed, monkeypat
         return create(key, body)
 
     monkeypatch.setattr(target.store, "create", interrupt)
-    with pytest.raises(FdlError, match="published but not recorded"):
+    with pytest.raises(FdlError, match="interrupted"):
         publish.publish(project, target, cid)
-    index = (site / "datapackage.json").read_bytes()
+    assert not (site / "datapackage.json").exists()
     monkeypatch.setattr(target.store, "create", create)
     assert str(publish.publish(project, target, cid)) == "1.0.0"
-    assert (site / "datapackage.json").read_bytes() == index
+    index = (site / "datapackage.json").read_bytes()
     assert json.loads((site / "releases/1.0.0.json").read_bytes()) == json.loads(index)["resources"][0]

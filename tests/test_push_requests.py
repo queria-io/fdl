@@ -91,17 +91,18 @@ def test_parallel_rest_conflict_stops_before_listings() -> None:
         def create(self, key, data):
             written.append(key)
             leaves.wait(timeout=5)
-            return key.startswith("rest/v1/")
+            return False
 
         def read(self, key):
             return None
 
     catalog = rest.Catalog()
+    catalog.add("main.more", "https://example.org/metadata", {})
     catalog.add("main.items", "https://example.org/metadata", {})
     with pytest.raises(FdlError, match="missing .* after conditional write"):
         catalog.write(Remote(), "id")
     assert len(written) == 2
-    assert all(key.endswith("/tables/items") for key in written)
+    assert all(key.endswith(("/tables/items", "/tables/more")) for key in written)
 
 
 def test_s3_publish_resumes_partial_conditional_creates_under_one_lock(tmp_path, monkeypatch):
@@ -156,7 +157,7 @@ def test_s3_publish_resumes_partial_conditional_creates_under_one_lock(tmp_path,
         assert store.read(meta).bytes == previous
         assert store.read(data) is not None
         assert data not in probes
-        assert f"rest/v1/{cid}/namespaces/main/tables/items" in probes
+        assert not any(k.startswith("rest/v1/") for k in probes)
         store.delete(data)
         with pytest.raises(FdlError, match="missing Iceberg metadata .*data.avro"):
             publish.publish(project, target, cid)
@@ -202,7 +203,7 @@ def test_catalog_listing_requires_opt_in_and_falls_back_by_prefix(tmp_path, monk
         heads.clear()
         monkeypatch.setenv("FDL_LIST_CATALOG", "1")
         assert not push.missing(target, cid, snap)
-        assert sorted(lists) == [f"catalog/{cid}/", f"rest/{cid}/v1/", f"rest/v1/{cid}/"]
+        assert sorted(lists) == [f"catalog/{cid}/", f"rest/{cid}/v1/"]
         assert not any(k.startswith(("catalog/", "rest/")) for k in heads)
         assert any(k.startswith("tables/") for k in heads)
 

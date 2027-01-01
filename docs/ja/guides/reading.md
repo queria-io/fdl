@@ -57,7 +57,7 @@ HTTP(S) または file URL を指定できます。リダイレクトは拒否�
 
 ## DuckDB を使わずに読む
 
-テーブルは、公開先の Iceberg REST カタログから読みます。最新のバージョンは `<url>/rest`、特定のバージョンは `<url>/rest/<commit>` です。カタログは静的なファイルなので、形式バージョン 3 に対応した Iceberg の読み手なら、HTTP の GET と Range リクエストだけで読めます。削除した行・列名の変更・型の変更は読み手が反映し、条件に合わないファイルは読み飛ばします。`datapackage.json` を取得する必要はありません。
+`latest` は `fdl url` またはバージョン一覧で一度だけ解決し、同じ版の全テーブルを `<url>/rest/<commit>` から読みます。表がある場合に限り、コミットごとに固定版の Iceberg REST カタログを 1 つ作成します。
 
 ### JavaScript / ブラウザ（Icebird）
 
@@ -66,7 +66,8 @@ HTTP(S) または file URL を指定できます。リダイレクトは拒否�
 ```js
 import { collect, icebergQuery, restCatalogConnect } from "icebird";
 
-const catalog = await restCatalogConnect({ url: "http://localhost:8000/rest" });
+// <commit> に fdl url が返すコミット ID を入れます。
+const catalog = await restCatalogConnect({ url: "http://localhost:8000/rest/<commit>" });
 const rows = await collect(
   await icebergQuery({ catalog, query: 'SELECT * FROM "main.sales" LIMIT 10' }),
 );
@@ -77,7 +78,7 @@ Icebird は DECIMAL を JavaScript の数値で返すため、正確に表せる
 
 ### Data Package のツール
 
-コミットの目録にはタイトル、説明、列、ライセンス、依存関係や文書があります。テーブルのデータは上記の Iceberg カタログから読みます。旧形式のテーブルにある `path` や `fdl:files` は使いません。
+FDL 目録から説明を読みます。表には `path` や `data` がないため、行は Iceberg から読みます。
 
 FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + FDL）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
 
@@ -92,14 +93,14 @@ DuckDB の認証情報はデータセットの URL に範囲を限定して別�
 
 ## バージョンを確認する
 
-`fdl log --from <url>` は、バージョンをコミット ID と一緒に一覧にします。同じ内容は `<url>/datapackage.json` の `fdl:version`・`fdl:commit`・`path` にもあります。
+`fdl log --from <url>` は、バージョンをコミット ID と一緒に一覧にします。同じ内容は `<url>/datapackage.json` の `name`・`fdl:commit`・`path` にもあります。
 
 ```sql
-SELECT r."fdl:version" AS version, r."fdl:commit" AS commit, r.path
+SELECT r.name AS version, r."fdl:commit" AS commit, r.path
 FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
 ```
 
-最新の有効なバージョンは、`fdl:expired` も `fdl:withdrawn` も付いていないもののうち、番号が最も大きいものです。
+`fdl:expired` のない版のうち、SemVer が最大のものを選びます。
 
 ## カタログを使わずに 1 つのテーブルを読む
 
@@ -119,7 +120,7 @@ FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.j
 WHERE r.type = 'table';
 ```
 
-正規化された Data Package 2.0 の目録は `fdl export --from <url>` でも取得できます。
+正規化された FDL の目録は `fdl export --from <url>` でも取得できます。
 
 `fdl push` は、テーブルと列の題名と説明を Iceberg メタデータにも書きます。テーブルは `comment`、列は `doc` で、データセットの既定言語の文字列が入ります。
 
@@ -147,7 +148,7 @@ FROM read_json('<url>/' || getvariable('profile_path'));
 
 数値、文字列、日付、時刻の列では、`values` に値ごとの出現回数が入ります。値が 2,000 種類を超えると、出現回数の多い上位 10 件だけが入ります。この場合、100 万行を超えるテーブルの `distinct_count` は推定値です。
 
-ファイルと列が同じなら、`fdl commit` は前のプロファイルを使います。プロファイルを作れなかった場合は警告が出ます。読み取る側では `fdl:profile` があることを確認してから使います。
+プロファイルの生成は任意です。列統計とサンプル行を含める場合は、新しいコミットを作るときに `fdl commit --profile` または `fdl publish --profile -m "Update"` を使います。公開前にサンプルの内容を確認してください。固定済みのコミットに後から追加することはできません。
 
 ## ジオメトリの列
 
@@ -155,7 +156,7 @@ FROM read_json('<url>/' || getvariable('profile_path'));
 
 ## DuckLake カタログを ATTACH する
 
-テーブルを読むときは固定版の Iceberg REST カタログを使います。書き手が作業を再開するときは、設定済みの信頼できる公開先から `fdl ducklake fetch` でカタログを取得します。公開目録のハッシュは書き手用の復旧記録を対象に含みません。FDL は `commits/<commit>/ducklake.json` に記録された SHA-256 とカタログの内容を照合し、作業場所に合わせてデータのパスを設定します。
+テーブルを読むときは固定版の Iceberg REST カタログを使います。書き手が作業を再開するときは、設定済みの信頼できる公開先から `fdl ducklake fetch` でカタログを取得します。公開目録のハッシュは書き手用の復旧記録を対象に含みません。FDL は `commits/<commit>/recovery.json` に記録された SHA-256 とカタログの内容を照合し、作業場所に合わせてデータのパスを設定します。
 
 ```sql
 ATTACH 'ducklake:.fdl/metadata.db' AS lake (READ_ONLY);

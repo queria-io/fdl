@@ -29,7 +29,6 @@ from fdl.uuidv7 import now_v7
 
 FDL_BIN = str(Path(sys.executable).with_name("fdl"))
 REPO_ROOT = Path(__file__).resolve().parent.parent
-LEGACY_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "legacy"
 V2_MANIFEST_SCHEMA = REPO_ROOT / "src" / "fdl" / "schemas" / "v2" / "manifest.json"
 
 
@@ -362,7 +361,8 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     fdl(root, ["table", "add", str(csv)])
     second = fdl(root, ["commit", "-m", "Update"]).strip()
     manifest = read_json(root / ".fdl" / "commits" / second / "datapackage.json")
-    assert manifest["fdl:parent"] == first
+    assert "fdl:parent" not in manifest
+    assert read_json(root / f".fdl/commits/{second}/recovery.json")["parent"] == first
     fdl(root, ["push"])
     assert "1.1.0" in fdl(root, ["publish"])
     assert rows(site, second, "main.sales") == 1
@@ -370,19 +370,18 @@ def test_01_lifecycle(tmp_path: Path) -> None:
 
     # Static servers answer a request for a folder with its index.html.
     rest = site / "rest"
-    config = read_json(rest / "v1" / "config")
-    assert config["overrides"]["prefix"] == second
+    assert not (rest / "v1").exists()
     for cid in [first, second]:
-        for version_prefix in [f"v1/{cid}", f"{cid}/v1"]:
-            namespaces = rest / version_prefix / "namespaces"
-            assert read_json(namespaces / "index.html")["namespaces"] == [["main"]]
-            assert read_json(namespaces / "main" / "index.html")["namespace"] == ["main"]
-            assert read_json(namespaces / "main" / "tables" / "index.html")["identifiers"] == [
-                {"namespace": ["main"], "name": "sales"}
-            ]
-            assert read_json(namespaces / "main" / "tables" / "sales")["metadata"] == read_json(
-                site / f"catalog/{cid}/main.sales/metadata/v1.metadata.json"
-            )
+        assert read_json(rest / cid / "v1/config")["overrides"] == {}
+        namespaces = rest / cid / "v1" / "namespaces"
+        assert read_json(namespaces / "index.html")["namespaces"] == [["main"]]
+        assert read_json(namespaces / "main" / "index.html")["namespace"] == ["main"]
+        assert read_json(namespaces / "main" / "tables" / "index.html")["identifiers"] == [
+            {"namespace": ["main"], "name": "sales"}
+        ]
+        assert read_json(namespaces / "main" / "tables" / "sales")["metadata"] == read_json(
+            site / f"catalog/{cid}/main.sales/metadata/v1.metadata.json"
+        )
 
     v1 = read_json(metadata)
     v2 = read_json(site / f"catalog/{second}/main.sales/metadata/v1.metadata.json")
@@ -408,7 +407,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
         assert mirror[key] == v1[key]
 
     vlist = read_json(site / "datapackage.json")
-    versions = [r["fdl:version"] for r in vlist["resources"]]
+    versions = [r["name"] for r in vlist["resources"]]
     assert versions == ["1.0.0", "1.1.0"]
     assert "fdl:catalog" not in vlist["resources"][1]
 
@@ -568,19 +567,20 @@ def test_07_concurrent_publish_lists_and_records_both_versions(tmp_path: Path) -
         assert any(e["fdl:commit"] == cid for e in entries)
         fdl(root, ["publish", cid])
     assert vlist_path.read_bytes() == before
-    assert entries[0]["fdl:version"] == "1.0.0"
-    assert entries[1]["fdl:version"] == "1.0.1"
+    assert entries[0]["name"] == "1.0.0"
+    assert entries[1]["name"] == "1.0.1"
 
     for entry in entries:
-        number = entry["fdl:version"]
+        number = entry["name"]
         record = read_json(site / f"releases/{number}.json")
+        assert record.pop("previous", None) == ("1.0.0" if number == "1.0.1" else None)
         assert record == entry
 
     c = push_with_title("C")
     fdl(root, ["publish", c])
     latest = read_json(vlist_path)
     assert latest["resources"][2]["fdl:commit"] == c
-    assert latest["resources"][2]["fdl:version"] == "1.0.2"
+    assert latest["resources"][2]["name"] == "1.0.2"
 
 
 def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> None:
@@ -632,8 +632,11 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
 
     recorded = release_names()
     assert len(recorded) == 7, recorded
-    shutil.rmtree(releases_dir)
-    assert "is complete" in repair()
+    backup = tmp_path / "release-backup"
+    releases_dir.rename(backup)
+    assert "no records" in run(root, ["host", "repair"]).stderr
+    assert not releases_dir.exists()
+    backup.rename(releases_dir)
     assert release_names() == recorded
 
     def refused(args: list[str]) -> None:
@@ -672,15 +675,22 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
     damaged["resources"][0].pop("fdl:commit", None)
     write_json(vlist_path, damaged)
     shown = repair()
-    assert "fdl host expire 1.0.0 --resume" in shown, shown
+    assert "--resume" not in shown, shown
     assert get_list()["title"] == "Written by hand"
     fdl(root, ["host", "expire", "1.0.0", "--yes", "--resume"])
     assert get_list() == whole
 
-    # Next publication adds records that interrupted ones left out.
+    # Never backfill immutable records from the public index.
+    lost = {}
     for number in ["1.0.2", "1.0.3"]:
-        (releases_dir / f"{number}.json").unlink()
+        record = releases_dir / f"{number}.json"
+        lost[record] = record.read_bytes()
+        record.unlink()
     head = (root / ".fdl/HEAD").read_text(encoding="utf-8").strip()
+    assert "missing releases/" in run(root, ["publish", head]).stderr
+    for record, payload in lost.items():
+        assert not record.exists()
+        record.write_bytes(payload)
     fdl(root, ["publish", head])
     assert release_names() == recorded
 
@@ -907,8 +917,8 @@ def test_17_commits_record_author_message_and_source_commit(tmp_path: Path) -> N
     fdl(root, ["publish"])
     entry = read_json(site / "datapackage.json")["resources"][0]
     for key in ["created", "fdl:author", "fdl:message"]:
-        assert entry[key] == m[key], key
-    assert entry["fdl:published"] >= entry["created"]
+        assert key not in entry
+    assert entry["fdl:published"] >= m["created"]
 
     # A new author, message or source commit alone is not a change.
     git(["init", "-q"])
@@ -942,7 +952,7 @@ def test_18_commits_without_authorship_stay_valid(tmp_path: Path) -> None:
     fdl(root, ["push"])
     fdl(root, ["publish"])
     entry = read_json(site / "datapackage.json")["resources"][0]
-    assert entry["created"] == old["created"]
+    assert "created" not in entry and "created" in old
     assert "fdl:author" not in entry and "fdl:message" not in entry
 
 
@@ -963,7 +973,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
         " (i / 4)::DECIMAL(9, 2) AS m, 'x'::BLOB AS bin"
         " FROM range(3000) r(i)"
     )
-    first = fdl(root, ["commit", "-m", "Update"]).strip()
+    first = fdl(root, ["commit", "--profile", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{first}.json")
     p = profile(site, resource(m, "main.kinds"))
@@ -996,7 +1006,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
     kept = resource(m, "main.t")["fdl:profile"]
     shutil.rmtree(root / ".fdl/profiles")
     import_sql("SELECT 1::INTEGER AS i")
-    second = fdl(root, ["commit", "-m", "Update"]).strip()
+    second = fdl(root, ["commit", "--profile", "-m", "Update"]).strip()
     assert len(list((root / ".fdl/profiles").iterdir())) == 1
     fdl(root, ["push"])
     m2 = read_json(site / f"datapackage-{second}.json")
@@ -1005,7 +1015,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
 
     # Catalog display preferences do not belong in package descriptions.
     (root / "kinds.fdl.yml").write_text("table: main.kinds\nhidden: true\n", encoding="utf-8")
-    assert run(root, ["commit"]).returncode != 0
+    assert run(root, ["commit", "--profile"]).returncode != 0
     db.close()
 
 
@@ -1026,7 +1036,7 @@ def test_20_ducklake_profiles_leave_out_deleted_rows_and_sample_shapes(tmp_path:
             "DETACH m;"
         )
     configure(root, ducklake={"catalog": "metadata.db", "path": "tables/"})
-    cid = fdl(root, ["commit", "-m", "Update"]).strip()
+    cid = fdl(root, ["commit", "--profile", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{cid}.json")
     p = profile(site, resource(m, "main.p"))
@@ -1049,7 +1059,7 @@ def test_20_ducklake_profiles_leave_out_deleted_rows_and_sample_shapes(tmp_path:
             f"(DATA_PATH '{root / 'tables'}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);"
             "DELETE FROM l.p WHERE i < 10; DETACH l;"
         )
-    cid2 = fdl(root, ["commit", "-m", "Update"]).strip()
+    cid2 = fdl(root, ["commit", "--profile", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m2 = read_json(site / f"datapackage-{cid2}.json")
     assert profile(site, resource(m2, "main.p"))["rows"] == 30
@@ -1070,7 +1080,7 @@ def test_21_profiles_keep_every_digit_and_an_unreadable_table_is_committed_witho
             f" NULL::BOOLEAN AS b FROM range(50) r(i)) TO '{file}' (FORMAT PARQUET)"
         )
     fdl(root, ["table", "add", str(file)])
-    cid = fdl(root, ["commit", "-m", "Update"]).strip()
+    cid = fdl(root, ["commit", "--profile", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{cid}.json")
     p = profile(site, resource(m, "main.digits"))
@@ -1089,7 +1099,7 @@ def test_21_profiles_keep_every_digit_and_an_unreadable_table_is_committed_witho
     old = first_key(site, cid, "main.digits")
     new_file, = set((root / "tables/main/digits").glob("*.parquet")) - {root / old}
     new_file.write_bytes(bytes(new_file.stat().st_size))
-    out = run(root, ["commit", "-m", "Update"])
+    out = run(root, ["commit", "--profile", "-m", "Update"])
     assert out.returncode == 0
     assert "no profile for table main.digits" in out.stderr
 
@@ -1272,17 +1282,18 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     cid = fdl(root, ["restore", "1.0.0", "-m", "Rows were lost"]).strip()
     assert cid > bad
     shutil.rmtree(root / "tables")
-    shutil.rmtree(root / ".fdl/profiles")
+    assert not (root / ".fdl/profiles").exists()
     assert release(cid) == "2.1.0"
     restored, original = manifest(cid), manifest(good)
     assert restored["resources"] == original["resources"]
     assert restored["fdl:restored"] == good
-    assert restored["fdl:parent"] == bad
+    assert "fdl:parent" not in restored
+    assert read_json(site / f"commits/{cid}/recovery.json")["parent"] == bad
     assert "title" not in restored
     assert rows(site, cid, "main.v") == 1
     entry = vlist()[4]
-    assert entry["fdl:restored"] == good
-    assert entry["fdl:message"] == "Rows were lost"
+    assert "fdl:restored" not in entry
+    assert restored["fdl:message"] == "Rows were lost"
 
     def data_only(version: str) -> str:
         return fdl(root, ["restore", version, "--data-only", "-m", "Only the data"]).strip()
@@ -1297,7 +1308,8 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     again = fdl(root, ["publish", cid2])
     assert again.strip().rsplit(" ", 1)[-1] == "2.1.2"
     m = manifest(cid2)
-    assert m["fdl:base"] == latest
+    assert "fdl:base" not in m
+    assert read_json(site / f"commits/{cid2}/recovery.json")["base"] == latest
     assert m["title"] == "Values"
     tbl = resource(m, "main.v")
     assert tbl["description"] == "Values"
@@ -1338,7 +1350,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
         version = fdl(d, ["publish", cid]).strip().rsplit(" ", 1)[-1]
         return version, read_json(site / f"datapackage-{cid}.json")
 
-    assert "nothing is published" in refused(root, ["commit", "--data-only"])
+    assert "nothing is published" in refused(root, ["commit", "--profile", "--data-only"])
     add("v.csv", "a,b\n1,2\n")
 
     def set_first(doc: dict[str, Any]) -> None:
@@ -1346,7 +1358,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
         doc["resources"] = [{"name": "main.v", "description": "First"}]
 
     edit_source(root, set_first)
-    version, first = release(root, ["commit", "--to", "h"])
+    version, first = release(root, ["commit", "--profile", "--to", "h"])
     assert version == "1.0.0"
     assert "fdl:parent" not in first
 
@@ -1355,12 +1367,13 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     (root / ".fdl").mkdir()
     shutil.copy2(tmp_path / "state/metadata.db", root / ".fdl/metadata.db")
     local_host(root, file_url(site))
-    whole = ["commit", "--to", "h"]
+    whole = ["commit", "--profile", "--to", "h"]
     assert fdl(root, whole).strip() == "nothing to commit"
     edit_source(root, lambda doc: doc.__setitem__("title", "Retitled"))
     cid = fdl(root, whole).strip()
     nxt = read_json(root / f".fdl/commits/{cid}/datapackage.json")
-    assert nxt["fdl:parent"] == first["fdl:commit"]
+    assert "fdl:parent" not in nxt
+    assert read_json(root / f".fdl/commits/{cid}/recovery.json")["parent"] == first["fdl:commit"]
     assert "fdl:base" not in nxt
     edit_source(root, lambda doc: doc.__setitem__("title", "First"))
     shutil.move(str(root / ".fdl"), str(tmp_path / "fresh"))
@@ -1387,15 +1400,17 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
         )
         (editor / "docs/v.fdl.yml").write_text(text, encoding="utf-8")
 
-    descriptions = ["commit", "--meta-only"]
+    descriptions = ["commit", "--profile", "--meta-only"]
     describe("c", "")
     assert "unknown column main.v.c" in refused(editor, descriptions)
     describe("b", "")
-    assert "missing.db" in refused(editor, ["commit"])
+    assert "missing.db" in refused(editor, ["commit", "--profile"])
     version, second = release(editor, descriptions)
     assert version == "1.0.1"
-    assert second["fdl:parent"] == first["fdl:commit"]
-    assert second["fdl:base"] == first["fdl:commit"]
+    assert "fdl:parent" not in second
+    assert read_json(site / f"commits/{second['fdl:commit']}/recovery.json")["parent"] == first["fdl:commit"]
+    assert "fdl:base" not in second
+    assert read_json(site / f"commits/{second['fdl:commit']}/recovery.json")["base"] == first["fdl:commit"]
     assert second["title"] == "Second"
     old, new = resource(first, "main.v"), resource(second, "main.v")
     assert "description" not in new
@@ -1408,7 +1423,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert "fdl:lastColumnId" not in old and "fdl:lastColumnId" not in new
     assert fdl(editor, descriptions).strip() == "nothing to commit"
 
-    data_args = ["commit", "--data-only"]
+    data_args = ["commit", "--profile", "--data-only"]
     assert fdl(root, data_args).strip() == "nothing to commit"
     add("v.csv", "a,b\n1,2\n3,4\n")
     version, third = release(root, data_args)
@@ -1452,7 +1467,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert fdl(root, data_args).strip() == "nothing to commit"
     assert fdl(editor, descriptions).strip() == "nothing to commit"
 
-    refused(root, ["commit", "--data-only", "--meta-only"])
+    refused(root, ["commit", "--profile", "--data-only", "--meta-only"])
     edit_source(root, lambda doc: doc.__setitem__("id", "019b76da-a800-7000-8000-000000000001"))
     assert "another dataset id" in refused(root, data_args)
 
@@ -1607,7 +1622,7 @@ def test_30_decimals_and_infinities_have_the_same_bounds_locally_and_after_push(
 def test_31_publish_needs_every_file_and_push_brings_them_back(tmp_path: Path) -> None:
     root = project(tmp_path)
     site = tmp_path / "site"
-    cid = fdl(root, ["commit"]).strip()
+    cid = fdl(root, ["commit", "--profile"]).strip()
     fdl(root, ["push"])
     manifest = read_json(site / f"datapackage-{cid}.json")
     tbl = manifest["resources"][0]
@@ -1763,7 +1778,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
         ).fetchone()[0]
     assert storage == "v1.5.0+"
     assert "fdl:ducklakeCatalog" not in read_json(site / f"datapackage-{cid}.json")
-    entry = read_json(site / f"commits/{cid}/ducklake.json")
+    entry = read_json(site / f"commits/{cid}/recovery.json")["catalog"]
     assert entry["path"] == f"commits/{cid}.db"
     assert "dataPath" not in entry
     assert data_path(nxt / "metadata.db") == "tables/"
@@ -1796,7 +1811,7 @@ def test_33_the_next_build_writes_on_the_fetched_ducklake_catalog(tmp_path: Path
     restored = fdl(nxt, ["restore", "1.0.0", "-m", "Back"]).strip()
 
     def cat_path(c: str) -> str:
-        return read_json(nxt / f".fdl/commits/{c}/ducklake.json")["path"]
+        return read_json(nxt / f".fdl/commits/{c}/recovery.json")["catalog"]["path"]
 
     assert cat_path(described) == f"commits/{added}.db"
     assert cat_path(restored) == f"commits/{cid}.db"
@@ -1838,7 +1853,7 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
             )
 
     def save(d: Path) -> str:
-        out = run(d, ["commit", "--to", "h"])
+        out = run(d, ["commit", "--profile", "--to", "h"])
         assert out.returncode == 0, out.stderr
         assert "warning: no profile" not in out.stderr, out.stderr
         cid = out.stdout.strip()
@@ -1851,11 +1866,11 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     none = checkout("none")
     assert "nothing is published" in fdl(none, ["ducklake", "fetch", "--pushed"])
 
-    first = fdl(root, ["commit"]).strip()
+    first = fdl(root, ["commit", "--profile"]).strip()
     fdl(root, ["push"])
     nxt = checkout("next")
     assert first in fdl(nxt, ["ducklake", "fetch", "--pushed"])
-    assert "nothing to commit" in fdl(nxt, ["commit"])
+    assert "nothing to commit" in fdl(nxt, ["commit", "--profile"])
     assert f"{first} as 1.0.0" in fdl(nxt, ["publish"])
 
     second = checkout("second")
@@ -1865,7 +1880,8 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     sources = save(second)
     build(second, "CREATE TABLE l.main.b AS SELECT 2 AS x")
     saved = save(second)
-    assert manifest(saved)["fdl:parent"] == sources
+    assert "fdl:parent" not in manifest(saved)
+    assert read_json(site / f"commits/{saved}/recovery.json")["parent"] == sources
     fdl(second, ["push", sources])
 
     third = checkout("third")
@@ -1873,7 +1889,8 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     build(third, "CREATE TABLE l.main.c AS SELECT 2 AS x")
     done = save(third)
     result = manifest(done)
-    assert result["fdl:parent"] == saved
+    assert "fdl:parent" not in result
+    assert read_json(site / f"commits/{done}/recovery.json")["parent"] == saved
     for name in ["_source.raw", "main.a", "main.b"]:
         now, before = resource(result, name), manifest(saved)
         assert data_manifest(site, done, name)[1][0]["data_file"] == data_manifest(site, saved, name)[1][0]["data_file"]
@@ -1887,7 +1904,8 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     fdl(other, ["publish"])
     build(third, "CREATE TABLE l.main.e AS SELECT 2 AS x")
     abandoned = save(third)
-    assert manifest(abandoned)["fdl:parent"] == published
+    assert "fdl:parent" not in manifest(abandoned)
+    assert read_json(site / f"commits/{abandoned}/recovery.json")["parent"] == published
     out = run(checkout("last"), ["ducklake", "fetch", "--pushed"])
     assert "catalog of 1.1.0" in out.stdout, out.stdout
     assert abandoned in out.stderr, out.stderr
@@ -1895,7 +1913,7 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     build(other, "CREATE TABLE l.main.f AS SELECT 2 AS x")
     save(other)
     build(other, "CREATE TABLE l.main.g AS SELECT 2 AS x")
-    fdl(other, ["commit", "--to", "h"])
+    fdl(other, ["commit", "--profile", "--to", "h"])
     build(other, "CREATE TABLE l.main.h AS SELECT 2 AS x")
     saved2 = save(other)
     describe = checkout("describe")
@@ -1903,7 +1921,7 @@ def test_34_the_next_build_goes_on_from_the_last_pushed_commit(tmp_path: Path) -
     d = read_json(src)
     d["title"] = "Other"
     write_json(src, d)
-    description = fdl(describe, ["commit", "--meta-only"]).strip()
+    description = fdl(describe, ["commit", "--profile", "--meta-only"]).strip()
     fdl(describe, ["push"])
     fdl(describe, ["publish", description])
     going = checkout("going")
@@ -1934,10 +1952,10 @@ def test_35_change_of_host_does_not_change_the_package(tmp_path: Path) -> None:
     local_host(root, "https://example.com/ds/")
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
     fdl(root, ["push"])
-    record = site / f"commits/{cid}/ducklake.json"
+    record = site / f"commits/{cid}/recovery.json"
     assert b"https:" not in record.read_bytes()
     record.unlink()
-    assert "recovery record differs" in run(root, ["publish", cid]).stderr
+    assert "missing recovery record" in run(root, ["publish", cid]).stderr
     fdl(root, ["push"])
     fdl(root, ["publish", cid])
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
@@ -1959,10 +1977,10 @@ def test_36_the_kept_ducklake_catalog_holds_nothing_that_is_gone(tmp_path: Path)
         db_path = root / f".fdl/commits/{cid}.db"
         raw = db_path.read_bytes() if db_path.exists() else None
         assert "fdl:ducklakeCatalog" not in manifest
-        record = root / f".fdl/commits/{cid}/ducklake.json"
-        assert record.is_file() == (raw is not None)
+        record = root / f".fdl/commits/{cid}/recovery.json"
+        assert ("catalog" in read_json(record)) == (raw is not None)
         if raw is not None:
-            assert "dataPath" not in read_json(record)
+            assert "dataPath" not in read_json(record)["catalog"]
         place = sub.name.encode("utf-8")
         if raw is not None:
             assert b"zz-gone" not in raw and place not in raw, sql
@@ -2124,8 +2142,8 @@ def test_40_deleted_rows_are_restored_without_local_files(tmp_path: Path) -> Non
     fdl(root, ["publish"])
     doc = read_json(site / f"catalog/{cid}/main.a/metadata/v1.metadata.json")
     key = first_key(site, cid, "main.a")
-    prop = f"fdl.delete-source.{sha256_hex(key.encode('utf-8'))}"
-    deletes = json.loads(doc["properties"][prop])
+    assert not any(k.startswith("fdl.delete-source.") for k in doc["properties"])
+    deletes = read_json(site / f"commits/{cid}/recovery.json")["deletes"]["main.a"][key]
     assert deletes["hash"].startswith("sha256:")
     del_path = site / deletes["path"]
     del_path.unlink()
@@ -2181,6 +2199,8 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
 
     assert "is the latest" in refused(["host", "expire", "1.0.2", "--yes"])
     assert "no version" in refused(["host", "expire", "9.0.0", "--yes"])
+    first_manifest = site / f"datapackage-{ids[0]}.json"
+    saved = first_manifest.read_bytes()
     before = read_json(vlist_path)
     shown = fdl(root, ["host", "expire", "1.0.0", "1.0.1"])
     assert "nothing is deleted yet" in shown, shown
@@ -2207,9 +2227,8 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
     assert "was deleted" in refused(["push", ids[0]])
     assert "was deleted" in refused(["publish", ids[0]])
 
-    stopped = read_json(vlist_path)
-    stopped["resources"][0]["fdl:expiring"] = True
-    write_json(vlist_path, stopped)
+    # Simulate interruption just before the final descriptor deletion.
+    first_manifest.write_bytes(saved)
     assert "is being deleted" in refused(["push"])
     assert "is being deleted" in refused(["publish"])
     assert "--resume" in refused(["host", "expire", "1.0.1", "--yes"])
@@ -2217,57 +2236,6 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
     assert "fdl:expiring" not in read_json(vlist_path)["resources"][0]
     assert "1.0.3" in fdl(root, ["publish"])
     assert daily2.exists()
-
-
-def test_42_legacy_withdrawn_and_commits_dir_manifests_stay_readable(tmp_path: Path) -> None:
-    root = project(tmp_path)
-    site = tmp_path / "site"
-    csv = tmp_path / "people.csv"
-
-    def release(value: str) -> str:
-        csv.write_text(f"name\n{value}\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
-        cid = fdl(root, ["commit", "-m", value]).strip()
-        fdl(root, ["push"])
-        fdl(root, ["publish"])
-        return cid
-
-    _first = release("one")
-    second = release("two")
-
-    (site / "commits").mkdir(parents=True, exist_ok=True)
-    shutil.move(str(site / f"datapackage-{second}.json"), str(site / f"commits/{second}.json"))
-    vlist_path = site / "datapackage.json"
-    vlist = read_json(vlist_path)
-    entries = vlist["resources"]
-    for k in ["hash", "created", "fdl:published"]:
-        entries[0].pop(k, None)
-    entries[0]["fdl:withdrawn"] = "Personal data"
-    entries[1]["path"] = f"commits/{second}.json"
-    vlist_path.write_text(json.dumps(vlist, indent=2), encoding="utf-8")
-    write_json(site / "releases/1.0.0.withdrawn.json", {"reason": "Personal data"})
-    rec = read_json(site / "releases/1.0.1.json")
-    rec["path"] = f"commits/{second}.json"
-    (site / "releases/1.0.1.json").write_text(json.dumps(rec, indent=2), encoding="utf-8")
-
-    log = fdl(root, ["log"])
-    assert "(withdrawn: Personal data)" in log, log
-    out = run(root, ["url", "1.0.0"])
-    assert out.returncode != 0
-    assert "was withdrawn: Personal data" in out.stderr, out.stderr
-    assert second in fdl(root, ["url", "1.0.1"])
-
-    down = tmp_path / "down"
-    fdl(down, ["init", "--name", "down"])
-    fdl(down, ["add", "up", file_url(site), "--version", "^1.0.0"])
-    fdl(down, ["lock"])
-    lock = read_json(down / "fdl-lock.json")
-    assert lock["dependencies"]["up"]["version"] == "1.0.1"
-    assert lock["dependencies"]["up"]["commit"] == second
-
-    _third = release("three")
-    updated = read_json(vlist_path)
-    assert updated["resources"][2]["fdl:version"] == "1.0.2"
 
 
 def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
@@ -3031,7 +2999,7 @@ def test_54_imported_tables_with_a_schema_stand_beside_a_ducklake_catalog(tmp_pa
     csv = tmp_path / "added.csv"
     csv.write_text("a\n1\n2\n", encoding="utf-8")
     fdl(root, ["table", "add", str(csv), "--name", "shop.added"])
-    cid = fdl(root, ["commit"]).strip()
+    cid = fdl(root, ["commit", "--profile"]).strip()
     manifest = read_json(root / f".fdl/commits/{cid}/datapackage.json")
     for tbl in ["shop.made", "shop.added"]:
         assert isinstance(resource(manifest, tbl).get("fdl:profile"), dict)
@@ -3261,10 +3229,9 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
 
     log = fdl(root, ["log"])
     lines = log.splitlines()
-    assert len(lines) == 5, log
-    assert lines[0].startswith(f"1.0.1  {second}  2") and lines[0].endswith("  Tester")
+    assert len(lines) == 2, log
+    assert lines[0].startswith(f"1.0.1  {second}  2")
     assert lines[1].startswith(f"1.0.0  {first}  2")
-    assert lines[2:] == ["    First", "", "    More"]
     assert fdl(tmp_path, ["log", "--from", from_url]) == log
 
     rest = "https://example.com/ds/rest"
@@ -3279,7 +3246,7 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
     }
 
     fdl(root, ["host", "expire", "1.0.0", "--yes"])
-    assert "  Tester  (expired)\n" in fdl(root, ["log"])
+    assert "  (expired)\n" in fdl(root, ["log"])
     assert "was expired" in refused(["url", "1.0.0"])
 
 
@@ -3384,270 +3351,6 @@ def test_65_local_diff_checks_deletion_vectors_offline(tmp_path: Path) -> None:
 
 
 # ===========================================================================
-# Tests from legacy.rs (66..72)
-# ===========================================================================
-
-
-def _continue_release(tmp_path: Path, version: str) -> None:
-    root = tmp_path / "shop"
-    site = tmp_path / "site"
-    copy_tree(LEGACY_FIXTURES / "common", site)
-    copy_tree(LEGACY_FIXTURES / version, site)
-    release = read_json(site / "releases/1.0.0.json")
-    old = release["fdl:commit"]
-    old_path = site / release["path"]
-    descriptor = read_json(old_path)
-    ds_id = descriptor.get("id") or descriptor["fdl:id"]
-    root.mkdir(parents=True, exist_ok=True)
-    # The bytes of the published guide, without Windows line ends.
-    (root / "README.md").write_bytes(b"# shop\n")
-    source = root / "datapackage.json"
-    doc: dict[str, Any] = {
-        "$schema": "https://fdl.queria.io/schemas/v2/dataset.json",
-        "name": "shop",
-        "id": ds_id,
-        "resources": [],
-    }
-    write_json(source, doc)
-    local_host(root, "https://example.com/shop/")
-    configure(root, ducklake={"catalog": "metadata.db", "path": "tables/"})
-
-    fdl(root, ["ducklake", "fetch", "--pushed"])
-    assert fdl(root, ["commit", "--to", "h"]).strip() == "nothing to commit"
-
-    parent = root / ".fdl/commits" / old
-    parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(old_path, parent / "datapackage.json")
-    (root / ".fdl/HEAD").write_text(f"{old}\n", encoding="utf-8")
-    assert fdl(root, ["commit"]).strip() == "nothing to commit"
-
-    doc["title"] = "Updated shop"
-    write_json(source, doc)
-    nxt = fdl(root, ["commit", "--to", "h"]).strip()
-    expected = "patch  dataset: title changed"
-    assert fdl(root, ["diff", old, nxt]).strip() == expected
-    assert "as 1.0.1" in fdl(root, ["publish"])
-    assert fdl(root, ["diff", "1.0.0", "1.0.1"]).strip() == expected
-
-    restored = fdl(root, ["restore", "1.0.0", "-m", "Back"]).strip()
-    assert "as 1.0.2" in fdl(root, ["publish", restored])
-    assert fdl(root, ["diff", "1.0.0", "1.0.2"]).strip() == "no difference"
-    if version == "alpha.8":
-        index = site / "datapackage.json"
-        vlist = read_json(index)
-        vlist.pop("id", None)
-        write_json(index, vlist)
-        fdl(root, ["host", "expire", "1.0.0"])
-    fdl(root, ["host", "expire", "1.0.0", "--yes"])
-    assert not old_path.exists()
-    for tbl in ["main.plain", "main.trimmed"]:
-        res = resource(descriptor, tbl)
-        fobj = res["fdl:files"][0]
-        objs = [fobj] + ([fobj["deletes"]] if "deletes" in fobj else [])
-        for obj in objs:
-            raw = (site / obj["path"]).read_bytes()
-            assert obj["hash"] == f"sha256:{sha256_hex(raw)}"
-        cat_dir = site / f"catalog/{restored}/{tbl}"
-        assert (cat_dir / "metadata/data.avro").is_file()
-        assert (cat_dir / "data/deletes.puffin").is_file() == (tbl == "main.trimmed")
-    assert fdl(root, ["diff", "1.0.2", "1.0.1"]).strip() == expected
-
-
-def test_66_legacy_alpha_8(tmp_path: Path) -> None:
-    _continue_release(tmp_path, "alpha.8")
-
-
-def test_67_legacy_rc_1(tmp_path: Path) -> None:
-    _continue_release(tmp_path, "rc.1")
-
-
-def test_68_legacy_rc_2(tmp_path: Path) -> None:
-    _continue_release(tmp_path, "rc.2")
-
-
-def test_69_push_and_publish_again_with_legacy_catalogs(tmp_path: Path) -> None:
-    for version in ["alpha.8", "rc.1", "rc.2"]:
-        sub = tmp_path / version.replace(".", "_")
-        sub.mkdir()
-        root = sub / "shop"
-        site = sub / "site"
-        copy_tree(LEGACY_FIXTURES / "common", site)
-        copy_tree(LEGACY_FIXTURES / version, site)
-        copy_tree(LEGACY_FIXTURES / "published" / version, site)
-        index = site / "datapackage.json"
-        vlist = read_json(index)
-        entry = vlist["resources"][0]
-        cid = entry["fdl:commit"]
-        mpath = site / entry["path"]
-        raw_bytes = mpath.read_bytes()
-        descriptor = read_json(mpath)
-        parent = root / ".fdl/commits" / cid
-        parent.mkdir(parents=True, exist_ok=True)
-        (parent / "datapackage.json").write_bytes(raw_bytes)
-        (root / ".fdl/HEAD").write_text(f"{cid}\n", encoding="utf-8")
-        write_json(
-            root / "datapackage.json",
-            {
-                "name": "shop",
-                "id": descriptor.get("id") or descriptor["fdl:id"],
-                "resources": [],
-            },
-        )
-        local_host(root, "https://example.com/shop/")
-        fdl(root, ["push", cid, "--to", "h"])
-        assert "as 1.0.0" in fdl(root, ["publish", cid, "--to", "h"])
-        assert read_json(index) == vlist
-        assert mpath.read_bytes() == raw_bytes
-        if version == "alpha.8":
-            assert not (site / f"datapackage-{cid}.json").exists()
-            assert "id" not in vlist
-            out = run(root, ["host", "expire", "1.0.0", "--yes"])
-            assert out.returncode != 0
-            assert "is the latest" in out.stderr
-            mpath.write_bytes(raw_bytes + b" ")
-            out = run(root, ["host", "expire", "1.0.0", "--yes"])
-            assert out.returncode != 0
-            assert "SHA-256 mismatch" in out.stderr
-            assert read_json(index) == vlist
-
-
-def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_and_export(tmp_path: Path) -> None:
-    base = tmp_path.resolve()
-    root = base / "legacy_shop"
-    site = base / "legacy_site"
-    root.mkdir()
-    site.mkdir()
-
-    fdl(root, ["init", "--name", "legacy_shop"])
-    site_url = file_url(site)
-    fdl(root, ["host", "add", str(site), "--url", site_url])
-    csv = root / "sales.csv"
-    csv.write_text("id,flag,amount\n1,true,100\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
-    src = read_json(root / "datapackage.json")
-    ds_id = src["id"]
-    src["language"] = "en"
-    src["title"] = {"en": "Legacy Shop", "ja": "旧ショップ"}
-    src["description"] = "Sales records"
-    src["keywords"] = {"en": ["retail"], "ja": ["小売"]}
-    src["synonyms"] = ["store"]
-    src["licenses"] = [
-        {
-            "id": "CC-BY-4.0",
-            "title": "Creative Commons Attribution 4.0 International",
-            "url": "https://creativecommons.org/licenses/by/4.0/",
-            "commercial_use": True,
-            "share_alike": False,
-            "attribution_required": True,
-        }
-    ]
-    src["sources"] = [{"id": "pos", "title": "POS", "url": "https://example.org/pos"}]
-    src["contributors"] = [{"id": "alice", "title": "Alice", "url": "https://example.org/alice", "roles": ["author"]}]
-    (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
-    (root / "sales.fdl.yml").write_text(
-        "table: main.sales\ntitle:\n  en: Sales\n  ja: 売上\nprimary_key: [id]\nkeywords: [orders]\n"
-        "columns:\n  - name: id\n    rdfType: https://example.org/Sale\n    description: Sale ID\n"
-        "  - name: flag\n    example:dimension: categorical\n  - name: amount\n    example:granularity: year\n",
-        encoding="utf-8",
-    )
-
-    c1 = fdl(root, ["commit", "-m", "v1"]).strip()
-    fdl(root, ["publish"])
-    v2_m = read_json(site / f"datapackage-{c1}.json")
-    table_v2 = resource(v2_m, "main.sales")
-    readme_v2 = resource(v2_m, "README.md")
-    rel_path = first_key(site, c1, "main.sales")
-    raw_bytes = (root / rel_path).read_bytes()
-    legacy_file = {
-        "path": rel_path,
-        "bytes": len(raw_bytes),
-        "rows": 1,
-        "hash": f"sha256:{sha256_hex(raw_bytes)}",
-        "lower": {"1": "1", "2": "1"},
-        "upper": {"1": "1", "2": "1"},
-    }
-    legacy_manifest = {
-        "$schema": "https://fdl.queria.io/profiles/2/datapackage.json",
-        "name": "legacy_shop",
-        "fdl:id": ds_id,
-        "fdl:commit": c1,
-        "created": v2_m["created"],
-        "fdl:author": v2_m["fdl:author"],
-        "fdl:ducklakeCatalog": read_json(site / f"commits/{c1}/ducklake.json"),
-        "fdl:message": "v1",
-        "language": "en",
-        "title": {"en": "Legacy Shop", "ja": "旧ショップ"},
-        "description": {"en": "Sales records"},
-        "topics": {"en": ["retail"], "ja": ["小売"]},
-        "synonyms": {"en": ["store"]},
-        "licenses": src["licenses"],
-        "sources": src["sources"],
-        "contributors": src["contributors"],
-        "resources": [
-            {
-                "name": "sales",
-                "format": "parquet",
-                "mediatype": "application/vnd.apache.parquet",
-                "title": {"en": "Sales", "ja": "売上"},
-                "topics": {"en": ["orders"]},
-                "primary_key": ["id"],
-                "fdl:lastColumnId": read_json(site / f"catalog/{c1}/main.sales/metadata/v1.metadata.json")["last-column-id"],
-                "fdl:profile": table_v2["fdl:profile"],
-                "fdl:unchecked": [],
-                "schema": {
-                    "fields": [
-                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long", "rdfType": "https://example.org/Sale", "description": {"en": "Sale ID"}},
-                        {"name": "flag", "type": "boolean", "fdl:id": 2, "fdl:type": "boolean", "example:dimension": "categorical"},
-                        {"name": "amount", "type": "integer", "fdl:id": 3, "fdl:type": "long", "example:granularity": "year"},
-                    ]
-                },
-                "fdl:files": [legacy_file],
-            },
-            readme_v2,
-        ],
-    }
-    (site / "commits").mkdir(parents=True, exist_ok=True)
-    legacy_bytes = json.dumps(legacy_manifest, indent=2).encode("utf-8")
-    legacy_hash = f"sha256:{sha256_hex(legacy_bytes)}"
-    (site / f"datapackage-{c1}.json").unlink()
-    (site / f"commits/{c1}.json").write_bytes(legacy_bytes)
-    cat = read_json(site / "datapackage.json")
-    cat["resources"][0]["path"] = f"commits/{c1}.json"
-    cat["resources"][0]["hash"] = legacy_hash
-    (site / "datapackage.json").write_text(json.dumps(cat, indent=2), encoding="utf-8")
-    (site / "releases/1.0.0.json").write_text(json.dumps(cat["resources"][0], indent=2), encoding="utf-8")
-    shutil.rmtree(root / ".fdl")
-    fdl(root, ["host", "add", str(site), "--url", site_url])
-
-    exported_text = fdl(base, ["export", "--from", site_url])
-    exported = json.loads(exported_text)
-    schema_doc = read_json(V2_MANIFEST_SCHEMA)
-    validator = jsonschema.Draft202012Validator(schema_doc)
-    errs = [e.message for e in validator.iter_errors(exported)]
-    assert not errs, f"normalized legacy manifest failed v2/manifest.json: {errs}"
-
-    fdl(root, ["ducklake", "fetch"])
-    assert fdl(root, ["commit", "--to", "default"]).strip() == "nothing to commit"
-
-    csv.write_text("id,flag,amount\n1,true,100\n2,false,200\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
-    c2 = fdl(root, ["commit", "--to", "default", "-m", "add row"]).strip()
-    assert c2 != "nothing to commit"
-    pub2 = fdl(root, ["publish"])
-    assert "as 1.0.1" in pub2, pub2
-
-    assert fdl(root, ["restore", "1.0.0", "-m", "Restore legacy 1.0.0"]).strip()
-    assert fdl(root, ["restore", "1.0.0", "--data-only", "-m", "Restore legacy data"]).strip()
-
-    (site / "datapackage.json").write_text(json.dumps(cat, indent=2), encoding="utf-8")
-    (site / "releases/1.0.1.json").unlink()
-    fdl(root, ["table", "add", str(csv)])
-    assert fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"]).strip() != "nothing to commit"
-    src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
-    (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
-    assert fdl(root, ["commit", "--to", "default", "--meta-only", "-m", "meta"]).strip() != "nothing to commit"
-
-
 def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Path) -> None:
     root = project(tmp_path)
     first = fdl(root, ["commit"]).strip()
@@ -3712,8 +3415,7 @@ def test_74_recovery_rejects_unverified_descriptors_and_partial_catalogs(tmp_pat
     assert source.read_bytes() == original
 
 
-@pytest.mark.parametrize("encoding", ["catalog", "inventory", "direct"])
-def test_republish_exact_manifest_with_original_local_catalog(tmp_path: Path, encoding: str) -> None:
+def test_republish_exact_manifest_with_original_local_catalog(tmp_path: Path) -> None:
     root = project(tmp_path)
     commit = fdl(root, ["commit"]).strip()
     fdl(root, ["publish", commit])
@@ -3722,10 +3424,6 @@ def test_republish_exact_manifest_with_original_local_catalog(tmp_path: Path, en
     local = root / ".fdl" / "commits" / commit / "datapackage.json"
     assert published.read_bytes() == local.read_bytes()
     assert "fdl:files" not in read_json(published)["resources"][0]
-    if encoding != "catalog":
-        from published import legacy_publication
-
-        legacy_publication(root, site, commit, direct=encoding == "direct")
     expected = published.read_bytes()
     listing = (site / "datapackage.json").read_bytes()
     for command in ("push", "publish"):

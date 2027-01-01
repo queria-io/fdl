@@ -12,12 +12,19 @@ from fdl.errors import FdlError
 from fdl.store import Object, S3Store
 
 
+def entry(n):
+    commit = f"019a3c4e-7b2a-7000-8000-{n:012x}"
+    return {
+        "name": f"1.0.{n}", "fdl:commit": commit, "path": f"datapackage-{commit}.json",
+        "hash": "sha256:" + "a" * 64,
+    }
+
+
 def listing(count: int = 16) -> Object:
-    entries = [
-        {"fdl:version": f"1.0.{n}", "fdl:commit": str(n), "path": f"{n}.json"}
-        for n in range(count)
-    ]
-    return Object(json.dumps({"resources": entries}).encode())
+    return Object(json.dumps({
+        "resources": [entry(n) for n in range(count)],
+        "name": "test", "id": "019a3c4e-7b2a-7000-8000-000000000001",
+    }).encode())
 
 
 class History(S3Store):
@@ -34,10 +41,13 @@ class History(S3Store):
         if key.startswith("releases/"):
             if key not in self.records:
                 return None
+            if key.endswith(".expired.json"):
+                return Object(b'{"fdl:expired":"2026-12-01T00:00:00Z"}')
             index = int(key.removesuffix(".json").split(".")[-1])
-            return Object(json.dumps({
-                "fdl:version": f"1.0.{index}", "fdl:commit": str(index), "path": f"{index}.json",
-            }).encode())
+            record = entry(index)
+            if index:
+                record["previous"] = f"1.0.{index - 1}"
+            return Object(json.dumps(record).encode())
         assert key == "datapackage.json"
         return self.current
 
@@ -64,7 +74,7 @@ def test_list_requires_opt_in_and_an_expected_record(monkeypatch):
     monkeypatch.delenv("FDL_LIST_RELEASES", raising=False)
     store = History()
     assert releases.current(store) == store.current
-    assert not store.pages and len(store.heads) == 35
+    assert not store.pages and len(store.heads) == 19
     monkeypatch.setenv("FDL_LIST_RELEASES", "1")
     small = History(6)
     assert releases.current(small) == small.current
@@ -74,19 +84,19 @@ def test_list_requires_opt_in_and_an_expected_record(monkeypatch):
     assert not empty.pages and empty.heads
     tiny = History(1)
     tiny.records.append("releases/1.0.0.expired.json")
-    with pytest.raises(FdlError, match="version list lost"):
+    with pytest.raises(FdlError, match="conflicts with|unindexed release"):
         releases.current(tiny)
     assert tiny.pages == [None] and not tiny.heads
     assert releases.current(store) == store.current
-    assert store.pages == [None] and len(store.heads) == 35
+    assert store.pages == [None] and len(store.heads) == 19
 
 
-@pytest.mark.parametrize("suffix", ["1.0.0.expired", "1.0.4.withdrawn", "1.0.2000", "1.1.0", "2.0.0"])
+@pytest.mark.parametrize("suffix", ["1.0.0.expired", "1.0.2000", "1.1.0", "2.0.0"])
 def test_lost_history_on_last_page(monkeypatch, suffix):
     monkeypatch.setenv("FDL_LIST_RELEASES", "1")
     store = History(2000)
     store.records.append(f"releases/{suffix}.json")
-    with pytest.raises(FdlError, match="version list lost"):
+    with pytest.raises(FdlError, match="conflicts with|unindexed release"):
         releases.current(store)
     assert store.pages == [None, "1000", "2000"] and not store.heads
 
@@ -110,9 +120,9 @@ def test_unusable_listing_probes_all_candidates(monkeypatch, failure):
         return page
 
     monkeypatch.setattr(store, "list_objects_v2", broken)
-    with pytest.raises(FdlError, match="version list lost"):
+    with pytest.raises(FdlError, match="conflicts with|unindexed release"):
         releases.current(store)
-    assert len(store.heads) == 35
+    assert "releases/1.0.0.expired.json" in store.heads
 
 
 def test_concurrent_update_restarts_the_probe(monkeypatch):
@@ -134,11 +144,11 @@ def test_concurrent_update_restarts_the_probe(monkeypatch):
 def test_incomplete_successful_listing_rechecks_individual_keys(monkeypatch):
     monkeypatch.setenv("FDL_LIST_RELEASES", "1")
     store = History()
-    store.records.append("releases/1.0.0.withdrawn.json")
+    store.records.append("releases/1.0.0.expired.json")
     monkeypatch.setattr(store, "listed_subset", lambda *_: set())
-    with pytest.raises(FdlError, match="version list lost"):
+    with pytest.raises(FdlError, match="conflicts with|unindexed release"):
         releases.current(store)
-    assert len(store.heads) == 35
+    assert "releases/1.0.0.expired.json" in store.heads
 
 
 def test_reuse_individual_probes_requires_identical_list():
@@ -150,7 +160,7 @@ def test_reuse_individual_probes_requires_identical_list():
     assert not store.heads
     store.current = listing(2)
     store.records.append("releases/1.0.1.expired.json")
-    with pytest.raises(FdlError, match="lost"):
+    with pytest.raises(FdlError, match="conflicts with|missing releases"):
         releases.current(store, probed=previous)
 
 
@@ -161,7 +171,7 @@ def test_listing_cannot_hide_a_reassigned_version(monkeypatch):
 
     def replaced(key):
         if key == "releases/1.0.0.json":
-            return Object(b'{"fdl:version":"1.0.0","fdl:commit":"other","path":"0.json"}')
+            return Object(json.dumps(entry(0) | {"fdl:commit": "other"}).encode())
         return read(key)
 
     monkeypatch.setattr(store, "read", replaced)
@@ -187,7 +197,7 @@ def test_checked_records_do_not_replace_a_fresh_marker_listing(monkeypatch):
     assert reads == ["datapackage.json"]
     assert store.pages == [None, None]
     store.records.append("releases/1.0.1.expired.json")
-    with pytest.raises(FdlError, match="lost"):
+    with pytest.raises(FdlError, match="conflicts with|missing releases"):
         releases.current(store, probed=previous)
 
 
@@ -271,10 +281,10 @@ def test_changed_validator_fetches_only_one_body(cached, monkeypatch, field, val
 def test_cached_record_cannot_authorize_reassignment_or_expiration(cached):
     store, reads = cached
     data = json.loads(store.current.bytes)
-    releases.check_records(store, releases.Listed.read(data))
+    releases.check_records(store, releases.Listed.read(data), data)
     assert sorted(reads) == store.records
     reads.clear()
-    data["resources"][0]["fdl:commit"] = "replacement"
+    data["resources"][0] = entry(42) | {"name": "1.0.0"}
     store.current = Object(json.dumps(data).encode())
     with pytest.raises(FdlError, match="conflicts with"):
         releases.current(store)
@@ -309,7 +319,7 @@ def test_failed_validation_never_commits_partial_cache(cached, monkeypatch):
 
     def invalid(key):
         if key == store.records[-1]:
-            return Object(b'{}', '"tag"')
+            return Object(b'{"previous":"1.0.2"}', '"tag"')
         return read(key)
 
     monkeypatch.setattr(store, "read", invalid)
@@ -339,3 +349,60 @@ def test_cache_requires_complete_pagination(cached, monkeypatch):
     monkeypatch.setattr(store, "list_objects_v2", broken)
     releases.current(store)
     assert sorted(reads) == sorted(store.records)
+
+
+def test_cached_successor_cannot_cover_a_gap(cached):
+    store, reads = cached
+    data = json.loads(store.current.bytes)
+    data["resources"].pop(1)
+    store.current = Object(json.dumps(data).encode())
+    with pytest.raises(FdlError, match="inconsistent predecessor"):
+        releases.current(store)
+    assert reads == [store.records[2]]
+
+
+def test_cache_binds_the_whole_public_entry(cached):
+    store, reads = cached
+    data = json.loads(store.current.bytes)
+    data["resources"][1]["fdl:published"] = "2026-12-01T00:00:00Z"
+    store.current = Object(json.dumps(data).encode())
+    with pytest.raises(FdlError, match="conflicts with"):
+        releases.current(store)
+    assert reads == [store.records[1]]
+
+
+def test_cached_expiration_rechecks_marker_and_checkpoint(cached, monkeypatch):
+    store, reads = cached
+    data = json.loads(store.current.bytes)
+    old = data["resources"][0]
+    del old["hash"]
+    old["fdl:expired"] = "2026-12-01T00:00:00Z"
+    store.current = Object(json.dumps(data).encode())
+    marker = "releases/1.0.0.expired.json"
+    store.records.append(marker)
+    checkpoint = f"expiration/{old['fdl:commit']}.json"
+    exists = store.exists
+    monkeypatch.setattr(store, "exists", lambda key: key == checkpoint or exists(key))
+    releases.current(store)
+    assert reads == [store.records[0], marker]
+    reads.clear()
+    releases.current(store)
+    assert not reads
+
+    page = store.list_objects_v2
+
+    def changed(**kwargs):
+        result = page(**kwargs)
+        result["Contents"][-1]["ETag"] = '"new"'
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "list_objects_v2", changed)
+        releases.current(store)
+        assert reads == [store.records[0], marker]
+    releases.current(store)
+    reads.clear()
+    monkeypatch.setattr(store, "exists", exists)
+    with pytest.raises(FdlError, match="missing expiration checkpoint"):
+        releases.current(store)
+    assert not reads

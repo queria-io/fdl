@@ -16,7 +16,7 @@ def test_namespace_responses_run_together_before_index(conflict: bool) -> None:
     for ns in ("a", "b"):
         catalog.add(f"{ns}.t", f"https://example.org/{ns}", {"comment": "表"})
     written = {}
-    namespaces = Barrier(8)  # Two namespaces, two responses, two paths each.
+    namespaces = Barrier(4)  # Two responses per namespace.
 
     class Remote(Store):
         is_s3 = True
@@ -24,14 +24,14 @@ def test_namespace_responses_run_together_before_index(conflict: bool) -> None:
         def create(self, key, data):
             body = json.loads(data)
             if "namespace" in body or "identifiers" in body:
-                assert len([k for k in written if k.endswith("/tables/t")]) == 4
+                assert len([k for k in written if k.endswith("/tables/t")]) == 2
                 namespaces.wait(timeout=5)
                 if conflict and key == "rest/id/v1/namespaces/b":
                     return False
             elif "namespaces" in body:
-                assert len(written) >= 12
+                assert len(written) == 6
             elif "endpoints" in body:
-                assert len(written) == 14
+                assert len(written) == 7
             written[key] = data
             return True
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -29,7 +28,6 @@ class Checks:
     read_keys: set[str] = field(default_factory=set)
     sizes: dict[str, int] = field(default_factory=dict)
     uploaded: manifest.Snapshot | None = None
-    confirmed_aliases: set[str] = field(default_factory=set)
     probed: Object | None = None
     retrying: bool = False
     latest: tuple[Listed, manifest.Snapshot] | None = None
@@ -111,7 +109,6 @@ def push_locked(
             if checks is not None:
                 checks.latest = (latest, previous)
         parent_id = snap.descriptor.get("fdl:parent")
-        # A legacy listing can point to a different object for the same ID.
         if isinstance(parent_id, str) and not (
             latest and latest.commit == parent_id and latest.path == manifest_name(parent_id)
         ):
@@ -152,7 +149,7 @@ def push_locked(
     _place_all(host, entries, doc_entries, checked, verified_sizes)
 
     if manifest.KEPT not in distribution:
-        fetch.push_recovery(host, commit_id, snap.descriptor)
+        fetch.push_recovery(host, commit_id, snap)
 
     # A new S3 catalog uses conditional creation throughout. A partial tree
     # left by an interrupted push is verified on conflict and never replaced.
@@ -183,7 +180,7 @@ def push_locked(
         if bound is not None:
             tbl_key, stamp = bound
         elif existing is not None:
-            # Neither REST copy survived. Only a private table that still
+            # The pinned response is missing. Only a private table that still
             # exists can establish its original binding without guessing.
             if not host.store.exists(f"{tbl_key}/metadata/v1.metadata.json"):
                 raise FdlError(f"missing original REST binding for {qual}")
@@ -223,19 +220,17 @@ def push_locked(
     with ThreadPoolExecutor(max_workers=8) as pool:
         written = list(pool.map(_write_one, resources))
 
-    if write_catalog:
+    if resources and write_catalog:
         catalog = rest.Catalog()
         for qual, loc, meta in written:
             catalog.add(qual, loc, meta)
-            if uploads and checks is not None and loc.startswith(host.url + "catalog/shared/"):
-                verify_rest[shared.response_key(commit_id, qual, alias=True)] = uploads
         catalog.write(
             host.store, commit_id, verify=verify_rest,
             listings=uploads if checks is not None else None,
         )
         if uploads and checks is not None:
             # Only existence checks use these receipts. The pinned tables
-            # and shared aliases still go through their semantic checks.
+            # still go through their semantic checks.
             checks.read_keys.update(k for k in uploads.confirmed if k.startswith("rest/"))
 
     uploaded = local.remote(
@@ -251,13 +246,6 @@ def push_locked(
 
     if checks is not None:
         checks.uploaded = uploaded
-        if uploads:
-            for name, doc in uploaded.catalog.items():
-                key = shared.response_key(commit_id, name, alias=True)
-                body = uploads.confirmed.get(key)
-                if body is not None:
-                    _verify_alias(key, body, doc)
-                    checks.confirmed_aliases.add(key)
     if existing is not None:
         host.forget_read(project)
         fetch.pushed(project, host, commit_id, snap.descriptor)
@@ -326,32 +314,18 @@ def _needs_write(store: Store, keys: list[tuple[str, int | None]], new_commit: b
     return bool(absent(store, keys))
 
 
-def _verify_alias(key: str, body: bytes, doc: dict[str, Any]) -> None:
-    try:
-        response = json.loads(body)
-    except ValueError as exc:
-        raise FdlError(f"invalid shared REST alias at {key}") from exc
-    if (
-        not isinstance(response, dict) or response.get("metadata") != doc
-        or response.get("metadata-location") != doc["location"] + "/metadata/v1.metadata.json"
-    ):
-        raise FdlError(f"inconsistent shared REST alias at {key}")
-
-
 def missing(
     host: Host,
     commit_id: str,
     snap: manifest.Snapshot,
     *,
     read_keys: set[str] | None = None,
-    confirmed_aliases: set[str] | None = None,
     verified_sizes: dict[str, int] | None = None,
 ) -> list[str]:
     """Return host keys required by `commit_id` that are missing or incomplete."""
     needed: list[tuple[str, int | None]] = [sf.key() for sf in manifest.all_files(snap)]
     tables_list = manifest.tables(snap.descriptor)
     verified: set[str] = set()
-    aliases: dict[str, dict[str, Any]] = {}
     for res in tables_list:
         name = res.get("name")
         if not isinstance(name, str):
@@ -361,14 +335,13 @@ def missing(
             tbl_key, _ = local.table_location(host.url, commit_id, name, snap.catalog[name]["location"])
             if tbl_key.startswith("catalog/shared/"):
                 # local.remote read all three objects and the pinned leaf under
-                # this publish lock. Verify the second REST copy independently.
+                # this publish lock.
                 verified.add(shared.response_key(commit_id, name))
-                aliases[shared.response_key(commit_id, name, alias=True)] = snap.catalog[name]
                 continue
         needed.extend(table_mod.table_keys(tbl_key, manifest.scan(snap.tables, name)))
     needed.extend(
         (k, None) for k in rest.keys(host.store, commit_id, tables_list)
-        if k not in verified and k not in aliases
+        if k not in verified
     )
     # Only reuse checks made under the current lock, for the same size.
     pending = []
@@ -381,35 +354,17 @@ def missing(
         pending.append((key, size))
     store = host.store
 
-    def _remaining() -> list[str]:
-        if isinstance(store, S3Store) and os.environ.get("FDL_LIST_CATALOG") == "1":
-            return _missing_s3(store, commit_id, pending)
-        return absent(store, pending)
-
-    if confirmed_aliases:
-        for key in confirmed_aliases:
-            aliases.pop(key, None)
-    if not aliases:
-        return _remaining()
-
-    def _check(key: str) -> str | None:
-        obj = host.store.read(key)
-        if obj is None:
-            return key
-        _verify_alias(key, obj.bytes, aliases[key])
-        return None
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        checks = pool.map(_check, aliases)
-        return _remaining() + [key for key in checks if key is not None]
+    if isinstance(store, S3Store) and os.environ.get("FDL_LIST_CATALOG") == "1":
+        return _missing_s3(store, commit_id, pending)
+    return absent(store, pending)
 
 
 def _missing_s3(
     store: S3Store, commit_id: str, pending: list[tuple[str, int | None]]
 ) -> list[str]:
-    """Only replace existence probes under the three immutable commit prefixes."""
+    """Only replace existence probes under the two immutable commit prefixes."""
     manifest.commit_ms(commit_id)
-    prefixes = (catalog_dir(commit_id), f"rest/{commit_id}/v1/", f"rest/v1/{commit_id}/")
+    prefixes = (catalog_dir(commit_id), f"rest/{commit_id}/v1/")
     groups = {
         prefix: {k for k, size in pending if size is None and k.startswith(prefix)}
         for prefix in prefixes

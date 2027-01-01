@@ -54,7 +54,7 @@ fdl host add ../towns --url http://localhost:8001/ --name local
 
 ## 4. commit・push・publish
 
-データファイルは公開先にあり、データセットのディレクトリにはありません。そのため、コミットで公開先を指定します。FDL は公開先のファイルを読み、ハッシュを記録してプロファイルを作ります。
+公開先を指定し、公開先にあるファイルを読み取ってハッシュを計算します。
 
 ```sh
 fdl commit --to local -m "Publish in the new layout"
@@ -76,7 +76,7 @@ published 01a2ab75-30bd-7242-bcaa-7d560bef1618 as 1.0.0
 towns/
   fdl.json  HEAD  refs/  refs.json  versions/          FDL 0.50.x
   datapackage.json  datapackage-<ID>.json  releases/   FDL 0.51 以降
-  commits/  catalog/  assets/  profiles/  rest/        FDL 0.51 以降
+  commits/  catalog/  assets/  rest/                   FDL 0.51 以降
   tables/main/towns/ducklake-….parquet                 両方が読みます
 ```
 

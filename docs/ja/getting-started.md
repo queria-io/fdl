@@ -107,7 +107,7 @@ site/
   rest/                                         Iceberg REST カタログ
   tables/main/sales/341a3399….parquet           行
   assets/eb881200…                              README.md
-  profiles/2386f23f….json                       テーブルの要約
+  commits/01a2ab74-…/recovery.json             書き手の復旧記録
 ```
 
 ## フォルダを配信する
@@ -129,8 +129,7 @@ fdl log
 ```
 
 ```
-1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
-    First sales
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z
 ```
 
 最新版の目録とカタログの固定 URL を確認します。

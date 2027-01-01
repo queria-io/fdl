@@ -53,7 +53,8 @@ def test_retry_does_not_rewrite_the_pending_commit(model, flags) -> None:
     run_fdl(work, "publish", *flags)
     listed, = json.loads((site / "datapackage.json").read_bytes())["resources"]
     assert listed["fdl:commit"] == cid
-    assert listed["fdl:message"] == "frozen"
+    assert "fdl:message" not in listed
+    assert json.loads((site / listed["path"]).read_bytes())["fdl:message"] == "frozen"
 
 
 def test_export_version_requires_a_host_and_never_overwrites_on_failure(model) -> None:

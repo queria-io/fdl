@@ -63,9 +63,10 @@ cat "site/assets/$hash"
 別のターミナルで DuckDB を開き、次の SQL を実行します。
 
 ```sql
+-- <commit> に fdl url が返す ID を入れます。
 INSTALL spatial; LOAD spatial;
 INSTALL iceberg; LOAD iceberg;
-ATTACH 'x' AS parks (TYPE iceberg, ENDPOINT 'http://localhost:8471/rest',
+ATTACH 'x' AS parks (TYPE iceberg, ENDPOINT 'http://localhost:8471/rest/<commit>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 SELECT ST_AsText(shape), directions FROM parks.main.entrances;
 ```

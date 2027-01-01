@@ -2,14 +2,14 @@
 title: FDL
 sidebar:
   label: はじめに
-description: 分析用データセットを Data Package 2.0 と Apache Iceberg v3 の静的ファイルとして公開し、DuckDB などの Iceberg リーダーから HTTP 経由で読み取れるようにします。
+description: 分析用データセットを FDL の目録と Apache Iceberg v3 の静的ファイルとして公開し、DuckDB などの Iceberg リーダーから HTTP 経由で読み取れるようにします。
 ---
 
-FDL は、バージョン付きの分析用データセットを静的ファイルとして公開するためのレイアウト仕様と CLI です。CDN 配下の S3 互換バケット、Cloudflare R2、GitHub Pages、手元の Web フォルダのどこにでも配置できます。読み手はカタログサーバーやデータベースプロセスを動かさずに、[Apache Iceberg](https://iceberg.apache.org/) リーダー（DuckDB や、ブラウザで動く JavaScript のライブラリ）でテーブルを読めます。説明・バージョン・依存は [Data Package 2.0](https://datapackage.org/) の目録から取得します。
+FDL は、バージョン付きの分析用データセットを静的ファイルとして公開するためのレイアウト仕様と CLI です。CDN 配下の S3 互換バケット、Cloudflare R2、GitHub Pages、手元の Web フォルダのどこにでも配置できます。読み手はカタログサーバーやデータベースプロセスを動かさずに、[Apache Iceberg](https://iceberg.apache.org/) リーダー（DuckDB や、ブラウザで動く JavaScript のライブラリ）でテーブルを読めます。説明・バージョン・依存は [Data Package](https://datapackage.org/) の項目を利用した FDL の目録から取得します。
 
 ## FDL の特徴
 
-- **サーバーレスな Static Database**: 公開したバージョンは不変の静的ファイル（Parquet・Apache Iceberg v3・静的 REST エンドポイント・Data Package 2.0）で構成されます。読み手は HTTP の `GET` リクエストと `Range` リクエストでデータへアクセスでき、CDN キャッシュも長期間維持できます。
+- **サーバーレスな Static Database**: 公開したバージョンは不変の静的ファイル（Parquet・Apache Iceberg v3・静的 REST エンドポイント・FDL のメタデータ）で構成されます。読み手は HTTP の `GET` リクエストと `Range` リクエストでデータへアクセスでき、CDN キャッシュも長期間維持できます。
 - **テーブルの読み方は 1 つ**: テーブルを含むバージョンには静的な Iceberg REST カタログがあります。DuckDB から接続するほか、ブラウザや Cloudflare Workers では Iceberg のライブラリで読めます。
 - **データのパッケージ管理ワークフロー**: `fdl publish` がスキーマとデータの差分を判定し、SemVer 番号（`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`）を自動で付けます。下流のデータセットは `datapackage.json` に上流データセットの SemVer 範囲を宣言し、`fdl-lock.json` に正確なコミットと SHA-256 ハッシュを固定して再現可能なビルドを行えます。
 - **自己記述のメタデータカタログ**: テーブルと列の説明、多言語翻訳、ライセンス、列のクラス URI、Markdown ガイドをビルドコードと同じリポジトリで管理できます。`fdl check` で検証し、`fdl export` でJSON として単体出力できます。
@@ -19,15 +19,15 @@ FDL は、バージョン付きの分析用データセットを静的ファイ�
 
 ```
 https://data.example.org/shop/
-  datapackage.json                  バージョン一覧（Data Package 2.0 Data Catalog）
-  datapackage-<commit>.json         コミット目録（テーブル・ファイル・統計境界・説明）
+  datapackage.json                  バージョン一覧（FDL）
+  datapackage-<commit>.json         コミット目録（テーブル・ファイル・説明）
   releases/<version>.json           公開履歴レコード
   catalog/<commit>/main.sales/metadata/v1.metadata.json
                                     テーブルごとの Apache Iceberg v3 メタデータ
-  rest/                             静的な Iceberg REST カタログ
+  rest/<commit>/v1/                 静的な Iceberg REST カタログ
   tables/…                          不変の Parquet データファイル（バージョン間で共有）
   assets/<SHA-256>                  README.md・テーブルガイド・行から参照されるアセット
-  profiles/<SHA-256>.json           テーブルのプレビューと列統計
+  profiles/<SHA-256>.json           テーブルのプレビューと列統計（任意）
 ```
 
 ## 5 コマンドで公開して読む
@@ -62,7 +62,7 @@ FDL は複数クライアントからの同時トランザクション更新は�
 ## ドキュメント案内
 
 ### コンセプト
-- [Static Database の設計](/ja/concepts/architecture) — Iceberg v3・Data Package 2.0・Parquet・SemVer ロックファイルの組み合わせ方
+- [Static Database の設計](/ja/concepts/architecture) — Iceberg v3・FDL のメタデータ・Parquet・SemVer ロックファイルの組み合わせ方
 
 ### まず試す
 - [はじめての公開](/ja/getting-started) — 空のフォルダから CSV ファイルを公開し、DuckDB で読み取る

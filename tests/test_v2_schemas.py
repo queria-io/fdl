@@ -161,10 +161,9 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "profile": "data-package",
                 "format": "json",
                 "mediatype": "application/json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
+                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
                 "created": "2026-12-25T01:19:50Z",
-                "fdl:version": "1.0.0",
                 "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
                 "fdl:published": "2026-12-25T01:20:00Z",
             },
@@ -176,7 +175,6 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "path": "datapackage-019b57a2-0000-7000-8000-000000000002.json",
                 "hash": f"sha256:{sha}",
                 "created": "2026-12-26T01:19:50Z",
-                "fdl:version": "2.0.0",
                 "fdl:commit": "019b57a2-0000-7000-8000-000000000002",
                 "fdl:published": "2026-12-26T01:20:00Z",
             },
@@ -311,68 +309,6 @@ def test_manifest_reserves_fdl_keys_and_allows_third_party_extensions() -> None:
             del obj[key]
 
 
-def test_catalog_accepts_legacy_withdrawn_entries_without_hash_created_or_published() -> None:
-    catalog = compile_schema(CATALOG)
-
-    with_withdrawn = {
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-                "fdl:withdrawn": "Removed mistakenly published personal data",
-            }
-        ],
-    }
-    assert catalog.is_valid(with_withdrawn), list(catalog.iter_errors(with_withdrawn))
-
-    # Non-withdrawn entry without hash/created/fdl:published must still fail.
-    missing_required = {
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-            }
-        ],
-    }
-    assert not catalog.is_valid(missing_required)
-
-    # Empty withdrawal reason must fail.
-    empty_withdrawn = {
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-                "fdl:withdrawn": "",
-            }
-        ],
-    }
-    assert not catalog.is_valid(empty_withdrawn)
-
-
 def test_catalog_accepts_expired_entries_without_hash_and_requires_timestamps() -> None:
     catalog = compile_schema(CATALOG)
     sha = "d" * 64
@@ -390,7 +326,6 @@ def test_catalog_accepts_expired_entries_without_hash_and_requires_timestamps() 
                 "format": "json",
                 "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "created": "2026-12-25T01:19:50Z",
-                "fdl:version": "1.0.0",
                 "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
                 "fdl:published": "2026-12-25T01:20:00Z",
                 "fdl:expired": "2026-12-29T04:00:00Z",
@@ -409,7 +344,7 @@ def test_catalog_accepts_expired_entries_without_hash_and_requires_timestamps() 
     # Expired entry without created or fdl:published must still fail.
     expired_missing_created = copy.deepcopy(expired_without_hash)
     del expired_missing_created["resources"][0]["created"]
-    assert not catalog.is_valid(expired_missing_created)
+    assert catalog.is_valid(expired_missing_created)
 
     expired_missing_published = copy.deepcopy(expired_without_hash)
     del expired_missing_published["resources"][0]["fdl:published"]

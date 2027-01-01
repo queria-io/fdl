@@ -125,20 +125,20 @@ def test_cache_budget_keeps_later_objects_on_readback_path(target):
 
 
 @pytest.mark.parametrize("mode", ["verified", "missing", "wrong"])
-def test_shared_alias_needs_its_own_receipt(target, monkeypatch, mode):
+def test_shared_leaf_needs_its_own_receipt(target, monkeypatch, mode):
     from fdl import publish
 
     project, h = target
     cid = project.head()
     monkeypatch.setenv("FDL_VERIFY_CATALOG_PUT", "1")
     monkeypatch.setenv("FDL_SHARE_ICEBERG", "1")
-    alias = f"rest/v1/{cid}/namespaces/main/tables/items"
+    leaf = f"rest/{cid}/v1/namespaces/main/tables/items"
     put, read = h.store.client.put_object, h.store.read
     reads = []
 
     def checksum(**args):
         result = put(**args)
-        if args["Key"] == "ds/" + alias:
+        if args["Key"] == "ds/" + leaf:
             assert "ChecksumSHA256" in args
             if mode == "missing":
                 result.pop("ChecksumSHA256", None)
@@ -158,10 +158,10 @@ def test_shared_alias_needs_its_own_receipt(target, monkeypatch, mode):
         assert read("datapackage.json") is None
         return
     publish.publish(project, h, cid, on_push=lambda: None)
-    assert reads.count(alias) == int(mode == "missing")
+    assert reads.count(leaf) == int(mode == "missing")
     reads.clear()
     publish.publish(project, h, cid)
-    assert alias in reads
+    assert leaf in reads
 
 
 @pytest.mark.parametrize("mode", ["verified", "missing", "retry"])
@@ -197,7 +197,9 @@ def test_combined_rest_listing_receipt_is_scoped_to_one_attempt(target, monkeypa
     monkeypatch.setattr(h.store, "matches", probe)
     if mode == "retry":
         monkeypatch.setattr(versions, "write_list", conflict)
-        with pytest.raises(FdlError, match="missing or incomplete"):
+        # The immutable record precedes the failed index write. The retry
+        # probes the listing again but reports the unindexed release first.
+        with pytest.raises(FdlError, match="unindexed release"):
             publish.publish(project, h, cid, on_push=lambda: None)
         assert h.store.read("datapackage.json") is None
     else:

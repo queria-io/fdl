@@ -57,7 +57,7 @@ Repeat the command in the same folder to resume after a failure or to select ano
 
 ## Read without DuckDB
 
-Tables are read through the Iceberg REST catalog of the host, `<url>/rest` for the latest version or `<url>/rest/<commit>` for a specific one. It consists of static files, so any Iceberg reader that supports format version 3 can use it with HTTP GET and Range requests. The reader applies deleted rows, renamed columns and type changes, and skips files that cannot match a condition. It does not need `datapackage.json`.
+Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
 
 ### JavaScript / browser (Icebird)
 
@@ -66,7 +66,8 @@ In browsers, Cloudflare Workers, or Node.js, use an Iceberg library such as [Ice
 ```js
 import { collect, icebergQuery, restCatalogConnect } from "icebird";
 
-const catalog = await restCatalogConnect({ url: "http://localhost:8000/rest" });
+// Replace <commit> with the commit ID from fdl url.
+const catalog = await restCatalogConnect({ url: "http://localhost:8000/rest/<commit>" });
 const rows = await collect(
   await icebergQuery({ catalog, query: 'SELECT * FROM "main.sales" LIMIT 10' }),
 );
@@ -77,7 +78,7 @@ Icebird returns decimals as JavaScript numbers, which hold about 15 digits.
 
 ### Data Package tools
 
-The commit manifest describes titles, columns, licenses, dependencies and documents. Read table data through the Iceberg catalog above. Ignore any table `path` or `fdl:files` in older manifests.
+Read descriptive properties from the FDL manifest. A table has no `path` or `data`, so use Iceberg to read its rows.
 
 FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + FDL). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
@@ -92,14 +93,14 @@ Configure credentials separately in DuckDB. Scope them to the dataset URL. Only 
 
 ## Find the versions
 
-`fdl log --from <url>` lists the versions with their commit IDs. They are also in `<url>/datapackage.json`, as `fdl:version`, `fdl:commit`, and `path`:
+`fdl log --from <url>` lists the versions with their commit IDs. They are also in `<url>/datapackage.json`, as `name`, `fdl:commit`, and `path`:
 
 ```sql
-SELECT r."fdl:version" AS version, r."fdl:commit" AS commit, r.path
+SELECT r.name AS version, r."fdl:commit" AS commit, r.path
 FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage.json'));
 ```
 
-The latest active version is the one with the highest number that has neither `fdl:expired` nor `fdl:withdrawn`.
+Choose the largest SemVer among entries without `fdl:expired`.
 
 ## Read one table without the catalog
 
@@ -119,7 +120,7 @@ FROM (SELECT unnest(resources) AS r FROM read_json('<url>/datapackage-<commit>.j
 WHERE r.type = 'table';
 ```
 
-Or run `fdl export --from <url>` to retrieve the normalized Data Package 2.0 manifest directly.
+Or run `fdl export --from <url>` to retrieve the normalized FDL manifest directly.
 
 `fdl push` also writes the title and description of each table and column to the Iceberg metadata, as the `comment` of the table and the `doc` of the column (in the dataset's default language).
 
@@ -147,7 +148,7 @@ FROM read_json('<url>/' || getvariable('profile_path'));
 
 For numbers, text, dates, and times, `values` lists each distinct value and its count. Above 2,000 distinct values it lists only the 10 most common. In that case, `distinct_count` is an estimate for tables with more than a million rows.
 
-`fdl commit` reuses the profile when the files and columns stay the same. It warns if it cannot generate a profile. Check for `fdl:profile` before using it in a reader.
+Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
 ## Geometry columns
 
@@ -155,7 +156,7 @@ Geometry columns are published as Iceberg v3 geometry. With the DuckDB `iceberg`
 
 ## Attach the DuckLake catalog
 
-Use the pinned Iceberg REST catalog to query tables. To resume editing, run `fdl ducklake fetch` against a trusted, configured host. The public manifest hash does not cover writer recovery records. FDL verifies the catalog against the SHA-256 in `commits/<commit>/ducklake.json` and sets the data path for this checkout.
+Use the pinned Iceberg REST catalog to query tables. To resume editing, run `fdl ducklake fetch` against a trusted, configured host. The public manifest hash does not cover writer recovery records. FDL verifies the catalog against the SHA-256 in `commits/<commit>/recovery.json` and sets the data path for this checkout.
 
 ```sql
 ATTACH 'ducklake:.fdl/metadata.db' AS lake (READ_ONLY);

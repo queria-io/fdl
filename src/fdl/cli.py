@@ -254,6 +254,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # publish
     p_pub = sub.add_parser("publish", help="Commit changes if needed, push, and publish a version.")
     p_pub.add_argument("--to", default=None)
+    for command in (p_pub, p_com):
+        command.add_argument("--profile", action="store_true", help="Include column statistics and sample rows in a new commit.")
     p_pub.add_argument("commit", nargs="?", default=None)
     p_pub.add_argument("-m", "--message", action="append", default=[])
     grp_pub_lvl = p_pub.add_mutually_exclusive_group()
@@ -331,6 +333,8 @@ def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespac
         if args.pushed and args.version is not None:
             parser.error("the argument '--pushed' cannot be used with '[VERSION]'")
     elif cmd == "publish":
+        if args.commit is not None and args.profile:
+            parser.error("--profile requires a new commit")
         if args.commit is not None and args.message:
             parser.error(
                 "the argument '[COMMIT]' cannot be used with '--message'"
@@ -534,6 +538,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             latest,
             target_host,
             lambda: authorship_mod.read_authorship(proj, args.message),
+            with_profile=args.profile,
         )
         print(cid if cid is not None else "nothing to commit")
         return 0
@@ -614,6 +619,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         if args.commit is not None:
             cid, created_now = args.commit, False
         elif unpublished_head is not None:
+            if args.profile:
+                raise FdlError("--profile cannot change a frozen commit")
             # A message describes a new commit. It never selects what to publish.
             changes = commit_mod.uncommitted(proj, None, target_host)
             if changes:
@@ -630,6 +637,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 latest,
                 target_host,
                 lambda: authorship_mod.read_authorship(proj, args.message),
+                with_profile=args.profile,
             )
             if cid is None:
                 print("nothing to publish")

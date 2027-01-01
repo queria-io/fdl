@@ -6,12 +6,12 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from fdl import local, manifest, push as push_mod
+from fdl import fetch, local, manifest, push as push_mod
 from fdl.diff import Change, Level, compare, level
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import BASE, CATALOG_SCHEMA, RESTORED, dataset_id
+from fdl.manifest import BASE, CATALOG_SCHEMA, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
 from fdl.store import Object
@@ -27,7 +27,7 @@ def publish(
     on_push: Callable[[], None] | None = None,
 ) -> Version:
     """Publish on `host`, pushing first under the same lock when requested by the CLI."""
-    from fdl import releases, versions
+    from fdl import versions
 
     try:
         parse_uuid(commit_id)
@@ -54,7 +54,7 @@ def publish(
         local.recover_catalog(project, host, commit_id)
         local_snap = project.commit_manifest(commit_id)
 
-        def _attempt() -> tuple[Version, dict[str, Any] | None] | None:
+        def _attempt() -> Version | None:
             # push_locked verified this exact descriptor and scan under the
             # same lock. Separate invocations and retries must verify anew.
             remote_snap = checks.uploaded or local.remote(
@@ -62,8 +62,8 @@ def publish(
             )
             if dataset_id(remote_snap.descriptor) != dataset_id(local_snap.descriptor):
                 raise FdlError("dataset id mismatch between frozen and distribution manifests")
-            if local_snap.get(manifest.KEPT) != remote_snap.get(manifest.KEPT):
-                raise FdlError(f"DuckLake recovery record differs from local commit {commit_id}")
+            if fetch.recovery(local_snap) != fetch.recovery(remote_snap):
+                raise FdlError(f"Writer recovery record differs from local commit {commit_id}")
             if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
                 raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
             result = _publish_once(
@@ -73,16 +73,12 @@ def publish(
             checks.read_keys.clear()
             checks.sizes.clear()
             checks.uploaded = None
-            checks.confirmed_aliases.clear()
             checks.latest = None
             checks.probed = None
             checks.retrying = True
             return result
 
-        version, new_list = versions.retry_conflicts(_attempt)
-        releases.append(host, new_list=new_list)
-        releases.sync_latest(host, verified=commit_id)
-        return version
+        return versions.retry_conflicts(_attempt)
 
     return host.store.exclusive(_work)
 
@@ -123,7 +119,7 @@ def _publish_once(
     at_least: Level | None,
     checks: push_mod.Checks,
     remote_obj: Object,
-) -> tuple[Version, dict[str, Any] | None] | None:
+) -> Version | None:
     from fdl import releases, versions
 
     store = host.store
@@ -131,7 +127,6 @@ def _publish_once(
     def _missing() -> list[str]:
         return push_mod.missing(
             host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes,
-            confirmed_aliases=checks.confirmed_aliases,
         )
 
     # The immutable commit has already passed descriptor and table checks.
@@ -172,7 +167,7 @@ def _publish_once(
 
     for existing in listed:
         if existing.commit == commit_id:
-            return existing.number, None
+            return existing.number
 
     if not listed:
         version = versions.FIRST_MINOR if at_least == Level.MINOR else versions.FIRST
@@ -201,6 +196,8 @@ def _publish_once(
         chosen = max(automatic, at_least or Level.PATCH)
         version = versions.bump(highest, chosen)
 
+    if not version.is_portable():
+        raise FdlError("version exceeds the portable numeric range")
     entry: dict[str, Any] = {
         "name": str(version),
         "profile": "data-package",
@@ -208,13 +205,10 @@ def _publish_once(
         "mediatype": "application/json",
         "path": path,
         "hash": f"sha256:{hash_hex}",
-        "fdl:version": str(version),
         "fdl:commit": commit_id,
         "fdl:published": manifest.now_rfc3339(),
     }
-    for key in ("created", "fdl:author", "fdl:message", RESTORED):
-        if key in snap.descriptor:
-            entry[key] = snap.descriptor[key]
+    releases.reserve(store, version, entry, listed)
     vlist["resources"].append(entry)
     written = versions.write_list(store, current, vlist)
-    return (version, vlist) if written else None
+    return version if written else None

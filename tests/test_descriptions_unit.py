@@ -833,16 +833,3 @@ def test_rdf_type_is_a_class_uri_and_does_not_imply_a_join() -> None:
     assert _check_rules("table", {"table": "main.t", "relations": []})
     for old in ({"entity": "example.id"}, {"role": "entity"}, {"form": "name"}):
         assert _check_rules("table", {"table": "main.t", "columns": [{"name": "id", **old}]})
-
-
-def test_legacy_terms_survive_reading_without_inventing_class_uris() -> None:
-    from fdl.manifest import normalize_manifest
-
-    legacy = normalize_manifest({
-        "name": "example",
-        "entities": [{"name": "example.id", "register": {"table": "t", "column": "id"}}],
-        "resources": [{"name": "t", "schema": {"fields": [{"name": "id", "entity": "example.id"}]}}],
-    })
-    assert legacy["entities"][0]["register"]["table"] == "t"
-    field = legacy["resources"][0]["schema"]["fields"][0]
-    assert field["entity"] == "example.id" and "rdfType" not in field

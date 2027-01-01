@@ -85,8 +85,7 @@ def _make_published_site(
         manifest_hash = f"sha256:{sha256_bytes(manifest_bytes)}"
 
         entry: dict[str, Any] = {
-            "name": f"{dataset_name}-{ver}",
-            "fdl:version": ver,
+            "name": ver,
             "fdl:commit": commit_id,
             "fdl:published": spec.get("published", "2026-12-30T00:00:00Z"),
             "fdl:author": {"name": spec.get("author", "Alice")},
@@ -95,25 +94,15 @@ def _make_published_site(
         }
         if "message" in spec:
             entry["fdl:message"] = spec["message"]
-        if "catalog" in spec:
-            entry["fdl:catalog"] = spec["catalog"]
-        elif with_rest:
-            entry["fdl:catalog"] = f"catalog/{commit_id}/"
-        if "withdrawn" in spec:
-            entry[manifest.WITHDRAWN] = spec["withdrawn"]
-            entry.pop("fdl:catalog", None)
-            entry.pop("hash", None)
         if "expired" in spec:
             entry[manifest.EXPIRED] = spec["expired"]
-            entry.pop("fdl:catalog", None)
             entry.pop("hash", None)
         else:
-            if "withdrawn" not in spec:
-                latest_active_commit = commit_id
+            latest_active_commit = commit_id
 
         resources.append(entry)
 
-        if with_rest and "withdrawn" not in spec and "expired" not in spec:
+        if with_rest and "expired" not in spec:
             cfg = {"defaults": {}, "overrides": {}, "endpoints": []}
             for p in (
                 site_dir / "rest" / commit_id / "v1" / "config",
@@ -174,44 +163,23 @@ def _start_local_server(site_dir: Path, path_prefix: str = "/") -> tuple[str, th
 
 
 def test_versions_next_bump_and_find() -> None:
-    def _entry(num: str, commit: str | None = None, **extra: Any) -> dict[str, Any]:
-        return {
-            "fdl:version": num,
-            "fdl:commit": commit or num,
-            "path": "p",
-            "hash": "h",
-            **extra,
-        }
+    def entry(num: str) -> dict[str, Any]:
+        cid = str(now_v7())
+        return {"name": num, "fdl:commit": cid, "path": manifest.manifest_name(cid),
+                "hash": "sha256:" + "a" * 64, "fdl:published": "2026-12-29T00:00:00Z"}
 
-    list_obj = {
-        "resources": [
-            _entry("1.9.3"),
-            _entry("1.10.1"),
-            _entry("1.2.0"),
-        ]
-    }
-    listed = versions.Listed.read(list_obj)
+    items = [entry(v) for v in ("1.9.3", "1.10.1", "1.2.0")]
+    data = {"id": str(now_v7()), "name": "demo", "resources": items}
+    for invalid in ("1.2.3-rc.1", "1.2.3+build", "9007199254740992.0.0"):
+        with pytest.raises(FdlError, match="invalid version name"):
+            versions.Listed.read({**data, "resources": [entry(invalid)]})
+    listed = versions.Listed.read(data)
     assert [str(v) for v in versions.next_versions(listed)] == ["1.10.2", "1.11.0", "2.0.0"]
     assert [str(v) for v in versions.next_versions([])] == ["1.0.0", "0.1.0"]
-
-    list_obj2 = {
-        "resources": [
-            _entry("1.9.0", "a"),
-            _entry("1.10.0", "b"),
-            _entry("1.2.0", "c"),
-            {"fdl:version": "2.0.0", "fdl:commit": "d", "path": "p", manifest.WITHDRAWN: "bad"},
-            {
-                "fdl:version": "2.1.0",
-                "fdl:commit": "e",
-                "path": "p",
-                manifest.EXPIRED: "2026-12-29T00:00:00Z",
-            },
-        ]
-    }
-    vs = versions.Listed.read(list_obj2)
-    for name, expected in (("latest", "b"), ("1.9.0", "a"), ("c", "c")):
-        assert versions.Listed.find(vs, name).commit == expected
-    assert versions.latest_commit(list_obj2) == "b"
+    items.append({**entry("2.1.0"), manifest.EXPIRED: "2026-12-29T00:00:00Z"})
+    vs = versions.Listed.read(data)
+    for name, expected in (("latest", 1), ("1.9.3", 0), (items[2]["fdl:commit"], 2)):
+        assert versions.Listed.find(vs, name).commit == items[expected]["fdl:commit"]
 
     for bad in ("1.9", "2.0.0", "2.1.0"):
         with pytest.raises(FdlError):
@@ -234,7 +202,6 @@ def test_versions_verified_and_retry_conflicts() -> None:
         position=0,
         number=Version(1, 0, 0),
         commit=commit_id,
-        withdrawn=None,
         expired=None,
         expiring=False,
         path=manifest.manifest_name(commit_id),
@@ -249,7 +216,6 @@ def test_versions_verified_and_retry_conflicts() -> None:
         position=0,
         number=Version(1, 0, 0),
         commit=str(now_v7()),
-        withdrawn=None,
         expired=None,
         expiring=False,
         path=entry.path,
@@ -286,7 +252,6 @@ def test_versions_check_expired() -> None:
         position=0,
         number=Version(1, 0, 0),
         commit="c1",
-        withdrawn=None,
         expired=None,
         expiring=True,
         path="p",
@@ -299,7 +264,6 @@ def test_versions_check_expired() -> None:
         position=0,
         number=Version(1, 0, 0),
         commit="c1",
-        withdrawn=None,
         expired="2026-12-30T00:00:00Z",
         expiring=False,
         path="p",
@@ -316,49 +280,24 @@ def test_versions_check_expired() -> None:
 
 
 def test_releases_record_check_current_and_repair(tmp_path: Path) -> None:
-    site_dir = tmp_path / "site"
-    _make_published_site(
-        site_dir,
-        dataset_name="sales",
-        version_specs=[
-            {"version": "1.0.0", "expired": "2026-12-29T00:00:00Z"},
-            {"version": "1.1.0", "withdrawn": "bad data"},
-            {"version": "1.2.0", "message": "Good release"},
-        ],
-    )
-    h = host.Host(name="local", url="http://localhost:8000/", store=store.LocalStore(site_dir))
+    from test_publication_identity import fdl, package
 
-    # Record all versions and lifecycle marks into releases/.
-    releases.record(h)
-    rec = releases.Recorded.read(h.store)
-    assert (Version(1, 0, 0), None) in rec.records
-    assert (Version(1, 0, 0), manifest.EXPIRED) in rec.records
-    assert (Version(1, 1, 0), None) in rec.records
-    assert (Version(1, 1, 0), manifest.WITHDRAWN) in rec.records
-    assert (Version(1, 2, 0), None) in rec.records
-
-    # Current check succeeds when list matches records.
-    cur = releases.current(h.store)
-    assert cur is not None
-    rec.check(versions.version_list(h))
-
-    # Delete datapackage.json completely and verify current() detects lost version.
-    (site_dir / "datapackage.json").unlink()
+    root, site = tmp_path / "project", tmp_path / "site"
+    fdl(root, ["publish", package(root)])
+    (root / "model.sql").write_text("SELECT 2", encoding="utf-8")
+    fdl(root, ["publish"])
+    fdl(root, ["host", "expire", "1.0.0", "--yes"])
+    h = host.Host(name="local", url="http://localhost:8000/", store=store.LocalStore(site))
+    assert releases.recorded(h.store) == [Version(1, 0, 0), Version(1, 1, 0)]
+    assert releases.current(h.store) is not None
+    (site / "datapackage.json").unlink()
     with pytest.raises(FdlError, match="run `fdl host repair` first"):
         releases.current(h.store)
-
-    # Repair reconstructs datapackage.json from releases/.
-    repaired_versions, changed = releases.repair(h)
-    assert changed is True
-    assert [str(v.number) for v in repaired_versions] == ["1.0.0", "1.1.0", "1.2.0"]
-    assert repaired_versions[0].expired == "2026-12-29T00:00:00Z"
-    assert repaired_versions[0].expiring is True
-    assert repaired_versions[1].withdrawn == "bad data"
-    assert repaired_versions[2].is_active()
-
-    # Running repair again is a no-op once repaired.
-    _, changed_again = releases.repair(h)
-    assert changed_again is False
+    repaired, changed = releases.repair(h)
+    assert changed
+    assert repaired[0].expired and not repaired[0].expiring
+    assert repaired[1].is_active()
+    assert not releases.repair(h)[1]
 
 
 # ---------------------------------------------------------------------------
@@ -481,7 +420,7 @@ def test_read_dataset_log_and_urls_over_http(tmp_path: Path, monkeypatch: pytest
             {"version": "0.9.0", "commit": missing},
             {"version": "1.0.0", "commit": c1, "message": "First\nSecond line", "author": "Bob"},
             {"version": "1.1.0", "commit": c2, "message": "Latest", "author": "Alice"},
-            {"version": "2.0.0", "withdrawn": "mistake", "author": "Alice"},
+            {"version": "2.0.0", "expired": "2026-12-30T00:00:00Z", "author": "Alice"},
         ],
         with_rest=True,
     )
@@ -492,10 +431,9 @@ def test_read_dataset_log_and_urls_over_http(tmp_path: Path, monkeypatch: pytest
         ds = read.Dataset.open(tmp_path, from_url=base_url)
         lines = ds.log()
         assert lines[0].startswith("2.0.0  ")
-        assert "(withdrawn: mistake)" in lines[0]
+        assert "(expired)" in lines[0]
         assert any(line.startswith(f"1.1.0  {c2}") for line in lines)
-        assert "    First" in lines
-        assert "    Second line" in lines
+        assert len(lines) == 4
 
         monkeypatch.setenv("FDL_TOKEN", "my-secret-token")
         assert ds.urls() == {
@@ -704,7 +642,7 @@ def test_upstream_dep_lifecycle_and_offline_pins(tmp_path: Path) -> None:
 def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path: Path, monkeypatch) -> None:
     site = tmp_path / "site"
     dataset_id, releases = _make_published_site(
-        site, version_specs=[{"version": "1.2.1"}, {"version": "1.2.2"}, {"version": "2.0.0-rc.1"}]
+        site, version_specs=[{"version": "1.2.1"}, {"version": "1.2.2"}]
     )
     root = tmp_path / "consumer"
     project.init_project(root, name="consumer")
@@ -743,7 +681,7 @@ def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path:
     assert before == (root / "fdl-lock.json").read_bytes()
 
 
-def test_lock_follows_legacy_manifest_path_without_persisting_it(tmp_path: Path) -> None:
+def test_lock_rejects_legacy_manifest_path(tmp_path: Path) -> None:
     site = tmp_path / "site"
     ds_id, [release] = _make_published_site(site)
     root = tmp_path / "consumer"
@@ -752,20 +690,15 @@ def test_lock_follows_legacy_manifest_path_without_persisting_it(tmp_path: Path)
     upstream.dep_add(proj, "orders", site.as_uri())
     before = (root / "fdl-lock.json").read_bytes()
     index = json.loads((site / "datapackage.json").read_text())
-    index.pop("id")
     row = index["resources"][0]
-    path = manifest.legacy_manifest_name(release["fdl:commit"])
-    (site / path).parent.mkdir()
-    (site / row["path"]).rename(site / path)
+    path = f"commits/{release['fdl:commit']}.json"
+    old_path = row["path"]
     row["path"] = path
     write_json(site / "datapackage.json", index)
-    assert upstream.lock(proj, verify=True) == []
-    assert (root / "fdl-lock.json").read_bytes() == before
-    row["path"] = "other.json"
-    write_json(site / "datapackage.json", index)
-    with pytest.raises(FdlError, match="unexpected manifest path"):
+    with pytest.raises(FdlError, match="manifest path"):
         upstream.lock(proj, verify=True)
-    row["path"] = path
+    assert (root / "fdl-lock.json").read_bytes() == before
+    row["path"] = old_path
     index["id"] = str(now_v7())
     assert index["id"] != ds_id
     write_json(site / "datapackage.json", index)

@@ -17,7 +17,7 @@ def eligible(resource: dict[str, Any], files: list[manifest.DataFile]) -> bool:
     # Geometry and deletion vectors require separate equality checks. A
     # size-only data reference cannot establish an immutable identity.
     return all(
-        re.fullmatch(r"sha256:[0-9a-f]{64}", f.file.hash or "") and not f.deletes and not f.geometry
+        re.fullmatch(r"sha256:[0-9a-f]{64}", f.file.hash or "") and not f.deletes and f.vector is None and not f.geometry
         for f in files
     ) and not any(
         col.get("fdl:type") == "geometry" for col in resource["schema"]["fields"]
@@ -46,28 +46,25 @@ def matches(
     )
 
 
-def response_key(cid: str, name: str, *, alias: bool = False) -> str:
+def response_key(cid: str, name: str) -> str:
     ns, ident = manifest.qualified(name).split(".", 1)
     if not identifier(ns) or not identifier(ident):
         raise FdlError(f"invalid table name {name}")
-    root = f"rest/v1/{cid}" if alias else f"rest/{cid}/v1"
-    return f"{root}/namespaces/{ns}/tables/{ident}"
+    return f"rest/{cid}/v1/namespaces/{ns}/tables/{ident}"
 
 
 def existing_table(host: Host, cid: str, name: str) -> tuple[str, int] | None:
-    """Recover the original binding on repeat push, including a missing REST leaf."""
-    for alias in (False, True):
-        key = response_key(cid, name, alias=alias)
-        obj = host.store.read(key)
-        if obj is None:
-            continue
-        try:
-            value = json.loads(obj.bytes)
-            location = value["metadata"]["location"]
-            result = local.table_location(host.url, cid, name, location)
-            if value["metadata-location"] != location + "/metadata/v1.metadata.json":
-                raise FdlError(f"inconsistent Iceberg REST response at {key}")
-            return result
-        except (KeyError, TypeError, ValueError) as exc:
-            raise FdlError(f"invalid REST response at {key}") from exc
-    return None
+    """Recover an existing binding on repeat push."""
+    key = response_key(cid, name)
+    obj = host.store.read(key)
+    if obj is None:
+        return None
+    try:
+        value = json.loads(obj.bytes)
+        location = value["metadata"]["location"]
+        result = local.table_location(host.url, cid, name, location)
+        if value["metadata-location"] != location + "/metadata/v1.metadata.json":
+            raise FdlError(f"inconsistent Iceberg REST response at {key}")
+        return result
+    except (KeyError, TypeError, ValueError) as exc:
+        raise FdlError(f"invalid REST response at {key}") from exc

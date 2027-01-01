@@ -62,7 +62,8 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         res, = descriptor["resources"]
         digest = sha256_hex(content)
         assert res["name"] == "financials"
-        assert res["fdl:sourcePath"] == path
+        assert "fdl:sourcePath" not in res
+        assert read_json(site / f"commits/{cid}/recovery.json")["files"]["financials"] == path
         assert res["path"] == f"assets/{digest}"
         assert res["hash"] == f"sha256:{digest}"
         assert res["bytes"] == len(content)
@@ -70,15 +71,16 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         assert res["format"] == "yaml"
         assert (site / res["path"]).read_bytes() == content
         assert not (site / "tables").exists()
+        assert not (site / "rest").exists()
         fdl(root, ["publish", cid])
         latest = read_json(site / "datapackage.json")["resources"][-1]
         assert latest["fdl:commit"] == cid
         assert json.loads(fdl(root, ["url", "--from", file_url(site)])) == {
-            "version": latest["fdl:version"],
+            "version": latest["name"],
             "commit": cid,
             "manifest": f"{site.resolve().as_uri()}/datapackage-{cid}.json",
         }
-        return latest["fdl:version"]
+        return latest["name"]
 
     fdl(root, ["check"])
     first = fdl(root, ["commit"]).strip()
@@ -160,7 +162,8 @@ def test_files_share_bytes_but_not_names_with_a_working_table(tmp_path: Path) ->
     assert items["one"]["path"] == items["two"]["path"] == f"assets/{sha256_hex(content)}"
     assert (site / items["one"]["path"]).read_bytes() == content
     for name in ("one", "two"):
-        assert items[name]["fdl:sourcePath"] == f"{name}.bin"
+        assert "fdl:sourcePath" not in items[name]
+        assert read_json(site / f"commits/{cid}/recovery.json")["files"][name] == f"{name}.bin"
         assert items[name]["title"] == name.upper()
 
 
@@ -221,6 +224,7 @@ def test_dependencies_only_restore_expire_and_major_removal(tmp_path: Path) -> N
     descriptor = read_json(site / f"datapackage-{first}.json")
     assert descriptor["resources"] == []
     Draft202012Validator(read_json(V2_MANIFEST_SCHEMA)).validate(descriptor)
+    assert not (site / "rest").exists()
     assert "fdl:catalog" not in read_json(site / "datapackage.json")["resources"][0]
     assert "catalog" not in json.loads(fdl(root, ["url"]))
     assert not (site / "tables").exists()

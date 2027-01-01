@@ -33,7 +33,7 @@ def test_retained_release_keeps_iceberg_deletes_and_its_named_file(tmp_path: Pat
         report = resource(descriptor, "report")
         assert report["path"] == f"assets/{sha256_hex(content)}"
         assert (site / report["path"]).read_bytes() == content
-        return release["fdl:version"]
+        return release["name"]
 
     original = b"SELECT SUM(amount) FROM main.sales"
     replacement = b"SELECT AVG(amount) FROM main.sales"

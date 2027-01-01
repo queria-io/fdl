@@ -2,14 +2,14 @@
 title: FDL
 sidebar:
   label: Introduction
-description: Publish versioned analytical datasets as static Data Package 2.0 and Apache Iceberg v3 files — queryable over HTTP with DuckDB and other Iceberg readers.
+description: Publish versioned analytical datasets as static FDL descriptors and Apache Iceberg v3 files — queryable over HTTP with DuckDB and other Iceberg readers.
 ---
 
-FDL publishes versioned analytical datasets as static files on any HTTP host: an S3-compatible bucket behind a CDN, Cloudflare R2, GitHub Pages, or a local web folder. Readers query tables directly over HTTP with an [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB or a JavaScript library in the browser, and get descriptions, versions, and dependencies from [Data Package 2.0](https://datapackage.org/) manifests. There is no catalog server or database process to operate.
+FDL publishes versioned analytical datasets as static files on any HTTP host: an S3-compatible bucket behind a CDN, Cloudflare R2, GitHub Pages, or a local web folder. Readers query tables directly over HTTP with an [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB or a JavaScript library in the browser, and get descriptions, versions, and dependencies from FDL manifests using [Data Package](https://datapackage.org/) properties. There is no catalog server or database process to operate.
 
 ## Why FDL
 
-- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Apache Iceberg v3 + static REST endpoints + Data Package 2.0). Readers only need HTTP `GET` and `Range` requests, and CDNs cache versioned files indefinitely.
+- **Zero-server Static Database**: Every published version is immutable static files (Parquet + Apache Iceberg v3 + static REST endpoints + FDL metadata). Readers only need HTTP `GET` and `Range` requests, and CDNs cache versioned files indefinitely.
 - **One way to read tables**: Each version with tables has a static Iceberg REST catalog. Attach it in DuckDB, or read it with an Iceberg library in a browser or Cloudflare Worker.
 - **Package manager workflow for data**: `fdl publish` diffs schema and data changes to bump SemVer versions automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Downstream datasets declare upstream dependencies with SemVer ranges in `datapackage.json` and pin exact commits and SHA-256 hashes in `fdl-lock.json`.
 - **Self-describing metadata catalog**: Author table and column descriptions, multilingual translations, licenses, column class URIs, and Markdown guides next to your build code. Validate with `fdl check` and export JSON standalone with `fdl export`.
@@ -19,15 +19,15 @@ FDL publishes versioned analytical datasets as static files on any HTTP host: an
 
 ```
 https://data.example.org/shop/
-  datapackage.json                  Version list (Data Package 2.0 Data Catalog)
-  datapackage-<commit>.json         Commit manifest (tables, files, bounds, descriptions)
+  datapackage.json                  Version list (FDL)
+  datapackage-<commit>.json         Commit manifest (tables, files, descriptions)
   releases/<version>.json           Durable release record
   catalog/<commit>/main.sales/metadata/v1.metadata.json
                                     Apache Iceberg v3 table metadata
-  rest/                             Static Iceberg REST Catalog endpoints
+  rest/<commit>/v1/                 Static Iceberg REST Catalog endpoints
   tables/…                          Immutable Parquet data files (shared across versions)
   assets/<SHA-256>                  README.md, table guides, and row-referenced assets
-  profiles/<SHA-256>.json           Table previews and column statistics
+  profiles/<SHA-256>.json           Optional table previews and statistics
 ```
 
 ## Five commands to publish and query
@@ -62,7 +62,7 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 ## Explore the documentation
 
 ### Concepts
-- [Static Database architecture](/concepts/architecture) — how Iceberg v3, Data Package 2.0, Parquet, and SemVer lockfiles fit together
+- [Static Database architecture](/concepts/architecture) — how Iceberg v3, FDL metadata, Parquet, and SemVer lockfiles fit together
 
 ### Hands-on
 - [Getting started](/getting-started) — publish a CSV from an empty folder and query it in DuckDB

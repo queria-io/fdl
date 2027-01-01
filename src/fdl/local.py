@@ -35,7 +35,6 @@ from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
 # Older clients marked tables that qualified for a direct path at commit time.
-DIRECT = "direct"
 _EPOCH_DATE = date(1970, 1, 1)
 _DECIMAL_RE = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
 
@@ -91,7 +90,7 @@ def _key(path: str) -> str:
 
 
 def annotate(doc: dict[str, Any], files: Sequence[manifest.DataFile]) -> None:
-    """Store FDL-only facts (SHA-256 hashes and delete sources) in table properties.
+    """Store content hashes in table properties.
 
     Keys can be looked up from an existing data entry but cannot be used to
     enumerate data file locations.
@@ -103,17 +102,6 @@ def annotate(doc: dict[str, Any], files: Sequence[manifest.DataFile]) -> None:
         fid = _key(file.file.path)
         if file.file.hash is not None:
             props[f"fdl.sha256.{fid}"] = file.file.hash
-        if file.deletes is not None:
-            # The source Parquet must survive for resuming a DuckLake build.
-            source: dict[str, Any] = {
-                "path": file.deletes.file.path,
-                "bytes": file.deletes.file.require_bytes(),
-            }
-            if file.deletes.file.hash is not None:
-                source["hash"] = file.deletes.file.hash
-            props[f"fdl.delete-source.{fid}"] = json.dumps(
-                source, separators=(",", ":"), ensure_ascii=False
-            )
 
 
 def _namespace(m: dict[str, Any]) -> uuid.UUID:
@@ -150,7 +138,7 @@ def freeze(
     tmp_path = _stage_catalog(project, commit_id, m, snapshot.tables, inputs)
     try:
         fetch.settle(project, m, commit_id)
-        fetch.detach(tmp_path, m)
+        fetch.detach(tmp_path, m, snapshot.tables)
         for resource in manifest.tables(m):
             manifest.omit_physical_schema(resource)
         descriptions.check_manifest(m)
@@ -218,7 +206,6 @@ def _stage_catalog(
                 raise FdlError(f"freezing Iceberg table {name}: {exc}") from exc
 
             r.pop("path", None)
-            r.pop("fdl:files", None)
     except BaseException:
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
@@ -240,7 +227,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     if catalog.exists():
         return
     data = (commit_dir / SOURCE).read_bytes()
-    if all("fdl:files" in t for t in manifest.tables(manifest.parse_manifest(data))):
+    if (commit_dir / "recovery.json").is_file() and not manifest.tables(manifest.parse_manifest(data)):
         return
     listed = versions.Listed.find(versions.version_list(host), commit_id)
     if listed.expiring:
@@ -261,10 +248,11 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     )
     try:
         # A push must compare the host with these bytes, not with a manifest made here.
-        fetch.detach(commit_dir, snapshot.descriptor)
+        fetch.detach(commit_dir, snapshot.descriptor, snapshot.tables)
         (tmp_path / "published.json").write_bytes(data)
         os.replace(tmp_path / "published.json", commit_dir / "published.json")
-        (tmp_path / "catalog").rename(catalog)
+        if snapshot.tables:
+            (tmp_path / "catalog").rename(catalog)
     finally:
         shutil.rmtree(tmp_path, ignore_errors=True)
 
@@ -291,7 +279,7 @@ def _description(project: Project, commit_id: str) -> dict[str, Any]:
         raise FdlError(f"commit {commit_id} not found") from exc
     if m.get("fdl:commit") != commit_id:
         raise FdlError(f"commit ID mismatch for {commit_id}")
-    return manifest.normalize_manifest(m)
+    return m
 
 
 def diff(project: Project, before: str, after: str) -> list[Any]:
@@ -312,81 +300,28 @@ def _tables_to_json(tables_map: manifest.Tables) -> dict[str, Any]:
     return {name: [df.to_dict() for df in files] for name, files in tables_map.items()}
 
 
-def _unpack(descriptor: dict[str, Any]) -> manifest.Tables:
-    """Move legacy `fdl:files` scans out of resources before comparing or reusing.
-
-    A malformed scan must never look like an empty table to GC.
-    """
-    tables: manifest.Tables = {}
-    resources = descriptor.get("resources")
-    if not isinstance(resources, list):
-        raise FdlError("missing resources")
-    for resource in resources:
-        if not (isinstance(resource, dict) and manifest.is_table(resource)):
-            continue
-        if "fdl:files" not in resource:
-            continue
-        entries = resource.pop("fdl:files")
-        resource.pop("path", None)
-        name = _table_name(resource)
-        if not isinstance(entries, list):
-            raise FdlError(f"invalid fdl:files for {name}")
-        files: list[manifest.DataFile] = []
-        for entry in entries:
-            try:
-                df = manifest.DataFile.from_dict(entry)
-            except FdlError as exc:
-                raise FdlError(f"invalid fdl:files for {name}: {exc}") from exc
-            check_key(df.file.path)
-            if df.deletes is not None:
-                check_key(df.deletes.file.path)
-                if df.deletes.deletes is not None:
-                    raise FdlError(f"nested deletes for {name}")
-            files.append(df)
-        if name in tables:
-            raise FdlError(f"duplicate table {name}")
-        tables[name] = files
-    return tables
-
-
 def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     """Open and validate a local commit snapshot."""
     from fdl import fetch
 
     descriptor = _description(project, commit_id)
-    fetch.attach_local(project.commit_dir(commit_id), descriptor)
-    tables = _unpack(descriptor)
+    tables: manifest.Tables = {}
     reader = _SnapshotReader.from_project(project, commit_id, descriptor)
     for tbl in manifest.tables(descriptor):
         if _table_name(tbl) not in tables:
             reader.scan(tbl, tables)
+    fetch.attach_local(project.commit_dir(commit_id), descriptor, tables)
     return manifest.Snapshot(descriptor=descriptor, tables=tables)
 
 
 def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
-    """Choose a local encoding for a new or previously published commit.
-
-    Never normalize bytes supplied by the host. An adopted publication has
-    exactly one encoding. Otherwise a host may already have the frozen
-    descriptor itself or the compatibility encoding from decision 74.
-    """
+    """Return the exact bytes committed locally or adopted from the host."""
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
     published = commit_dir / "published.json"
     if published.exists():
         return published.read_bytes()
-    source = (commit_dir / SOURCE).read_bytes()
-    if existing is None or existing == source or not (commit_dir / "catalog").exists():
-        return source
-    # Only for exact comparison with a host written by the previous CLI.
-    snapshot = open_commit(project, commit_id)
-    for table in manifest.tables(snapshot.descriptor):
-        name = _table_name(table)
-        files = manifest.scan(snapshot.tables, name)
-        if (commit_dir / "catalog" / name / DIRECT).is_file():
-            table["path"] = [f.file.path for f in files]
-        table["fdl:files"] = [f.to_dict() for f in files]
-    return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
+    return (commit_dir / SOURCE).read_bytes()
 
 
 def table_location(base: str, commit_id: str, name: str, location: object) -> tuple[str, int]:
@@ -427,7 +362,7 @@ def remote(
     from fdl import fetch
 
     snapshot = load(host.url, descriptor, _fetch, reuse=reuse)
-    fetch.attach_remote(host, snapshot.descriptor)
+    fetch.attach_remote(host, snapshot.descriptor, snapshot.tables)
     return snapshot
 
 
@@ -442,7 +377,7 @@ def load(
     from fdl import shared as sharing
 
     desc = copy.deepcopy(descriptor)
-    tables = _unpack(desc)
+    tables: manifest.Tables = {}
     commit_id = desc.get("fdl:commit")
     if not isinstance(commit_id, str):
         raise FdlError("missing commit ID")
@@ -797,19 +732,7 @@ class _SnapshotReader:
                     if i in deleted:
                         raise FdlError("duplicate deletion vector")
                     deleted[i] = rows
-                    fid = _key(files[i].file.path)
-                    origin = props.get(f"fdl.delete-source.{fid}")
-                    if not isinstance(origin, str):
-                        raise FdlError("missing delete source")
-                    source = manifest.StoredFile.from_dict(
-                        _parse_json(origin.encode("utf-8"), "delete source")
-                    )
-                    check_key(source.path)
-                    source.require_bytes()
-                    files[i].deletes = manifest.DataFile(
-                        file=source,
-                        rows=rows,
-                    )
+                    files[i].vector_rows = rows
                     files[i].vector = blob
 
         summary = snapshot.get("summary") if isinstance(snapshot.get("summary"), dict) else {}

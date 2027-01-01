@@ -473,9 +473,9 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
 - A publish that needs to push keeps the same writer lock for both steps. The first attempt may reuse verified metadata reads and successful size checks of existing objects under that lock. A successful upload or a hash alone does not prove the expected size. Reuse the verified previous snapshot only if its entry in the freshly read list matches. Discard all these checks on retry.
-- Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes. The first REST update may reuse the namespace check for the same commit.
-- Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/`, `rest/<commit>/v1/` and `rest/v1/<commit>/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
-- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. Serialize identical REST responses once for the two paths. See #92 for opt-in sharing.
+- Under one lock, individual history probes need not be repeated on the first attempt if the refreshed version list has identical bytes.
+- Only with `FDL_LIST_CATALOG=1` on S3, batch existence checks within `catalog/<commit>/` and `rest/<commit>/v1/`. Require current listings, fetched anew on each attempt. Fall back per prefix on denial, invalid pagination or missing required keys. Always check sizes independently.
+- By default, write even unchanged tables with the new snapshot ID and absolute URLs so expiring an earlier commit cannot break the new one. See #94 for opt-in sharing.
 - Read back Iceberg and pinned REST table objects by default. Only with `FDL_VERIFY_CATALOG_PUT=1` on S3, for tables without delete files or geometry, allow the same validation under one lock to use sent bytes when a successful conditional create returns their full SHA-256. Read back existing objects, unsupported responses and objects beyond the budget. Fail on a mismatched full digest.
 
 ### 57. Each commit keeps the DuckLake catalog (2026-12-24, replaces "FDL does not keep DuckLake's metadata.db" in #4)
@@ -725,11 +725,21 @@ This supersedes earlier CLI and listing decisions, including the temporary migra
 
 Check declarations against pins locally with `check` or `list --json`. Use `lock --verify` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
 
-### 91. Separate package releases, physical tables and writer recovery
+### 91. Version segment in HTTP paths
+
+Package names and HTTP URLs are designed separately. The CLI and the JavaScript reader keep the npm form `owner/name@1.2.0`. In a URL the version is a segment of its own, `<dataset URL>/@1.2.0/`, with the manifest, Iceberg and other interfaces below it. The dataset URL then stays a prefix of every version, and relative paths resolve inside one version.
+
+Reserve a leading `@` for versions. Start with complete version numbers and `@latest`.
+
+The host layout does not change. Files stay under commit IDs and content hashes, and a gateway maps the version to a commit. A static host needs no gateway because `datapackage.json` and the commit paths remain.
+
+Rejected: `<name>@1.2.0/`, which makes each version a sibling of the dataset, and `<name>/1.2.0/`, which can be mistaken for a file or interface name.
+
+### 92. Separate package releases, physical tables and writer recovery
 
 Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
 
-Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
+This recovery layout is superseded by #93. Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
 
 The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
 
@@ -737,19 +747,33 @@ A package may contain only locked dependencies. Declare a nonempty `dependencies
 
 Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
 
-### 92. Share unchanged Iceberg tables across commits (experimental proposal)
+### 93. Separate the public index from writer records
+
+Use `name` alone for SemVer. `fdl log` prints version, commit ID and publication time. Expiration is public as `fdl:expired`. A surviving expired manifest indicates unfinished cleanup to the writer. This decision supersedes the older layout, publication order and compatibility rules.
+
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. By default, writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
+
+Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
+
+Writers require `commits/<commit>/recovery.json`. It contains `commit` and, when needed, `catalog` (saved DuckLake database), `parent`, `base`, `files` (original relative paths) and `deletes` (DuckLake delete sources). This record falls outside the manifest hash. Restore only from trusted storage. Package readers need no access to writer records.
+
+Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
+
+This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
+
+### 94. Share unchanged Iceberg tables across commits (experimental proposal)
 
 Each commit has its own REST responses but may return the same Iceberg snapshot. No new descriptor or dependency lock fields are needed. The shared directory uses the creating UUIDv7 so snapshot IDs and timestamps survive reuse. Reading it requires no access to the originating commit.
 
 Compare with the latest release only. This avoids searching history on push or maintaining mutable reference counts. Expiration verifies retained references instead. Never share a commit directory because expiration removes it as a unit. The first opt-in push creates a separate shared location. Older readers may reject it, so writing requires explicit opt-in.
 
-### 93. Separate the local change comparison from publication validation
+### 95. Separate the local change comparison from publication validation
 
 Only with `FDL_REUSE_LOCAL_SNAPSHOT=1`, a full publication comparison may use a validated local catalog when HEAD matches the latest release. Always read the list, check history and verify the remote descriptor against the listing digest and local bytes. This trusts local state, so a no-change run can miss damage to published tables. Validate remote tables under the writer lock for a new publication. Reuse push verification only on the first publication attempt under that same lock. Repeat validation on a conflict. No new wire fields are required.
 
-### 94. Reuse release checks only with explicit storage and checkout trust
+### 96. Reuse release checks only with explicit storage and checkout trust
 
-Keep the public release records unchanged. When both `FDL_LIST_RELEASES=1` and `FDL_CACHE_RELEASES=1` are set, push and publish may store local fingerprints of verified assignments and reuse them after a fresh list with matching ETags and sizes. Scope each check to the S3 destination and package. A list alone does not establish an assignment. Do not use this evidence on conflict retries or during expiration. Keep checking lifecycle markers. The cache can be discarded at any time.
+Keep the writer records from #93 unchanged. When both `FDL_LIST_RELEASES=1` and `FDL_CACHE_RELEASES=1` are set, push and publish may store local fingerprints of verified assignments and reuse them after a fresh list with matching ETags and sizes. Scope each check to the S3 destination and package. A list alone does not establish an assignment. Do not use this evidence on conflict retries or during expiration. Include the previous version and full index entry in each check. For an expired release, also match the expiration marker and check cleanup progress every time. The cache can be discarded at any time.
 
 ## Open questions
 

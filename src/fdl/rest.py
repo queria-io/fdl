@@ -9,7 +9,7 @@ from typing import Any
 
 from fdl.errors import FdlError
 from fdl.manifest import qualified
-from fdl.project import SOURCE, identifier
+from fdl.project import identifier
 from fdl.store import CatalogWrites, LocalStore, Store
 
 
@@ -24,12 +24,6 @@ def _config() -> dict[str, Any]:
             "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}",
         ],
     }
-
-
-def _latest_config(commit_id: str) -> dict[str, Any]:
-    resp = _config()
-    resp["overrides"]["prefix"] = commit_id
-    return resp
 
 
 def _listing_key(store: Store, path: str) -> str:
@@ -81,13 +75,13 @@ class Catalog:
         return objects
 
     def objects(self, store: Store, commit_id: str) -> list[tuple[str, dict[str, Any]]]:
-        """Return all host keys for both pinned (`rest/<id>/v1/...`) and latest (`rest/v1/<id>/...`)."""
-        out: list[tuple[str, dict[str, Any]]] = []
-        for path, value in self.responses(lambda p: _listing_key(store, p)):
-            if path != "config":
-                out.append((f"rest/v1/{commit_id}/{path}", value))
-            out.append((f"rest/{commit_id}/v1/{path}", value))
-        return out
+        """Materialize only the selected immutable table catalog."""
+        if not self._namespaces:
+            return []
+        return [
+            (f"rest/{commit_id}/v1/{path}", value)
+            for path, value in self.responses(lambda p: _listing_key(store, p))
+        ]
 
     def write(
         self, store: Store, commit_id: str, *,
@@ -108,12 +102,8 @@ class Catalog:
                     raise FdlError(f"conflicting catalog response at {key}")
 
         def _encoded():
-            # The two adjacent paths for each response share one body.
-            previous = None
             for key, value in self.objects(store, commit_id):
-                if value is not previous:
-                    data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-                    previous = value
+                data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
                 yield key, value, data
 
         if not store.is_s3:
@@ -147,35 +137,3 @@ def keys(store: Store, commit_id: str, resources: list[dict[str, Any]]) -> list[
             raise FdlError("resource without name")
         catalog.add(qualified(name), "", None)
     return [k for k, _ in catalog.objects(store, commit_id)]
-
-
-def _latest_commit(store: Store) -> str:
-    from fdl import versions
-
-    obj = store.read(SOURCE)
-    if obj is None:
-        raise FdlError("missing version list")
-    return versions.latest_commit(json.loads(obj.bytes.decode("utf-8")))
-
-
-def sync_latest(store: Store, *, verified: str | None = None) -> bool:
-    """Point `rest/v1/config` at the latest version. False means retry."""
-    key = "rest/v1/config"
-    current = store.read(key)
-    commit_id = _latest_commit(store)
-    namespaces = _listing_key(store, f"rest/v1/{commit_id}/namespaces")
-    if commit_id != verified and not store.exists(namespaces):
-        raise FdlError(
-            f"missing catalog for the latest commit {commit_id}; "
-            f"run fdl push {commit_id} and try again"
-        )
-    data = json.dumps(_latest_config(commit_id), separators=(",", ":"), ensure_ascii=False).encode(
-        "utf-8"
-    )
-    if current is not None:
-        if current.bytes == data:
-            return True
-        written = store.replace(key, data, current.etag)
-    else:
-        written = store.create(key, data)
-    return written and _latest_commit(store) == commit_id

@@ -78,12 +78,14 @@ def test_shared_resume(package: tuple[Path, Host, str], monkeypatch: pytest.Monk
     old = _metadata(site, first)
     current = _metadata(site, latest)
     target = [Version.parse("1.0.0")]
-    alias = site / f"rest/v1/{latest}/namespaces/main/tables/t"
-    original = alias.read_bytes()
-    alias.write_bytes((site / f"rest/v1/{first}/namespaces/main/tables/t").read_bytes())
-    with pytest.raises(FdlError, match="shared REST alias"):
+    leaf = site / f"rest/{latest}/v1/namespaces/main/tables/t"
+    original = leaf.read_bytes()
+    response = read_json(leaf)
+    response["metadata-location"] = (old / "v1.metadata.json").as_uri()
+    write_json(leaf, response)
+    with pytest.raises(FdlError, match="inconsistent Iceberg REST response"):
         expire(host, target, delete=True, resume=False)
-    alias.write_bytes(original)
+    leaf.write_bytes(original)
     marker = site / f"expiration/{first}.json"
     assert not marker.exists()
     delete = host.store.delete
@@ -117,22 +119,24 @@ def test_shared_resume(package: tuple[Path, Host, str], monkeypatch: pytest.Monk
             expire(host, target, delete=True, resume=True)
     assert not (old / "snap-1.avro").exists()
     assert not (site / f"rest/{first}").exists()
-    assert (site / f"rest/v1/{first}").exists()
+    assert (site / f"datapackage-{first}.json").exists()
     expire(host, target, delete=True, resume=True)
-    assert not (site / f"rest/v1/{first}").exists()
+    assert not (site / f"datapackage-{first}.json").exists()
     assert (current / "data.avro").exists()
 
 
-def test_private_alias_cannot_hide_shared_reference(
+def test_private_leaf_cannot_hide_shared_reference(
     package: tuple[Path, Host, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root, host, first = package
     site = root.parent / "site"
     monkeypatch.delenv("FDL_SHARE_ICEBERG")
     latest = _replace(root)
-    alias = site / f"rest/v1/{latest}/namespaces/main/tables/t"
-    alias.write_bytes((site / f"rest/v1/{first}/namespaces/main/tables/t").read_bytes())
-    with pytest.raises(FdlError, match="shared REST alias"):
+    leaf = site / f"rest/{latest}/v1/namespaces/main/tables/t"
+    response = read_json(leaf)
+    response["metadata-location"] = (_metadata(site, first) / "v1.metadata.json").as_uri()
+    write_json(leaf, response)
+    with pytest.raises(FdlError, match="inconsistent Iceberg REST response"):
         expire(host, [Version.parse("1.0.0")], delete=True, resume=False)
     assert (_metadata(site, first) / "data.avro").exists()
 
@@ -156,7 +160,6 @@ def test_named_resource_change_and_offline_reads(
     monkeypatch.delenv("FDL_SHARE_ICEBERG")
     leaf = site / f"rest/{second}/v1/namespaces/main/tables/t"
     saved = leaf.read_bytes()
-    leaf.unlink()
     fdl(root, ["push"])
     assert leaf.read_bytes() == saved
     expire(host, [Version.parse("1.0.0")], delete=True, resume=False)
@@ -218,7 +221,7 @@ def test_prefetch_still_checks_remote_descriptor(
         listed.manifest(host, project=project)
 
 
-def test_publish_requires_valid_alias(package: tuple[Path, Host, str]) -> None:
+def test_publish_requires_valid_leaf(package: tuple[Path, Host, str]) -> None:
     from test_lifecycle_full import run
 
     root, _, first = package
@@ -227,13 +230,14 @@ def test_publish_requires_valid_alias(package: tuple[Path, Host, str]) -> None:
     fdl(root, ["table", "add", str(csv)])
     second = _release(root, publish=False)
     site = root.parent / "site"
-    alias = site / f"rest/v1/{second}/namespaces/main/tables/t"
-    content = read_json(alias)
+    leaf = site / f"rest/{second}/v1/namespaces/main/tables/t"
+    content = read_json(leaf)
     content["metadata-location"] = "https://other/metadata.json"
-    write_json(alias, content)
+    write_json(leaf, content)
     out = run(root, ["publish", second])
-    assert out.returncode and "inconsistent shared REST alias" in out.stderr
-    assert read_json(site / "rest/v1/config")["overrides"]["prefix"] == first
+    assert out.returncode and "inconsistent Iceberg REST response" in out.stderr
+    assert read_json(site / "datapackage.json")["resources"][0]["fdl:commit"] == first
+    assert not (site / "rest/v1").exists()
 
 
 def test_exclusions() -> None:
@@ -244,6 +248,9 @@ def test_exclusions() -> None:
     assert not shared.eligible(res, [file])
     file.file.hash = "sha256:" + "a" * 64
     assert shared.eligible(res, [file])
+    file.vector = b"vector"
+    assert not shared.eligible(res, [file])
+    file.vector = None
     file.deletes = manifest.DataFile(manifest.StoredFile("tables/d.parquet"))
     assert not shared.eligible(res, [file])
     assert not shared.eligible({"schema": {"fields": [{"fdl:type": "geometry"}]}}, [])
@@ -254,8 +261,7 @@ def test_lost_binding_does_not_recreate_a_private_table(package: tuple[Path, Hos
 
     root, _, cid = package
     site = root.parent / "site"
-    for prefix in (f"rest/{cid}/v1", f"rest/v1/{cid}"):
-        (site / prefix / "namespaces/main/tables/t").unlink()
+    (site / f"rest/{cid}/v1/namespaces/main/tables/t").unlink()
     out = run(root, ["push"])
     assert out.returncode and "missing original REST binding" in out.stderr
     assert not (site / "catalog" / cid).exists()

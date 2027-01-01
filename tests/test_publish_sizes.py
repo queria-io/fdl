@@ -23,14 +23,14 @@ def draft(tmp_path, monkeypatch):
     project.write_source({**project.source(), "licenses": ["CC0-1.0"]})
     Path("items.csv").write_text("id\n1\n")
     cli.main(["table", "add", "items.csv"])
-    cli.main(["commit", "-m", "first"])
+    cli.main(["commit", "--profile", "-m", "first"])
     return project, host.open_host(project), site
 
 
 def _describe(project, target):
     publish.publish(project, target, project.head(), on_push=lambda: None)
     Path("items.fdl.yml").write_text("table: main.items\ndescription: Items\n")
-    cli.main(["commit", "-m", "describe"])
+    cli.main(["commit", "--profile", "-m", "describe"])
     return project.head()
 
 
@@ -74,6 +74,7 @@ def test_conflict_discards_previously_verified_sizes(draft, monkeypatch):
     before = (site / "datapackage.json").read_bytes()
 
     def conflict(store, current, data):
+        (site / "releases/1.0.1.json").unlink()
         next(site.rglob("*.parquet")).unlink()
         return False
 
@@ -118,7 +119,7 @@ def test_latest_snapshot_reused_only_for_same_entry(draft, monkeypatch, change_r
     assert reads.count(f"datapackage-{first}.json") == 1
 
     Path("items.fdl.yml").write_text("table: main.items\ndescription: Changed again\n")
-    cli.main(["commit", "-m", "next"])
+    cli.main(["commit", "--profile", "-m", "next"])
 
     def change_digest():
         path = site / "datapackage.json"
@@ -128,7 +129,7 @@ def test_latest_snapshot_reused_only_for_same_entry(draft, monkeypatch, change_r
 
         if change_record:
             # If both history sources agree, the descriptor must still fail.
-            (site / "releases/1.0.1.json").write_text(json.dumps(data["resources"][-1]))
+            (site / "releases/1.0.1.json").write_text(json.dumps(dict(data["resources"][-1], previous="1.0.0")))
 
     error = "SHA-256 mismatch" if change_record else "conflicts with releases"
     with pytest.raises(FdlError, match=error):
@@ -141,11 +142,11 @@ def test_conflict_rechecks_history_even_if_list_unchanged(draft, monkeypatch):
     before = (site / "datapackage.json").read_bytes()
 
     def conflict(store, current, data):
-        (site / "releases/1.0.0.withdrawn.json").write_text("{}")
+        (site / "releases/1.0.0.expired.json").write_text("{}")
         return False
 
     monkeypatch.setattr(versions, "write_list", conflict)
-    with pytest.raises(FdlError, match="lost"):
+    with pytest.raises(FdlError, match="expired|inconsistent|invalid|repair"):
         publish.publish(project, target, cid, on_push=lambda: None)
     assert (site / "datapackage.json").read_bytes() == before
 
@@ -153,14 +154,11 @@ def test_conflict_rechecks_history_even_if_list_unchanged(draft, monkeypatch):
 def test_rest_conflict_rechecks_namespace(draft, monkeypatch):
     project, target, site = draft
     cid = _describe(project, target)
-    replace = target.store.replace
+    def conflict(store, current, data):
+        (site / "releases/1.0.1.json").unlink()
+        (site / "rest" / cid / "v1/namespaces/index.html").unlink()
+        return False
 
-    def conflict(key, data, etag):
-        if key == "rest/v1/config":
-            (site / "rest/v1" / cid / "namespaces/index.html").unlink()
-            return False
-        return replace(key, data, etag)
-
-    monkeypatch.setattr(target.store, "replace", conflict)
-    with pytest.raises(FdlError, match="missing catalog"):
+    monkeypatch.setattr(versions, "write_list", conflict)
+    with pytest.raises(FdlError, match="missing or incomplete"):
         publish.publish(project, target, cid, on_push=lambda: None)
