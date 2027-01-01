@@ -1,5 +1,9 @@
 """FDL CLI: distribute datasets from static file hosts as Apache Iceberg tables."""
 
-from importlib.metadata import version
 
-__version__ = version("fdl-cli")
+def __getattr__(name: str) -> str:
+    if name == "__version__":
+        from importlib.metadata import version
+
+        return version("fdl-cli")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from fdl import local, manifest, push as push_mod
@@ -123,33 +124,42 @@ def _publish_once(
     from fdl import releases, versions
 
     store = host.store
-    current = releases.current(store, probed=checks.probed)
-    ds_id = dataset_id(snap.descriptor)
-    if not ds_id:
-        raise FdlError("commit manifest has no dataset id")
-    if current is not None:
-        vlist = versions.parse_list(current.bytes)
-        vlist["$schema"] = CATALOG_SCHEMA
-        vlist["profile"] = "data-package-catalog"
-    else:
-        vlist = {
-            "$schema": CATALOG_SCHEMA,
-            "profile": "data-package-catalog",
-            "id": ds_id,
-            "name": snap.descriptor.get("name", "dataset"),
-            "resources": [],
-        }
 
-    listed = versions.Listed.read(vlist)
-    versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    latest_desc = versions.check_writer_identity(
-        host, vlist, listed, ds_id, (path, remote_obj), verified=checks.latest
-    )
-    vlist["id"] = ds_id
-    missing_keys = push_mod.missing(
-        host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes,
-        confirmed_aliases=checks.confirmed_aliases,
-    )
+    def _missing() -> list[str]:
+        return push_mod.missing(
+            host, commit_id, snap, read_keys=checks.read_keys, verified_sizes=checks.sizes,
+            confirmed_aliases=checks.confirmed_aliases,
+        )
+
+    # The immutable commit has already passed descriptor and table checks.
+    # Overlap its remaining reads with the independent history checks. Never
+    # carry a pending read across a conditional list write or a retry.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(_missing) if store.is_s3 else None
+        current = releases.current(store, probed=checks.probed)
+        ds_id = dataset_id(snap.descriptor)
+        if not ds_id:
+            raise FdlError("commit manifest has no dataset id")
+        if current is not None:
+            vlist = versions.parse_list(current.bytes)
+            vlist["$schema"] = CATALOG_SCHEMA
+            vlist["profile"] = "data-package-catalog"
+        else:
+            vlist = {
+                "$schema": CATALOG_SCHEMA,
+                "profile": "data-package-catalog",
+                "id": ds_id,
+                "name": snap.descriptor.get("name", "dataset"),
+                "resources": [],
+            }
+
+        listed = versions.Listed.read(vlist)
+        versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
+        latest_desc = versions.check_writer_identity(
+            host, vlist, listed, ds_id, (path, remote_obj), verified=checks.latest
+        )
+        vlist["id"] = ds_id
+        missing_keys = pending.result() if pending is not None else _missing()
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
         raise FdlError(

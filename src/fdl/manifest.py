@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 import json
-from typing import Any
+from typing import Any, NamedTuple
 
 from fdl.errors import FdlError
 from fdl.uuidv7 import parse_uuid
@@ -157,6 +157,13 @@ class DataFile:
 
 Tables = dict[str, list[DataFile]]
 Published = tuple[str, "Snapshot"]
+
+
+class LocalBase(NamedTuple):
+    """Local HEAD already opened and verified in this publication comparison."""
+
+    commit: str
+    snapshot: Snapshot
 
 
 @dataclass

@@ -225,7 +225,14 @@ def push_locked(
             catalog.add(qual, loc, meta)
             if uploads and checks is not None and loc.startswith(host.url + "catalog/shared/"):
                 verify_rest[shared.response_key(commit_id, qual, alias=True)] = uploads
-        catalog.write(host.store, commit_id, verify=verify_rest)
+        catalog.write(
+            host.store, commit_id, verify=verify_rest,
+            listings=uploads if checks is not None else None,
+        )
+        if uploads and checks is not None:
+            # Only existence checks use these receipts. The pinned tables
+            # and shared aliases still go through their semantic checks.
+            checks.read_keys.update(k for k in uploads.confirmed if k.startswith("rest/"))
 
     desc_for_check = (
         manifest.parse_manifest(existing.bytes)

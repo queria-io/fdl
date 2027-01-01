@@ -17,6 +17,7 @@ from fdl.manifest import (
     EXPIRED,
     EXPIRING,
     WITHDRAWN,
+    LocalBase,
     Published,
     Snapshot,
     commit_ms,
@@ -234,7 +235,7 @@ def publication_base(host: Host, listed: Sequence[Listed], project: Project) -> 
             if local.distribution(project, newest.commit) == obj.bytes:
                 snapshot = project.commit_manifest(newest.commit)
                 if snapshot.descriptor == descriptor:
-                    return newest.commit, snapshot
+                    return LocalBase(newest.commit, snapshot)
             return newest.commit, local.remote(host, descriptor)
     return latest_from(host, listed, project=project)
 

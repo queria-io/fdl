@@ -239,17 +239,21 @@ def merge(
 
         # Keep issued IDs even when the highest column was dropped. Include
         # children of structs, lists and maps, and scan history only once.
-        issued = dict(db.execute(
-            "SELECT table_id, max(column_id) FROM m.ducklake_column GROUP BY table_id"
-        ).fetchall())
+        history = db.execute("""
+            SELECT table_id, max(column_id), count(initial_default)
+            FROM m.ducklake_column GROUP BY table_id
+        """).fetchall()
+        issued = {tid: ceiling for tid, ceiling, _ in history}
+        has_defaults = any(count for _, _, count in history)
         resources: list[dict[str, Any]] = []
         table_ids = [row[0] for row in tables_rows]
+        catalog_rows = _catalog_rows(db, table_ids, live, snapshot, has_defaults)
         for (
             (
                 table_id, schema_name, table_name, schema_path, schema_rel, table_path, table_rel,
             ),
             rows,
-        ) in zip(tables_rows, _catalog_rows(db, table_ids, live, snapshot), strict=True):
+        ) in zip(tables_rows, catalog_rows, strict=True):
             name = f"{schema_name}.{table_name}"
             if _inlined(db, table_id, rows.inline):
                 raise FdlError(
@@ -416,10 +420,13 @@ def _catalog_rows(
     table_ids: list[int],
     live: Callable[[str], str],
     snapshot: int,
+    has_defaults: bool,
 ) -> Iterator[_TableRows]:
     if not table_ids:
         return
 
+    # The historical count includes dropped and nested columns. A zero count
+    # rules out every candidate before planning the correlated history joins.
     filled = dict(db.execute(
         f"""SELECT c.table_id, first(c.column_name ORDER BY c.column_order)
             FROM m.ducklake_column c
@@ -430,7 +437,7 @@ def _catalog_rows(
                    WHERE t.table_id = c.table_id)
               AND EXISTS (FROM m.ducklake_data_file d WHERE d.table_id = c.table_id AND {live('d')})
             GROUP BY c.table_id"""
-    ).fetchall())
+    ).fetchall()) if has_defaults else {}
 
     def grouped(query: str) -> dict[int, list[tuple[Any, ...]]]:
         result: dict[int, list[tuple[Any, ...]]] = {}

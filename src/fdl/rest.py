@@ -90,11 +90,15 @@ class Catalog:
         return out
 
     def write(
-        self, store: Store, commit_id: str, *, verify: dict[str, CatalogWrites] | None = None
+        self, store: Store, commit_id: str, *,
+        verify: dict[str, CatalogWrites] | None = None,
+        listings: CatalogWrites | None = None,
     ) -> None:
         def _create(item: tuple[str, dict[str, Any], bytes]) -> None:
             key, value, data = item
             uploads = verify.get(key) if verify else None
+            if listings and "metadata-location" not in value:
+                uploads = listings
             created = uploads.create(key, data) if uploads else store.create(key, data)
             if not created:
                 existing = store.read(key)
@@ -117,9 +121,18 @@ class Catalog:
                 _create(item)
             return
 
-        # Finish each level before publishing its parent or the config.
+        def _stage(item: tuple[str, dict[str, Any], bytes]) -> str:
+            # A namespace's properties and its table list are independent.
+            # Group them across namespaces after all table responses succeed.
+            _, value, _ = item
+            if "metadata-location" in value:
+                return "tables"
+            if "identifiers" in value or "namespace" in value:
+                return "namespace"
+            return "namespaces" if "namespaces" in value else "config"
+
         with ThreadPoolExecutor(max_workers=16) as pool:
-            for _, siblings in groupby(_encoded(), key=lambda item: item[0].count("/")):
+            for _, siblings in groupby(_encoded(), key=_stage):
                 # Bound the number of serialized bodies queued for a large catalog.
                 while batch := list(islice(siblings, 32)):
                     list(pool.map(_create, batch))

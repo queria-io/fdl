@@ -162,3 +162,44 @@ def test_shared_alias_needs_its_own_receipt(target, monkeypatch, mode):
     reads.clear()
     publish.publish(project, h, cid)
     assert alias in reads
+
+
+@pytest.mark.parametrize("mode", ["verified", "missing", "retry"])
+def test_combined_rest_listing_receipt_is_scoped_to_one_attempt(target, monkeypatch, mode):
+    from fdl import publish, versions
+
+    project, h = target
+    cid = project.head()
+    monkeypatch.setenv("FDL_VERIFY_CATALOG_PUT", "1")
+    monkeypatch.delenv("FDL_LIST_CATALOG", raising=False)
+    key = f"rest/{cid}/v1/namespaces/main/tables"
+    put, matches = h.store.client.put_object, h.store.matches
+    probes = []
+
+    def checksum(**args):
+        result = put(**args)
+        if args["Key"] == "ds/" + key:
+            if mode == "missing":
+                result.pop("ChecksumSHA256", None)
+            else:
+                result["ChecksumSHA256"] = args["ChecksumSHA256"]
+        return result
+
+    def probe(path, *args):
+        probes.append(path)
+        return matches(path, *args)
+
+    def conflict(*args):
+        h.store.delete(key)
+        return False
+
+    monkeypatch.setattr(h.store.client, "put_object", checksum)
+    monkeypatch.setattr(h.store, "matches", probe)
+    if mode == "retry":
+        monkeypatch.setattr(versions, "write_list", conflict)
+        with pytest.raises(FdlError, match="missing or incomplete"):
+            publish.publish(project, h, cid, on_push=lambda: None)
+        assert h.store.read("datapackage.json") is None
+    else:
+        publish.publish(project, h, cid, on_push=lambda: None)
+    assert probes.count(key) == int(mode != "verified")

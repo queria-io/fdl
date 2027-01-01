@@ -113,3 +113,20 @@ def test_first_attempt_evidence_cannot_survive_a_conflict(published, monkeypatch
     with pytest.raises(FdlError, match="missing Iceberg metadata .*data.avro"):
         publish.publish(project, target, cid, on_push=lambda: None)
     assert (site / "datapackage.json").read_bytes() == before
+
+
+def test_verified_local_head_is_opened_once_per_comparison(published, monkeypatch):
+    project, _ = published
+    opened = []
+    original = Project.commit_manifest
+
+    def record(self, commit_id):
+        opened.append(commit_id)
+        return original(self, commit_id)
+
+    monkeypatch.setattr(Project, "commit_manifest", record)
+    monkeypatch.setenv("FDL_REUSE_LOCAL_SNAPSHOT", "1")
+    for _ in range(2):
+        opened.clear()
+        cli.main(["publish"])
+        assert opened == [project.head()]
