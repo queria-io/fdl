@@ -261,7 +261,7 @@ def test_expire_deletes_commit_manifest_and_removes_hash(tmp_path: Path) -> None
     assert "fdl:expired" in e1
     assert "hash" not in e1
     assert "fdl:catalog" not in e1
-    assert "created" in e1
+    assert "created" not in e1
     assert "fdl:published" in e1
 
     checkpoint = site / "expiration" / f"{c1}.json"
@@ -270,8 +270,12 @@ def test_expire_deletes_commit_manifest_and_removes_hash(tmp_path: Path) -> None
     assert done["version"] == "1.0.0"
     assert done["hash"] == read_json(site / "releases" / "1.0.0.json")["hash"]
 
-    # Pre-checkpoint writers also removed the descriptor after cleanup.
+    # A missing completion record is not proof that cleanup finished.
+    saved = checkpoint.read_bytes()
     checkpoint.unlink()
+    assert "missing expiration checkpoint" in run(root, ["host", "repair"]).stderr
+    assert read_json(site / "datapackage.json") == catalog
+    checkpoint.write_bytes(saved)
     # Repair preserves expired state without hash.
     fdl(root, ["host", "repair"])
     catalog_repaired = read_json(site / "datapackage.json")

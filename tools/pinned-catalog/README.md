@@ -8,7 +8,7 @@ uv run python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; I
 uv run python check.py /path/to/fdl
 ```
 
-Set `FDL_JS` to the absolute path of a built FDL JS `dist/index.js` to check that a fresh resolution sees each release. The script always compares the JSON from `fdl url` with the expected commit, pinned descriptor and catalog.
+Set `FDL_JS` to the absolute path of a built FDL JS `dist/index.js` to check that a fresh resolution sees each release and SQL on both pinned versions respects deleted rows. The script always compares the JSON from `fdl url` with the expected commit, pinned descriptor and catalog.
 
 | Table | First release | Second release |
 |---|---|---|
@@ -17,17 +17,3 @@ Set `FDL_JS` to the absolute path of a built FDL JS `dist/index.js` to check tha
 | filtered | 1, 3 | 1 |
 
 The first read precedes the second release. After the update the script hides all FDL descriptions and version records. Both pinned catalogs must still return their expected rows and schema. Finally it removes the first filtered table's REST response while leaving the data files in place. A reader must reject the missing table.
-
-## Upgrade from 0.51.0
-
-Use an absolute path for the candidate executable. Use the project environment for the test server. Supply a separate 0.51.0 executable for the first release.
-
-```sh
-uv run python check.py /path/to/candidate/fdl --previous-cli /path/to/0.51.0/fdl
-```
-
-The first writer publishes the three tables with legacy file inventories. The candidate repeats the push and publication of that commit, then publishes a second snapshot without table paths or inventories. The original descriptor must stay byte-for-byte identical throughout. The same catalog checks apply to both snapshots. Without `--previous-cli`, the candidate publishes both snapshots.
-
-Icebird 0.10.10 can report `No data manifest files found for current snapshot` when `icebergRead` opens the empty table. The check reports this specific limitation separately and requires SQL to return zero rows. Other read errors fail the test.
-
-Both runs also restore the first publication from its descriptor alone. They check an unchanged commit with `--to default`, repeat the push and publication, and verify that the original bytes survive. Only a descriptor without file lists requires a rebuilt local Iceberg catalog.

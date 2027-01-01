@@ -71,6 +71,7 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
         assert res["format"] == "yaml"
         assert (site / res["path"]).read_bytes() == content
         assert not (site / "tables").exists()
+        assert not (site / "rest").exists()
         fdl(root, ["publish", cid])
         latest = read_json(site / "datapackage.json")["resources"][-1]
         assert latest["fdl:commit"] == cid
@@ -223,6 +224,7 @@ def test_dependencies_only_restore_expire_and_major_removal(tmp_path: Path) -> N
     descriptor = read_json(site / f"datapackage-{first}.json")
     assert descriptor["resources"] == []
     Draft202012Validator(read_json(V2_MANIFEST_SCHEMA)).validate(descriptor)
+    assert not (site / "rest").exists()
     assert "fdl:catalog" not in read_json(site / "datapackage.json")["resources"][0]
     assert "catalog" not in json.loads(fdl(root, ["url"]))
     assert not (site / "tables").exists()

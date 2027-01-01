@@ -19,9 +19,7 @@ LOCK_SCHEMA = "https://fdl.queria.io/schemas/v2/lock.json"
 
 BASE = "fdl:base"
 RESTORED = "fdl:restored"
-WITHDRAWN = "fdl:withdrawn"
 EXPIRED = "fdl:expired"
-EXPIRING = "fdl:expiring"
 KEPT = "fdl:ducklakeCatalog"
 
 PROFILE = "fdl:profile"
@@ -222,7 +220,7 @@ def parse_manifest(data: bytes) -> dict[str, Any]:
         raise FdlError(f"invalid manifest JSON: {exc}") from exc
     if not isinstance(obj, dict):
         raise FdlError("manifest must be a JSON object")
-    if any(k in obj for k in ("fdl:id", "fdl:files", "fdl:ducklakeCatalog", "fdl:dependencies", "fdl:definitions", "fdl:upstreams", "fdl:parent", "fdl:base")):
+    if any(k in obj for k in ("fdl:withdrawn", "fdl:id", "fdl:files", "fdl:ducklakeCatalog", "fdl:dependencies", "fdl:definitions", "fdl:upstreams", "fdl:parent", "fdl:base")):
         raise FdlError("unsupported legacy manifest")
     for resource in _resources(obj):
         if "fdl:files" in resource or "fdl:sourcePath" in resource or (is_table(resource) and "path" in resource):

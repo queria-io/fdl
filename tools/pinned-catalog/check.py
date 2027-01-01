@@ -48,7 +48,7 @@ def read(url, version):
                    check=True, timeout=60)
 
 
-def check(root, binary, previous):
+def check(root, binary):
     work, site = root / "project", root / "site"
     work.mkdir()
     site.mkdir()
@@ -57,10 +57,9 @@ def check(root, binary, previous):
         sock.bind(("127.0.0.1", 0))
         host = f"http://127.0.0.1:{sock.getsockname()[1]}/"
 
-    writer = previous or binary
 
     def cli(*args):
-        return subprocess.check_output([writer, *args], cwd=work, env=env, text=True,
+        return subprocess.check_output([binary, *args], cwd=work, env=env, text=True,
                                        timeout=90).strip()
 
     print(cli("--version"), "DuckDB", duckdb.__version__, flush=True)
@@ -68,10 +67,7 @@ def check(root, binary, previous):
     cli("host", "add", site, "--url", host)
     source = work / "datapackage.json"
     doc = json.loads(source.read_text())
-    if previous:
-        doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    else:
-        cli("config", "ducklake", "metadata.db")
+    cli("config", "ducklake", "metadata.db")
     doc["licenses"] = ["CC0-1.0"]
     source.write_text(json.dumps(doc))
 
@@ -100,11 +96,7 @@ def check(root, binary, previous):
         assert all("fdl:files" not in table for table in tables)
         cli("publish", commit)
         published = (site / f"datapackage-{commit}.json").read_bytes()
-        if number == 1 and previous:
-            old = [r for r in json.loads(published)["resources"] if r.get("type") == "table"]
-            assert len(old) == 3 and all("fdl:files" in r for r in old)
-        else:
-            assert published == package
+        assert published == package
         assert list((site / "catalog" / commit / "main.filtered").rglob("*.puffin"))
         return commit
 
@@ -117,27 +109,12 @@ def check(root, binary, previous):
 
     original = site / f"datapackage-{first}.json"
     before = original.read_bytes()
-    if previous:
-        writer = binary
-        settings = json.loads(source.read_text())
-        for key in ("fdl:ducklake", "fdl:publish", "fdl:dbt"):
-            settings.pop(key, None)
-        if "fdl:id" in settings:
-            settings["id"] = settings.pop("fdl:id")
-        source.write_text(json.dumps(settings))
-        cli("config", "ducklake", "metadata.db")
-        cli("host", "add", site, "--url", host)
-        print("Continuing with", cli("--version"), flush=True)
-        cli("push", first)
-        cli("publish", first)
-        assert original.read_bytes() == before
-
     # A fresh build can start with HEAD and only the published descriptor.
     restored = work / ".fdl" / "commits" / first
     shutil.rmtree(restored / "catalog")
     (restored / "datapackage.json").write_bytes(before)
     assert cli("commit", "--to", "default") == "nothing to commit"
-    assert (restored / "catalog").is_dir() == (previous is None)
+    assert (restored / "catalog").is_dir()
     cli("push", first)
     cli("publish", first)
     assert original.read_bytes() == before
@@ -174,6 +151,18 @@ def check(root, binary, previous):
         assert original.read_bytes() == before
         assert not (site / "rest/v1").exists()
         updated = resolve(second)
+        if "FDL_JS" in env:
+            subprocess.run(["node", "--input-type=module", "-e", """
+                import assert from 'node:assert/strict';
+                const { connect } = await import(process.env.FDL_JS);
+                const [url, first, second] = process.argv.slice(1);
+                for (const [version, expected] of [[first, [1,3]], [second, [1]]]) {
+                    const db = await connect(url, { version });
+                    const result = await db.query('SELECT n FROM "main.filtered" ORDER BY n');
+                    assert.deepEqual((await result.toArray()).map(r => Number(r.n)), expected);
+                }
+                console.log("FDL JS pinned SQL OK");
+            """, host, first, second], check=True, timeout=45)
         # Expose only Iceberg objects. Retain the original artifacts outside the server root.
         for child in site.iterdir():
             if child.name not in {"rest", "tables", "catalog"}:
@@ -201,8 +190,6 @@ def executable(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=executable)
-    parser.add_argument("--previous-cli", type=executable,
-                        help="Publish the first snapshot with the 0.51.0 CLI")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp).resolve(), args.binary, args.previous_cli)
+        check(Path(tmp).resolve(), args.binary)

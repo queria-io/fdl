@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/manifest.json",
-  "title": "FDL v2 commit manifest (Data Package 2.0)",
+  "title": "FDL package release descriptor",
   "description": "FDL release descriptor using Data Package metadata and a pinned Iceberg catalog for tables.",
   "type": "object",
   "required": [

@@ -41,6 +41,9 @@ def test_different_id_cannot_push_or_publish(tmp_path: Path) -> None:
 
     # Simulate a commit staged before the host was claimed, then bypass auto-push.
     copyfile(b / ".fdl/commits" / second / "datapackage.json", site / f"datapackage-{second}.json")
+    writer = site / "commits" / second
+    writer.mkdir()
+    copyfile(b / ".fdl/commits" / second / "recovery.json", writer / "recovery.json")
     before = contents(site)
     project = Project(b)
     with pytest.raises(FdlError, match="dataset id mismatch"):

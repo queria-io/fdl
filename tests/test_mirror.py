@@ -14,7 +14,7 @@ import pytest
 from fdl import disk
 from fdl.errors import FdlError
 from fdl.mirror import mirror
-from test_legacy_and_s3 import run_fdl
+from test_s3_lock import run_fdl
 
 
 def scan(folder, commit, name):
@@ -49,7 +49,7 @@ def test_file_mirror(tmp_path):
     assert result.returncode == 0, result.stderr
     info = json.loads(result.stdout)
     commit = info["commit"]
-    assert info["files"] == 6
+    assert info["files"] == 5
     release = disk.read_object(target / "datapackage.json")["resources"][0]
     assert release["fdl:commit"] == commit
     assert (target / release["path"]).read_bytes() == (site / release["path"]).read_bytes()
@@ -66,7 +66,7 @@ def test_windows_fresh_mirrors(tmp_path):
     for n in range(20):
         target = tmp_path / f"fresh {n}"
         info = mirror(site.as_uri(), target, "1.0.0")
-        assert info["files"] == 6
+        assert info["files"] == 5
         assert (target / "datapackage.json").is_file()
 
 

@@ -13,7 +13,7 @@ from fdl import disk, ducklake, local as local_mod, manifest, versions as versio
 from fdl.disk import sha256_bytes, sha256_file, write_json
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import HEAD, KEPT, WITHDRAWN, dataset_id
+from fdl.manifest import HEAD, KEPT, dataset_id
 from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.sql import sql_ident, sql_path, sql_string
 from fdl.uuidv7 import parse_uuid
@@ -409,8 +409,6 @@ def pushed_manifest(host: Host, commit_id: str) -> dict[str, Any] | None:
     if pair is None:
         return None
     desc = manifest.parse_manifest(pair[1].bytes)
-    if WITHDRAWN in desc:
-        return None
     if desc.get("fdl:commit") != commit_id:
         raise FdlError(f"the manifest of commit {commit_id} is of another commit")
     attach_remote(host, desc)
@@ -433,7 +431,7 @@ def _unpublished(
 
     head_desc = pushed_manifest(host, head)
     if head_desc is None:
-        return _skip("it is withdrawn or missing")
+        return _skip("it is missing")
     if latest_desc is None:
         return (head, head_desc)
     latest_cat = _catalog_of(latest_desc)
@@ -459,7 +457,7 @@ def _unpublished(
             return _skip("it was not built on the latest version")
         older_desc = pushed_manifest(host, older)
         if older_desc is None:
-            return _skip("a commit that it was built on is withdrawn or missing")
+            return _skip("a commit that it was built on is missing")
         cur_id, cur_desc = older, older_desc
 
 

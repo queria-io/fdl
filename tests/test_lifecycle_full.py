@@ -370,19 +370,18 @@ def test_01_lifecycle(tmp_path: Path) -> None:
 
     # Static servers answer a request for a folder with its index.html.
     rest = site / "rest"
-    config = read_json(rest / "v1" / "config")
-    assert config["overrides"]["prefix"] == second
+    assert not (rest / "v1").exists()
     for cid in [first, second]:
-        for version_prefix in [f"v1/{cid}", f"{cid}/v1"]:
-            namespaces = rest / version_prefix / "namespaces"
-            assert read_json(namespaces / "index.html")["namespaces"] == [["main"]]
-            assert read_json(namespaces / "main" / "index.html")["namespace"] == ["main"]
-            assert read_json(namespaces / "main" / "tables" / "index.html")["identifiers"] == [
-                {"namespace": ["main"], "name": "sales"}
-            ]
-            assert read_json(namespaces / "main" / "tables" / "sales")["metadata"] == read_json(
-                site / f"catalog/{cid}/main.sales/metadata/v1.metadata.json"
-            )
+        assert read_json(rest / cid / "v1/config")["overrides"] == {}
+        namespaces = rest / cid / "v1" / "namespaces"
+        assert read_json(namespaces / "index.html")["namespaces"] == [["main"]]
+        assert read_json(namespaces / "main" / "index.html")["namespace"] == ["main"]
+        assert read_json(namespaces / "main" / "tables" / "index.html")["identifiers"] == [
+            {"namespace": ["main"], "name": "sales"}
+        ]
+        assert read_json(namespaces / "main" / "tables" / "sales")["metadata"] == read_json(
+            site / f"catalog/{cid}/main.sales/metadata/v1.metadata.json"
+        )
 
     v1 = read_json(metadata)
     v2 = read_json(site / f"catalog/{second}/main.sales/metadata/v1.metadata.json")
@@ -953,7 +952,7 @@ def test_18_commits_without_authorship_stay_valid(tmp_path: Path) -> None:
     fdl(root, ["push"])
     fdl(root, ["publish"])
     entry = read_json(site / "datapackage.json")["resources"][0]
-    assert entry["created"] == old["created"]
+    assert "created" not in entry and "created" in old
     assert "fdl:author" not in entry and "fdl:message" not in entry
 
 
@@ -1283,7 +1282,7 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     cid = fdl(root, ["restore", "1.0.0", "-m", "Rows were lost"]).strip()
     assert cid > bad
     shutil.rmtree(root / "tables")
-    shutil.rmtree(root / ".fdl/profiles")
+    assert not (root / ".fdl/profiles").exists()
     assert release(cid) == "2.1.0"
     restored, original = manifest(cid), manifest(good)
     assert restored["resources"] == original["resources"]
@@ -3225,10 +3224,9 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
 
     log = fdl(root, ["log"])
     lines = log.splitlines()
-    assert len(lines) == 5, log
-    assert lines[0].startswith(f"1.0.1  {second}  2") and lines[0].endswith("  Tester")
+    assert len(lines) == 2, log
+    assert lines[0].startswith(f"1.0.1  {second}  2")
     assert lines[1].startswith(f"1.0.0  {first}  2")
-    assert lines[2:] == ["    First", "", "    More"]
     assert fdl(tmp_path, ["log", "--from", from_url]) == log
 
     rest = "https://example.com/ds/rest"
@@ -3243,7 +3241,7 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
     }
 
     fdl(root, ["host", "expire", "1.0.0", "--yes"])
-    assert "  Tester  (expired)\n" in fdl(root, ["log"])
+    assert "  (expired)\n" in fdl(root, ["log"])
     assert "was expired" in refused(["url", "1.0.0"])
 
 

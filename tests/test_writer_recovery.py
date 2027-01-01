@@ -51,3 +51,20 @@ def test_restore_rejects_untrusted_file_paths_before_writing(tmp_path: Path) -> 
     assert "unsafe resource path" in run(root, ["restore", "1.0.0", "-m", "restore"]).stderr
     assert model.read_text() == "select 2"
     assert not (tmp_path / "outside").exists()
+
+
+def test_profile_requires_explicit_request_for_new_commit(tmp_path: Path) -> None:
+    root = ducklake(tmp_path, 0, "CREATE TABLE l.main.items AS SELECT 42 AS id;")
+    site = tmp_path / "site"
+    local_host(root, file_url(site))
+    fdl(root, ["publish"])
+    first = read_json(site / "datapackage.json")["resources"][0]
+    assert not (site / "profiles").exists()
+    assert all("fdl:profile" not in r for r in read_json(site / first["path"])["resources"])
+    assert run(root, ["publish", first["fdl:commit"], "--profile"]).returncode != 0
+    source = root / "datapackage.json"
+    write_json(source, {**read_json(source), "title": "Items"})
+    fdl(root, ["publish", "--profile"])
+    second = read_json(site / "datapackage.json")["resources"][1]
+    table, = [r for r in read_json(site / second["path"])["resources"] if r.get("type") == "table"]
+    assert read_json(site / table["fdl:profile"]["path"])["rows"] == 1
