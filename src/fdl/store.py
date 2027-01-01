@@ -269,10 +269,6 @@ class Store:
             raise FdlError("store must be a local folder or s3://<bucket>/<prefix>/")
         return LocalStore(root / value, retries=retries)
 
-    @property
-    def is_s3(self) -> bool:
-        return isinstance(self, S3Store)
-
     @contextmanager
     def writing(self):
         gate = self._gate

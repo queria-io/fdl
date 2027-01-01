@@ -1078,33 +1078,6 @@ def test_http_auth_blocks_same_host_redirect_leak_encoded_traversal_and_caches_p
         thread.join(timeout=2)
 
 
-def test_renamed_commands_exit_with_code_2_and_are_hidden_from_help(
-    tmp_path: Path,
-) -> None:
-    base = tmp_path.resolve()
-    help_text = fdl(base, ["--help"])
-    for line in help_text.splitlines():
-        trimmed = line.lstrip()
-        for old in ("dep ", "preview ", "fetch "):
-            assert not trimmed.startswith(
-                old
-            ), f"old command {old!r} must not appear in --help:\n{help_text}"
-    assert "table" in help_text and "ducklake" in help_text and "check" in help_text
-
-    for args, expected in (
-        (["preview"], "fdl check"),
-        (["fetch"], "fdl ducklake fetch"),
-        (["fetch", "--pushed"], "fdl ducklake fetch"),
-    ):
-        out = run(base, args)
-        assert (
-            out.returncode == 2
-        ), f"fdl {args!r} should exit with code 2, got {out.returncode}"
-        assert (
-            expected in out.stderr
-        ), f"fdl {args!r} stderr should mention {expected!r}: {out.stderr}"
-
-
 def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     tmp_path: Path,
 ) -> None:

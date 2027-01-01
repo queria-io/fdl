@@ -342,10 +342,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
         and "descriptions checked" in checked
     ), checked
 
-    old_preview = run(root, ["preview"])
-    assert old_preview.returncode == 2
-    assert "fdl check" in old_preview.stderr, old_preview.stderr
-    assert not (root / ".fdl" / "HEAD").exists()
+    assert not (root / ".fdl").exists()
 
     commit = fdl(root, ["commit", "-m", "Update"])
     assert fdl(root, ["commit", "-m", "Update"]) == "nothing to commit"

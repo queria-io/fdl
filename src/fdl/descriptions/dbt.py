@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from fdl.descriptions.dbt_keys import Catalog, candidates
+from fdl.descriptions.dbt_keys import Catalog, candidates, enabled_model, model_name
 from fdl.errors import FdlError
 
 __all__ = ["extract", "check_ignore", "candidates"]
@@ -149,34 +149,10 @@ def _keys(
     return found
 
 
-def name(node: dict[str, Any]) -> str:
-    """Return `<schema>.<alias_or_name>` for a dbt model node."""
-    schema = node.get("schema") if isinstance(node.get("schema"), str) else ""
-    alias = node.get("alias")
-    if not isinstance(alias, str) or not alias:
-        raw_name = node.get("name")
-        alias = raw_name if isinstance(raw_name, str) else ""
-    return f"{schema}.{alias}"
-
-
-def enabled_model(node: Any) -> bool:
-    """Whether a dbt node is an enabled view, table, or incremental model."""
-    if not isinstance(node, dict):
-        return False
-    cfg = node.get("config")
-    if not isinstance(cfg, dict):
-        return False
-    return (
-        node.get("resource_type") == "model"
-        and cfg.get("enabled") is not False
-        and cfg.get("materialized") in ("view", "table", "incremental")
-    )
-
-
 def model(node: dict[str, Any], at: str, errors: list[str]) -> dict[str, Any]:
     """Translate a single dbt model node into an FDL table description."""
     table = _properties(node, TABLE_META, at, errors)
-    table["table"] = name(node)
+    table["table"] = model_name(node)
     cfg = node.get("config") if isinstance(node.get("config"), dict) else {}
     table["materialized"] = copy.deepcopy(cfg.get("materialized"))
     orig_path = node.get("original_file_path")

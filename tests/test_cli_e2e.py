@@ -1,4 +1,4 @@
-"""End-to-end CLI tests covering lifecycle, catalog-only manifests, offline diff, restore, expire, repair, and moved commands."""
+"""End-to-end CLI tests covering lifecycle, catalog-only manifests, offline diff, restore, expire, repair, and command parsing."""
 
 from __future__ import annotations
 
@@ -29,14 +29,21 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
     )
 
 
-def test_moved_commands_exit_2(tmp_path: Path) -> None:
-    for old_cmd, expected in [
-        ("preview", "fdl check"),
-        ("fetch", "fdl ducklake fetch"),
-    ]:
-        res = run_fdl(tmp_path, old_cmd, check=False)
+def test_unknown_commands_use_the_parser(tmp_path: Path) -> None:
+    help_text = run_fdl(tmp_path, "--help").stdout
+    for command in ("dep", "preview", "fetch", "unknown"):
+        assert not any(line.lstrip().startswith(command + " ") for line in help_text.splitlines())
+    for args in ("dep list", "preview", "fetch --pushed", "unknown --help"):
+        res = run_fdl(tmp_path, *args.split(), check=False)
         assert res.returncode == 2
-        assert expected in res.stderr
+        assert "fdl [-h]" in res.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_nested_help_without_project(tmp_path: Path) -> None:
+    for command in ("table", "table add", "table remove", "check", "ducklake fetch"):
+        res = run_fdl(tmp_path, *command.split(), "--help")
+        assert f"fdl {command} [-h]" in res.stdout
 
 
 def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: Path) -> None:

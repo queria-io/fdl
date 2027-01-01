@@ -15,11 +15,6 @@ from fdl.project import SOURCE, Project
 from fdl.semver import Version
 from fdl.uuidv7 import parse_uuid
 
-_MOVED_COMMANDS: dict[str, str] = {
-    "preview": "error: `fdl preview` was merged into `fdl check`",
-    "fetch": "error: `fdl fetch` was moved to `fdl ducklake fetch`",
-}
-
 # Options across all subcommands that consume the following token as a value,
 # so a value like `-C` passed to `-m -C` is not misinterpreted as global `-C`.
 _VALUE_OPTIONS: frozenset[str] = frozenset(
@@ -45,7 +40,7 @@ _VALUE_OPTIONS: frozenset[str] = frozenset(
 
 
 def _extract_global_dir(argv: list[str]) -> tuple[Path, list[str]]:
-    """Extract global `-C` / `--dir` anywhere before `--` (matching clap `global = true`)."""
+    """Extract global `-C` / `--dir` anywhere before `--`."""
     result: list[str] = []
     dir_val = "."
     i = 0
@@ -856,12 +851,6 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     raw = sys.argv[1:] if argv is None else argv
     work_dir, cleaned = _extract_global_dir(raw)
-
-    # Hidden legacy moved commands: ignore all trailing flags (including --help)
-    # and exit with code 2, matching clap `hide = true, disable_help_flag = true`.
-    if cleaned and cleaned[0] in _MOVED_COMMANDS:
-        print(_MOVED_COMMANDS[cleaned[0]], file=sys.stderr)
-        raise SystemExit(2)
 
     parser = _build_parser()
 

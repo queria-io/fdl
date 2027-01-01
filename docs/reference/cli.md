@@ -3,14 +3,9 @@ title: Commands
 description: Every command and environment variable of the fdl CLI, with what it reads and writes.
 ---
 
-Run commands in the directory with the source `datapackage.json`. To run a command from elsewhere, such as in a script, put `-C DIR` or `--dir DIR` before the command, as with `git -C`. Add `-h` for a summary or `--help` for full help on any command. Use `fdl -V` or `fdl --version` to print the CLI version.
+Run commands in the directory with the source `datapackage.json`. To run a command from elsewhere, such as in a script, put `-C DIR` or `--dir DIR` before the command, as with `git -C`. Use `-h` or `--help` to display help. Use `fdl -V` or `fdl --version` to print the CLI version.
 
-| Command | What it does |
-| --- | --- |
-| `fdl help [COMMAND]` | Shows help for FDL or a command |
-| `fdl table help [COMMAND]` | Shows help for table commands |
-| `fdl host help [COMMAND]` | Shows help for host commands |
-| `fdl ducklake help [COMMAND]` | Shows help for DuckLake commands |
+For example, run `fdl table --help` to list table commands and `fdl table add --help` to see how to add a table.
 
 Use `--to HOST` to select a host in `.fdl/config.json`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
