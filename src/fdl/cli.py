@@ -406,7 +406,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
             name, url, version = dependency(args.name, args.source, args.version, args.registry)
             req, resolved = upstream.dep_add(
-                proj, name, url, version, args.definitions, by_name="://" not in args.source
+                proj, name, url, version, args.definitions,
+                package=None if "://" in args.source else args.source.partition("@")[0],
             )
             print(f"added {name} ({req}, locked at {resolved})")
             return 0

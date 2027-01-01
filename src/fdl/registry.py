@@ -7,7 +7,6 @@ import re
 from urllib.parse import urlsplit
 
 from fdl.errors import FdlError
-from fdl.semver import Version
 from fdl.upstream import validate_url
 
 DEFAULT_REGISTRY = "https://data.queria.io/datasets/"
@@ -57,11 +56,5 @@ def dependency(
         if not suffix or "@" in suffix:
             raise FdlError("expected one version or range after @")
         if suffix != "latest":
-            # A complete release after @ is exact. Bare --version keeps its range semantics.
-            try:
-                Version.parse(suffix)
-            except ValueError:
-                version = suffix
-            else:
-                version = "=" + suffix
+            version = suffix
     return alias or name.split("/")[1], url, version

@@ -43,7 +43,7 @@ fdl log --from queria/calendar
 fdl url --from queria/calendar 1.2.1 --sql
 ```
 
-In a project, run `fdl add queria/calendar@^1` to lock the release. The declaration stores the full dataset URL. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
+In a project, run `fdl add queria/calendar@^1` to lock the release. The declaration stores `queria/calendar@^1`. Direct URLs and custom registries store a URL and version instead. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
 
 ## Quick start
 

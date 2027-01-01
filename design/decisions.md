@@ -131,7 +131,7 @@ Each host maintains the authoritative version list. Registries may offer their o
 
 Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
 
-Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Expand names at declaration time, then reuse URL dependencies and locks across registries. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
+Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ### 21. Manifests at the host root (2026-12-20, replaces the layout in #19; manifest location replaced by #42)
 
@@ -294,7 +294,7 @@ A dataset distributed with v1 is moved to v2 by adding the v2 files under the sa
 
 Readers name a dataset and a version. They never build paths such as `catalog/<ID>/<table>/metadata/v1.metadata.json` or `tables/`.
 
-- A lock file fixes the dataset, the resolved version, the commit ID and the manifest hash. Catalog URLs in it are a cache: when they fail, FDL resolves the same commit again from the dataset root. If the commit is gone, it is an error; FDL never switches to another version
+- A lock file fixes the dataset, the resolved version, the commit ID and the manifest hash. Derive catalog URLs from the dataset root and commit. If the commit is gone, it is an error; FDL never switches to another version
 - On hosts that can serve it (object storage such as R2 and S3), push writes a static Iceberg REST catalog per commit at `rest/<ID>/v1/…`: `config`, `namespaces`, `namespaces/<schema>`, `namespaces/<schema>/tables` and `namespaces/<schema>/tables/<table>`. `config` lists only these read endpoints. Namespaces have one level, the schema. Folders and GitHub Pages cannot hold a file and a folder with the same name (`namespaces` and `namespaces/…`), so there FDL readers resolve tables instead. Readers who pin a version connect to `<url>/rest/<ID>`
 - Readers who follow the latest version connect to `<url>/rest`. Push also writes the same responses under `rest/v1/<ID>/…`, and publish rewrites `rest/v1/config`, whose `overrides.prefix` is the default version's commit, with a conditional write after the version list. It is the only catalog file that changes, so a reader never sees tables from two versions. The REST specification places `prefix` after `<endpoint>/v1/`, so the two entry points cannot share files
 - Each table keeps one Iceberg table UUID across commits, derived from the dataset and the table name. Each commit adds a snapshot whose ID and sequence number increase with commits. Metadata holds only the current snapshot; choosing an earlier version stays with FDL

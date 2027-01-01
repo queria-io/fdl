@@ -32,21 +32,20 @@ fdl add shop http://localhost:8000/ --version "^1.0.0"
 }
 ```
 
-And writes `fdl-lock.json` pinning the exact version, commit ID, manifest path, SHA-256 hash, and REST catalog endpoint:
+FDL writes the declaration, resolved URL, dataset ID, version, commit ID and manifest SHA-256 to `fdl-lock.json`.
 
 ```json
 {
   "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "id": "…",
       "version": "1.1.1",
       "commit": "01a2ab74-…",
-      "path": "datapackage-01a2ab74-….json",
-      "hash": "sha256:…",
-      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+      "requested": {"url": "http://localhost:8000/", "version": "^1.0.0"},
+      "hash": "sha256:…"
     }
   }
 }

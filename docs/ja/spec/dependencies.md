@@ -12,10 +12,7 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 ```json
 {
   "fdl:dependencies": {
-    "places": {
-      "url": "https://data.example.org/places/",
-      "version": "^2.0.0"
-    }
+    "places": "city/places@^2.0.0"
   },
   "fdl:definitions": {
     "acme": {
@@ -38,27 +35,24 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 ```json
 {
   "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "dependencies": {
     "places": {
-      "url": "https://data.example.org/places/",
-      "requested": "^2.0.0",
+      "url": "https://data.queria.io/datasets/city/places/",
+      "requested": "city/places@^2.0.0",
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
-      "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
-      "hash": "sha256:...",
-      "catalog": "https://data.example.org/places/rest/019b57a1-0000-7000-8000-000000000001"
+      "hash": "sha256:..."
     }
   },
   "definitions": {
     "acme": {
       "url": "https://data.example.org/acme/",
-      "requested": "^1.0.0",
+      "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
       "id": "0198a000-0000-7000-8000-000000000001",
       "version": "1.0.0",
       "commit": "019a0000-0000-7000-8000-000000000001",
-      "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
       "hash": "sha256:...",
       "entities": ["acme.customer"]
     }
@@ -66,7 +60,9 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 }
 ```
 
-- `catalog` は**任意項目**です。Iceberg メタデータを持たない Data Package のみのデータセットも、`path` 経由でロック・参照できます。
+- ロック形式 2 の各データ依存は `requested`、`url`、`id`、`version`、`commit`、`hash` の6項目です。`requested` には元の宣言をそのまま保存します。別名をキーとし、同じ名前の別の版を別名で追加できます。
+- `fdl env`、`fdl run` は通信せずに宣言との一致を検査します。`fdl lock --verify` は公開先の版一覧から目録の位置を確認し、内容のハッシュと ID を照合します。ロックを変更しません。
+- 旧形式のロックを置き換える場合は確定版を控え、同じ版を明示して再作成し、コミットとハッシュを照合してください。範囲指定から作り直すと、より新しい版を選ぶことがあります。
 - `definitions.<name>.entities` は、そのバージョンが定義する識別子名（および `former_names`）をキャッシュします。これにより `fdl check` がオフラインで動作します。
 - バージョン解決では `fdl:expired` または `fdl:withdrawn` が付いたバージョンを除き、`requested` を満たす最も大きいバージョンを選びます。
 
@@ -90,9 +86,11 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 | 環境変数 | 値 |
 | --- | --- |
-| `FDL_DEP_<NAME>` | 固定した Iceberg REST カタログのエンドポイント（`https://…/rest/<commit>`）。`catalog` がない場合は出力しません |
+| `FDL_DEP_<NAME>` | 固定した Iceberg REST カタログのエンドポイント（`https://…/rest/<commit>`）。実際の利用には公開先が REST に対応している必要があります |
 | `FDL_DEP_<NAME>_MANIFEST` | 固定したコミット目録の完全 URL（`https://…/datapackage-<commit>.json`） |
 | `FDL_DEP_<NAME>_VERSION` | ロックされた厳密な SemVer バージョン（例：`2.1.3`） |
+
+オフラインで生成する目録 URL は新形式の配置を前提にします。旧形式の目録を読むときは、版一覧の `path` を使ってください。
 
 ビルドはこれらの固定エンドポイントを使って HTTP 経由で直接データを読み込みます。FDL はデータ実体のローカルキャッシュを持ちません。
 
@@ -105,7 +103,7 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
   "fdl:dependencies": [
     {
       "name": "places",
-      "url": "https://data.example.org/places/",
+      "url": "https://data.queria.io/datasets/city/places/",
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
@@ -133,6 +131,6 @@ fdl add holidays city/calendar@^1 --registry https://other.example.org/
 - 明示した `--registry`、環境変数 `FDL_REGISTRY` の順に基点を選びます。どちらも未指定なら Queria（`https://data.queria.io/datasets/`）に名前を送ります。非公開の名前を使う場合は事前に専用の基点を設定してください。失敗しても別のレジストリには問い合わせません。基点は HTTP(S) またはローカルの file URL です。認証情報、クエリ、フラグメントは含めません。
 - 例の最初の名前は `https://data.example.org/packages/city/calendar/` に解決します。各部分の先頭は英数字か下線、以降は英数字、下線、ハイフン、ピリオドです。ASCII のみで大文字と小文字を区別します。公開者はこの URL に通常のデータセットを置きます。
 - 別名を省略すると DATASET を依存名にします。依存名に使えない文字を含む場合は別名を明記します。既存の別名を別の URL や ID に付け替える場合は、先に削除します。
-- 依存の `@1.0.0` は完全一致、`@^1` は互換範囲です。`@latest` と省略時は最新の有効なバージョンを基準にキャレット範囲を保存します。接尾辞と `--version` は併用できません。従来の `--version` は SemVer 範囲として解釈します。
+- 依存の `@1.0.0` は完全一致、`@^1` は互換範囲です。`@latest` と省略時は最新の有効な安定版を基準にキャレット範囲を保存します。接尾辞と `--version` は併用できません。`--version 1.0.0` も完全一致です。
 - `log`、`url`、`diff`、`export` の `--from` と `mirror` の URL にも名前を指定できます。これらのバージョンは各コマンドの既存の引数で指定します。
-- 宣言とロックには解決済み URL を保存します。環境変数を変えても更新先は変わりません。URL 直指定は環境変数を無視します。URL と `--registry` の併用はエラーです。失敗時に別のレジストリを試しません。認証の範囲は解決後の URL を直接指定した場合と同じです。信頼する基点だけを指定してください。
+- 既定の登録先は名前と範囲、他の登録先は URL と範囲のオブジェクトを宣言します。ロックには解決済み URL を保存します。環境変数を変えても更新先は変わりません。URL 直指定は環境変数を無視します。URL と `--registry` の併用はエラーです。失敗時に別のレジストリを試しません。認証の範囲は解決後の URL を直接指定した場合と同じです。信頼する基点だけを指定してください。

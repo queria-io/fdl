@@ -131,7 +131,7 @@ push した時点の commit にはまだ番号が無いので、ディレクト�
 
 依存関係は `fdl add`、`fdl remove`、`fdl list` で操作する。表と公開先の操作は `fdl table` と `fdl host` に分ける。依存の追加で版を省略した場合は、解決した版 V に対して ^V を宣言し、V をロックする。
 
-既定は Queria です。--registry または FDL_REGISTRY を指定した場合は、その基点だけを使います。名前は指定した基点の下の `owner/dataset/` に解決します。登録時に URL に変換し、既存の依存とロックの形式を使います。複数のレジストリの依存を一緒に使えます。公開時の ping は行いません。詳しくは[依存関係の仕様](../docs/ja/spec/dependencies.md)を参照してください。
+既定は Queria です。--registry または FDL_REGISTRY を指定した場合は、その基点だけを使います。名前は指定した基点の下の `owner/dataset/` に解決します。既定の登録先は `owner/dataset@範囲`、他の登録先は URL と範囲を宣言します。ロック形式 2 は各入力の宣言、URL、データセット ID、版、コミット ID、目録ハッシュを固定します。複数のレジストリの依存を一緒に使えます。公開時の ping は行いません。詳しくは[依存関係の仕様](../docs/ja/spec/dependencies.md)を参照してください。
 
 ### 21. 目録を置き場所のルートに置く（2026-12-20、決定19の配置を置き換える。目録の置き場所は決定42で置き換え）
 
@@ -294,7 +294,7 @@ v1 で配っているデータセットを v2 に移すときは、v1 と同じ�
 
 読み手はデータセットとバージョンを指定します。`catalog/<ID>/<表>/metadata/v1.metadata.json` や `tables/` のようなパスを組み立てません。
 
-- ロックファイルには、データセット、解決したバージョン、commit ID、目録のハッシュを固定する。カタログの URL は控えで、読めなければデータセットのルートから同じ commit を引き直す。commit が無ければエラーにし、別のバージョンへ切り替えない
+- ロックファイルには、データセット、解決したバージョン、commit ID、目録のハッシュを固定する。カタログの URL はルートと commit から組み立てる。commit が無ければエラーにし、別のバージョンへ切り替えない
 - 配布先が対応していれば（R2 や S3 などのオブジェクトストレージ）、push は commit ごとに静的な Iceberg REST Catalog を `rest/<ID>/v1/…` に書く。`config`、`namespaces`、`namespaces/<スキーマ>`、`namespaces/<スキーマ>/tables`、`namespaces/<スキーマ>/tables/<表>` の5種類で、`config` にはこの読み取りの API だけを書く。namespace はスキーマの1階層。フォルダや GitHub Pages は同じ名前のファイルとフォルダ（`namespaces` と `namespaces/…`）を置けないので、そこでは FDL のリーダーが表を解決する。バージョンを固定する読み手は `<url>/rest/<ID>` につなぐ
 - 最新に追従する読み手は `<url>/rest` につなぐ。push は同じ応答を `rest/v1/<ID>/…` にも書き、publish はバージョンの一覧の後に `rest/v1/config` を条件付きで書き換える。その `overrides.prefix` は既定のバージョンの commit。書き換わるカタログのファイルはこれ1つなので、読み手が2つのバージョンの表を混ぜて見ることはない。REST の仕様では `prefix` が `<接続先>/v1/` の後ろに入るので、2つの入口はファイルを共有できない
 - 表ごとの Iceberg の table UUID は commit をまたいで変えない。データセットと表の名前から作る。commit ごとにスナップショットを1つ足し、スナップショット ID と sequence number は commit の順に増やす。メタデータには今のスナップショットだけを持ち、前のバージョンを選ぶのは FDL の役目とする

@@ -126,10 +126,11 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
 
     # Lockfile conforms to v2/lock.json and records 1.0.0.
     lock = read_json(down / "fdl-lock.json")
-    assert lock["lockfileVersion"] == 1
+    assert lock["lockfileVersion"] == 2
     assert lock["dependencies"]["places"]["version"] == "1.0.0"
     assert lock["dependencies"]["places"]["commit"] == c1
-    assert lock["dependencies"]["places"]["path"] == f"datapackage-{c1}.json"
+    assert set(lock["dependencies"]["places"]) == {"url", "requested", "version", "commit", "hash", "id"}
+    assert lock["dependencies"]["places"]["requested"] == {"url": up_url, "version": "^1.0.0"}
 
     # Publish 1.0.1 upstream: `fdl lock` keeps 1.0.0; `fdl update` bumps to 1.0.1.
     c2, v2 = publish_sample(up_root, up_site, "id,amount\n1,100\n2,200\n", "v1.0.1")

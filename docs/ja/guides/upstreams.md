@@ -32,21 +32,20 @@ fdl add shop http://localhost:8000/ --version "^1.0.0"
 }
 ```
 
-同時に、解決したバージョン、コミット ID、目録パス、SHA-256 ハッシュ、REST カタログの URL を `fdl-lock.json` に書き込みます。
+同時に、元の宣言、解決した URL、データセット ID、版、コミット ID、目録の SHA-256 ハッシュを `fdl-lock.json` に記録します。
 
 ```json
 {
   "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
       "id": "…",
       "version": "1.1.1",
       "commit": "01a2ab74-…",
-      "path": "datapackage-01a2ab74-….json",
-      "hash": "sha256:…",
-      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+      "requested": {"url": "http://localhost:8000/", "version": "^1.0.0"},
+      "hash": "sha256:…"
     }
   }
 }

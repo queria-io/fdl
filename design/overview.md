@@ -118,7 +118,7 @@ Authors can only raise the level. Users choose an exact version (`@1.4.27`), a c
 
 Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
 
-Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Expand names at declaration time, then reuse URL dependencies and locks across registries. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
+Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ## Commands
 

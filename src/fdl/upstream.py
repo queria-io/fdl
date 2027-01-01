@@ -25,6 +25,8 @@ from fdl.manifest import (
     Part,
     dataset_id,
     is_document,
+    legacy_manifest_name,
+    manifest_name,
     qualified,
 )
 from fdl.project import LOCKFILE, SOURCE, Project, dependency_name
@@ -50,6 +52,7 @@ class DeclaredDep:
     url: str
     version: str
     req: VersionReq
+    requested: str | dict[str, str]
 
 
 @dataclass
@@ -125,6 +128,19 @@ def validate_url(url: str, at: str) -> str:
     return f"{trimmed}/"
 
 
+def _requirement(value: str, at: str) -> VersionReq:
+    try:
+        Version.parse(value)
+    except ValueError:
+        expression = value
+    else:
+        expression = "=" + value
+    try:
+        return VersionReq.parse(expression)
+    except ValueError as exc:
+        raise FdlError(f"{at}: invalid SemVer requirement {value!r}: {exc}") from exc
+
+
 def declared(source: dict[str, Any], key: str) -> dict[str, DeclaredDep]:
     """Parse and validate declared dependencies or definitions from `datapackage.json`."""
     raw = source.get(key)
@@ -139,22 +155,23 @@ def declared(source: dict[str, Any], key: str) -> dict[str, DeclaredDep]:
                 f"{at}: dependency name must match [a-z_][a-z0-9_]* and must not end with "
                 "_version, _manifest, or _token"
             )
-        if not isinstance(spec, dict):
-            raise FdlError(f'{at}: expected {{ "url": ..., "version": ... }}')
-        raw_url = spec.get("url")
-        if not isinstance(raw_url, str):
-            raise FdlError(f'{at}: missing "url"')
-        norm_url = validate_url(raw_url, at)
-        raw_version = spec.get("version")
-        if not isinstance(raw_version, str):
-            raise FdlError(f'{at}: missing "version"')
-        try:
-            req = VersionReq.parse(raw_version)
-        except ValueError as exc:
-            raise FdlError(
-                f"{at}: invalid SemVer requirement {raw_version!r}: {exc}"
-            ) from exc
-        out[name] = DeclaredDep(url=norm_url, version=raw_version, req=req)
+        if isinstance(spec, str):
+            from fdl.registry import DEFAULT_REGISTRY, resolve
+
+            package, _, raw_version = spec.partition("@")
+            if not raw_version or "@" in raw_version or "://" in package:
+                raise FdlError(f"{at}: expected OWNER/DATASET@REQ")
+            # Persisted names always mean the default registry. Other hosts use URLs.
+            norm_url = resolve(package, DEFAULT_REGISTRY)
+        elif isinstance(spec, dict) and set(spec) == {"url", "version"}:
+            raw_url, raw_version = spec["url"], spec["version"]
+            if not isinstance(raw_url, str) or not isinstance(raw_version, str):
+                raise FdlError(f"{at}: expected URL and version strings")
+            norm_url = validate_url(raw_url, at)
+        else:
+            raise FdlError(f"{at}: expected OWNER/DATASET@REQ or a URL and version")
+        req = _requirement(raw_version, at)
+        out[name] = DeclaredDep(url=norm_url, version=raw_version, req=req, requested=spec)
     return out
 
 
@@ -238,22 +255,10 @@ def validate_lock_entry(section: str, name: str, entry: dict[str, Any]) -> None:
         parse_uuid(commit)
     except ValueError as exc:
         raise FdlError(f"{at}: invalid commit UUID {commit!r}: {exc}") from exc
-    path = entry.get("path")
-    if not isinstance(path, str):
-        raise FdlError(f'{at}: missing "path"')
-    try:
-        http_auth.check_url_key(path)
-    except FdlError as exc:
-        raise FdlError(f"{at}: invalid manifest path {path!r}: {exc}") from exc
-    if any(c.isspace() for c in path):
-        raise FdlError(f"{at}: manifest path must not contain whitespace")
-    catalog = entry.get("catalog")
-    if isinstance(catalog, str):
-        expected = f"{url}rest/{commit}"
-        if catalog != expected:
-            raise FdlError(
-                f'{at}: "catalog" ({catalog!r}) does not match expected {expected!r}'
-            )
+    request = entry.get("requested")
+    dep = declared({DEPENDENCIES: {name: request}}, DEPENDENCIES)[name]
+    if not _lock_entry_satisfies(entry, dep):
+        raise FdlError(f"{at}: locked URL or version differs from requested dependency")
 
 
 def read_lock(project: Project) -> dict[str, Any] | None:
@@ -280,28 +285,35 @@ def write_lock(project: Project, lock_obj: dict[str, Any]) -> None:
 def _empty_lock() -> dict[str, Any]:
     return {
         "$schema": LOCK_SCHEMA,
-        "lockfileVersion": 1,
+        "lockfileVersion": 2,
     }
+
+
+def _read_list(url: str, name: str, is_definition: bool) -> dict[str, Any]:
+    try:
+        obj = json.loads(_get(url, SOURCE, name, not is_definition).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FdlError(f"invalid version list: {exc}") from exc
+    if not isinstance(obj, dict):
+        raise FdlError("invalid version list")
+    return obj
+
+
+def _manifest_key(release: Listed) -> str:
+    if release.path not in (manifest_name(release.commit), legacy_manifest_name(release.commit)):
+        raise FdlError(f"unexpected manifest path for {release.number}")
+    return release.path
 
 
 def _resolve_one(
     name: str,
     dep: DeclaredDep,
     is_definition: bool,
+    catalog: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], Version]:
-    with_data = not is_definition
-    list_bytes = _get(dep.url, SOURCE, name, with_data)
-    try:
-        list_obj = json.loads(list_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FdlError(f"invalid version list: {exc}") from exc
-    if not isinstance(list_obj, dict):
-        raise FdlError("invalid version list")
-    try:
-        versions = Listed.read(list_obj)
-    except FdlError as exc:
-        raise FdlError(f"no valid versions in version list: {exc}") from exc
-
+    if catalog is None:
+        catalog = _read_list(dep.url, name, is_definition)
+    versions = Listed.read(catalog)
     matching = [v for v in versions if v.is_active() and dep.req.matches(v.number)]
     if not matching:
         raise FdlError(
@@ -313,21 +325,22 @@ def _resolve_one(
     except ValueError as exc:
         raise FdlError("invalid commit ID") from exc
 
-    manifest_bytes = _get(dep.url, chosen.path, name, with_data)
+    manifest_bytes = _get(dep.url, _manifest_key(chosen), name, not is_definition)
     manifest = chosen.verified(manifest_bytes)
     ds_id = dataset_id(manifest)
     if ds_id is None:
         raise FdlError("upstream manifest has no dataset id")
+    if catalog.get("id", ds_id) != ds_id:
+        raise FdlError("dataset id mismatch between version list and manifest")
     if chosen.hash is None:
         raise FdlError("upstream catalog entry has no hash")
 
     entry: dict[str, Any] = {
         "url": dep.url,
-        "requested": dep.version,
+        "requested": dep.requested,
         "id": ds_id,
         "version": str(chosen.number),
         "commit": chosen.commit,
-        "path": chosen.path,
         "hash": chosen.hash,
     }
 
@@ -348,15 +361,6 @@ def _resolve_one(
                             if isinstance(f, str):
                                 names_set.add(f)
         entry[ENTITIES_KEY] = sorted(names_set)
-    else:
-        res_entry = list_obj["resources"][chosen.position]
-        has_catalog = isinstance(res_entry, dict) and isinstance(
-            res_entry.get("fdl:catalog"), str
-        )
-        if has_catalog:
-            rest_cfg = f"rest/{chosen.commit}/v1/config"
-            if http_auth.fetch(dep.url, rest_cfg, Scope.dependency(name)) is not None:
-                entry["catalog"] = f"{dep.url}rest/{chosen.commit}"
 
     return entry, chosen.number
 
@@ -364,7 +368,7 @@ def _resolve_one(
 def _lock_entry_satisfies(entry: Any, dep: DeclaredDep) -> bool:
     if not isinstance(entry, dict):
         return False
-    if entry.get("url") != dep.url or entry.get("requested") != dep.version:
+    if entry.get("url") != dep.url or entry.get("requested") != dep.requested:
         return False
     ver_str = entry.get("version")
     if not isinstance(ver_str, str):
@@ -383,7 +387,7 @@ def dep_add(
     version: str | None = None,
     is_definition: bool = False,
     *,
-    by_name: bool = False,
+    package: str | None = None,
 ) -> tuple[str, Version]:
     """`fdl add <name> <url> [--version <req>] [--definitions]`."""
     section_key = DEFINITIONS if is_definition else DEPENDENCIES
@@ -403,40 +407,34 @@ def dep_add(
     lock_section = "definitions" if is_definition else "dependencies"
     entries = lock_obj.setdefault(lock_section, {})
     previous = entries.get(name)
-    if by_name:
-        declared_entry = section.get(name)
-        for old in (declared_entry, previous):
-            if old is not None and (not isinstance(old, dict) or old.get("url") != norm_url):
-                raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
+    if package is not None:
+        old = declared(source, section_key).get(name)
+        if (old and old.url != norm_url) or (previous and previous["url"] != norm_url):
+            raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
 
+    catalog = None
     if version is not None:
-        try:
-            req = VersionReq.parse(version)
-        except ValueError as exc:
-            raise FdlError(f"invalid SemVer requirement {version!r}: {exc}") from exc
         req_str = version
     else:
-        list_bytes = _get(norm_url, SOURCE, name, not is_definition)
-        try:
-            list_obj = json.loads(list_bytes.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise FdlError(f"invalid version list: {exc}") from exc
-        if not isinstance(list_obj, dict):
-            raise FdlError("invalid version list")
-        versions = Listed.read(list_obj)
-        newest = Listed.latest(versions)
+        catalog = _read_list(norm_url, name, is_definition)
+        versions = Listed.read(catalog)
+        newest = Listed.latest([v for v in versions if not v.number.pre])
         req_str = f"^{newest.number}"
-        req = VersionReq.parse(req_str)
 
-    dep = DeclaredDep(url=norm_url, version=req_str, req=req)
-    locked_entry, resolved_ver = _resolve_one(name, dep, is_definition)
+    from fdl.registry import DEFAULT_REGISTRY, resolve
 
-    if by_name and previous is not None and previous.get("id") != locked_entry["id"]:
+    if package and resolve(package, DEFAULT_REGISTRY) == norm_url:
+        section[name] = f"{package}@{req_str}"
+    else:
+        section[name] = {"url": norm_url, "version": req_str}
+    dep = declared(source, section_key)[name]
+    locked_entry, resolved_ver = _resolve_one(name, dep, is_definition, catalog)
+
+    if previous is not None and previous.get("id") != locked_entry["id"]:
         raise FdlError(f"{at}: dataset ID changed, remove the dependency before rebinding")
-    section[name] = {"url": norm_url, "version": req_str}
-    project.write_source(source)
-
     entries[name] = locked_entry
+    check_lockfile(lock_obj)
+    project.write_source(source)
     write_lock(project, lock_obj)
     return req_str, resolved_ver
 
@@ -485,23 +483,18 @@ def dep_list(project: Project) -> list[str]:
 
 
 def _verify_locked(name: str, entry: dict[str, Any], is_def: bool) -> None:
-    for field_name in ("url", "path", "hash", "version", "commit", "id"):
+    for field_name in ("url", "hash", "version", "commit", "id"):
         if not isinstance(entry.get(field_name), str):
             raise FdlError(f"locked entry missing {field_name}")
     url: str = entry["url"]
-    path: str = entry["path"]
     expected_hash: str = entry["hash"]
     expected_ver: str = entry["version"]
     expected_commit: str = entry["commit"]
     expected_id: str = entry["id"]
 
-    list_bytes = _get(url, SOURCE, name, not is_def)
-    try:
-        list_obj = json.loads(list_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FdlError(f"invalid version list: {exc}") from exc
-    if not isinstance(list_obj, dict):
-        raise FdlError("invalid version list")
+    list_obj = _read_list(url, name, is_def)
+    if list_obj.get("id", expected_id) != expected_id:
+        raise FdlError(f"dataset id mismatch for locked {name}@{expected_ver}")
     versions = Listed.read(list_obj)
     try:
         found = Listed.find(versions, expected_ver)
@@ -509,27 +502,35 @@ def _verify_locked(name: str, entry: dict[str, Any], is_def: bool) -> None:
         raise FdlError(
             f"locked version {expected_ver} of {name} is unavailable: {exc}"
         ) from exc
-    if found.commit != expected_commit or found.path != path:
+    if found.commit != expected_commit:
         raise FdlError(
-            f"locked commit or path for {name}@{expected_ver} does not match host catalog"
+            f"locked commit for {name}@{expected_ver} does not match host catalog"
         )
-    manifest_bytes = _get(url, path, name, not is_def)
+    manifest_bytes = _get(url, _manifest_key(found), name, not is_def)
     actual_hash = f"sha256:{sha256_bytes(manifest_bytes)}"
     if actual_hash != expected_hash or found.hash != expected_hash:
         raise FdlError(f"hash mismatch for locked {name}@{expected_ver}")
     manifest = found.verified(manifest_bytes)
     if dataset_id(manifest) != expected_id:
         raise FdlError(f"dataset id mismatch for locked {name}@{expected_ver}")
-    catalog = entry.get("catalog")
-    if not is_def and isinstance(catalog, str):
-        expected_catalog = f"{url}rest/{expected_commit}"
-        if catalog != expected_catalog:
-            raise FdlError(
-                f"locked catalog URL {catalog!r} for {name} does not match {expected_catalog!r}"
-            )
+    if not is_def and list_obj["resources"][found.position].get("fdl:catalog"):
         rest_cfg = f"rest/{expected_commit}/v1/config"
         if http_auth.fetch(url, rest_cfg, Scope.dependency(name)) is None:
-            raise FdlError(f"locked catalog endpoint {catalog} is unavailable")
+            raise FdlError(f"locked catalog endpoint {url}rest/{expected_commit} is unavailable")
+
+
+def _check_declarations(source: dict[str, Any], existing: dict[str, Any]) -> None:
+    for key, section in ((DEPENDENCIES, "dependencies"), (DEFINITIONS, "definitions")):
+        if key in source and not isinstance(source[key], dict):
+            raise FdlError(f"{SOURCE}/{key}: expected an object")
+        declarations = declared(source, key)
+        entries = existing.get(section, {})
+        for name, dep in declarations.items():
+            if not _lock_entry_satisfies(entries.get(name), dep):
+                raise FdlError(f"{LOCKFILE}/{section}/{name} is missing or out of date: run `fdl lock`")
+        for name in entries:
+            if name not in declarations:
+                raise FdlError(f"{LOCKFILE}/{section}/{name} is not declared in {SOURCE}: run `fdl lock`")
 
 
 def lock(project: Project, verify: bool = False) -> list[str]:
@@ -537,7 +538,16 @@ def lock(project: Project, verify: bool = False) -> list[str]:
     source = project.source()
     deps = declared(source, DEPENDENCIES)
     defs = declared(source, DEFINITIONS)
-    existing = read_lock(project) or _empty_lock()
+    existing = read_lock(project)
+    if verify:
+        if existing is None:
+            raise FdlError(f"missing {LOCKFILE}: run `fdl lock` before verification")
+        _check_declarations(source, existing)
+        for section in ("dependencies", "definitions"):
+            for name, entry in existing.get(section, {}).items():
+                _verify_locked(name, entry, section == "definitions")
+        return []
+    existing = existing or _empty_lock()
     next_lock = _empty_lock()
     messages: list[str] = []
 
@@ -552,14 +562,14 @@ def lock(project: Project, verify: bool = False) -> list[str]:
         for name, dep in src_map.items():
             prev = existing_section.get(name) if isinstance(existing_section, dict) else None
             if prev is not None and _lock_entry_satisfies(prev, dep):
-                if verify:
-                    _verify_locked(name, prev, is_def)
                 out[name] = _copy.deepcopy(prev)
             else:
                 try:
                     entry, ver = _resolve_one(name, dep, is_def)
                 except FdlError as exc:
                     raise FdlError(f"resolving {name}: {exc}") from exc
+                if prev is not None and prev["id"] != entry["id"]:
+                    raise FdlError(f"{name} changed dataset id: remove and re-add it if intentional")
                 messages.append(f"locked {name} at {ver}")
                 out[name] = entry
         next_lock[lock_key] = out
@@ -631,29 +641,14 @@ def env_vars(project: Project) -> list[tuple[str, str]]:
     lock_obj = read_lock(project)
     if lock_obj is None:
         raise FdlError("fdl-lock.json not found: run `fdl lock` first")
+    _check_declarations(project.source(), lock_obj)
     vars_out: list[tuple[str, str]] = []
-    deps = lock_obj.get("dependencies")
-    if isinstance(deps, dict):
-        for name, entry in deps.items():
-            if not isinstance(entry, dict):
-                continue
-            upper = name.upper()
-            url = entry.get("url")
-            path = entry.get("path")
-            version = entry.get("version")
-            commit = entry.get("commit")
-            if not isinstance(url, str):
-                raise FdlError("locked entry missing url")
-            if not isinstance(path, str):
-                raise FdlError("locked entry missing path")
-            if not isinstance(version, str):
-                raise FdlError("locked entry missing version")
-            if not isinstance(commit, str):
-                raise FdlError("locked entry missing commit")
-            if isinstance(entry.get("catalog"), str):
-                vars_out.append((f"FDL_DEP_{upper}", f"{url}rest/{commit}"))
-            vars_out.append((f"FDL_DEP_{upper}_MANIFEST", f"{url}{path}"))
-            vars_out.append((f"FDL_DEP_{upper}_VERSION", version))
+    for name, entry in lock_obj.get("dependencies", {}).items():
+        upper = name.upper()
+        url, commit = entry["url"], entry["commit"]
+        vars_out.append((f"FDL_DEP_{upper}", f"{url}rest/{commit}"))
+        vars_out.append((f"FDL_DEP_{upper}_MANIFEST", f"{url}{manifest_name(commit)}"))
+        vars_out.append((f"FDL_DEP_{upper}_VERSION", entry["version"]))
     return vars_out
 
 

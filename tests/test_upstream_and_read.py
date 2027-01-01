@@ -647,7 +647,7 @@ def test_upstream_dep_lifecycle_env_run_and_definitions(tmp_path: Path) -> None:
         lock_obj = upstream.read_lock(proj)
         assert lock_obj is not None
         assert lock_obj["dependencies"]["shop"]["version"] == "1.2.0"
-        assert lock_obj["dependencies"]["shop"]["catalog"].startswith(f"{shop_url}rest/")
+        assert "catalog" not in lock_obj["dependencies"]["shop"]
         assert lock_obj["definitions"]["geo"]["entities"] == ["country_code", "iso_country"]
 
         # list.
@@ -746,6 +746,7 @@ def test_upstream_read_tables_dbt_lineage() -> None:
             url="https://example.com/shop/",
             version="^1.0.0",
             req=VersionReq.parse("^1.0.0"),
+            requested={"url": "https://example.com/shop/", "version": "^1.0.0"},
         )
     }
     names = {n.lower(): n for n in ("main.Mart", "main.base", "main.last")}
@@ -762,3 +763,77 @@ def test_upstream_read_tables_dbt_lineage() -> None:
         "main.stg": ["main.base"],
     }
     assert lineage["main.last"].sql == "SELECT * FROM last"
+
+
+def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path: Path, monkeypatch) -> None:
+    site = tmp_path / "site"
+    dataset_id, releases = _make_published_site(
+        site, version_specs=[{"version": "1.2.1"}, {"version": "1.2.2"}, {"version": "2.0.0-rc.1"}]
+    )
+    root = tmp_path / "consumer"
+    project.init_project(root, name="consumer")
+    proj = project.Project.open(root)
+    url = "https://data.queria.io/datasets/city/shop/"
+    reads = []
+
+    def fetch(base, key, scope):
+        assert base == url
+        reads.append(key)
+        return (site / key).read_bytes()
+
+    monkeypatch.setattr(http_auth, "fetch", fetch)
+    upstream.dep_add(proj, "orders", url, package="city/shop")
+    assert reads.count("datapackage.json") == 1
+    assert proj.source()[manifest.DEPENDENCIES] == {"orders": "city/shop@^1.2.2"}
+    upstream.dep_add(proj, "old", url, "1.2.1", package="city/shop")
+    assert upstream.read_lock(proj)["dependencies"]["old"] == {
+        "requested": "city/shop@1.2.1", "url": url, "version": "1.2.1", "id": dataset_id,
+        "commit": releases[0]["fdl:commit"], "hash": releases[0]["hash"],
+    }
+    monkeypatch.setenv("FDL_REGISTRY", "https://example.org/elsewhere/")
+    assert upstream.update(proj) == []
+    assert upstream.lock(proj, verify=True) == []
+    reads.clear()
+    assert dict(upstream.env_vars(proj))["FDL_DEP_OLD_VERSION"] == "1.2.1"
+    source = proj.source()
+    source[manifest.DEPENDENCIES]["old"] = "city/other@1.2.1"
+    proj.write_source(source)
+    before = (root / "fdl-lock.json").read_bytes()
+    with pytest.raises(FdlError, match="out of date"):
+        upstream.env_vars(proj)
+    with pytest.raises(FdlError, match="out of date"):
+        upstream.run_command(proj, ["never-executed"])
+    with pytest.raises(FdlError, match="out of date"):
+        upstream.lock(proj, verify=True)
+    assert not reads
+    assert before == (root / "fdl-lock.json").read_bytes()
+
+
+def test_lock_follows_legacy_manifest_path_without_persisting_it(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    ds_id, [release] = _make_published_site(site)
+    root = tmp_path / "consumer"
+    project.init_project(root, name="consumer")
+    proj = project.Project.open(root)
+    upstream.dep_add(proj, "orders", site.as_uri())
+    before = (root / "fdl-lock.json").read_bytes()
+    index = json.loads((site / "datapackage.json").read_text())
+    index.pop("id")
+    row = index["resources"][0]
+    path = manifest.legacy_manifest_name(release["fdl:commit"])
+    (site / path).parent.mkdir()
+    (site / row["path"]).rename(site / path)
+    row["path"] = path
+    write_json(site / "datapackage.json", index)
+    assert upstream.lock(proj, verify=True) == []
+    assert (root / "fdl-lock.json").read_bytes() == before
+    row["path"] = "other.json"
+    write_json(site / "datapackage.json", index)
+    with pytest.raises(FdlError, match="unexpected manifest path"):
+        upstream.lock(proj, verify=True)
+    row["path"] = path
+    index["id"] = str(now_v7())
+    assert index["id"] != ds_id
+    write_json(site / "datapackage.json", index)
+    with pytest.raises(FdlError, match="dataset id mismatch"):
+        upstream.lock(proj, verify=True)

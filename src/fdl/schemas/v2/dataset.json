@@ -224,24 +224,32 @@
         }
       },
       "additionalProperties": {
-        "type": "object",
-        "required": [
-          "url",
-          "version"
-        ],
-        "additionalProperties": false,
-        "properties": {
-          "url": {
+        "oneOf": [
+          {
             "type": "string",
-            "minLength": 1,
-            "description": "Reader URL of the upstream dataset, without credentials, query or fragment."
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*@[^@]+$"
           },
-          "version": {
-            "type": "string",
-            "minLength": 1,
-            "description": "SemVer version requirement such as ^2.0.0, ~2.1.0, 2.0.1 or *."
+          {
+            "type": "object",
+            "required": [
+              "url",
+              "version"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Reader URL of the upstream dataset, without credentials, query or fragment."
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "description": "SemVer version requirement such as ^2.0.0, ~2.1.0, 2.0.1 or *."
+              }
+            }
           }
-        }
+        ]
       }
     },
     "entity": {

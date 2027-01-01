@@ -208,43 +208,39 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
 
     valid_lock = {
         "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-        "lockfileVersion": 1,
+        "lockfileVersion": 2,
         "dependencies": {
             "places": {
                 "url": "https://data.example.org/places/",
-                "requested": "^2.0.0",
+                "requested": {"url": "https://data.example.org/places/", "version": "^2.0.0"},
                 "id": "0199a000-0000-7000-8000-000000000001",
                 "version": "2.1.3",
                 "commit": "019b57a1-0000-7000-8000-000000000001",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
-                "catalog": "https://data.example.org/places/rest/019b57a1-0000-7000-8000-000000000001",
             },
             "dp_only": {
                 "url": "https://data.example.org/dp/",
-                "requested": "^1.0.0",
+                "requested": {"url": "https://data.example.org/dp/", "version": "^1.0.0"},
                 "id": "0199a000-0000-7000-8000-000000000002",
                 "version": "1.0.0",
                 "commit": "019b57a1-0000-7000-8000-000000000002",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000002.json",
                 "hash": f"sha256:{sha}",
             },
         },
         "definitions": {
             "acme": {
                 "url": "https://data.example.org/acme/",
-                "requested": "^1.0.0",
+                "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
                 "id": "0198a000-0000-7000-8000-000000000001",
                 "version": "1.0.0",
                 "commit": "019a0000-0000-7000-8000-000000000001",
-                "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
                 "entities": ["acme.customer"],
             }
         },
     }
     assert lock.is_valid(valid_lock), list(lock.iter_errors(valid_lock))
-    assert not lock.is_valid({"lockfileVersion": 2})
+    assert not lock.is_valid({"lockfileVersion": 1})
 
 
 def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
@@ -513,20 +509,18 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
     dep = {"url": "https://data.example.org/x/", "version": "^1.0.0"}
     locked_dep = {
         "url": "https://data.example.org/x/",
-        "requested": "^1.0.0",
+        "requested": {"url": "https://data.example.org/x/", "version": "^1.0.0"},
         "id": "0199a000-0000-7000-8000-000000000001",
         "version": "1.0.0",
         "commit": "019b57a1-0000-7000-8000-000000000001",
-        "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
         "hash": f"sha256:{sha}",
     }
     locked_def = {
         "url": "https://data.example.org/x/",
-        "requested": "^1.0.0",
+        "requested": {"url": "https://data.example.org/x/", "version": "^1.0.0"},
         "id": "0198a000-0000-7000-8000-000000000001",
         "version": "1.0.0",
         "commit": "019a0000-0000-7000-8000-000000000001",
-        "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
         "hash": f"sha256:{sha}",
         "entities": ["x.id"],
     }
@@ -548,7 +542,7 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         ), f"dataset should accept dependency name {ok_name}"
         assert lock.is_valid(
             {
-                "lockfileVersion": 1,
+                "lockfileVersion": 2,
                 "dependencies": {ok_name: locked_dep},
                 "definitions": {ok_name: locked_def},
             }
@@ -570,8 +564,8 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
             {"name": "shop", "fdl:definitions": {bad_name: dep}}
         ), f"dataset fdl:definitions should reject {bad_name}"
         assert not lock.is_valid(
-            {"lockfileVersion": 1, "dependencies": {bad_name: locked_dep}}
+            {"lockfileVersion": 2, "dependencies": {bad_name: locked_dep}}
         ), f"lock dependencies should reject {bad_name}"
         assert not lock.is_valid(
-            {"lockfileVersion": 1, "definitions": {bad_name: locked_def}}
+            {"lockfileVersion": 2, "definitions": {bad_name: locked_def}}
         ), f"lock definitions should reject {bad_name}"
