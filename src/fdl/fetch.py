@@ -338,7 +338,8 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
         if p.exists():
             raise FdlError(f"{p} already exists: move it away first")
 
-    listed = versions_mod.version_list(host) if host.store.read(SOURCE) is not None else []
+    current = host.store.read(SOURCE)
+    listed = versions_mod.Listed.read(versions_mod.parse_list(current.bytes)) if current else []
     commit_pair = None
     if use_pushed:
         latest_desc = versions_mod.Listed.latest(listed).manifest(host).descriptor if listed else None

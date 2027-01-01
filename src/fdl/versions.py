@@ -172,10 +172,15 @@ def version_list(host: Host) -> list[Listed]:
 
 def latest(host: Host) -> Published | None:
     """Return the latest active version `(commit_id, snapshot)`, or None if unpublished."""
-    if host.store.read(SOURCE) is None:
+    current = host.store.read(SOURCE)
+    if current is None:
         return None
-    versions = version_list(host)
-    newest = Listed.latest(versions)
+    return latest_from(host, Listed.read(parse_list(current.bytes)))
+
+
+def latest_from(host: Host, listed: Sequence[Listed]) -> Published:
+    """Resolve a snapshot against the version list already read by the caller."""
+    newest = Listed.latest(listed)
     return (newest.commit, newest.manifest(host))
 
 

@@ -505,14 +505,15 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         )
         target_host = host_mod.open_host(proj, args.to) if (part is not None or args.to is not None) else None
         latest = versions_mod.latest(target_host) if target_host is not None else None
-        cid = commit_mod.commit(
-            proj,
-            part,
-            latest,
-            target_host,
-            add_mod.file_info,
-            lambda: authorship_mod.read_authorship(proj, args.message),
-        )
+        with add_mod.file_info_reader() as read_info:
+            cid = commit_mod.commit(
+                proj,
+                part,
+                latest,
+                target_host,
+                read_info,
+                lambda: authorship_mod.read_authorship(proj, args.message),
+            )
         print(cid if cid is not None else "nothing to commit")
         return 0
 
@@ -564,14 +565,15 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             else None
         )
         has_commit_opts = bool(args.message) or args.data_only or args.meta_only
-        # Read before committing, so that a damaged list leaves no commit.
-        cur_list = releases.current(target_host.store)
+        # Check history before creating a commit. For an explicit ID, push
+        # and publish already check history under their respective locks.
+        cur_list = releases.current(target_host.store) if args.commit is None else None
         listed = (
             versions_mod.Listed.read(versions_mod.parse_list(cur_list.bytes))
             if cur_list is not None
             else []
         )
-        head = proj.head()
+        head = proj.head() if args.commit is None else None
         unpublished_head = (
             head if (head is not None and not any(v.commit == head for v in listed)) else None
         )
@@ -585,15 +587,16 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 if args.meta_only
                 else None
             )
-            latest = versions_mod.latest(target_host)
-            cid = commit_mod.commit(
-                proj,
-                part,
-                latest,
-                target_host,
-                add_mod.file_info,
-                lambda: authorship_mod.read_authorship(proj, args.message),
-            )
+            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
+            with add_mod.file_info_reader() as read_info:
+                cid = commit_mod.commit(
+                    proj,
+                    part,
+                    latest,
+                    target_host,
+                    read_info,
+                    lambda: authorship_mod.read_authorship(proj, args.message),
+                )
             if cid is None:
                 # Such as a commit of `fdl restore`, which the source does not have.
                 if unpublished_head is not None:
@@ -607,7 +610,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             created_now = True
         elif unpublished_head is not None:
             try:
-                changes = commit_mod.uncommitted(proj, None, target_host, add_mod.file_info)
+                with add_mod.file_info_reader() as read_info:
+                    changes = commit_mod.uncommitted(proj, None, target_host, read_info)
                 if changes:
                     print(
                         f"warning: uncommitted changes in the source are not included in commit {unpublished_head}",
@@ -617,15 +621,16 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 pass
             cid, created_now = unpublished_head, False
         else:
-            latest = versions_mod.latest(target_host)
-            cid = commit_mod.commit(
-                proj,
-                None,
-                latest,
-                target_host,
-                add_mod.file_info,
-                lambda: authorship_mod.read_authorship(proj, args.message),
-            )
+            latest = versions_mod.latest_from(target_host, listed) if cur_list else None
+            with add_mod.file_info_reader() as read_info:
+                cid = commit_mod.commit(
+                    proj,
+                    None,
+                    latest,
+                    target_host,
+                    read_info,
+                    lambda: authorship_mod.read_authorship(proj, args.message),
+                )
             if cid is None:
                 print("nothing to publish")
                 return 0

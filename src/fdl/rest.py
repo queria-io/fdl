@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby
 import json
 from typing import Any
 
@@ -88,7 +90,8 @@ class Catalog:
         return out
 
     def write(self, store: Store, commit_id: str) -> None:
-        for key, value in self.objects(store, commit_id):
+        def _create(item: tuple[str, dict[str, Any]]) -> None:
+            key, value = item
             data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             if not store.create(key, data):
                 existing = store.read(key)
@@ -96,6 +99,18 @@ class Catalog:
                     raise FdlError(f"missing {key} after conditional write")
                 if json.loads(existing.bytes.decode("utf-8")) != value:
                     raise FdlError(f"conflicting catalog response at {key}")
+
+        objects = self.objects(store, commit_id)
+        if not store.is_s3:
+            for item in objects:
+                _create(item)
+            return
+
+        # Both REST prefixes have the same depth. Finish each run of siblings
+        # before writing their listing, and publish config only after all runs.
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for _, siblings in groupby(objects, key=lambda item: item[0].count("/")):
+                list(pool.map(_create, siblings))
 
 
 def keys(store: Store, commit_id: str, resources: list[dict[str, Any]]) -> list[str]:
@@ -124,7 +139,7 @@ def sync_latest(store: Store) -> bool:
     current = store.read(key)
     commit_id = _latest_commit(store)
     namespaces = _listing_key(store, f"rest/v1/{commit_id}/namespaces")
-    if store.read(namespaces) is None:
+    if not store.exists(namespaces):
         raise FdlError(
             f"missing catalog for the latest commit {commit_id}; "
             f"run fdl push {commit_id} and try again"

@@ -11,7 +11,8 @@ from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host, absent, place
 from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, manifest_name
-from fdl.project import SOURCE, Project
+from fdl.project import Project
+from fdl.store import Store
 from fdl.uuidv7 import parse_uuid, uuid5
 
 
@@ -39,8 +40,11 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             _verify(existing.bytes)
 
         current_list = releases.current(host.store)
-        if current_list is not None:
-            listed = versions.Listed.read(versions.parse_list(current_list.bytes))
+        listed = (
+            versions.Listed.read(versions.parse_list(current_list.bytes))
+            if current_list is not None else []
+        )
+        if listed:
             versions.check_expired(listed, commit_id)
 
         local.recover_catalog(project, host, commit_id)
@@ -57,9 +61,13 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         if existing is not None:
             checked = manifest.hashes(snap)
         else:
-            checked = _published_hashes(host)
+            latest = versions.Listed.latest(listed) if listed else None
+            checked = manifest.hashes(latest.manifest(host)) if latest else {}
             parent_id = snap.descriptor.get("fdl:parent")
-            if isinstance(parent_id, str):
+            # A legacy listing can point to a different object for the same ID.
+            if isinstance(parent_id, str) and not (
+                latest and latest.commit == parent_id and latest.path == manifest_name(parent_id)
+            ):
                 parent_desc = fetch.pushed_manifest(host, parent_id)
                 if parent_desc is not None:
                     checked.update(manifest.hashes(local.remote(host, parent_desc)))
@@ -105,7 +113,7 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             )
 
         rest_keys = [(k, None) for k in rest.keys(host.store, commit_id, resources)]
-        write_catalog = bool(absent(host.store, rest_keys))
+        write_catalog = _needs_write(host.store, rest_keys, existing is None)
         language = default_language(snap.descriptor)
 
         def _write_one(res: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
@@ -117,7 +125,7 @@ def push(project: Project, host: Host, commit_id: str) -> None:
             tbl_key = f"{catalog_dir(commit_id)}{qual}"
             files = manifest.scan(snap.tables, name)
             keys = table_mod.table_keys(tbl_key, files)
-            if not absent(host.store, keys):
+            if not _needs_write(host.store, keys, existing is None):
                 meta = table_mod.verify_table(host, tbl_key, t_uuid, sequence)
             else:
                 meta = table_mod.write_table(
@@ -189,16 +197,15 @@ def _place_all(
             list(pool.map(_one, unique))
 
 
-def _published_hashes(host: Host) -> dict[str, str]:
-    from fdl import versions
-
-    obj = host.store.read(SOURCE)
-    if obj is None:
-        return {}
-    listed = versions.Listed.read(versions.parse_list(obj.bytes))
-    if not listed:
-        return {}
-    return manifest.hashes(versions.Listed.latest(listed).manifest(host))
+def _needs_write(store: Store, keys: list[tuple[str, int | None]], new_commit: bool) -> bool:
+    """Probe the last object first for new commits, including interrupted pushes."""
+    if new_commit and keys:
+        # Both writers finish with a metadata or config file. Its presence
+        # never proves completeness, but its absence already requires a write.
+        if not store.exists(keys[-1][0]):
+            return True
+        keys = keys[:-1]
+    return bool(absent(store, keys))
 
 
 def missing(host: Host, commit_id: str, snap: manifest.Snapshot) -> list[str]:

@@ -153,7 +153,7 @@ def is_pushed(host: Host, commit_id: str) -> bool:
         parse_uuid(commit_id)
     except ValueError as exc:
         raise FdlError("invalid commit ID") from exc
-    return host.store.read(f"datapackage-{commit_id}.json") is not None
+    return host.store.exists(f"datapackage-{commit_id}.json")
 
 
 def absent(store: Store, keys: list[tuple[str, int | None]]) -> list[str]:
