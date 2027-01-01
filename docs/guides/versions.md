@@ -39,16 +39,13 @@ nothing to commit
 
 When you add a column such as `region` to `main.sales`, `fdl status` shows `minor  main.sales.region: column added` under `changes not committed:`.
 
-`fdl log` lists the versions with their commit IDs, times, authors, and messages, the newest first. Retired versions are marked `(expired)`. Legacy hosts published by earlier previews may also show `(withdrawn: REASON)`.
+`fdl log` prints version, commit ID and publication time, newest first. Retired versions are marked `(expired)`.
 
 ```console
 $ fdl log
-1.1.1  01a2ab74-b478-7769-9ffd-311d87e296d5  2026-12-25T00:42:47Z  Alice
-    Add Ueno on December 2
-1.1.0  01a2ab74-b108-76e0-8eb6-9311025c0484  2026-12-25T00:42:40Z  Alice
-    Describe the sales table
-1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z  Alice
-    First sales
+1.1.1  01a2ab74-b478-7769-9ffd-311d87e296d5  2026-12-25T00:42:47Z
+1.1.0  01a2ab74-b108-76e0-8eb6-9311025c0484  2026-12-25T00:42:40Z
+1.0.0  01a2ab74-24a2-7329-a29c-a9b8f54c74f8  2026-12-25T00:42:31Z
 ```
 
 ## See what changed
@@ -72,10 +69,10 @@ fdl restore 1.1.0 -m "Remove the extra row in 1.1.1"
 fdl publish
 ```
 
-`fdl restore` makes a commit that reuses the data files on the host. It needs a reason, and records the restored commit as `fdl:restored`. `fdl publish` copies both to the version list, so readers and catalog UIs can see the correction history.
+The restore reason and `fdl:restored` are in the new commit manifest.
 
 - The example publishes `1.1.2` with the three rows of `1.1.0`
-- Restore writes named files to their original `fdl:sourcePath` locations and restores their declarations in `datapackage.json`. Commit local file edits first. When restoring these files, FDL recovers pinned inputs from the manifest. If the current dependency range still accepts the restored version at the same URL, FDL keeps the range. Otherwise it records the restored URL and version.
+- Restore writes named files to their original locations using `recovery.json` and restores their declarations in `datapackage.json`. Commit local file edits first. When restoring these files, FDL recovers pinned inputs from the manifest. If the current dependency range still accepts the restored version at the same URL, FDL keeps the range. Otherwise it records the restored URL and version.
 - With `--data-only`, descriptions and named files come from the latest version.
 - With managed DuckLake, restore stops on uncommitted edits. To resume editing tables, FDL uses the saved catalog for the selected version and downloads missing data and deletion files. Before rebuilding, check the separately maintained table descriptions, import sources and external catalogs.
 
@@ -92,7 +89,7 @@ fdl host expire 1.0.0 --yes
 
 The first command only prints what would be deleted. Deletion cannot be undone.
 
-- `fdl host expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit. Because the commit manifest holds column min/max bounds, deleting it ensures those bounds are removed from the host too
+- `fdl host expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit.
 - Files that a remaining version or an unpublished pushed commit still reads are kept
 - The entry stays in `datapackage.json` with the expiration timestamp in `fdl:expired` (and `hash` removed), so retired version numbers are never reused. `fdl diff`, `fdl restore`, `fdl ducklake fetch`, `fdl url`, `fdl push`, and `fdl publish` treat expired versions as unreadable
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops halfway, confirm no other expire is running and pass `--resume --yes`
@@ -101,10 +98,10 @@ The first command only prints what would be deleted. Deletion cannot be undone.
 
 ## Repair the version list
 
-Every publication and expiration is also recorded under `releases/`. If `datapackage.json` is lost or damaged, rebuild it from the records:
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 ```sh
 fdl host repair
 ```
 
-It deletes nothing. If versions had expired, it prints the `fdl host expire --resume` command to clean up any files that may have been left behind, and nothing can be published before that finishes.
+It deletes nothing. If an expiration was interrupted, it prints the `fdl host expire --resume` command to clean up any files that may have been left behind, and nothing can be published before that finishes.

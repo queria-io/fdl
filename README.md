@@ -8,17 +8,17 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
 
 ```
 <host>/
-  datapackage.json                  version list (Data Package 2.0 Data Catalog)
+  datapackage.json                  version list (FDL)
   datapackage-<commit>.json         commit manifest (table descriptions and constraints)
   commits/ID                        destination name and ID reservation
-  commits/<commit>/ducklake.json    optional writer recovery record
+  commits/<commit>/recovery.json    required writer recovery record
   releases/<version>.json           durable release record
   catalog/<commit>/<schema>.<table>/metadata/v1.metadata.json
                                     Apache Iceberg v3 metadata
-  rest/                             static Iceberg REST catalog endpoints
+  rest/<commit>/v1/                 static Iceberg REST catalog endpoints
   tables/…                          Parquet data files (shared across versions)
   assets/<sha256>                   named files, guides and row-referenced files
-  profiles/<sha256>.json            table summary profiles
+  profiles/<sha256>.json            optional table profiles (--profile)
 ```
 
 The full documentation and FDL specification are at [fdl.queria.io](https://fdl.queria.io).
@@ -32,13 +32,17 @@ Packages can publish named files and locked dependencies without any local table
 For example, add `{"name":"financials","path":"semantic/financials.ossie.yml"}`
 to the `resources` array in `datapackage.json`. FDL snapshots the bytes at commit
 time. Keep the name when moving the file. Readers use the published path, and
-`fdl restore` uses the original relative path.
+`fdl restore` recovers the original relative path from the writer record.
+
+Use `fdl url` to resolve a release once. Packages without tables require no Iceberg REST endpoints. Readers use FDL descriptors based on Data Package properties. A table has no `path` or `data`, so the descriptor does not claim full Data Package compliance.
+
+Publication records under `releases/` are immutable. The writer records the number before updating the public index. `fdl host repair` verifies these records and reconstructs the index. Use a separate destination when upgrading an older layout.
 
 ## Key concepts
 
 - **Zero-server Static Database**: Every published version is immutable static files (Parquet + Iceberg v3 + static REST endpoints + FDL metadata). Readers only need HTTP `GET` and `Range` requests — with DuckDB, or another Iceberg reader in a browser.
 - **Package manager workflow**: Declare upstream dataset dependencies with SemVer ranges in `datapackage.json`, pin exact versions and hashes in `fdl-lock.json` (`fdl add`, `fdl remove`, `fdl list`, `fdl lock`, `fdl update`), and read the validated lock offline (`fdl list --json`).
-- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, column class URIs, metrics, and Markdown guides live alongside your data and export as JSON (`fdl export`).
+- **Self-describing metadata catalog**: Table and column descriptions, multilingual translations, licenses, column class URIs, and Markdown guides live alongside your data and export as JSON (`fdl export`).
 - **Automatic SemVer**: `fdl publish` diffs each commit against the latest version — patch for data updates or text edits, minor for new tables, columns or keys, major for removed keys or breaking schema changes. Use `fdl publish --major` when a change alters the meaning of existing values.
 - **Public or private hosts**: Serve open data publicly or place private datasets behind an HTTP authentication proxy (Cloudflare Access, OAuth 2.0 / OIDC, API keys) using `credentials.toml` or `FDL_DEP_<NAME>_TOKEN` without embedding secrets in manifests.
 
@@ -124,9 +128,9 @@ Run `fdl config show` to inspect destinations and external DuckLake settings in 
 | `fdl check` | Check local files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
 | `fdl host add\|list\|remove` | Configure local folder or `s3://` publish hosts |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
+| `fdl commit [--profile] [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
-| `fdl publish [--to HOST] [-m MSG] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
+| `fdl publish [--profile] [--to HOST] [-m MSG] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized FDL metadata (with `--meta-only` for data-less catalogs) |
 | `fdl add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |

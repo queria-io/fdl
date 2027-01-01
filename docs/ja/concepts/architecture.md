@@ -1,6 +1,6 @@
 ---
 title: Static Database の設計
-description: FDL が Apache Iceberg v3・Data Package 2.0・Parquet を組み合わせて、サーバーレスな Static Database とデータのパッケージ管理を実現する仕組みを説明します。
+description: FDL が Apache Iceberg v3・Data Package の項目・Parquet を組み合わせて、サーバーレスな Static Database とデータのパッケージ管理を実現する仕組みを説明します。
 ---
 
 FDL は、分析用のデータセットを HTTP で配信できる静的ファイルとして公開します。読み手はカタログサーバーやデータベースプロセスを動かさずに、HTTP の `GET` リクエストと `Range` リクエストでテーブルを直接読み込みます。
@@ -10,7 +10,7 @@ FDL は、分析用のデータセットを HTTP で配信できる静的ファ�
 FDL は独自のバイナリ形式を作らず、既存のオープン標準の上にレイアウトを組み立てています。
 
 - **[Apache Iceberg](https://iceberg.apache.org/) v3**: 各テーブルのスキーマ、不変のフィールド ID、Parquet ファイル一覧、削除ファイル（position deletes）を記録します。FDL は読み取り専用の Iceberg REST Catalog エンドポイントの応答を `rest/` 配下に静的 JSON ファイルとして事前に書き出すため、DuckDB などの Iceberg クライアントが HTTP 経由でそのまま接続できます。
-- **[Data Package 2.0](https://datapackage.org/)**: バージョン一覧（`datapackage.json`）、コミット目録（`datapackage-<commit>.json`）、列の説明、ライセンス、多言語翻訳、列のクラス URI、添付文書を記述します。
+- FDL は [Data Package](https://datapackage.org/) の項目を利用します。表の目録では `path` と `data` を省くため、Data Resource の全要件は満たしません。
 - **Apache Parquet**: テーブルの行データを格納します。変更がないデータファイルはバージョン間で共有し、重複してコピーしません。
 
 ```
@@ -20,15 +20,15 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
                                            │ S3 / R2 / GitHub Pages / フォルダ
                                            ▼
   ┌─────────────────────────────────────────────────────────────────────────┐
-  │  静的ホスト（HTTPS + CDN）                                               │
+  │  静的ホスト（HTTPS + CDN）                                              │
   │                                                                         │
-  │  datapackage.json          バージョン一覧（Data Package 2.0 Data Catalog）│
-  │  datapackage-<commit>.json コミット目録（スキーマ・統計境界・文書）       │
-  │  rest/                     静的な Iceberg REST エンドポイント            │
-  │  catalog/<commit>/…        Apache Iceberg v3 テーブルメタデータ          │
-  │  tables/…                  不変の Parquet データファイル（バージョン間共有）│
-  │  assets/<sha256>           文書・ガイド・行から参照されるアセット         │
-  │  profiles/<sha256>.json    テーブル要約と列統計                           │
+  │  datapackage.json          FDL のバージョン一覧                         │
+  │  datapackage-<commit>.json コミット目録（スキーマ・ファイル・文書）     │
+  │  rest/<commit>/v1/         静的な Iceberg REST エンドポイント           │
+  │  catalog/<commit>/…        Apache Iceberg v3 テーブルメタデータ         │
+  │  tables/…                  共有する不変の Parquet データファイル        │
+  │  assets/<sha256>           文書・ガイド・行から参照されるアセット       │
+  │  profiles/<sha256>.json    任意の要約と列統計                           │
   └──────────────┬──────────────────────────────────────────┬───────────────┘
                  │ Iceberg REST：テーブル                    │ HTTP GET：説明
                  ▼                                          ▼
@@ -40,7 +40,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
 
 ## テーブルは Iceberg で読む
 
-テーブルを読む正式な経路は、静的な Iceberg REST カタログの 1 つです。最新のバージョンは `<url>/rest`、特定のバージョンは `<url>/rest/<commit>` に接続します。DuckDB、Icebird などの JavaScript のライブラリ、Iceberg の形式バージョン 3 に対応したほかのリーダーを使えます。Iceberg のリーダーは、削除した行を除き、列名の変更をフィールド ID で追跡し、条件に合わないファイルを読み飛ばします。
+`latest` は `fdl url` またはバージョン一覧で一度だけ解決し、同じ版の全テーブルを `<url>/rest/<commit>` から読みます。表がある場合に限り、コミットごとに固定版の Iceberg REST カタログを 1 つ作成します。
 
 コミット目録は説明・バージョン・依存関係を記録します。テーブルのファイル一覧と削除行は [Iceberg から取得します](/ja/guides/reading)。
 
@@ -50,7 +50,7 @@ FDL は独自のバイナリ形式を作らず、既存のオープン標準の�
 
 - **ブランチとマージの代わりに自動 SemVer を使う**: `fdl publish` は新しいコミットを最新バージョンと比較し、メジャー・マイナー・パッチの番号を自動で決めます（`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`）。読み手はバージョン番号を見るだけで既存のクエリが壊れる変更かどうかを判断できます。
 - `fdl list --json` で通信せずに固定した依存関係を確認できます。
-- **不変スナップショットと CDN キャッシュ**: 公開したコミット目録・データファイル・アセット・Iceberg メタデータは不変（`Cache-Control: max-age=31536000, immutable`）として配信できます。公開時に書き換わるのは `datapackage.json` と最新向け `/rest` エンドポイントのみであるため、CDN キャッシュが安定して効きます。
+- `datapackage.json` を再検証して新しい版を見つけます。固定したコミットは独立してキャッシュできます。
 - **差分確認と安全な巻き戻し**: `fdl status`・`fdl diff`・`fdl log` で変更内容を公開前に確認できます。誤ったバージョンを公開した場合は `fdl restore` で過去のコミット内容を新しいバージョン番号として再公開でき、公開履歴を書き換えません。
 
 ## 自己記述メタデータとカタログ描画の分離

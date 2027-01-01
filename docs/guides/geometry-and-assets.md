@@ -63,9 +63,10 @@ Serve the published directory with a static HTTP server supporting Range request
 In another terminal, run this SQL in DuckDB:
 
 ```sql
+-- Replace <commit> with the ID returned by fdl url.
 INSTALL spatial; LOAD spatial;
 INSTALL iceberg; LOAD iceberg;
-ATTACH 'x' AS parks (TYPE iceberg, ENDPOINT 'http://localhost:8471/rest',
+ATTACH 'x' AS parks (TYPE iceberg, ENDPOINT 'http://localhost:8471/rest/<commit>',
     AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main');
 SELECT ST_AsText(shape), directions FROM parks.main.entrances;
 ```

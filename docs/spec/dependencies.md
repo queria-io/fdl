@@ -61,7 +61,7 @@ Source and lock files use alias maps. The root `dependencies` array of a release
 - Each dependency in lock format 2 contains exactly `requested`, `url`, `id`, `version`, `commit` and `hash`. The original declaration is stored as `requested`. Use separate aliases for different releases of a package.
 - `fdl check` validates pins offline. `fdl lock --verify` also verifies remote manifests.
 - To replace an older lock, record the pinned releases first. Select the same versions explicitly and compare commits and hashes. Recreating a lock from ranges can select newer releases.
-- Resolution skips versions marked `fdl:expired` or `fdl:withdrawn` and picks the highest remaining version matching `requested`.
+- Resolution skips versions marked `fdl:expired` and picks the highest remaining version matching `requested`.
 
 ## Commands
 

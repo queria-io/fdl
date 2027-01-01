@@ -41,7 +41,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
 1. DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80). Large files may be written directly to the host (#16)
-2. `fdl commit` checks descriptions and keys, computes profiles and saves the descriptor with its parent and local Iceberg snapshots. Use `fdl diff` to compare two unpushed commits (#73).
+2. `fdl commit` freezes the descriptor, Iceberg snapshots and writer recovery record after checking descriptions and keys.
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
 
@@ -70,7 +70,7 @@ The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema
 - Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
 - It does not contain the URL of the host. Upstreams are recorded with their URLs in `dependencies` (#60)
 
-Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
+Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
 For DuckLake inputs, read the current files from its catalog at build time. Once committed, resolve files from the Iceberg snapshot. Python writers can prepare and freeze a SQLite working catalog with `fdl.build` (#78).
 
@@ -80,33 +80,33 @@ For DuckLake inputs, read the current files from its catalog at build time. Once
 datapackage.json                 version list
 datapackage-<ID>.json            commit manifest (the same bytes on every host)
 commits/ID                       permanent name and ID (#91)
-commits/<ID>/ducklake.json       writer recovery record
+commits/<ID>/recovery.json       writer recovery record
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
-rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog
+rest/<ID>/v1/…                  static Iceberg REST catalog
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
 assets/…                         named files, documents and files referenced by rows (#59, #64, #87)
 ```
 
-Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
 
 Use `rest/<commit>` to read a table. Iceberg metadata contains host-specific absolute URLs.
 
 ## Versions
 
-The datapackage.json at the root is the version list. It uses the Data Package data catalog format (`profile: data-package-catalog`), and each resource is one published version (#19).
+Use `name` alone for SemVer. `fdl log` prints version, commit ID and publication time. Expiration is public as `fdl:expired`. A surviving expired manifest indicates unfinished cleanup to the writer. This decision supersedes the older layout, publication order and compatibility rules.
+
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 | Property | Content |
 | --- | --- |
 | `path` | Relative path to the commit manifest |
 | `hash` | SHA-256 of the commit manifest's bytes |
-| `fdl:version` | Semver number. Versions have no other names (#61) |
+| `name` | SemVer |
 | `fdl:published` | When the version was published |
-| `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
-| `fdl:restored` | Commit whose content this version brought back (optional, #52) |
-| `fdl:withdrawn` | Marks a version whose files were deleted because they must not be public (optional) |
+| `fdl:commit` | UUIDv7 |
 | `fdl:expired` | When the data of an old version was deleted (optional) |
 
 `fdl publish` chooses the number from the difference to the previously published version (#15, #54):

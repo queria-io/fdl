@@ -153,9 +153,9 @@ While creating the commit, FDL also checks:
 - It records the SHA-256 of every data file, so that anyone can tell whether a file is what the author published
 - It checks declared primary keys against the data, and stops if a key repeats or has an empty column
 - It warns when a table has fewer than half of the rows of the previous commit, or when a column that had values is now empty in every row
-- It computes a [profile](/guides/reading#profiles) for each visible table with the row count, column statistics and up to 10 sample rows
+- Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
-If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Running `fdl publish` again finishes pushing and publishing that same commit.
+If pushing or publishing fails after the commit is created, FDL keeps the commit locally and prints its ID in the error. Run `fdl publish` again. If the release number was already reserved and the index update failed, run `fdl host repair` before retrying.
 
 On SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows), FDL stops starting writes, waits for in-flight writes to finish, releases the lock and exits with an error. Completed writes remain in place. If a forced exit or a network failure prevents release, follow the steps below.
 

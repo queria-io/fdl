@@ -1,6 +1,6 @@
 ---
 title: Static Database architecture
-description: How FDL combines Apache Iceberg v3, Data Package 2.0, and Parquet into a serverless static database and package manager for data.
+description: How FDL combines Apache Iceberg v3, Data Package properties, and Parquet into a serverless static database and package manager for data.
 ---
 
 FDL publishes analytical datasets as static files on HTTP storage. Readers query tables directly over HTTP `GET` and `Range` requests with no catalog server, query engine service, or database process to operate.
@@ -10,7 +10,7 @@ FDL publishes analytical datasets as static files on HTTP storage. Readers query
 FDL builds on existing open specifications rather than inventing a proprietary binary format:
 
 - **[Apache Iceberg](https://iceberg.apache.org/) v3** describes each table's schema, stable field IDs, Parquet file list, and position deletes. FDL also writes pre-rendered static JSON files under `rest/` that implement the read-only Iceberg REST Catalog endpoints, so engines such as DuckDB attach directly over HTTP.
-- **[Data Package 2.0](https://datapackage.org/)** describes the dataset catalog (`datapackage.json`), each commit manifest (`datapackage-<commit>.json`), column descriptions, licenses, multilingual translations, column class URIs, and attached documents.
+- FDL uses [Data Package](https://datapackage.org/) properties for metadata. The table descriptor omits `path` and `data`, so it does not conform to the complete Data Resource specification.
 - **Apache Parquet** stores the table rows, shared across versions without duplicating unchanged files.
 
 ```
@@ -22,13 +22,13 @@ FDL builds on existing open specifications rather than inventing a proprietary b
   ┌─────────────────────────────────────────────────────────────────────────┐
   │  Static Host (HTTPS + CDN)                                              │
   │                                                                         │
-  │  datapackage.json          Version list (Data Package 2.0 Data Catalog) │
-  │  datapackage-<commit>.json Commit manifest (schema, bounds, docs)       │
-  │  rest/                     Static Iceberg REST endpoints                │
+  │  datapackage.json          FDL version index                            │
+  │  datapackage-<commit>.json Commit manifest (schema, files, docs)        │
+  │  rest/<commit>/v1/         Static Iceberg REST endpoints                │
   │  catalog/<commit>/…        Apache Iceberg v3 table metadata             │
   │  tables/…                  Immutable Parquet data files (shared)        │
   │  assets/<sha256>           Documents, guides, row-referenced files      │
-  │  profiles/<sha256>.json    Table previews and column statistics         │
+  │  profiles/<sha256>.json    Optional statistics and sample rows          │
   └──────────────┬──────────────────────────────────────────┬───────────────┘
                  │ Iceberg REST: tables                     │ HTTP GET: descriptions
                  ▼                                          ▼
@@ -39,7 +39,7 @@ Resolve relative document and asset paths from the host root alongside the manif
 
 ## Read tables through Iceberg
 
-The static Iceberg REST catalog is the one supported way to read tables. Attach to `<url>/rest` for the latest version or `<url>/rest/<commit>` for a pinned one, from DuckDB, from JavaScript with a library such as Icebird, or from another reader of Iceberg format version 3. Iceberg readers apply deleted rows, follow renamed columns by field ID, and skip files that cannot match a condition.
+Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
 
 The commit manifest describes the release and its dependencies. [Read table files and deletes through Iceberg](/guides/reading).
 
@@ -49,7 +49,7 @@ Data pipelines share more with software package management than with distributed
 
 - **Automatic SemVer instead of branches and merges**: Every `fdl publish` diffs the new commit against the latest version and bumps the major, minor, or patch number automatically (`1.0.0` → `1.0.1` → `1.1.0` → `2.0.0`). Readers know from the version number whether existing queries stay compatible.
 - Read fixed dependencies offline with `fdl list --json`.
-- **Immutable snapshots with content deduplication**: Each published commit is immutable (`Cache-Control: max-age=31536000, immutable`). Only `datapackage.json` and the `/rest` latest pointer change on publish, so CDNs cache table data and metadata aggressively.
+- Revalidate `datapackage.json` to discover new releases. Cache fixed commits independently.
 - **Inspectable diffs and safe rollback**: FDL borrows the parts of Git that help publishers work safely — `fdl status`, `fdl diff`, `fdl log`, and `fdl restore` (which publishes an earlier snapshot as a new version without rewriting history).
 
 ## Self-describing metadata and decoupled catalog rendering

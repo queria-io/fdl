@@ -54,7 +54,7 @@ fdl host add ../towns --url http://localhost:8001/ --name local
 
 ## 4. Commit, push and publish
 
-The data files are on the host and not in the dataset directory, so name the host in the commit. FDL then reads them there to record their hashes and to make the profiles:
+Specify the host so FDL can read remote files and compute hashes.
 
 ```sh
 fdl commit --to local -m "Publish in the new layout"
@@ -76,7 +76,7 @@ The host now has both layouts. The files of FDL 0.50.x are untouched:
 towns/
   fdl.json  HEAD  refs/  refs.json  versions/          FDL 0.50.x
   datapackage.json  datapackage-<ID>.json  releases/   FDL 0.51 or later
-  commits/  catalog/  assets/  profiles/  rest/        FDL 0.51 or later
+  commits/  catalog/  assets/  rest/                   FDL 0.51 or later
   tables/main/towns/ducklake-….parquet                 read by both
 ```
 

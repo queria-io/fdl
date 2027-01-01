@@ -18,7 +18,11 @@ Read table data and field IDs from DuckLake. Reject physical table paths and typ
 
 The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
 
-Only writers need `commits/<commit>/ducklake.json`. The optional record identifies a relative catalog path, size, SHA-256 and optional base. It is outside the public manifest hash. Use a trusted store for recovery. Retain shared databases while a surviving release or pushed commit references them.
+Writers require `commits/<commit>/recovery.json`. It contains `commit` and, when needed, `catalog` (saved DuckLake database), `parent`, `base`, `files` (original relative paths) and `deletes` (DuckLake delete sources). This record falls outside the manifest hash. Restore only from trusted storage. Package readers need no access to writer records.
+
+The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
+
+Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
 A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
 
@@ -35,7 +39,7 @@ A package may contain only locked dependencies. Declare a nonempty `dependencies
 
 The logical entry has no table path or file list. It does not meet the [Data Resource](https://datapackage.org/standard/data-resource/) requirement for path or data. Do not advertise full Data Package 2.0 compliance. Document paths and release references have different jobs and stay usable. If a consumer needs a portable tabular export, materialize the visible rows with the current schema and validate both the descriptor and its data. A metadata JSON file cannot substitute for the rows.
 
-For a named file (#87), find its `name` in the pinned commit's `resources` and resolve `path` from the package root. Check the bytes against `hash`. The author uses `fdl:sourcePath` to restore the file. A package with only files and locked inputs needs no table lookup.
+For a named file (#87), find its `name` in the pinned commit's `resources` and resolve `path` from the package root. Check the bytes against `hash`. The author uses `recovery.json` to restore the file. A package with only files and locked inputs needs no table lookup.
 
 Offline readers can use the local Iceberg metadata from `fdl mirror` (#79). Copy the original files and keep the local references separate from the published metadata. Timing and version selection follow the same single-release contract.
 
@@ -46,7 +50,7 @@ Offline readers can use the local Iceberg metadata from `fdl mirror` (#79). Copy
 - Compare data and per-file deleted positions independently of host or commit-specific URLs. Test equal-size substitutions and changes to the deleted positions with identical counts. Treat absent metrics as unknown. Check keys and compute optional profiles on visible rows.
 - Publish only complete packages with a conditional index update. Keep pushed and published states distinct. Lock direct input identities, versions, commits and hashes. Keep credentials out of published files and locks.
 - A restore must survive expiration of its source. Protect unpublished and shared objects, documents, assets and files needed by saved builder catalogs. Reject unreadable, unsupported or out-of-scope references before deleting anything. Protect against concurrent publication. Persist completion of shared-object cleanup before removing catalog metadata. Test interrupted cleanup, repair and resume.
-- Before changing the writer, decide how the new format is identified, how to verify content across hosts and how to treat table renames. Existing hosts need a separate rollout plan. Read both formats without in-place conversion (#74).
+- This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
 
 ## First acceptance test
 

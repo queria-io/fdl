@@ -41,7 +41,7 @@ CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がな�
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
 1. 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl table add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。大きなデータは置き場所に直接書いてかまいません（決定16）
-2. `fdl commit` は説明と主キーを検査し、プロファイルを計算し、親を記録した目録と各表の Iceberg スナップショットを手元に保存します。未 push の2コミットを `fdl diff` で比較できます（決定73）。
+2. `fdl commit` は説明とキーを検証し、目録、Iceberg スナップショット、復旧記録を固定します。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
 
@@ -70,7 +70,7 @@ CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力�
 - 列 ID、採番済みの最大 ID、精密な型、入れ子の構造は Iceberg に記録します。固定版の REST カタログから物理スキーマを取得します。目録には列名、一般的な型、説明、キーを残します。表のないパッケージでは Iceberg を参照する必要はありません。
 - 置き場所の URL を書かない。上流は `dependencies` に URL とともに記録する（決定60）
 
-説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+プロファイルの生成は任意です。列統計とサンプル行を含める場合は、新しいコミットを作るときに `fdl commit --profile` または `fdl publish --profile -m "Update"` を使います。公開前にサンプルの内容を確認してください。固定済みのコミットに後から追加することはできません。
 
 DuckLake を入力に使う場合は、作成時に現在のファイル一覧をカタログから読みます。コミットの確定後は Iceberg のスナップショットから参照先を解決します。 Python から `fdl.build` で SQLite の作業用カタログを準備・確定できます（決定78）。
 
@@ -80,33 +80,33 @@ DuckLake を入力に使う場合は、作成時に現在のファイル一覧�
 datapackage.json                 バージョン一覧
 datapackage-<ID>.json            commit の目録（どの置き場所でも同じバイト列）
 commits/ID                       名前と ID の予約（決定91）
-commits/<ID>/ducklake.json       作成者向けの復旧情報
+commits/<ID>/recovery.json       作成者向けの復旧情報
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
-rest/v1/…, rest/<ID>/v1/…       静的な Iceberg REST Catalog
+rest/<ID>/v1/…                  静的な Iceberg REST Catalog
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
 assets/…                         名前付きファイル、文書、表の行が参照するファイル（決定59・64・87）
 ```
 
-目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
+`latest` は `fdl url` またはバージョン一覧で一度だけ解決し、同じ版の全テーブルを `<url>/rest/<commit>` から読みます。表がある場合に限り、コミットごとに固定版の Iceberg REST カタログを 1 つ作成します。
 
 表は `rest/<commit>` から読みます。Iceberg メタデータには公開先の絶対 URL が含まれます。
 
 ## バージョン
 
-ルートの datapackage.json がバージョン一覧です。Data Package の Data Catalog 形式（`profile: data-package-catalog`）で、1つの resource が公開した1つのバージョンです（決定19）。
+SemVer は `name` だけに記録します。`fdl log` は版番号、コミット ID、公開日時を表示します。失効は `fdl:expired` で示し、失効した版の目録が残っていれば書き手が削除途中と判断します。この決定は旧レイアウト、公開順序、互換性に関する従来の決定に優先します。
+
+公開時は `releases/<version>.json` を条件付きで作成してから一覧を更新します。版の情報に加え、2 回目から `previous` に直前の版番号を記録します。これにより通常の公開時はオブジェクト一覧を取得せずに途中の欠落を検出できます。失効時も `releases/<version>.expired.json` に UTC の失効日時を記録してから一覧を更新します。これらの記録は変更せずに保管します。`fdl host repair` は予約済みの識別情報と有効な版の目録を照合し、記録から一覧を作り直します。一覧から記録を補う処理はありません。
 
 | 項目 | 内容 |
 | --- | --- |
 | `path` | commit の目録への相対パス |
 | `hash` | commit の目録のバイト列の SHA-256 |
-| `fdl:version` | semver の番号。番号のほかに名前は付けない（決定61） |
+| `name` | SemVer |
 | `fdl:published` | publish した時刻 |
-| `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
-| `fdl:restored` | 内容を戻した元の commit（任意、決定52） |
-| `fdl:withdrawn` | 公開してはいけないデータとして、ファイルを消したバージョンの印（任意） |
+| `fdl:commit` | UUIDv7 |
 | `fdl:expired` | 古くなったデータを消した時刻（任意） |
 
 番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15、54）。

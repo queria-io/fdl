@@ -34,11 +34,13 @@ Run `fdl add queria/calendar` to add a dependency from Queria, the default regis
 | `fdl config show` | Prints settings for this checkout as JSON |
 | `fdl config ducklake CATALOG [--path PREFIX]` | Uses an external DuckLake catalog. The data prefix on the host defaults to `tables/` |
 | `fdl config unset ducklake` | Clears one setting without deleting the input files |
-| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
-| `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
+| `fdl publish [--profile] [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
+| `fdl commit [--profile] [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
 | `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |
 | `fdl ducklake` | Groups the commands for DuckLake catalogs |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
+
+Use `--profile` only when creating a new commit. It includes column statistics and sample rows. Publishing a frozen commit with this flag fails.
 
 If a local commit is pending, `fdl publish` retries it only when the working contents match. Differences or inspection errors stop publication. Use `fdl publish COMMIT` to select the frozen contents or run `fdl commit` first to include edits. `-m` only describes a newly created commit. For a partial release with a pending commit, run `fdl commit --data-only` or `fdl commit --meta-only` first and publish the resulting ID. `COMMIT` cannot be combined with `-m`, `--data-only`, or `--meta-only`. `--data-only` keeps the descriptions of the latest version; `--meta-only` keeps its data. Use `publish --minor` for at least a minor increase or `--major` for a major increase. Use `publish --minor` on the first release to start at `0.1.0`. Breaking changes then increase the minor version until you publish a new commit with `--major` to reach `1.0.0`.
 
