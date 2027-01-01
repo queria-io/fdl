@@ -83,3 +83,59 @@ def test_reject_foreign_path_without_replacing_output(tmp_path: Path) -> None:
     with pytest.raises(FdlError, match="unsafe path"):
         build.freeze(work, target, published=url)
     assert target.read_bytes() == b"previous"
+
+
+def test_freeze_reuses_identical_parquet_without_changing_workspace(tmp_path: Path) -> None:
+    from fdl.disk import sha256_file
+
+    work, data = tmp_path / "work.sqlite", tmp_path / "tables"
+    target = tmp_path / "frozen.db"
+    host = tmp_path / "published"
+    url = host.as_posix() + "/"
+    build.start(work, data=data, published=url)
+    write(work, "CREATE TABLE lake.main.a AS SELECT range AS i FROM range(6)")
+    path, = build.freeze(work, target, published=url)["main.a"]
+    original = data / path
+    old = Path(path).with_name("previous.parquet").as_posix()
+    (host / old).parent.mkdir(parents=True)
+    shutil.copyfile(original, host / old)
+    size = original.stat().st_size
+    digest = "sha256:" + sha256_file(original)
+
+    def freeze(name: str, key: str, checksum: str) -> list[str]:
+        return build.freeze(work, target, published=url, data=data,
+                            previous_files={name: {key: (size, checksum)}})["main.a"]
+
+    assert freeze("main.b", old, digest) == [path]
+    assert freeze("main.a", old, "sha256:" + "0" * 64) == [path]
+    assert freeze("main.a", "../" + old, digest) == [path]
+    assert freeze("main.a", old, digest) == [old]
+    assert original.is_file()
+    resumed = tmp_path / "next.sqlite"
+    build.start(resumed, data=tmp_path / "fresh", published=url, source=target)
+    with duckdb.connect() as db:
+        db.execute("LOAD ducklake; LOAD sqlite")
+        db.execute(build._attach(resumed, (tmp_path / "fresh").as_posix() + "/", sqlite=True, version="1.0"))
+        assert db.execute("SELECT i FROM lake.main.a ORDER BY i").fetchall() == [(i,) for i in range(6)]
+    assert build.freeze(work, target, published=url)["main.a"] == [path]
+    write(work, "DELETE FROM lake.main.a WHERE i=2")
+    assert old not in freeze("main.a", old, digest)
+
+
+def test_reuse_preserves_duplicate_files(tmp_path: Path) -> None:
+    from fdl.disk import sha256_file
+
+    work, data = tmp_path / "work.sqlite", tmp_path / "tables"
+    target = tmp_path / "frozen.db"
+    url = "https://example.org/tables/"
+    build.start(work, data=data, published=url)
+    write(work, "CREATE TABLE lake.main.a AS SELECT 1 AS i")
+    write(work, "INSERT INTO lake.main.a VALUES (1)")
+    paths = build.freeze(work, target, published=url)["main.a"]
+    assert len(paths) == 2
+    first = data / paths[0]
+    shutil.copyfile(first, data / paths[1])
+    old = Path(paths[0]).with_name("old.parquet").as_posix()
+    previous = {"main.a": {old: (first.stat().st_size, "sha256:" + sha256_file(first))}}
+    result = build.freeze(work, target, published=url, data=data, previous_files=previous)["main.a"]
+    assert len(set(result)) == 2 and result.count(old) == 1

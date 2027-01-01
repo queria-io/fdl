@@ -93,6 +93,15 @@ by table name. For tables with both old and new files, stage the new files on
 the host before committing. Configure `fdl:ducklake` with `metadata.db` and
 `tables/`, then use the usual commit, push and publish commands.
 
+When only part of the dataset changes, pass `data=data` and
+`previous_files=inventory` to `build.freeze` to reuse identical Parquet files.
+Use the trusted parent version on the same host. The inventory maps each
+qualified table name to paths relative to `tables/`, with a pair of byte
+length and SHA-256 string for each path. For example,
+`{"main.sales": {"main/sales/part.parquet": (size, "sha256:" + hex_digest)}}`.
+Upload only files listed by freeze. Reuse saves uploads and storage, but
+the writer still creates and hashes the new local file.
+
 ## Commands
 
 | Command | What it does |

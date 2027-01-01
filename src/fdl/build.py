@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import closing
 from pathlib import Path
 import re
@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 import duckdb
 
-from fdl.disk import inside
+from fdl.disk import inside, sha256_file
 from fdl.errors import FdlError
 from fdl.sql import sql_ident, sql_path, sql_string
 
@@ -58,6 +58,56 @@ def _copy(db: duckdb.DuckDBPyConnection, src: Path | None, dst: Path, data: str,
         else:
             db.execute(f"CREATE TABLE dst.{ident} AS SELECT * FROM src.{ident}")
     db.execute("UPDATE dst.ducklake_metadata SET value=? WHERE key='data_path' AND scope IS NULL", [data])
+
+
+def _reuse_files(
+    db: duckdb.DuckDBPyConnection,
+    data: Path,
+    previous: Mapping[str, Mapping[str, tuple[int, str]]],
+) -> None:
+    """Rebind byte-identical local files in the disposable frozen catalog only."""
+    rows = db.execute(
+        """
+        SELECT f.data_file_id, s.schema_name, t.table_name, s.path || t.path,
+               f.path, f.path_is_relative, f.file_size_bytes
+        FROM dst.ducklake_data_file f
+        JOIN dst.ducklake_table t USING(table_id)
+        JOIN dst.ducklake_schema s USING(schema_id)
+        WHERE f.end_snapshot IS NULL AND t.end_snapshot IS NULL AND s.end_snapshot IS NULL
+          AND NOT EXISTS (SELECT 1 FROM dst.ducklake_delete_file x
+                          WHERE x.table_id=t.table_id AND x.end_snapshot IS NULL)
+        ORDER BY f.data_file_id
+        """
+    ).fetchall()
+    # Reserve even files that survived an append. Equal files may represent
+    # duplicate rows, so each old path can replace at most one new path.
+    used = {prefix + path for _, _, _, prefix, path, _, _ in rows}
+    candidates: dict[tuple[str, str, int], dict[str, list[str]]] = {}
+    for name, files in previous.items():
+        for key, (size, digest) in files.items():
+            if key in used or not inside(key) or not key.endswith(".parquet") or str(Path(key).as_posix()) != key:
+                continue
+            prefix, _, suffix = key.rpartition("/")
+            bucket = candidates.setdefault((name, prefix + "/", size), {})
+            bucket.setdefault(digest, []).append(suffix)
+    data = data.resolve()
+    changes = []
+    for fid, schema, table, prefix, path, local, size in rows:
+        bucket = candidates.get((f"{schema}.{table}", prefix, size))
+        if not local or not bucket or not inside(path) or not inside(prefix + path):
+            continue
+        source = data / (prefix + path)
+        if not source.resolve().is_relative_to(data) or not source.is_file() or source.stat().st_size != size:
+            continue
+        matches = bucket.get("sha256:" + sha256_file(source))
+        while matches:
+            suffix = matches.pop()
+            if prefix + suffix not in used and not (data / (prefix + suffix)).exists():
+                changes.append((suffix, fid))
+                used.add(prefix + suffix)
+                break
+    if changes:
+        db.executemany("UPDATE dst.ducklake_data_file SET path=? WHERE data_file_id=?", changes)
 
 
 def _paths(db: duckdb.DuckDBPyConnection, published: str, *, working: bool) -> dict[str, list[str]]:
@@ -112,8 +162,20 @@ def start(working: Path, *, data: Path, published: str, source: Path | None = No
         target.replace(working)
 
 
-def freeze(working: Path, target: Path, *, published: str) -> dict[str, list[str]]:
-    """Write the DuckDB commit input and list live data and delete paths per table."""
+def freeze(
+    working: Path,
+    target: Path,
+    *,
+    published: str,
+    data: Path | None = None,
+    previous_files: Mapping[str, Mapping[str, tuple[int, str]]] | None = None,
+) -> dict[str, list[str]]:
+    """Write the DuckDB commit input and list live data and delete paths per table.
+
+    To reuse identical Parquet files, supply the local data directory and a
+    trusted parent inventory keyed by qualified table and path relative to
+    published. Each value is (bytes, "sha256:<hex>").
+    """
     if Path(str(target) + ".wal").exists():
         raise FdlError("close and checkpoint the output database before freezing")
     if target.resolve() == working.resolve():
@@ -129,6 +191,11 @@ def freeze(working: Path, target: Path, *, published: str) -> dict[str, list[str
                 "AND x.end_snapshot IS NULL AND d.end_snapshot IS NOT NULL"
             )
             paths = _paths(db, published, working=False)
+            if previous_files:
+                if data is None:
+                    raise FdlError("reusing files requires the local data directory")
+                _reuse_files(db, data, previous_files)
+                paths = _paths(db, published, working=False)
             _fill_missing_stats(db)
         dest.replace(target)
     return paths

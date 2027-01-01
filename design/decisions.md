@@ -644,6 +644,10 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 `fdl mirror` selects one listed release and reuses verified objects across runs. Preserve the published descriptor and table objects. Generate separate local Iceberg metadata with local paths for offline readers, including empty tables and deleted rows. Keep the version list as the last write. The mirror is a reader cache. Moving a publishing host, updating a writer catalog and deleting old files remain outside its scope.
 
+### 80. Reuse byte-identical data files when freezing a catalog
+
+A writer can give `fdl.build.freeze` the directory of newly written files and a trusted inventory from the parent version. For a rebuilt Parquet file with the same qualified table, directory, byte length and SHA-256, the frozen catalog may reference the previous path. Match each path at most once and leave tables with active delete files alone. This preserves duplicate rows. The working catalog and local files remain available for retries. Without an inventory, freeze behaves as before. The reader contract and publication format stay the same.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file
