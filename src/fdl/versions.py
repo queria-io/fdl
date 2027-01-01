@@ -29,7 +29,7 @@ T = TypeVar("T")
 
 MAX_RETRIES = 5
 FIRST = Version(1, 0, 0)
-FIRST_DEV = Version(0, 1, 0)
+FIRST_MINOR = Version(0, 1, 0)
 
 
 @dataclass
@@ -261,11 +261,6 @@ def check_expired(versions: Sequence[Listed], commit: Any) -> None:
                 return
 
 
-def require_development(versions: Sequence[Listed]) -> None:
-    if any(v.number.major > 0 for v in versions):
-        raise FdlError("--dev cannot be used after a dataset has reached 1.0.0")
-
-
 def bump(v: Version, level: Any) -> Version:
     """Increment a semantic version according to a diff Level (patch, minor, major)."""
     name = level.name.lower() if isinstance(level, Enum) else str(level).lower()
@@ -281,7 +276,7 @@ def bump(v: Version, level: Any) -> Version:
 def next_versions(versions: Sequence[Listed]) -> list[Version]:
     """Return the candidate version numbers for the next release."""
     if not versions:
-        return [FIRST, FIRST_DEV]
+        return [FIRST, FIRST_MINOR]
     highest = max(v.number for v in versions)
     return [
         bump(highest, "patch"),

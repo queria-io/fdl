@@ -35,14 +35,14 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl host` | 公開先の追加と一覧表示に使うコマンドをまとめています |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスで、省くと `site` です。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は公開先が複数あるときに `--to` で選ぶための名前です |
 | `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
-| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--dev \| --minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
+| `fdl publish [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します（公開前に `fdl diff` で確認する場合や、データとメタデータを分けて公開する場合に使います）。前のコミットから変わったところは標準エラーに出します |
 | `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |
 | `fdl serve [--to HOST]` | 公開先のフォルダをその URL で配信します。URL は `http://localhost:8000/` のような、このコンピューターのものに限ります |
 | `fdl ducklake` | DuckLake カタログを扱うコマンドをまとめています |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最新のバージョンを基に最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 
-`fdl publish` に `-m`・`--data-only`・`--meta-only` を付けると、公開先の最新バージョンの続きとしてソースからコミットし、push して公開します。これらも `COMMIT` も指定しない場合は、手元の最後のコミットが公開先の一覧に無ければそのコミットを公開し（ソースに未コミットの変更があれば標準エラーに警告します）、そうでなければソースからコミットして公開します。`COMMIT` と `-m`・`--data-only`・`--meta-only` は同時に指定できません。`--data-only` は最新のバージョンの説明を引き継ぎ、`--meta-only` はデータを引き継ぎます。`publish --minor` は少なくともマイナーバージョンを、`--major` はメジャーバージョンを上げます。初回の `publish --dev` で `0.1.0` から始めると、破壊的変更もマイナー更新にとどめます。新しいコミットを `--major` で公開すると `1.0.0` に上がります。
+`fdl publish` に `-m`・`--data-only`・`--meta-only` を付けると、公開先の最新バージョンの続きとしてソースからコミットし、push して公開します。これらも `COMMIT` も指定しない場合は、手元の最後のコミットが公開先の一覧に無ければそのコミットを公開し（ソースに未コミットの変更があれば標準エラーに警告します）、そうでなければソースからコミットして公開します。`COMMIT` と `-m`・`--data-only`・`--meta-only` は同時に指定できません。`--data-only` は最新のバージョンの説明を引き継ぎ、`--meta-only` はデータを引き継ぎます。`publish --minor` は少なくともマイナーバージョンを、`--major` はメジャーバージョンを上げます。初回の `publish --minor` で `0.1.0` から始めると、破壊的変更もマイナー更新にとどめます。新しいコミットを `--major` で公開すると `1.0.0` に上がります。
 
 ## 依存関係
 

@@ -35,10 +35,10 @@ def test_development_versions(tmp_path: Path) -> None:
 
     fdl("init")
     fdl("host", "add", "../site")
-    fdl("publish", "--major", "--dev", fails=True)
-    publish("id,cost\n1,10\n", "0.1.0", "--dev")
+    fdl("publish", "--major", "--minor", fails=True)
+    publish("id,cost\n1,10\n", "0.1.0", "--minor")
     first = json.loads(index.read_bytes())["resources"][0]["fdl:commit"]
-    assert " as 0.1.0" in fdl("publish", "--dev", first)
+    assert " as 0.1.0" in fdl("publish", first)
     # A lost version list must be detected even for an initial development release.
     saved = index.read_bytes()
     index.unlink()
@@ -51,9 +51,9 @@ def test_development_versions(tmp_path: Path) -> None:
     req = VersionReq.parse("^0.1.0")
     assert req.matches(Version.parse("0.1.1"))
     assert not req.matches(Version.parse("0.2.0"))
-    publish("id,amount\n2,30\n", "0.3.0", "--dev")
+    publish("id,amount\n2,30\n", "0.3.0", "--minor")
     publish("id,amount\n2,40\n", "1.0.0", "--major")
     stable = index.read_bytes()
     assert "--dev" in fdl("publish", "--dev", fails=True)
     assert index.read_bytes() == stable
-    publish("id\n3\n", "2.0.0")
+    publish("id\n3\n", "2.0.0", "--minor")

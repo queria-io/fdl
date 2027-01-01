@@ -17,13 +17,13 @@ Run the commands in the dataset directory with version numbers from your host. T
 | Minor | A table or column was added, or a description or document changed | Queries keep working |
 | Patch | Only the data changed | Queries keep working |
 
-The default first version is `1.0.0`. `--minor` and `--major` can only raise the number. If the meaning of a column changes but its type stays the same, publish the new commit with `fdl publish --major`.
+The default first version is `1.0.0`. After the first release, `--minor` and `--major` can only raise the number. If the meaning of a column changes but its type stays the same, publish the new commit with `fdl publish --major`.
 
 ## Publish a dataset during development
 
-Use `fdl publish --dev` on the first release to start at `0.1.0` on that host. Subsequent runs of `fdl publish` stay on 0.x. A data-only update gives `0.1.1`. Removing a column next gives `0.2.0`. Both `fdl diff` and `fdl status` still identify breaking changes as `major`. Readers requesting `^0.1.0` will not automatically pick up `0.2.0`.
+Use `fdl publish --minor` on the first release to start at `0.1.0` on that host. Subsequent runs of `fdl publish` stay on 0.x. A data-only update gives `0.1.1`. Removing a column next gives `0.2.0`. Both `fdl diff` and `fdl status` still identify breaking changes as `major`. Readers requesting `^0.1.0` will not automatically pick up `0.2.0`.
 
-To release a stable version, publish a new commit with `fdl publish --major`. This assigns `1.0.0` and restores the usual numbering rules. Publishing an already released commit returns its existing number. The host rejects `--dev` once the dataset has reached 1.0.0. Dataset versions are independent of the FDL CLI version.
+To release a stable version, publish a new commit with `fdl publish --major`. This assigns `1.0.0` and restores the usual numbering rules. Publishing an already released commit returns its existing number. Dataset versions are independent of the FDL CLI version.
 
 ## List the versions
 
