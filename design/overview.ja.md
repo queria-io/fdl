@@ -38,7 +38,7 @@ CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がな�
 
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
-1. 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込みます（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
+1. 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl table add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。大きなデータは置き場所に直接書いてかまいません（決定16）
 2. `fdl commit` は説明と主キーを検査し、プロファイルを計算し、親を記録した目録と各表の Iceberg スナップショットを手元に保存します。未 push の2コミットを `fdl diff` で比較できます（決定73）。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）

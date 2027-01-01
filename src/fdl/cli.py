@@ -237,7 +237,8 @@ def _build_parser() -> argparse.ArgumentParser:
     grp_pub_part.add_argument("--meta-only", action="store_true")
     grp_pub_lvl = p_pub.add_mutually_exclusive_group()
     grp_pub_lvl.add_argument("--minor", action="store_true")
-    grp_pub_lvl.add_argument("--major", action="store_true")
+    grp_pub_lvl.add_argument("--major", action="store_true", help="Raise the major version, promoting 0.x to 1.0.0.")
+    grp_pub_lvl.add_argument("--dev", action="store_true", help="Start at 0.1.0 or require a 0.x dataset.")
 
     # serve
     p_srv = sub.add_parser("serve", help="Serve the local folder of a host at its URL, to read it on this computer.")
@@ -588,6 +589,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             if cur_list is not None
             else []
         )
+        if args.dev:
+            versions_mod.require_development(listed)
         head = proj.head()
         unpublished_head = (
             head if (head is not None and not any(v.commit == head for v in listed)) else None
@@ -603,6 +606,13 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 else None
             )
             latest = versions_mod.latest(target_host)
+            # The working catalog now follows a restore. Compare a subsequent
+            # full edit with that local commit so -m cannot erase its provenance.
+            if (
+                part is None and unpublished_head is not None
+                and manifest.RESTORED in proj.commit_manifest(unpublished_head).descriptor
+            ):
+                latest = None
             cid = commit_mod.commit(
                 proj,
                 part,
@@ -652,7 +662,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             if not host_mod.is_pushed(target_host, cid):
                 push_mod.push(proj, target_host, cid)
                 print(f"pushed {cid} to {target_host.url}")
-            ver = publish_mod.publish(proj, target_host, cid, lvl)
+            ver = publish_mod.publish(proj, target_host, cid, lvl, dev=args.dev)
             print(f"published {cid} as {ver}")
         except Exception as exc:
             if created_now:

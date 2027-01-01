@@ -654,7 +654,10 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     errs = [str(e) for e in validator.iter_errors(exported)]
     assert not errs, f"exported manifest failed v2/manifest.json: {errs}"
 
-    # 2. Identical source produces `nothing to commit` (zero phantom diff).
+    # 2. Recover the managed working catalog in a fresh checkout.
+    fdl(root, ["ducklake", "fetch", "--to", "default"])
+    assert (root / ".fdl" / "metadata.db").is_file()
+    # Identical source produces `nothing to commit` (zero phantom diff).
     assert fdl(root, ["commit", "--to", "default"]) == "nothing to commit"
 
     # 3. Adding 1 row publishes as PATCH `1.0.1` (NOT minor).
@@ -673,6 +676,9 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     # Reset to the original publication before testing partial commits.
     write_json(site / "datapackage.json", cat)
     (site / "releases" / "1.0.1.json").unlink()
+    assert fdl(root, ["commit", "--to", "default"]) == "nothing to commit"
+    # Both restores also reverted DuckLake. Reapply the edit before the data-only commit.
+    fdl(root, ["table", "add", str(csv)])
     d_only = fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"])
     assert d_only != "nothing to commit"
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
@@ -1141,8 +1147,8 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
         out = run(root, bad)
         assert out.returncode == 2, f"expected conflict (exit 2) for {bad!r}, got {out.returncode}"
 
-    # 5. Rule 3 (`restore` -> `publish`): publishes restored 1.0.0 content (1 row), not 2-row source,
-    # and warns on stderr that uncommitted changes are not included.
+    # 5. Rule 3 (`restore` -> `publish`): managed DuckLake now matches the restored
+    # commit. Keep the original restore provenance and avoid a spurious warning.
     c_restore = fdl(root, ["restore", "1.0.0", "-m", "Rollback to 1.0.0"])
     out_source = run(root, ["publish", "-m", "Rollback"])
     assert out_source.returncode == 0, out_source.stderr
@@ -1152,10 +1158,9 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     out_restore = run(root, ["publish"])
     assert out_restore.returncode == 0, out_restore.stderr
     assert f"published {c_restore} as 1.0.2" in out_restore.stdout, out_restore.stdout
-    assert (
-        "not included" in out_restore.stderr
-    ), f"expected uncommitted changes warning: {out_restore.stderr}"
+    assert "not included" not in out_restore.stderr, out_restore.stderr
     m_restore = read_json(site / f"datapackage-{c_restore}.json")
+    assert m_restore["fdl:restored"] == c1
     sales_res = next(r for r in m_restore["resources"] if r["name"] == "main.sales")
     assert sales_res["path"] == [f["path"] for f in sales_res["fdl:files"]]
     entries = read_avro_entries(

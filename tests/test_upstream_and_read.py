@@ -192,7 +192,7 @@ def test_versions_next_bump_and_find() -> None:
     }
     listed = versions.Listed.read(list_obj)
     assert [str(v) for v in versions.next_versions(listed)] == ["1.10.2", "1.11.0", "2.0.0"]
-    assert versions.next_versions([]) == [versions.FIRST]
+    assert [str(v) for v in versions.next_versions([])] == ["1.0.0", "0.1.0"]
 
     list_obj2 = {
         "resources": [

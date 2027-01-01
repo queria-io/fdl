@@ -1156,16 +1156,23 @@ def _load_with(
     source = copy.deepcopy(dataset)
     dataset.pop("fdl:publish", None)
     merged: Tables = {}
-    ducklake_cfg = dataset.pop("fdl:ducklake", None)
+    from fdl import ducklake
+
+    ducklake_cfg = ducklake.working_config(root, dataset)
+    dataset.pop("fdl:ducklake", None)
     if published is not None:
         from fdl import parts
 
         parts.use_tables(dataset, published)
     elif not meta_only and ducklake_cfg is not None:
-        from fdl import ducklake
-
         try:
             ducklake.merge(root, ducklake_cfg, dataset, merged)
+            if preview and ducklake.managed(root):
+                for files in merged.values():
+                    for data in files:
+                        for item in (data, data.deletes):
+                            if item is not None and not (root / item.file.path).is_file():
+                                sources.missing.append(f"missing file {item.file.path}")
         except Exception as exc:
             sources.report.errors.append(f"{SOURCE}/fdl:ducklake: {exc}")
 
@@ -1242,7 +1249,7 @@ def _load_with(
     # Without the README, the manifest would have no resources, which Data Packages need.
     defines = (
         bool(_array(dataset.get("entities")))
-        and "fdl:ducklake" not in source
+        and ducklake_cfg is None
         and (root / "README.md").is_file()
     )
     if not meta_only and not _array(dataset.get("resources")) and not defines:

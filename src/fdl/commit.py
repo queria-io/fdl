@@ -126,6 +126,20 @@ def commit(
     file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
     authorship_fn: Callable[[], Authorship],
 ) -> str | None:
+    from fdl import ducklake
+
+    with ducklake.pinned(project):
+        return _commit(project, part, latest, host, file_info_fn, authorship_fn)
+
+
+def _commit(
+    project: Project,
+    part: Part | None,
+    latest: tuple[str, Snapshot] | None,
+    host: Host | None,
+    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
+    authorship_fn: Callable[[], Authorship],
+) -> str | None:
     from fdl import ducklake, fetch, keys as keys_mod, profile
 
     dl = None if part == Part.META else ducklake.catalog(project)
@@ -139,6 +153,8 @@ def commit(
         kept = fetch.keep(project, host)
         if not (kept is not None and (entry is None or DATA_PATH in kept)):
             return None
+    if d.unknown and ducklake.managed(project.root):
+        raise FdlError(f"missing file(s) in managed DuckLake: {d.unknown} cannot be verified")
     if d.unknown > 0:
         print(
             f"warning: {d.unknown} data files are not in the dataset directory: "
@@ -271,6 +287,16 @@ def _draft(
         head_snap = None
 
     earlier = [s for s in (previous, head_snap) if s is not None]
+    # A drop cannot rewind Iceberg's allocator, even for compacted catalogs.
+    ceilings: dict[str, int] = {}
+    for prior in earlier:
+        for table in manifest.tables(prior.descriptor):
+            name = manifest.qualified(table["name"])
+            ceilings[name] = max(ceilings.get(name, 0), table.get("fdl:lastColumnId", 0))
+    for table in manifest.tables(desc):
+        ceiling = ceilings.get(manifest.qualified(table["name"]), 0)
+        if table.get("fdl:lastColumnId", 0) < ceiling:
+            table["fdl:lastColumnId"] = ceiling
     known_snap = _merge_known(earlier)
     if known_snap is not None:
         _keep_decimal_bounds(desc, scans, known_snap)

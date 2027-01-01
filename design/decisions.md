@@ -646,6 +646,16 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 `fdl mirror` selects one listed release and reuses verified objects across runs. Preserve the published descriptor and table objects. Generate separate local Iceberg metadata with local paths for offline readers, including empty tables and deleted rows. Keep the version list as the last write. The mirror is a reader cache. Moving a publishing host, updating a writer catalog and deleting old files remain outside its scope.
 
+### 80. Edit all working tables in DuckLake
+
+Create `.fdl/metadata.db` on first import unless the project selects an external DuckLake. Importing tables writes no file list, physical schema or field IDs into the source datapackage.json. Hold the managed catalog open read-only across the Iceberg freeze and the copy for the next edit.
+
+Replace rows transactionally in the same table. Rename fields explicitly with ALTER TABLE. Preserve the highest issued column ID even after dropping it and compacting the editable copy. Restore carries the highest issued ID forward and stops if the working database has uncommitted changes. Readers can open a release without DuckLake.
+
+### 81. Development releases of datasets
+
+Start at 0.1.0 with `fdl publish --dev`. While the highest version is 0.x, even breaking changes automatically increment the minor version. Keep their severity in the diff. Publish a new commit with `--major` to reach 1.0.0. Decision #76 still governs the CLI itself.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

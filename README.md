@@ -67,6 +67,11 @@ export FDL_AUTHOR_NAME=Alice
 fdl publish -m "First sales"
 ```
 
+In the development branch, `table add` edits DuckLake in `.fdl/metadata.db`
+and keeps data under `tables/`. Commit freezes local Iceberg metadata. Use
+`fdl publish --dev` for a first release at 0.1.0. Automatic updates then
+stay in 0.x until you publish a new commit with `--major`.
+
 Serve the folder locally and query it with DuckDB:
 
 ```sh
@@ -116,7 +121,7 @@ the host before committing. Configure `fdl:ducklake` with `metadata.db` and
 | `fdl host add\|list` | Configure local folder or `s3://` publish hosts |
 | `fdl commit [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
-| `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
+| `fdl publish [--to HOST] [-m MSG] [--data-only \| --meta-only] [--dev \| --minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
 | `fdl serve [--to HOST]` | Serve a local host folder over HTTP with CORS and Range support |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized Data Package 2.0 metadata (with `--meta-only` for data-less catalogs) |

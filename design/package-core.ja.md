@@ -2,6 +2,8 @@
 
 [English](package-core.md) · [決定72](decisions.ja.md) · [読み手の設計](https://github.com/queria-io/fdl-js)
 
+作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl table add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。
+
 ## 対象
 
 [配布形式](../docs/ja/spec/layout.md)と決定74に従い、手元でも配信先でも Iceberg で表のファイルを管理します。

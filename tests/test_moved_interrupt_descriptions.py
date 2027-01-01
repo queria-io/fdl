@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -314,11 +313,8 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     doc["fdl:dbt"] = {"manifest": "target/manifest.json"}
     # Without a description, with only a guide, and visible against the default.
     for name in ("plain", "guided", "shown"):
-        tbl = copy.deepcopy(doc["resources"][0])
-        tbl["name"] = name
-        if name == "shown":
-            tbl["hidden"] = False
-        doc["resources"].append(tbl)
+        fdl(root, ["table", "add", str(tmp_path / "sales.csv"), "--name", name])
+    doc["resources"].append({"name": "main.shown", "hidden": False})
     write_json(source, doc)
 
     (root / "guided.fdl.md").write_text(
@@ -364,7 +360,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     old_preview = run(root, ["preview"])
     assert old_preview.returncode == 2
     assert "fdl check" in old_preview.stderr, old_preview.stderr
-    assert not (root / ".fdl").exists()
+    assert not (root / ".fdl" / "HEAD").exists()
 
     commit = fdl(root, ["commit", "-m", "Update"])
     assert fdl(root, ["commit", "-m", "Update"]) == "nothing to commit"
@@ -393,9 +389,9 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
         if r.get("type") == "table"
     ]
     assert tables == [
-        ("main.sales", None),
-        ("main.plain", True),
         ("main.guided", None),
+        ("main.plain", True),
+        ("main.sales", None),
         ("main.shown", None),
     ]
     documents = [
@@ -454,7 +450,7 @@ def test_errors_from_multiple_files_prevent_commit(tmp_path: Path) -> None:
         assert out.returncode == 1, f"{command}: rc={out.returncode} stderr={out.stderr}"
         for name in ("one.fdl.yml", "two.fdl.yml", "three.fdl.yml"):
             assert name in out.stderr, out.stderr
-        assert not (root / ".fdl").exists()
+        assert not (root / ".fdl" / "HEAD").exists()
 
 
 def test_dbt_keys_from_check_to_commit(tmp_path: Path) -> None:
@@ -470,9 +466,7 @@ def test_dbt_keys_from_check_to_commit(tmp_path: Path) -> None:
         }
     }
     doc["fdl:dbt"] = {"manifest": "manifest.json"}
-    customer = copy.deepcopy(doc["resources"][0])
-    customer["name"] = "customers"
-    doc["resources"].append(customer)
+    fdl(root, ["table", "add", str(tmp_path / "sales.csv"), "--name", "customers"])
 
     dbt_manifest = {
         "nodes": {

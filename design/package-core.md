@@ -2,6 +2,8 @@
 
 [日本語](package-core.ja.md) · [Decision 72](decisions.md) · [Reader design](https://github.com/queria-io/fdl-js)
 
+DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.

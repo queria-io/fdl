@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING, Any
 
-from fdl import bounds, disk, project as project_mod
+from fdl import bounds, disk, ducklake, project as project_mod
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import Project
@@ -43,14 +43,8 @@ class TypeNode:
     def package_type(self) -> str:
         raise NotImplementedError
 
-    def has_geometry(self) -> bool:
-        return False
-
     def cast(self) -> str | None:
         return None
-
-    def assign_ids(self, col_id: int, next_id: list[int], nested: bool) -> tuple[dict[str, Any], str]:
-        raise NotImplementedError
 
 
 @dataclass(frozen=True)
@@ -62,19 +56,8 @@ class PrimitiveTypeNode(TypeNode):
     def package_type(self) -> str:
         return self.pkg_type
 
-    def has_geometry(self) -> bool:
-        return self.iceberg_type == "geometry"
-
     def cast(self) -> str | None:
         return self.sql_cast
-
-    def assign_ids(self, col_id: int, next_id: list[int], nested: bool) -> tuple[dict[str, Any], str]:
-        # Only top-level geometry columns carry CRS information in FDL.
-        iceberg = "binary" if nested and self.iceberg_type == "geometry" else self.iceberg_type
-        node: dict[str, Any] = {"fdl:id": col_id, "fdl:type": iceberg}
-        if not nested:
-            node["type"] = self.pkg_type
-        return node, str(col_id)
 
 
 @dataclass(frozen=True)
@@ -83,19 +66,6 @@ class ListTypeNode(TypeNode):
 
     def package_type(self) -> str:
         return "array"
-
-    def assign_ids(self, col_id: int, next_id: list[int], nested: bool) -> tuple[dict[str, Any], str]:
-        elem_id = _alloc(next_id)
-        elem_node, elem_fid = self.element.assign_ids(elem_id, next_id, True)
-        node: dict[str, Any] = {
-            "fdl:id": col_id,
-            "fdl:type": "list",
-            "fdl:element": elem_node,
-        }
-        if not nested:
-            node["type"] = "array"
-        fid = f"{{__duckdb_field_id: {col_id}, element: {elem_fid}}}"
-        return node, fid
 
 
 @dataclass(frozen=True)
@@ -106,22 +76,6 @@ class MapTypeNode(TypeNode):
     def package_type(self) -> str:
         return "object"
 
-    def assign_ids(self, col_id: int, next_id: list[int], nested: bool) -> tuple[dict[str, Any], str]:
-        k_id = _alloc(next_id)
-        v_id = _alloc(next_id)
-        k_node, k_fid = self.key.assign_ids(k_id, next_id, True)
-        v_node, v_fid = self.value.assign_ids(v_id, next_id, True)
-        node: dict[str, Any] = {
-            "fdl:id": col_id,
-            "fdl:type": "map",
-            "fdl:key": k_node,
-            "fdl:value": v_node,
-        }
-        if not nested:
-            node["type"] = "object"
-        fid = f"{{__duckdb_field_id: {col_id}, key: {k_fid}, value: {v_fid}}}"
-        return node, fid
-
 
 @dataclass(frozen=True)
 class StructTypeNode(TypeNode):
@@ -129,31 +83,6 @@ class StructTypeNode(TypeNode):
 
     def package_type(self) -> str:
         return "object"
-
-    def assign_ids(self, col_id: int, next_id: list[int], nested: bool) -> tuple[dict[str, Any], str]:
-        child_nodes: list[dict[str, Any]] = []
-        fid_parts = [f"__duckdb_field_id: {col_id}"]
-        for name, child in self.fields:
-            cid = _alloc(next_id)
-            cnode, cfid = child.assign_ids(cid, next_id, True)
-            cnode["name"] = name
-            child_nodes.append(cnode)
-            fid_parts.append(f"{sql_string(name)}: {cfid}")
-        node: dict[str, Any] = {
-            "fdl:id": col_id,
-            "fdl:type": "struct",
-            "fdl:fields": child_nodes,
-        }
-        if not nested:
-            node["type"] = "object"
-        fid = "{" + ", ".join(fid_parts) + "}"
-        return node, fid
-
-
-def _alloc(next_id: list[int]) -> int:
-    val = next_id[0]
-    next_id[0] += 1
-    return val
 
 
 @dataclass(frozen=True)
@@ -206,7 +135,7 @@ def add(
     encoding: str | None = None,
     types: Sequence[Typed] = (),
 ) -> list[str]:
-    """Import a local file (CSV/TSV/JSON/Parquet) into the project as a Parquet table.
+    """Import a local file (CSV/TSV/JSON/Parquet) into the project's DuckLake.
 
     Returns human-readable lines to print.
     """
@@ -239,104 +168,47 @@ def add(
         else:
             input_path = file.resolve()
 
-        source = project.source()
-        resources = source.get("resources")
-        if not isinstance(resources, list):
-            raise FdlError("datapackage.json has no resources array")
-
-        existing: int | None = None
-        for idx, res in enumerate(resources):
-            if isinstance(res, dict) and isinstance(res.get("name"), str):
-                if qualified(res["name"]) == full_name:
-                    existing = idx
-                    break
-
-        strings = _string_columns(resources[existing]) if existing is not None else []
+        catalog = _catalog(project)
+        target = _target(full_name)
+        previous: dict[str, str] = {}
         try:
+            # Validate the input before creating a new working catalog.
+            attached = catalog.path.is_file()
+            if attached:
+                _attach(db, catalog)
+                db.begin()
+                previous = _existing(db, full_name)
+            strings = [key for key, kind in previous.items() if kind == "VARCHAR"]
             in_sql = _input_sql(db, input_path, types, strings)
             columns = _describe(db, in_sql)
-        except Exception as exc:
-            raise _explain(exc) from exc
+            col_names = {c.name for c in columns}
+            for tname, _ in types:
+                if tname not in col_names:
+                    raise FdlError(f"no column {tname!r} in {file}")
 
-        col_names = {c.name for c in columns}
-        for tname, _ in types:
-            if tname not in col_names:
-                raise FdlError(f"no column {tname!r} in {file}")
-
-        previous_ids = _field_ids(resources[existing]) if existing is not None else {}
-        last_issued = 0
-        if existing is not None:
-            raw_last = resources[existing].get("fdl:lastColumnId")
-            if isinstance(raw_last, int):
-                last_issued = raw_last
-        max_prev = _max_field_id(resources[existing]) if existing is not None else 0
-        next_id = [max(max_prev, last_issued) + 1]
-
-        fields: list[dict[str, Any]] = []
-        fid_entries: list[str] = []
-        for col in columns:
-            col_id = previous_ids.get(col.name)
-            if col_id is None:
-                col_id = _alloc(next_id)
-            fld, fid = col.node.assign_ids(col_id, next_id, False)
-            fld["name"] = col.name
-            fields.append(fld)
-            fid_entries.append(f"{sql_string(col.name)}: {fid}")
-
-        folder = f"tables/{full_name.replace('.', '/')}"
-        target_dir = project.root / folder
-        target_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=target_dir) as tmpdir:
-            output = Path(tmpdir) / "data.parquet"
             select_parts = []
             for col in columns:
                 q = sql_ident(col.name)
                 cast_to = col.node.cast()
-                if cast_to is not None:
-                    select_parts.append(f"CAST({q} AS {cast_to}) AS {q}")
-                else:
-                    select_parts.append(q)
-            select_sql = ", ".join(select_parts)
-            field_ids_sql = ", ".join(fid_entries)
-            geo_opt = (
-                ", GEOPARQUET_VERSION 'BOTH'"
-                if any(col.node.has_geometry() for col in columns)
-                else ""
-            )
-            try:
-                db.execute(
-                    f"COPY (SELECT {select_sql} FROM {in_sql}) TO {sql_path(output)} "
-                    f"(FORMAT parquet, FIELD_IDS {{{field_ids_sql}}}{geo_opt})"
-                )
-            except Exception as exc:
-                raise _explain(exc) from exc
-            relative = f"{folder}/{disk.sha256_file(output)}.parquet"
-            os.replace(output, project.root / relative)
+                select_parts.append(f"CAST({q} AS {cast_to}) AS {q}" if cast_to else q)
+            query = f"SELECT {', '.join(select_parts)} FROM {in_sql}"
+            if not attached:
+                _attach(db, catalog)
+                db.begin()
+                previous = _existing(db, full_name)
+            if previous:
+                _replace(db, target, previous, query)
+            else:
+                namespace = sql_ident(full_name.split(".")[0])
+                db.execute(f"CREATE SCHEMA IF NOT EXISTS lake.{namespace}")
+                db.execute(f"CREATE TABLE {target} AS {query}")
+            db.commit()
+        except FdlError:
+            raise
+        except Exception as exc:
+            raise _explain(exc) from exc
 
-        resource: dict[str, Any] = (
-            dict(resources[existing])
-            if existing is not None and isinstance(resources[existing], dict)
-            else {}
-        )
-        resource["name"] = full_name
-        resource["path"] = [relative]
-        resource["format"] = "parquet"
-        resource["mediatype"] = "application/vnd.apache.parquet"
-        schema: dict[str, Any] = {"fields": fields}
-        prev_schema = resource.get("schema")
-        if isinstance(prev_schema, dict):
-            for key in ("primaryKey", "uniqueKeys", "foreignKeys"):
-                if key in prev_schema:
-                    schema[key] = prev_schema[key]
-        resource["schema"] = schema
-        resource["fdl:lastColumnId"] = next_id[0] - 1
-        if existing is not None:
-            resources[existing] = resource
-        else:
-            resources.append(resource)
-        project.write_source(source)
-
-        title = "replaced table" if existing is not None else "added table"
+        title = "replaced table" if previous else "added table"
         width = max((len(c.name) for c in columns), default=0)
         lines = [f"{title} {full_name}"]
         for col in columns:
@@ -348,25 +220,97 @@ def add(
             decoded_tmp.unlink(missing_ok=True)
 
 
+def _catalog(project: Project) -> ducklake.Catalog:
+    catalog = ducklake.catalog(project) or ducklake.Catalog(
+        project.root / ducklake.MANAGED, project.root / "tables"
+    )
+    root = project.root.resolve()
+    # The standard tables/ directory can be a mount or link to a data disk.
+    if not catalog.path.resolve().is_relative_to(root):
+        raise FdlError(f"cannot edit DuckLake outside the project: {catalog.path}")
+    if catalog.data != project.root / "tables" and not catalog.data.resolve().is_relative_to(root):
+        raise FdlError(f"cannot edit DuckLake outside the project: {catalog.data}")
+    return catalog
+
+
+def _attach(db: duckdb.DuckDBPyConnection, catalog: ducklake.Catalog) -> None:
+    from fdl import profile
+
+    profile.load(db, "ducklake")
+    catalog.path.parent.mkdir(parents=True, exist_ok=True)
+    db.execute(
+        f"ATTACH {sql_string('ducklake:' + disk.slashed(catalog.path.resolve()))} AS lake "
+        f"(DATA_PATH {sql_string(disk.slashed(catalog.data.resolve()) + '/')}, "
+        "OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0)"
+    )
+
+
+def _target(name: str) -> str:
+    schema, table = name.split(".")
+    return f"lake.{sql_ident(schema)}.{sql_ident(table)}"
+
+
+def _existing(db: duckdb.DuckDBPyConnection, name: str) -> dict[str, str]:
+    row = db.execute(
+        "SELECT table_type FROM information_schema.tables "
+        "WHERE table_catalog = 'lake' AND table_schema = ? AND table_name = ?",
+        name.split("."),
+    ).fetchone()
+    if row is None:
+        return {}
+    if row[0] != "BASE TABLE":
+        raise FdlError(f"{name} is not a table")
+    return dict(_names_and_types(db, _target(name)))
+
+
+def _replace(
+    db: duckdb.DuckDBPyConnection, target: str, previous: dict[str, str], query: str,
+) -> None:
+    incoming = dict(_names_and_types(db, f"({query})"))
+    if incoming == previous:
+        # Reimporting the same rows must not churn the Iceberg file set.
+        # Include a present flag to distinguish a missing row from an all-null row.
+        names = ", ".join(sql_ident(col) for col in previous)
+        change = db.execute(
+            f"SELECT 1 FROM (SELECT row(true, {names}) AS r FROM {target}) a "
+            f"POSITIONAL JOIN (SELECT row(true, {names}) AS r FROM ({query})) b "
+            "WHERE a.r IS DISTINCT FROM b.r LIMIT 1"
+        ).fetchone()
+        if change is None:
+            return
+
+    # Recreating the table would reset its identity and reuse old field IDs.
+    # Keep the existing columns in place and let DuckLake allocate all new IDs.
+    db.execute(f"DELETE FROM {target}")
+    for name, kind in incoming.items():
+        if name not in previous:
+            db.execute(f"ALTER TABLE {target} ADD COLUMN {sql_ident(name)} {kind}")
+        elif previous[name] != kind:
+            db.execute(f"ALTER TABLE {target} ALTER COLUMN {sql_ident(name)} TYPE {kind}")
+    for name in previous:
+        if name not in incoming:
+            db.execute(f"ALTER TABLE {target} DROP COLUMN {sql_ident(name)}")
+    db.execute(f"INSERT INTO {target} BY NAME {query}")
+
+
 def remove(project: Project, table: str) -> str:
-    """`fdl table remove`: remove a table entry from `datapackage.json`."""
-    name = qualified(table)
-    source = project.source()
-    resources = source.get("resources")
-    if not isinstance(resources, list):
-        raise FdlError("datapackage.json has no resources array")
-    pos: int | None = None
-    for idx, res in enumerate(resources):
-        if isinstance(res, dict) and isinstance(res.get("name"), str):
-            if qualified(res["name"]) == name:
-                pos = idx
-                break
-    if pos is None:
-        raise FdlError(
-            f"no table {table} in datapackage.json. Tables of a DuckLake catalog are dropped there"
-        )
-    resources.pop(pos)
-    project.write_source(source)
+    """Drop a working table. Existing committed data files stay in place."""
+    import duckdb
+
+    name = _table_name(table)
+    catalog = _catalog(project)
+    if not catalog.path.is_file():
+        raise FdlError(f"no table {table} in DuckLake")
+    with duckdb.connect() as db:
+        try:
+            _attach(db, catalog)
+            db.begin()
+            if not _existing(db, name):
+                raise FdlError(f"no table {table} in DuckLake")
+            db.execute(f"DROP TABLE {_target(name)}")
+            db.commit()
+        except duckdb.Error as exc:
+            raise _explain(exc) from exc
     return name
 
 
@@ -384,24 +328,6 @@ def file_info(path: Path, fields: list[dict[str, Any]]) -> FileInfo:
         upper=stats.upper,
         nulls=stats.nulls,
     )
-
-
-def _string_columns(resource: Any) -> list[str]:
-    if not isinstance(resource, dict):
-        return []
-    schema = resource.get("schema")
-    if not isinstance(schema, dict) or not isinstance(schema.get("fields"), list):
-        return []
-    out: list[str] = []
-    for f in schema["fields"]:
-        if (
-            isinstance(f, dict)
-            and f.get("type") == "string"
-            and f.get("fdl:type") == "string"
-            and isinstance(f.get("name"), str)
-        ):
-            out.append(f["name"])
-    return out
 
 
 def _input_sql(
@@ -648,30 +574,3 @@ def _map_primitive(t: str) -> tuple[str, str, str | None] | None:
         if 0 <= p <= 38 and s >= 0:
             return ("number", f"decimal({p},{s})", None)
     return None
-
-
-def _field_ids(resource: Any) -> dict[str, int]:
-    if not isinstance(resource, dict):
-        return {}
-    schema = resource.get("schema")
-    if not isinstance(schema, dict) or not isinstance(schema.get("fields"), list):
-        return {}
-    out: dict[str, int] = {}
-    for f in schema["fields"]:
-        if isinstance(f, dict) and isinstance(f.get("name"), str) and isinstance(f.get("fdl:id"), int):
-            out[f["name"]] = f["fdl:id"]
-    return out
-
-
-def _max_field_id(value: Any) -> int:
-    best = 0
-    if isinstance(value, dict):
-        fid = value.get("fdl:id")
-        if isinstance(fid, int):
-            best = max(best, fid)
-        for v in value.values():
-            best = max(best, _max_field_id(v))
-    elif isinstance(value, list):
-        for v in value:
-            best = max(best, _max_field_id(v))
-    return best

@@ -57,6 +57,7 @@ def test_names_and_redirected_output_are_utf8(shop: Path, tmp_path: Path) -> Non
     _fdl(shop, "commit", "-m", "first", **env)
     out = json.loads(_fdl(shop, "export", "--meta-only", **env).decode("utf-8"))
     assert out["title"] == "売上"
-    commit = next((shop / ".fdl" / "commits").iterdir())
+    head = (shop / ".fdl" / "HEAD").read_text(encoding="utf-8").strip()
+    commit = shop / ".fdl" / "commits" / head
     text = (commit / SOURCE).read_text(encoding="utf-8")
     assert json.loads(text)["fdl:author"]["name"] == "山田 花子"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import copy
 import json
 
@@ -49,13 +50,26 @@ def restore(
 
     head = project.head()
     parent = max(head, latest.commit) if head is not None else latest.commit
-    return commit_mod.record(
-        project,
-        snap,
-        parent,
-        authorship,
-        local.ProjectInputs(host),
-    )
+    from fdl import ducklake, resume
+
+    source = project.source()
+    managed = ducklake.managed(project.root)
+    # A clean checkout can resume from the publisher's saved builder catalog.
+    # External DuckLake and legacy path-based projects retain their own inputs.
+    if not managed and KEPT in snap.descriptor and KEPT in now_snap.descriptor:
+        managed = "fdl:ducklake" not in source and not any(
+            "path" in r for r in source.get("resources", []) if isinstance(r, dict)
+        )
+    if managed and dataset_id(source) != dataset_id(snap.descriptor):
+        raise FdlError("the restored release has another dataset id than datapackage.json")
+    with resume.restoring(project, host, snap, now_snap) if managed else nullcontext():
+        return commit_mod.record(
+            project,
+            snap,
+            parent,
+            authorship,
+            local.ProjectInputs(host),
+        )
 
 
 def repackage(

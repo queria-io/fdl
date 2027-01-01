@@ -167,12 +167,13 @@ def rows(site: Path, commit: str, table: str) -> int:
     return read_iceberg(site, commit, table)[0]
 
 
-def project(tmp: Path) -> Path:
+def project(tmp: Path, *, seed: bool = True) -> Path:
     root = tmp / "ds"
     csv = tmp / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
     fdl(root, ["init"])
-    fdl(root, ["table", "add", str(csv)])
+    if seed:
+        fdl(root, ["table", "add", str(csv)])
     source = root / "datapackage.json"
     doc = read_json(source)
     doc["fdl:publish"] = {"h": {"url": "https://example.com/ds/", "store": "../site"}}
@@ -181,7 +182,7 @@ def project(tmp: Path) -> Path:
 
 
 def ducklake(tmp: Path, limit: int, sql: str) -> Path:
-    root = project(tmp)
+    root = project(tmp, seed=False)
     db = duckdb.connect()
     db.execute("LOAD ducklake")
     db.execute(
@@ -459,13 +460,15 @@ def test_04_hosts_and_tables_are_edited_with_commands(tmp_path: Path) -> None:
     assert "nope" in err(["table", "add", str(csv), "--encoding", "nope"])
     fdl(root, ["table", "add", str(csv), "--encoding", "shift_jis"])
     doc = read_json(root / "datapackage.json")
-    assert doc["resources"][0]["schema"]["fields"][0]["name"] == "番号"
+    assert doc["resources"] == []
     empty = tmp_path / "e.csv"
     empty.write_text("", encoding="utf-8")
     assert "is empty" in err(["table", "add", str(empty)])
 
     out = run(root, ["commit"])
     assert "first commit: 1 table" in out.stderr
+    schema, _ = local_data(root, out.stdout.strip(), "main.t")
+    assert schema["fields"][0]["name"] == "番号"
     fdl(root, ["table", "add", str(csv), "--encoding", "shift_jis", "--name", "u"])
     out = run(root, ["commit"])
     assert "minor  main.u: table added" in out.stderr
@@ -473,6 +476,9 @@ def test_04_hosts_and_tables_are_edited_with_commands(tmp_path: Path) -> None:
     fdl(root, ["table", "remove", "u"])
     assert "no table u" in err(["table", "remove", "u"])
 
+    # No hash for the new data can be recovered from the parent commit.
+    csv.write_text("番号,名\n2,b\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(csv)])
     shutil.rmtree(root / "tables")
     out = run(root, ["check"])
     assert out.returncode == 0
@@ -487,8 +493,9 @@ def test_05_dropped_column_ids_are_not_reused(tmp_path: Path) -> None:
     for header in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,2\n"]:
         csv.write_text(header, encoding="utf-8")
         fdl(root, ["table", "add", str(csv), "--name", "t"])
-    doc = read_json(root / "datapackage.json")
-    ids = [(f["name"], f["fdl:id"]) for f in doc["resources"][0]["schema"]["fields"]]
+    cid = fdl(root, ["commit"]).strip()
+    schema, _ = local_data(root, cid, "main.t")
+    ids = [(f["name"], f["id"]) for f in schema["fields"]]
     assert ids == [("a", 1), ("c", 3)]
 
 
@@ -497,8 +504,8 @@ def test_06_mismatched_files_block_push_and_publish(tmp_path: Path) -> None:
     site = tmp_path / "site"
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     manifest = site / f"datapackage-{cid}.json"
-    source = read_json(root / "datapackage.json")
-    rel_path = source["resources"][0]["path"][0]
+    _, entries = local_data(root, cid, "main.t")
+    rel_path = from_file_url(entries[0]["data_file"]["file_path"]).relative_to(root.resolve())
     data = site / rel_path
     data.parent.mkdir(parents=True, exist_ok=True)
 
@@ -701,8 +708,7 @@ def test_09_check_reports_all_invalid_identifiers_and_blocks_commit(tmp_path: Pa
     root = project(tmp_path)
     path = root / "datapackage.json"
     doc = read_json(path)
-    doc["resources"][0]["name"] = "Upper.bad-table"
-    doc["resources"][0]["schema"]["fields"][0]["name"] = "3d"
+    doc["resources"] = [{"name": "Upper.bad-table", "columns": [{"name": "3d"}]}]
     write_json(path, doc)
     result = run(root, ["check"])
     assert result.returncode != 0
@@ -710,6 +716,9 @@ def test_09_check_reports_all_invalid_identifiers_and_blocks_commit(tmp_path: Pa
         assert expected in result.stderr, result.stderr
     assert run(root, ["commit", "-m", "Update"]).returncode != 0
     assert not (root / ".fdl/HEAD").exists()
+    csv = tmp_path / "columns.csv"
+    csv.write_text("3d\n1\n", encoding="utf-8")
+    fdl(root, ["table", "add", str(csv), "--name", "_one.t2"])
     doc["resources"][0]["name"] = "_one.t2"
     write_json(path, doc)
     fdl(root, ["check"])
@@ -831,19 +840,18 @@ def test_15_a_geometry_column_that_no_file_has_blocks_commit(tmp_path: Path) -> 
 
 
 def test_16_conflicting_geometry_files_block_commit(tmp_path: Path) -> None:
-    root = project(tmp_path)
-    doc = read_json(root / "datapackage.json")
-    table = doc["resources"][0]
-    table["schema"]["fields"][0]["fdl:type"] = "geometry"
-    table["path"] = ["first.parquet", "second.parquet"]
-    with duckdb.connect() as db:
+    root = ducklake(tmp_path, 0, "CREATE TABLE l.t (a GEOMETRY);"
+                    "INSERT INTO l.t VALUES ('POINT (1 2)'); INSERT INTO l.t VALUES ('POINT (3 4)')")
+    with duckdb.connect(str(root / "metadata.db")) as db:
         db.execute("LOAD spatial")
-        for fname, crs in [("first.parquet", "EPSG:4612"), ("second.parquet", "EPSG:4326")]:
+        files = list((root / "tables/main/t").glob("*.parquet"))
+        assert len(files) == 2
+        for path, crs in zip(files, ("EPSG:4612", "EPSG:4326")):
             db.execute(
                 f"COPY (SELECT 'POINT (1 2)'::GEOMETRY('{crs}') AS a) "
-                f"TO '{root / fname}' (FORMAT PARQUET, FIELD_IDS {{a: 1}}, GEOPARQUET_VERSION 'V2')"
+                f"TO '{path}' (FORMAT PARQUET, FIELD_IDS {{a: 1}}, GEOPARQUET_VERSION 'V2')"
             )
-    write_json(root / "datapackage.json", doc)
+            db.execute("UPDATE ducklake_data_file SET file_size_bytes=? WHERE path=?", [path.stat().st_size, path.name])
     out = run(root, ["commit", "-m", "Update"])
     assert out.returncode != 0 and "conflicting CRS" in out.stderr, out.stderr
     assert not (root / ".fdl/HEAD").exists()
@@ -1005,7 +1013,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
 
 
 def test_20_ducklake_profiles_leave_out_deleted_rows_and_sample_shapes(tmp_path: Path) -> None:
-    root = project(tmp_path)
+    root = project(tmp_path, seed=False)
     site = tmp_path / "site"
     with duckdb.connect() as db:
         db.execute("LOAD ducklake; LOAD spatial;")
@@ -1080,12 +1088,13 @@ def test_21_profiles_keep_every_digit_and_an_unreadable_table_is_committed_witho
     b = p["columns"][2]
     assert (b["true_count"], b["null_count"]) == (0, 50)
 
-    # The file has no such column, so the statistics fail.
-    source = root / "datapackage.json"
-    doc = read_json(source)
-    tbl = next(r for r in doc["resources"] if r["name"] == "main.digits")
-    tbl["schema"]["fields"][0]["name"] = "missing"
-    write_json(source, doc)
+    # A new, unreadable Parquet file prevents profiling. Do not alter a committed file.
+    with duckdb.connect() as db:
+        db.execute(f"ATTACH 'ducklake:{root / '.fdl/metadata.db'}' AS l (DATA_INLINING_ROW_LIMIT 0)")
+        db.execute("INSERT INTO l.digits VALUES (42, 12, NULL)")
+    old = first_key(site, cid, "main.digits")
+    new_file, = set((root / "tables/main/digits").glob("*.parquet")) - {root / old}
+    new_file.write_bytes(bytes(new_file.stat().st_size))
     out = run(root, ["commit", "-m", "Update"])
     assert out.returncode == 0
     assert "no profile for table main.digits" in out.stderr
@@ -1243,10 +1252,8 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
     def describe(title: str, column: str) -> str:
         d = read_json(source)
         d["title"] = title
-        for tbl in d["resources"]:
-            if tbl["name"] == "main.v":
-                tbl["description"] = title
-                tbl["columns"] = [{"name": column, "title": title}]
+        d["resources"] = [{"name": "main.v", "description": title,
+                           "columns": [{"name": column, "title": title}]}]
         write_json(source, d)
         return fdl(root, ["commit"]).strip()
 
@@ -1345,7 +1352,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
 
     def set_first(doc: dict[str, Any]) -> None:
         doc["title"] = "First"
-        doc["resources"][1]["description"] = "First"
+        doc["resources"] = [{"name": "main.v", "description": "First"}]
 
     edit_source(root, set_first)
     version, first = release(root, ["commit", "--to", "h"])
@@ -1354,6 +1361,8 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
 
     # Checkout without local commits follows the latest version.
     shutil.move(str(root / ".fdl"), str(tmp_path / "state"))
+    (root / ".fdl").mkdir()
+    shutil.copy2(tmp_path / "state/metadata.db", root / ".fdl/metadata.db")
     whole = ["commit", "--to", "h"]
     assert fdl(root, whole).strip() == "nothing to commit"
     edit_source(root, lambda doc: doc.__setitem__("title", "Retitled"))
@@ -1418,7 +1427,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     assert v["fdl:profile"] != new["fdl:profile"]
     assert rows(site, third["fdl:commit"], "main.v") == 2
     add("w.csv", "x\n1\n")
-    edit_source(root, lambda doc: doc["resources"][2].__setitem__("title", "New table"))
+    edit_source(root, lambda doc: doc["resources"].append({"name": "main.w", "title": "New table"}))
     version, fourth = release(root, data_args)
     assert version == "1.2.0"
     assert resource(fourth, "main.w")["title"] == "New table"
@@ -1450,7 +1459,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     )
     release(editor, descriptions)
     add("x.csv", "x\n1\n")
-    edit_source(root, lambda doc: doc["resources"][1]["schema"].__setitem__("primaryKey", ["a"]))
+    edit_source(root, lambda doc: doc["resources"][0].__setitem__("primary_key", ["a"]))
     _, sixth = release(root, data_args)
     x = resource(sixth, "main.x")
     assert x["fdl:hidden"] is True
@@ -1515,7 +1524,7 @@ def test_28_file_bounds_let_readers_skip_files(tmp_path: Path) -> None:
 
 
 def test_29_ducklake_commit_keeps_only_safe_bounds(tmp_path: Path) -> None:
-    root = project(tmp_path)
+    root = project(tmp_path, seed=False)
     with duckdb.connect() as db:
         db.execute("LOAD ducklake")
         db.execute(
@@ -2313,7 +2322,7 @@ def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
 
-    table_name = doc["resources"][0]["name"]
+    table_name = "main.t"
     write("cover.png", "cover")
     write("README.md", "![plan](img/plan.svg)\n")
     write("img/plan.svg", "<svg/>")
@@ -2458,10 +2467,15 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     assert "assets/" not in changes, changes
 
     (root / "README.md").write_text("Photos\n", encoding="utf-8")
+    saved = tmp_path / "before-change.db"
+    shutil.copy2(root / ".fdl/metadata.db", saved)
     make_table([b])
     third = release(["commit", "--meta-only"])
     assert listed(third) == sorted([a, c])
-    back = release(["restore", "1.0.0", "--data-only", "-m", "back"])
+    restore = ["restore", "1.0.0", "--data-only", "-m", "back"]
+    assert "uncommitted DuckLake changes" in run(root, restore).stderr
+    shutil.copy2(saved, root / ".fdl/metadata.db")
+    back = release(restore)
     assert listed(back) == sorted([a, b])
     assert any(r["name"] == "README.md" for r in back["resources"])
 
@@ -3439,6 +3453,9 @@ def test_60_importing_the_same_rows_again_is_nothing_to_commit(tmp_path: Path) -
     fdl(root, ["publish"])
     shutil.rmtree(root / ".fdl")
     shutil.rmtree(root / "tables")
+    # A fresh checkout must recover the table identity before replacing rows.
+    assert "1.0.0" in fdl(root, ["ducklake", "fetch"])
+    assert (root / ".fdl/metadata.db").is_file()
     fdl(root, add_args)
     assert fdl(root, ["commit", "--to", "h"]) == "nothing to commit\n"
     assert len(list((root / "tables/main/t").iterdir())) == 1
@@ -3448,7 +3465,7 @@ def test_60_importing_the_same_rows_again_is_nothing_to_commit(tmp_path: Path) -
 
 
 def test_61_publish_writes_no_html_page_and_export_outputs_manifest(tmp_path: Path) -> None:
-    root = project(tmp_path)
+    root = project(tmp_path, seed=False)
     page = tmp_path / "site/index.html"
     csv = tmp_path / "t.csv"
     csv.write_text("a\nfirst\n", encoding="utf-8")
@@ -3796,7 +3813,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     v2_m = read_json(site / f"datapackage-{c1}.json")
     table_v2 = resource(v2_m, "main.sales")
     readme_v2 = resource(v2_m, "README.md")
-    rel_path = src["resources"][0]["path"][0]
+    rel_path = first_key(site, c1, "main.sales")
     raw_bytes = (root / rel_path).read_bytes()
     legacy_file = {
         "path": rel_path,
@@ -3813,6 +3830,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
         "fdl:commit": c1,
         "created": v2_m["created"],
         "fdl:author": v2_m["fdl:author"],
+        "fdl:ducklakeCatalog": v2_m["fdl:ducklakeCatalog"],
         "fdl:message": "v1",
         "language": "en",
         "title": {"en": "Legacy Shop", "ja": "旧ショップ"},
@@ -3865,6 +3883,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
     errs = [e.message for e in validator.iter_errors(exported)]
     assert not errs, f"normalized legacy manifest failed v2/manifest.json: {errs}"
 
+    fdl(root, ["ducklake", "fetch"])
     assert fdl(root, ["commit", "--to", "default"]).strip() == "nothing to commit"
 
     csv.write_text("id,flag,amount\n1,true,100\n2,false,200\n", encoding="utf-8")
@@ -3879,6 +3898,7 @@ def test_70_legacy_alpha_manifest_normalizes_cleanly_for_commit_restore_parts_an
 
     (site / "datapackage.json").write_text(json.dumps(cat, indent=2), encoding="utf-8")
     (site / "releases/1.0.1.json").unlink()
+    fdl(root, ["table", "add", str(csv)])
     assert fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"]).strip() != "nothing to commit"
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
     (root / "datapackage.json").write_text(json.dumps(src, indent=2), encoding="utf-8")
@@ -4010,7 +4030,7 @@ def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Pa
     fdl(root, ["push", first])
     assert local_data(root, first, "main.t")[1][0]["data_file"]["record_count"] == 1
     assert (root / ".fdl" / "HEAD").read_text().strip() == latest
-    assert sorted(p.name for p in (root / ".fdl" / "commits").iterdir()) == sorted([first, latest])
+    assert sorted(p.name for p in (root / ".fdl" / "commits").iterdir()) == sorted([first, latest, first + ".db", latest + ".db"])
 
 
 def test_74_recovery_rejects_unverified_descriptors_and_partial_catalogs(tmp_path: Path) -> None:

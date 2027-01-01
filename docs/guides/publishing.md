@@ -25,11 +25,15 @@ fdl init --name shop
 
 `fdl init` writes `datapackage.json`, `README.md` and `.gitignore`. Keep the directory in version control.
 
-`datapackage.json` is the source of the dataset: its name, its permanent ID (`id`), its tables, and the hosts to publish to. Keep `id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
+`datapackage.json` is the source of the dataset: its name, its permanent ID (`id`), its descriptions, and the hosts to publish to. Keep `id` as it is. The dataset ID and the qualified table name determine the UUID of each Iceberg table, and `fdl commit` stops without it. Renaming the dataset keeps the UUIDs.
 
 `.fdl/` holds the commits made in this directory. `.gitignore` leaves it out of version control.
 
 ## Tables
+
+On first import FDL loads the DuckLake extension, creates a working catalog in `.fdl/metadata.db` and stores data under `tables/`. Import leaves the source `datapackage.json` unchanged. Keep both directories while you have unpublished changes. In a fresh checkout run `fdl ducklake fetch` first to download the latest editable catalog and its files. Projects configured with an external catalog use that catalog.
+
+Reimport updates the existing table. Columns with unchanged names retain their IDs. Incompatible type changes roll back the import. Rename columns explicitly with DuckLake `ALTER TABLE` to keep their IDs. Changing a header in a file drops one column and adds another. Avoid independent DuckLake file cleanup because earlier commits may still reference those files.
 
 `fdl table add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
