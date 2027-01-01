@@ -73,7 +73,7 @@ Dependency resolution, update and build execution are separate operations:
 | `fdl add <name> <url> [--version <req>]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
 | `fdl remove <name>` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
 | `fdl list` | Lists declared dependencies and their locked versions |
-| `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online |
+| `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
 | `fdl update [name...]` | Re-resolves named (or all) declarations to the highest version matching their SemVer ranges and updates `fdl-lock.json` |
 | `fdl env` | Reads `fdl-lock.json` offline and prints environment variables for build tools (such as `$GITHUB_ENV`) |
 | `fdl run -- <command...>` | Reads `fdl-lock.json` offline, injects the dependency environment variables, and executes `<command...>` |

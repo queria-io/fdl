@@ -102,7 +102,7 @@ The commit manifest records each dependency's `name`, `url`, `id`, `version`, `c
 
 - `fdl list` shows each declared dependency, its range, and its locked version
 - `fdl lock` resolves only unlocked or changed declarations without upgrading already-locked versions
-- `fdl lock --verify` checks that `fdl-lock.json` matches `datapackage.json` and that the pinned manifests on the remote hosts still match their recorded SHA-256 hashes (useful in CI)
+- `fdl lock --verify` — Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file.
 - `fdl update` (or `fdl update shop`) upgrades locked versions to the newest published version matching each declared SemVer range
 - `fdl remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 

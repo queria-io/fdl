@@ -698,6 +698,10 @@ Readers identify the file by name, even after a move. Commit freezes the bytes a
 
 FDL treats these files as bytes. The consuming application interprets the model and handles access to each dependency.
 
+### 88. Verify pinned inputs without changing them
+
+Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

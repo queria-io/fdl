@@ -130,6 +130,7 @@ Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置�
 | `fdl table add` | 単一のファイルを表として取り込む |
 | `fdl check` | commit せずに説明を読んで検査する |
 | `fdl lock` | ビルドの入力を固定する |
+| `fdl lock --verify` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl log` | 公開したバージョンを並べる |

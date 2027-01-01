@@ -102,7 +102,7 @@ Ueno,1750
 
 - `fdl list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
 - `fdl lock` は、未ロックまたは変更された宣言だけを解決します（既にロック済みのバージョンは勝手に上げません）
-- `fdl lock --verify` は、`fdl-lock.json` が `datapackage.json` と一致し、公開先の目録の SHA-256 ハッシュとも一致することを検証します（CI での検証に向いています）
+- `fdl lock --verify` — 検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。
 - `fdl update`（または `fdl update shop`）は、宣言した SemVer 範囲に一致する最新の公開バージョンへロックを更新します
 - `fdl remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
 

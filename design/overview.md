@@ -130,6 +130,7 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 | `fdl table add` | Import a single file as a table |
 | `fdl check` | Read and check descriptions without committing |
 | `fdl lock` | Resolve inputs for the build |
+| `fdl lock --verify` | Verify an existing lock against declarations and hosts without changes (#88) |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |

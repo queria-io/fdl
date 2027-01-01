@@ -61,7 +61,7 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | `fdl add NAME URL [--version RANGE]` | Declares a dependency in `datapackage.json` and resolves it into `fdl-lock.json` |
 | `fdl remove NAME` | Removes a dependency from `datapackage.json` and `fdl-lock.json` |
 | `fdl list` | Lists declared dependencies with their ranges and locked versions |
-| `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts |
+| `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
 | `fdl env` | Prints `FDL_DEP_<NAME>`, `FDL_DEP_<NAME>_MANIFEST`, and `FDL_DEP_<NAME>_VERSION` from `fdl-lock.json` (offline) |
 | `fdl run -- COMMAND [ARGS...]` | Runs a command with the `FDL_DEP_<NAME>*` variables from `fdl-lock.json` injected into its environment |

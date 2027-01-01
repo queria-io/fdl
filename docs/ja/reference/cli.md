@@ -61,7 +61,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl add NAME URL [--version RANGE]` | `datapackage.json` に依存関係を宣言し、`fdl-lock.json` に解決結果を書き込みます |
 | `fdl remove NAME` | `datapackage.json` と `fdl-lock.json` から依存関係を削除します |
 | `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
-| `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します |
+| `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します  検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。 |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
 | `fdl env` | `fdl-lock.json` から `FDL_DEP_<NAME>`・`FDL_DEP_<NAME>_MANIFEST`・`FDL_DEP_<NAME>_VERSION` を出力します（オフライン動作） |
 | `fdl run -- COMMAND [ARGS...]` | `fdl-lock.json` の `FDL_DEP_<NAME>*` 環境変数を注入してコマンドを実行します |

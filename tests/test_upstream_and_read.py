@@ -828,3 +828,61 @@ def test_lock_follows_legacy_manifest_path_without_persisting_it(tmp_path: Path)
     write_json(site / "datapackage.json", index)
     with pytest.raises(FdlError, match="dataset id mismatch"):
         upstream.lock(proj, verify=True)
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "url", "requirement", "version"])
+def test_verify_rejects_lock_drift_before_fetching(
+    tmp_path: Path, change: str,
+) -> None:
+    site = tmp_path / "site"
+    _make_published_site(site)
+    root = tmp_path / "consumer"
+    project.init_project(root, name="consumer")
+    proj = project.Project.open(root)
+    for name in ("geo", "shop"):
+        upstream.dep_add(proj, name, site.as_uri(), version="^1.0.0")
+
+    path = root / "fdl-lock.json"
+    lock = json.loads(path.read_text())
+    entries = lock["dependencies"]
+    name = "shop"
+    if change == "missing":
+        del entries[name]
+    elif change == "extra":
+        entries["old"] = entries[name]
+        name = "old"
+    elif change == "url":
+        entries[name]["url"] = (tmp_path / "other").as_uri() + "/"
+    elif change == "requirement":
+        # The same pinned version still satisfies both requirements.
+        entries[name]["requested"]["version"] = "~1.0.0"
+    else:
+        entries[name]["version"] = "2.0.0"
+    original = json.dumps(lock).encode()
+    path.write_bytes(original)
+    site.rename(tmp_path / "offline")
+    with pytest.raises(FdlError, match=f"dependencies/{name}"):
+        upstream.lock(proj, verify=True)
+    assert path.read_bytes() == original
+
+
+def test_verify_does_not_rewrite_valid_lock_or_repair_remote_drift(tmp_path: Path) -> None:
+    site = tmp_path / "site"
+    _make_published_site(site)
+    root = tmp_path / "consumer"
+    project.init_project(root, name="consumer")
+    proj = project.Project.open(root)
+    upstream.dep_add(proj, "shop", site.as_uri())
+    path = root / "fdl-lock.json"
+    lock = json.loads(path.read_text())
+    # Verification must preserve the original formatting.
+    original = json.dumps(lock).encode()
+    path.write_bytes(original)
+    assert upstream.lock(proj, verify=True) == []
+    assert path.read_bytes() == original
+
+    published = site / manifest.manifest_name(lock["dependencies"]["shop"]["commit"])
+    published.write_bytes(published.read_bytes() + b" ")
+    with pytest.raises(FdlError, match="hash mismatch"):
+        upstream.lock(proj, verify=True)
+    assert path.read_bytes() == original

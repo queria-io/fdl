@@ -115,6 +115,9 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     down.mkdir()
     fdl(down, ["init", "--name", "downstream"])
     up_url = file_url(up_site)
+    missing = run(down, ["lock", "--verify"])
+    assert missing.returncode != 0 and "fdl-lock.json" in missing.stderr
+    assert not (down / "fdl-lock.json").exists()
     added = fdl(down, ["add", "places", up_url, "--version", "^1.0.0"])
     assert "1.0.0" in added, added
 
@@ -130,6 +133,13 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     assert lock["dependencies"]["places"]["commit"] == c1
     assert set(lock["dependencies"]["places"]) == {"url", "requested", "version", "commit", "hash", "id"}
     assert lock["dependencies"]["places"]["requested"] == {"url": up_url, "version": "^1.0.0"}
+
+    # CI must fail on a missing lock even if the dependency can be resolved.
+    (down / "fdl-lock.json").unlink()
+    assert run(down, ["lock", "--verify"]).returncode != 0
+    assert not (down / "fdl-lock.json").exists()
+    fdl(down, ["lock"])
+    assert read_json(down / "fdl-lock.json") == lock
 
     # Publish 1.0.1 upstream: `fdl lock` keeps 1.0.0; `fdl update` bumps to 1.0.1.
     c2, v2 = publish_sample(up_root, up_site, "id,amount\n1,100\n2,200\n", "v1.0.1")
