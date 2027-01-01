@@ -521,9 +521,36 @@ def _verify_locked(name: str, entry: dict[str, Any], is_def: bool) -> None:
             raise FdlError(f"locked catalog endpoint {catalog} is unavailable")
 
 
+def _verify_lock(project: Project, source: dict[str, Any]) -> None:
+    existing = read_lock(project)
+    if existing is None:
+        raise FdlError(f"missing {LOCKFILE}: run `fdl lock` before verification")
+
+    # Check both sections locally before contacting even the first host.
+    for key, section in ((DEPENDENCIES, "dependencies"), (DEFINITIONS, "definitions")):
+        if key in source and not isinstance(source[key], dict):
+            raise FdlError(f"{SOURCE}/{key}: expected an object")
+        declarations = declared(source, key)
+        entries = existing.get(section, {})
+        for name, dep in declarations.items():
+            if not _lock_entry_satisfies(entries.get(name), dep):
+                raise FdlError(f"{LOCKFILE}/{section}/{name} is missing or out of date: run `fdl lock`")
+        for name in entries:
+            if name not in declarations:
+                raise FdlError(f"{LOCKFILE}/{section}/{name} is not declared in {SOURCE}: run `fdl lock`")
+
+    for section in ("dependencies", "definitions"):
+        for name, entry in existing.get(section, {}).items():
+            _verify_locked(name, entry, section == "definitions")
+
+
 def lock(project: Project, verify: bool = False) -> list[str]:
-    """`fdl lock [--verify]`: resolve unlocked/changed declarations, preserving existing locks."""
+    """Verify an existing lock read-only or resolve new and changed declarations."""
     source = project.source()
+    if verify:
+        _verify_lock(project, source)
+        return []
+
     deps = declared(source, DEPENDENCIES)
     defs = declared(source, DEFINITIONS)
     existing = read_lock(project) or _empty_lock()
@@ -541,8 +568,6 @@ def lock(project: Project, verify: bool = False) -> list[str]:
         for name, dep in src_map.items():
             prev = existing_section.get(name) if isinstance(existing_section, dict) else None
             if prev is not None and _lock_entry_satisfies(prev, dep):
-                if verify:
-                    _verify_locked(name, prev, is_def)
                 out[name] = _copy.deepcopy(prev)
             else:
                 try:

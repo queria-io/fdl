@@ -79,10 +79,15 @@ Dependency resolution, update and build execution are separate operations:
 | `fdl dep add <name> <url> [--version <req>] [--definitions]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
 | `fdl dep remove <name> [--definitions]` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
 | `fdl dep list` | Lists declared dependencies and their locked versions |
-| `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online |
+| `fdl lock` | Resolve missing and changed declarations, drop removed entries and keep unchanged pins |
+| `fdl lock --verify` | Check the existing lock against the declarations, then verify the pinned releases and manifest hashes on their hosts. Never create or rewrite the lockfile |
 | `fdl update [name...]` | Re-resolves named (or all) declarations to the highest version matching their SemVer ranges and updates `fdl-lock.json` |
 | `fdl env` | Reads `fdl-lock.json` offline and prints environment variables for build tools (such as `$GITHUB_ENV`) |
 | `fdl run -- <command...>` | Reads `fdl-lock.json` offline, injects the dependency environment variables, and executes `<command...>` |
+
+`fdl lock --verify` requires an existing `fdl-lock.json`. Before contacting any host, it checks both dependencies and definitions for missing or extra names, different URLs or requested ranges (`requested`), and pinned versions outside those ranges. Even a change in range spelling counts. It then checks that each release is active and that the commit, manifest path, SHA-256 and dataset ID match. It also fetches the configuration of any recorded catalog. A failed check exits nonzero without selecting a replacement.
+
+If you relied on `--verify` to resolve missing entries, run `fdl lock` locally, review the diff and commit the lockfile. Projects with no dependencies, definitions or lockfile can skip this check.
 
 ## Build environment variables
 

@@ -41,12 +41,13 @@ And writes `fdl-lock.json` pinning the exact version, commit ID, manifest path, 
   "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
-      "id": "…",
+      "requested": "^1.0.0",
+      "id": "0199a000-0000-7000-8000-000000000001",
       "version": "1.1.1",
-      "commit": "01a2ab74-…",
-      "path": "datapackage-01a2ab74-….json",
-      "hash": "sha256:…",
-      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+      "commit": "01a2ab74-0000-7000-8000-000000000001",
+      "path": "datapackage-01a2ab74-0000-7000-8000-000000000001.json",
+      "hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "catalog": "http://localhost:8000/rest/01a2ab74-0000-7000-8000-000000000001"
     }
   }
 }
@@ -65,8 +66,8 @@ fdl env
 ```
 
 ```
-FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-…
-FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-….json
+FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-0000-7000-8000-000000000001
+FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-0000-7000-8000-000000000001.json
 FDL_DEP_SHOP_VERSION=1.1.1
 ```
 
@@ -103,7 +104,7 @@ The commit manifest records each dependency's `name`, `url`, `id`, `version`, `c
 
 - `fdl dep list` shows each declared dependency, its range, and its locked version
 - `fdl lock` resolves only unlocked or changed declarations without upgrading already-locked versions
-- `fdl lock --verify` checks that `fdl-lock.json` matches `datapackage.json` and that the pinned manifests on the remote hosts still match their recorded SHA-256 hashes (useful in CI)
+- `fdl lock --verify` checks the existing lock against the declarations and published manifests without changing it. A missing or inconsistent lock fails CI. After editing declarations, run `fdl lock` locally, review the diff and commit it
 - `fdl update` (or `fdl update shop`) upgrades locked versions to the newest published version matching each declared SemVer range
 - `fdl dep remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 

@@ -131,6 +131,7 @@ A registry lists datasets by the URL of their version list and does not copy dat
 | `fdl table add` | Import a single file as a table |
 | `fdl check` | Read and check descriptions without committing |
 | `fdl lock` | Resolve inputs for the build |
+| `fdl lock --verify` | Verify an existing lock against declarations and hosts without changes (#80) |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |

@@ -644,6 +644,10 @@ Expose `fdl.build.start`, `same_contents` and `freeze` for writers that share a 
 
 `fdl mirror` selects one listed release and reuses verified objects across runs. Preserve the published descriptor and table objects. Generate separate local Iceberg metadata with local paths for offline readers, including empty tables and deleted rows. Keep the version list as the last write. The mirror is a reader cache. Moving a publishing host, updating a writer catalog and deleting old files remain outside its scope.
 
+### 80. Verify pinned inputs in CI without changing them
+
+`fdl lock --verify` requires an existing lockfile and checks it read-only. Match all dependency and definition declarations before contacting any host. Previously, verification could silently resolve new inputs or remove entries and still pass. CI must fail on drift so builds use reviewed inputs. Run `fdl lock` or `fdl update` explicitly to change them. This is a breaking change under decision #76.
+
 ## Open questions
 
 - The registry that maps a dataset name to its current root URL, and the format of the lock file

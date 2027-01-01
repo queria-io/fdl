@@ -178,7 +178,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     # lock
     p_lock = sub.add_parser("lock", help="Resolve unlocked or changed dependencies into fdl-lock.json.")
-    p_lock.add_argument("--verify", action="store_true")
+    p_lock.add_argument(
+        "--verify", action="store_true",
+        help="Check the existing lockfile against declarations and hosts without changing it.",
+    )
 
     # update
     p_upd = sub.add_parser(

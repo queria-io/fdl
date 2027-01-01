@@ -41,12 +41,13 @@ fdl dep add shop http://localhost:8000/ --version "^1.0.0"
   "dependencies": {
     "shop": {
       "url": "http://localhost:8000/",
-      "id": "…",
+      "requested": "^1.0.0",
+      "id": "0199a000-0000-7000-8000-000000000001",
       "version": "1.1.1",
-      "commit": "01a2ab74-…",
-      "path": "datapackage-01a2ab74-….json",
-      "hash": "sha256:…",
-      "catalog": "http://localhost:8000/rest/01a2ab74-…"
+      "commit": "01a2ab74-0000-7000-8000-000000000001",
+      "path": "datapackage-01a2ab74-0000-7000-8000-000000000001.json",
+      "hash": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "catalog": "http://localhost:8000/rest/01a2ab74-0000-7000-8000-000000000001"
     }
   }
 }
@@ -65,8 +66,8 @@ fdl env
 ```
 
 ```
-FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-…
-FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-….json
+FDL_DEP_SHOP=http://localhost:8000/rest/01a2ab74-0000-7000-8000-000000000001
+FDL_DEP_SHOP_MANIFEST=http://localhost:8000/datapackage-01a2ab74-0000-7000-8000-000000000001.json
 FDL_DEP_SHOP_VERSION=1.1.1
 ```
 
@@ -103,7 +104,7 @@ Ueno,1750
 
 - `fdl dep list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
 - `fdl lock` は、未ロックまたは変更された宣言だけを解決します（既にロック済みのバージョンは勝手に上げません）
-- `fdl lock --verify` は、`fdl-lock.json` が `datapackage.json` と一致し、公開先の目録の SHA-256 ハッシュとも一致することを検証します（CI での検証に向いています）
+- `fdl lock --verify` は既存のロックを変更せず、宣言と公開先を検証します。ロックの欠落や不一致で CI を失敗させます。宣言を変更したら、手元で `fdl lock` を実行し、差分を確認してコミットします
 - `fdl update`（または `fdl update shop`）は、宣言した SemVer 範囲に一致する最新の公開バージョンへロックを更新します
 - `fdl dep remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
 
