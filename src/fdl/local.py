@@ -221,7 +221,8 @@ def _stage_catalog(
                 isinstance(inputs, ProjectInputs)
                 and files
                 and all(
-                    f.deletes is None and bounds.matches_schema(root / f.file.path, _fields(r))
+                    f.deletes is None
+                    and (f.direct or bounds.matches_schema(root / f.file.path, _fields(r)))
                     for f in files
                 )
             ):

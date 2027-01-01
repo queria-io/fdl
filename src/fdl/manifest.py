@@ -122,6 +122,7 @@ class DataFile:
     # Transient metadata from validated snapshots (not serialized).
     geometry: dict[int, str] | None = field(default=None, compare=False)
     vector: bytes | None = field(default=None, compare=False)
+    direct: bool = field(default=False, compare=False)
 
     def row_count(self) -> int:
         if self.rows is None:

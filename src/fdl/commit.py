@@ -228,6 +228,19 @@ def _draft(
     resources = desc.get("resources")
     if not isinstance(resources, list):
         raise FdlError("datapackage.json has no resources array")
+    parent = project.head()
+    head_snap: Snapshot | None = None
+    if parent is not None and (latest is None or project.commit_dir(parent).exists()):
+        if host is not None:
+            local.recover_catalog(project, host, parent)
+        head_snap = project.commit_manifest(parent)
+
+    if (
+        head_snap is not None and parent is not None
+        and dataset_id(head_snap.descriptor) == dataset_id(desc)
+    ):
+        scans.update(_verified_imports(project, parent, head_snap, resources, scans))
+
     for res in resources:
         if not isinstance(res, dict):
             raise FdlError("resource must be an object")
@@ -267,13 +280,6 @@ def _draft(
     desc["$schema"] = MANIFEST_SCHEMA
 
     base = latest[0] if (latest is not None and part is not None) else None
-    parent = project.head()
-    head_snap: Snapshot | None = None
-    if parent is not None and (latest is None or project.commit_dir(parent).exists()):
-        if host is not None:
-            local.recover_catalog(project, host, parent)
-        head_snap = project.commit_manifest(parent)
-
     if latest is not None:
         latest_id, latest_snap = latest
         parent = max(parent, latest_id) if parent is not None else latest_id
@@ -328,6 +334,55 @@ def _draft(
         known=known_snap,
         unknown=unknown,
     )
+
+
+def _verified_imports(
+    project: Project, parent: str, snapshot: Snapshot, resources: list[Any], scans: Tables
+) -> Tables:
+    """Reuse local table-add metadata only after checking the entire file again."""
+    previous = {r["name"]: r for r in manifest.tables(snapshot.descriptor)}
+    candidates: list[tuple[str, DataFile]] = []
+    for res in resources:
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name")
+        if not isinstance(name, str) or name in scans or name not in previous:
+            continue
+        files = snapshot.tables.get(name)
+        if not files or len(files) != 1:
+            continue
+        old = files[0]
+        if old.deletes is not None or old.rows is None or not isinstance(old.file.hash, str):
+            continue
+        # Restrict reuse to the content-addressed layout written by table add.
+        digest = old.file.hash.removeprefix("sha256:")
+        expected = f"tables/{name.replace('.', '/')}/{digest}.parquet"
+        if old.file.path != expected or paths(res) != [expected]:
+            continue
+        fields = (res.get("schema") or {}).get("fields")
+        if not fields or fields != (previous[name].get("schema") or {}).get("fields"):
+            continue
+        candidates.append((name, old))
+
+    def verify(item: tuple[str, DataFile]) -> bool:
+        file = item[1].file
+        path = project.root / file.path
+        return (
+            path.is_file()
+            and path.stat().st_size == file.bytes
+            and f"sha256:{sha256_file(path)}" == file.hash
+        )
+
+    reused: Tables = {}
+    if not candidates:
+        return reused
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for (name, old), valid in zip(candidates, pool.map(verify, candidates)):
+            if valid:
+                entry = copy.deepcopy(old)
+                entry.direct = (project.commit_dir(parent) / "catalog" / name / local.DIRECT).is_file()
+                reused[name] = [entry]
+    return reused
 
 
 def _keep_decimal_bounds(desc: dict[str, Any], scans: Tables, known: Snapshot) -> None:
