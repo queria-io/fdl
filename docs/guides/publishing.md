@@ -444,3 +444,11 @@ Set `FDL_SCAN_MEMORY_MIB=4096` to give each scan connection a DuckDB memory budg
 By default, FDL checks release records and lifecycle markers with individual HEAD requests. Set `FDL_LIST_RELEASES=1` for `fdl push` or `fdl publish` to use ListObjectsV2 on the dataset's `releases/` prefix when more than 16 keys need checking. FDL compares the same keys and starts a fresh listing for each check.
 
 Enable this only if listings include **all current keys** under that prefix. A successful but stale or filtered response can hide a missing history entry. If listing is denied or pagination fails, FDL checks individual keys. A listing can transfer more bytes than HEAD requests. Leave the variable unset if your credentials or endpoint restrict listings.
+
+## Rechecking local files
+
+By default, FDL hashes local files imported with `fdl table add` again when preparing a commit. On a trusted POSIX filesystem with reliable change times, you can set `FDL_TRUST_FILE_STAT=1` for repeated builds. Use it only when you control both the files and the local `.fdl/` directory and no other process writes during a build.
+
+FDL records the device, inode, size, modification time and change time in `.fdl/file-stat.json` when it hashes a regular file. On a later draft, a single imported file can reuse its local parent's hash and metrics if the path, expected digest, fields and all five observations match. Missing records, changed attributes and symbolic links require reading the file. The first run may still read every file. Unset the variable to check the bytes again.
+
+These attributes cannot prove byte equality. Coarse timestamps, a restored filesystem or a forged cache could hide a change. Leave the option off for shared storage, untrusted workspaces and independent verification. DuckLake already reuses hashes for immutable file paths. It does not depend on this option.

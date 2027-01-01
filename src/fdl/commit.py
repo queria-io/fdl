@@ -19,6 +19,7 @@ from fdl import diff as diff_mod, local, manifest
 from fdl.authorship import Authorship
 from fdl.disk import sha256_file
 from fdl.errors import FdlError
+from fdl.file_stat import Observations
 from fdl.host import Host
 from fdl.store import S3Store
 from fdl.manifest import (
@@ -148,8 +149,8 @@ def commit(
             entry = d.previous.descriptor.get(KEPT) if d.previous else None
             if part == Part.META or (isinstance(entry, dict) and DATA_PATH in entry):
                 return None
-            kept = fetch.keep(project, host)
-            if not (kept is not None and (entry is None or DATA_PATH in kept)):
+            kept = fetch.keep(project, host, hosted_only=entry is not None)
+            if kept is None:
                 return None
         if d.unknown > 0:
             print(
@@ -235,11 +236,14 @@ def _draft(
             local.recover_catalog(project, host, parent)
         head_snap = project.commit_manifest(parent)
 
+    observations = Observations(project.root)
     if (
         head_snap is not None and parent is not None
         and dataset_id(head_snap.descriptor) == dataset_id(desc)
     ):
-        scans.update(_verified_imports(project, parent, head_snap, resources, scans))
+        if part != Part.META:
+            _reuse_direct(project, parent, head_snap, resources, scans)
+        scans.update(_verified_imports(project, parent, head_snap, resources, scans, observations))
 
     for res in resources:
         if not isinstance(res, dict):
@@ -252,7 +256,10 @@ def _draft(
         fields = (res.get("schema") or {}).get("fields") or []
         entries: list[DataFile] = []
         for rel_path in paths(res):
-            info = file_info_fn(project.root / rel_path, fields)
+            path = project.root / rel_path
+            before = observations.stamp(path)
+            info = file_info_fn(path, fields)
+            observations.record(path, rel_path, info.sha256, before)
             entries.append(
                 DataFile(
                     file=StoredFile(
@@ -267,6 +274,7 @@ def _draft(
                 )
             )
         scans[name] = entries
+    observations.save()
 
     for res in resources:
         if isinstance(res, dict):
@@ -336,10 +344,42 @@ def _draft(
     )
 
 
-def _verified_imports(
+def _reuse_direct(
     project: Project, parent: str, snapshot: Snapshot, resources: list[Any], scans: Tables
+) -> None:
+    """DuckLake paths are immutable. Reuse only positive local schema checks."""
+    if not scans:
+        return
+    previous = {r["name"]: r for r in manifest.tables(snapshot.descriptor)}
+    for res in resources:
+        if not isinstance(res, dict):
+            continue
+        name = res.get("name")
+        if not isinstance(name, str) or name not in scans or name not in previous:
+            continue
+        fields = (res.get("schema") or {}).get("fields")
+        if not fields or fields != (previous[name].get("schema") or {}).get("fields"):
+            continue
+        if not (project.commit_dir(parent) / "catalog" / name / local.DIRECT).is_file():
+            continue
+        old = {f.file.path: f for f in snapshot.tables.get(name, [])}
+        for entry in scans[name]:
+            prior = old.get(entry.file.path)
+            if (
+                prior is not None and prior.deletes is None and entry.deletes is None
+                and prior.file.hash and prior.file.bytes == entry.file.bytes
+                and prior.rows == entry.rows
+            ):
+                path = project.root / entry.file.path
+                entry.direct = path.is_file() and path.stat().st_size == prior.file.bytes
+
+
+def _verified_imports(
+    project: Project, parent: str, snapshot: Snapshot, resources: list[Any], scans: Tables,
+    observations: Observations | None = None,
 ) -> Tables:
-    """Reuse local table-add metadata only after checking the entire file again."""
+    """Check imported files against the local parent before reusing metadata."""
+    observations = observations or Observations(project.root)
     previous = {r["name"]: r for r in manifest.tables(snapshot.descriptor)}
     candidates: list[tuple[str, DataFile]] = []
     for res in resources:
@@ -367,11 +407,16 @@ def _verified_imports(
     def verify(item: tuple[str, DataFile]) -> bool:
         file = item[1].file
         path = project.root / file.path
-        return (
-            path.is_file()
-            and path.stat().st_size == file.bytes
-            and f"sha256:{sha256_file(path)}" == file.hash
-        )
+        if not path.is_file() or path.stat().st_size != file.bytes or not file.hash:
+            return False
+        digest = file.hash.removeprefix("sha256:")
+        before = observations.stamp(path)
+        if observations.matches(file.path, digest, before):
+            return observations.record(path, file.path, digest, before)
+        elif f"sha256:{sha256_file(path)}" != file.hash:
+            return False
+        observations.record(path, file.path, digest, before)
+        return True
 
     reused: Tables = {}
     if not candidates:

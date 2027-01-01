@@ -468,6 +468,7 @@ Both change only marks in the version list. No file is deleted, and a reader pin
 
 - `fdl commit` writes the SHA-256 of each data file to the manifest. The version list holds the hash of the manifest, so anyone can check that a file is what the author published
 - DuckLake does not record hashes. A file of the previous commit keeps its hash, and a new one is read from the dataset directory. A new file that is only on the host has no hash, and `fdl commit` warns about it
+- For local imports, hash the bytes again by default. Only with explicit `FDL_TRUST_FILE_STAT=1` on a trusted POSIX filesystem can a matching local observation replace a repeat hash of a single imported file. The observation must come from a stable read and match the parent digest, path, device, inode, size, mtime and ctime. Never publish observations. DuckLake files remain immutable and a previous successful direct-read check can be reused for the same files and fields.
 - `fdl push` compares only the sizes of files that the latest version already lists. Reading the whole dataset on every push would take too long
 - `fdl publish` checks that the host has every data file, profile and table metadata of the commit before it changes the version list. Pushing again brings back what is missing
 
