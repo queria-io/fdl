@@ -1,6 +1,11 @@
 # CHANGELOG
 
 
+## cli-v0.54.0 (2027-01-01)
+
+Use `fdl mirror URL DIRECTORY` to download a published dataset for offline Iceberg queries. Choose a release with `--version` and space requests with `--interval-ms`. Repeat the command to reuse verified files and resume an interrupted download. Start with an empty directory when switching from another mirror tool.
+
+
 ## cli-v0.53.0 (2027-01-01)
 
 Python writers can now use `fdl.build.start`, `same_contents` and `freeze` to prepare a SQLite DuckLake workspace, compare snapshots and produce a DuckDB catalog for the next commit. New files stay local while the build reads previously published files from the host.
