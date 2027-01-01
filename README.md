@@ -41,7 +41,7 @@ Install `fdl` with [uv](https://docs.astral.sh/uv/) or pipx. It needs Python 3.1
 Pin `fdl-cli==0.50.2` if you use the commands of FDL 0.50.x.
 
 ```sh
-uv tool install 'fdl-cli==0.53.0'
+uv tool install 'fdl-cli==0.54.0'
 fdl --version
 ```
 

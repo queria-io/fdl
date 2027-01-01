@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import sys
 from pathlib import Path
 from threading import Thread
 
@@ -28,7 +29,8 @@ def scan(folder, commit, name):
 def test_legacy(tmp_path, variant):
     _, site = _stage_legacy_host(tmp_path, variant)
     target = tmp_path / "copy here"
-    result = run_fdl(tmp_path, "mirror", site.as_uri(), "copy here", "--version", "1.0.0")
+    result = run_fdl(tmp_path, "mirror", site.as_uri(), "copy here", "--version", "1.0.0", check=False)
+    assert result.returncode == 0, result.stderr
     info = json.loads(result.stdout)
     commit = info["commit"]
     assert info["files"] == 6
@@ -40,6 +42,16 @@ def test_legacy(tmp_path, variant):
     )
     assert scan(target, commit, "main.trimmed") == [(0,), (2,)]
     assert scan(target, commit, "main.plain") == [(0,), (1,), (2,)]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file creation and replacement")
+def test_windows_fresh_mirrors(tmp_path):
+    _, site = _stage_legacy_host(tmp_path, "alpha.8")
+    for n in range(20):
+        target = tmp_path / f"fresh {n}"
+        info = mirror(site.as_uri(), target, "1.0.0")
+        assert info["files"] == 6
+        assert (target / "datapackage.json").is_file()
 
 
 @contextmanager
