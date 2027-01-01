@@ -1,6 +1,14 @@
 # CHANGELOG
 
 
+## cli-v0.55.0 (unreleased)
+
+- Stream S3 objects during SHA-256 verification. For initial DuckLake commits, set `FDL_SCAN_TEMP_DIR` to reuse downloaded files for key checks and profiles when the entire input can be staged.
+- Use `FDL_SCAN_MEMORY_MIB` to budget DuckDB buffers for scan connections. Smaller budgets can require more temporary disk space. The process can use more memory than the buffer budget.
+- Group numeric profile values before converting them to text and limit the memory used to select duplicate key examples.
+- Verify both manifest encodings when pushing an existing release.
+
+
 ## cli-v0.54.0 (2027-01-01)
 
 Use `fdl mirror URL DIRECTORY` to download a published dataset for offline Iceberg queries. Choose a release with `--version` and space requests with `--interval-ms`. Repeat the command to reuse verified files and resume an interrupted download. Start with an empty directory when switching from another mirror tool.
