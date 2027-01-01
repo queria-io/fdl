@@ -1204,6 +1204,8 @@ def test_publish_key_guarantees_and_semantic_change(tmp_path: Path) -> None:
 
     def publish(key: str, *flags: str) -> str:
         doc = read_json(root / "datapackage.json")
+        if not doc["resources"]:
+            doc["resources"].append({"name": "main.sales"})
         table = doc["resources"][0]
         if key:
             table.setdefault("schema", {})["primaryKey"] = [key]

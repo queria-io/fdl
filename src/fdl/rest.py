@@ -10,7 +10,7 @@ from typing import Any
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import SOURCE, identifier
-from fdl.store import LocalStore, S3Store, Store
+from fdl.store import LocalStore, Store
 
 
 def _config() -> dict[str, Any]:
@@ -101,7 +101,7 @@ class Catalog:
                     raise FdlError(f"conflicting catalog response at {key}")
 
         objects = self.objects(store, commit_id)
-        if not isinstance(store, S3Store):
+        if not store.is_s3:
             for item in objects:
                 _create(item)
             return
