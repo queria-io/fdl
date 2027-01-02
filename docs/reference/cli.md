@@ -58,8 +58,20 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 | `fdl list` | Lists declared dependencies with their ranges and locked versions |
 | `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
+| `fdl sql FILE` | Run SQL with locked inputs and the working catalog. Use `-` for standard input. |
+| `fdl duckdb [-- ARGS...]` | Open the DuckDB CLI with the same inputs and working catalog. |
 | `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
 | `fdl list --json` | Check pins offline and print the lock as JSON. |
+
+## SQL and the interactive shell
+
+`fdl sql build.sql` runs SQL with DuckDB for Python. `fdl duckdb` uses the `duckdb` executable on PATH. Install the same DuckDB version as in FDL’s Python environment. This command lists attached databases when the session opens.
+
+```sh
+fdl duckdb -- -cmd "SHOW DATABASES"
+```
+
+Both commands verify locked dependencies with their hosts. Dependencies with tables must serve them over public HTTP(S). The default destination is the working DuckLake catalog `lake`. Use only trusted SQL and startup arguments. [SQL, Python and dbt examples](/guides/upstreams)
 
 ## Build environment
 

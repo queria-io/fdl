@@ -377,7 +377,8 @@ def dep_list(project: Project) -> list[str]:
     return lines
 
 
-def _verify_locked(name: str, entry: dict[str, Any]) -> None:
+def verify_locked(name: str, entry: dict[str, Any]) -> str | None:
+    """Check the release and manifest, returning the fixed REST root for tables."""
     for field_name in ("url", "hash", "version", "commit", "id"):
         if not isinstance(entry.get(field_name), str):
             raise FdlError(f"locked entry missing {field_name}")
@@ -412,6 +413,8 @@ def _verify_locked(name: str, entry: dict[str, Any]) -> None:
         rest_cfg = f"rest/{expected_commit}/v1/config"
         if http_auth.fetch(url, rest_cfg, Scope.dependency(name)) is None:
             raise FdlError(f"locked catalog endpoint {url}rest/{expected_commit} is unavailable")
+        return f"{url}rest/{expected_commit}"
+    return None
 
 
 def _check_declarations(source: dict[str, Any], existing: dict[str, Any]) -> None:
@@ -435,7 +438,7 @@ def lock(project: Project, verify: bool = False) -> list[str]:
             raise FdlError(f"missing {LOCKFILE}: run `fdl lock` before verification")
         _check_declarations(source, existing)
         for name, entry in existing.get(DEPENDENCIES, {}).items():
-            _verify_locked(name, entry)
+            verify_locked(name, entry)
         return []
     existing = existing or _empty_lock()
     next_lock = _empty_lock()

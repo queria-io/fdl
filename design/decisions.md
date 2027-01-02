@@ -762,6 +762,12 @@ This format requires a matching CLI and SDK. Republish older packages into a sep
 
 Start the command directly in the project root and propagate its exit code. Pass absolute `FDL_WORKING` and `FDL_DATA_PATH` paths, derive `FDL_DEP_<NAME>` and `_MANIFEST` URLs from the pinned commit, and expose the pinned `_VERSION`. Keep stored credentials private. Build steps and tool configuration stay outside the public protocol.
 
+### 95. Connect DuckDB to locked inputs and the working catalog
+
+Attach each upstream Iceberg REST catalog under its dependency alias and make the working DuckLake catalog `lake` the default destination. `fdl sql` and `fdl.connect()` use DuckDB for Python. `fdl duckdb` starts a matching external CLI. `fdl.attach_inputs(db)` adds only the inputs to an existing connection.
+
+Verify locked dependencies against their hosts at connection time. Skip attachment for verified packages without tables. Support automatic table access over public HTTP(S). This extends decision 90 to include connection setup. DuckDB parses and executes SQL. Each project owns models, build order and dbt configuration. The publication and lock formats stay unchanged.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

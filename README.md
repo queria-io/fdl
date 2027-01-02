@@ -88,10 +88,20 @@ Run `fdl url` to print the fixed manifest and catalog URLs as JSON. Serve the fo
 
 ## Run a build
 
+Run `fdl sql build.sql` to write tables to the working DuckLake catalog `lake`.
+FDL verifies pinned inputs with their hosts and attaches each public HTTP(S)
+Iceberg catalog under its dependency alias. For example, after adding `shop`,
+use `SELECT * FROM shop.main.sales`. Open `fdl duckdb` for an interactive
+session with a matching DuckDB CLI on PATH.
+
+In Python, `with fdl.connect() as db:` gives you the same catalogs.
+Use `fdl.attach_inputs(db)` to add just the inputs to an existing connection.
+See the [SQL, Python and dbt examples](docs/guides/upstreams.md).
+
 `fdl run` passes the DuckLake catalog (`FDL_WORKING`), data directory
 (`FDL_DATA_PATH`) and locked inputs to a command in the project directory.
-For example, after `fdl add queria/calendar`, a script can read
-`FDL_DEP_CALENDAR` for the fixed Iceberg REST catalog URL.
+For a dependency named `shop`, read `FDL_DEP_SHOP` for the fixed
+Iceberg REST catalog URL.
 
 ```sh
 fdl run -- python build.py
@@ -149,6 +159,8 @@ Run `fdl config show` to inspect destinations and external DuckLake settings in 
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetch a published DuckLake catalog to continue incremental builds |
 | `fdl export [--from URL \| --to HOST] [VERSION] [-o FILE \| --out-dir DIR]` | Export normalized FDL metadata (with `--meta-only` for data-less catalogs) |
 | `fdl add\|remove\|list` | Manage upstream dataset dependencies and SemVer ranges |
+| `fdl sql FILE` | Run SQL with locked inputs and the working catalog. Use `-` for standard input. |
+| `fdl duckdb [-- ARGS...]` | Open the DuckDB CLI with the same inputs and working catalog. |
 | `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
 | `fdl list --json` | Check local pins against declarations and print the lock |
 | `fdl lock [--verify]` | Resolve and verify `fdl-lock.json` |

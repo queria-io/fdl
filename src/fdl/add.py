@@ -10,7 +10,7 @@ from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING
 
-from fdl import disk, ducklake, project as project_mod
+from fdl import ducklake, project as project_mod
 from fdl.errors import FdlError
 from fdl.manifest import qualified
 from fdl.project import Project
@@ -210,14 +210,10 @@ def add(
 
 def _attach(db: duckdb.DuckDBPyConnection, catalog: ducklake.Catalog) -> None:
     from fdl import profile
+    from fdl.connection import catalog_sql
 
     profile.load(db, "ducklake")
-    catalog.path.parent.mkdir(parents=True, exist_ok=True)
-    db.execute(
-        f"ATTACH {sql_string('ducklake:' + disk.slashed(catalog.path.resolve()))} AS lake "
-        f"(DATA_PATH {sql_string(disk.slashed(catalog.data.resolve()) + '/')}, "
-        "OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0)"
-    )
+    db.execute(catalog_sql(catalog))
 
 
 def _target(name: str) -> str:

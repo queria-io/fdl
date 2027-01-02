@@ -131,6 +131,8 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 | `fdl table add` | Import a single file as a table |
 | `fdl check` | Check files, descriptions and dependency pins offline |
 | `fdl lock` | Resolve inputs for the build |
+| `fdl sql FILE` | Run SQL with locked inputs and the working catalog. Use `-` for standard input. |
+| `fdl duckdb [-- ARGS...]` | Open the DuckDB CLI with the same inputs and working catalog. |
 | `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
 | `fdl lock --verify` | Verify an existing lock against declarations and hosts without changes (#88) |
 | `fdl commit` | Freeze the content and write the commit manifest |

@@ -55,28 +55,73 @@ Commit `fdl-lock.json` to Git alongside `datapackage.json` so every CI run and c
 
 Dependency names must match `[a-z_][a-z0-9_]*` and cannot end with `_version`, `_manifest`, or `_token` (reserved for environment variable suffixes).
 
-## Run a build with locked inputs
+## Build a table with SQL
 
-`fdl run` checks the lock offline. To verify the upstream host as well, run `fdl lock --verify` first.
+Use the alias from `fdl add` as the first part of `alias.schema.table`. Save this query as `build.sql`.
+
+```sql
+CREATE OR REPLACE TABLE totals AS
+SELECT store, sum(amount) AS total
+FROM shop.main.sales
+GROUP BY store;
+```
 
 ```sh
-fdl run -- python build.py
-fdl run -- dbt build
+fdl sql build.sql
+echo "SELECT * FROM totals ORDER BY store" | fdl sql -
+fdl check
 ```
 
-In `build.py`, read the pinned `shop` input and local output paths.
+`fdl sql` selects your working DuckLake catalog `lake` by default. You can read `lake.main.totals` in later sessions. Publish separately with `fdl publish`. For interactive queries, install the DuckDB CLI on PATH with the same version as FDL’s Python DuckDB and run `fdl duckdb`.
+
+Automatic connection setup checks declarations against the lock and verifies the pinned releases and manifest hashes with their hosts each time. It verifies packages without tables and skips attaching them. Tables require public HTTP(S) access. Avoid `lake`, `memory`, `system` and `temp` as aliases for table inputs. DuckDB may download extensions on first use. Run only trusted SQL.
+
+## Use Python or dbt
+
+In a Python environment with `fdl-cli` installed, use the DuckDB connection returned by `fdl.connect(root=".")`.
 
 ```python
-import os
-from pathlib import Path
+import fdl
 
-catalog = Path(os.environ["FDL_WORKING"])
-data_path = os.environ["FDL_DATA_PATH"]
-shop = os.environ["FDL_DEP_SHOP"]
-manifest = os.environ["FDL_DEP_SHOP_MANIFEST"]
+with fdl.connect() as db:
+    print(db.sql("SELECT * FROM shop.main.sales LIMIT 5").fetchall())
 ```
 
-Use `env_var('FDL_WORKING')`, `env_var('FDL_DATA_PATH')` and `env_var('FDL_DEP_SHOP')` in your dbt profile or models. Your build tool opens connections and creates tables. [Environment variables](/reference/cli)
+Use `fdl.attach_inputs(db, root=".")` to add only the inputs to an existing DuckDB connection. This leaves its default catalog unchanged. Choose aliases that do not clash with existing catalogs.
+
+For dbt-duckdb, install `fdl-cli` in the same Python environment and create `fdl_inputs.py` in your project root.
+
+```python
+from dbt.adapters.duckdb.plugins import BasePlugin
+import fdl
+
+
+class Plugin(BasePlugin):
+    def configure_connection(self, conn):
+        fdl.attach_inputs(conn)
+```
+
+Use these settings in the output entry of `profiles.yml`. dbt opens the destination and the plugin adds all input catalogs on each connection.
+
+```yaml
+type: duckdb
+path: ":memory:"
+database: work
+schema: main
+extensions: [httpfs, iceberg, ducklake]
+attach:
+  - path: "ducklake:{{ env_var('FDL_WORKING') }}"
+    alias: work
+    is_ducklake: true
+    options:
+      data_path: "{{ env_var('FDL_DATA_PATH') }}"
+      data_inlining_row_limit: 0
+module_paths: ["."]
+plugins:
+  - module: fdl_inputs
+```
+
+Use the `SELECT` as a dbt table model and run `fdl run -- dbt build`. The launcher checks the lock locally and sets [environment variables](/reference/cli). For scripts that manage their own connections, `fdl run -- python build.py` passes the pinned catalog URL in `FDL_DEP_SHOP` and manifest URL in `FDL_DEP_SHOP_MANIFEST`.
 
 ## Update and verify locked versions
 

@@ -10,6 +10,8 @@ Declare both data and vocabulary packages in `dependencies`. Lock the same six f
 
 `fdl run` passes DuckLake paths and locked inputs to a child process. Projects own build steps and tool configuration (decision 94).
 
+`fdl.connect()` and `fdl sql` connect DuckDB to the locked inputs and working catalog. `fdl.attach_inputs(db)` adds only the inputs to an existing connection (decision 95).
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.

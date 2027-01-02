@@ -58,8 +58,20 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 | `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
 | `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します  検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。 |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
+| `fdl sql FILE` | 固定した入力と作業先に接続して SQL を実行します。`-` で標準入力を読みます |
+| `fdl duckdb [-- ARGS...]` | 同じ入力と作業先に接続した DuckDB CLI を開きます |
 | `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
 | `fdl list --json` | 依存宣言とロックを手元で照合し、固定内容をJSONで出力します。 |
+
+## SQL と対話シェル
+
+`fdl sql build.sql` は Python 版 DuckDB で SQL を実行します。`fdl duckdb` は PATH 上の `duckdb` を使います。FDL の Python 環境と同じバージョンを用意してください。接続後に初期コマンドを実行する例です。
+
+```sh
+fdl duckdb -- -cmd "SHOW DATABASES"
+```
+
+各コマンドは固定した依存先を公開先と照合します。表を持つ依存先は認証不要の HTTP(S) で配信してください。既定の書き込み先は作業用 DuckLake の `lake` です。信頼できる SQL と起動引数だけを使ってください。[SQL・Python・dbt の例](/ja/guides/upstreams)
 
 ## ビルドに渡す環境変数
 

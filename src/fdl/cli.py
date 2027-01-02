@@ -191,6 +191,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "remove", help="Remove a dependency from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
+    sql = sub.add_parser("sql", help="Run DuckDB SQL with locked inputs and working tables.")
+    sql.add_argument("file", help="SQL file relative to the project, or - for stdin.")
+    shell = sub.add_parser("duckdb", help="Open the DuckDB CLI with working tables and locked inputs.",
+                           usage="fdl duckdb [-- -cmd SQL ...]")
+    shell.add_argument("argv", nargs=argparse.REMAINDER)
     runner = sub.add_parser("run", help="Run a command with DuckLake paths and locked dependencies.",
                             usage="fdl run -- COMMAND [ARG ...]")
     runner.add_argument("argv", nargs=argparse.REMAINDER, metavar="COMMAND")
@@ -347,6 +352,25 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             args.from_url = resolve(args.from_url, args.registry)
         elif args.registry is not None:
             raise FdlError("--registry requires --from OWNER/DATASET")
+    if cmd == "sql":
+        from contextlib import chdir
+        from fdl import connect
+
+        with chdir(work_dir):
+            sql = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+            with connect() as db:
+                result = db.sql(sql)
+                if result is not None:
+                    result.show()
+        return 0
+
+    if cmd == "duckdb":
+        from fdl import shell
+
+        if args.argv and args.argv[0] != "--":
+            raise FdlError("pass DuckDB options after --")
+        return shell.run(Project.open(work_dir.resolve()), args.argv[1:])
+
     if cmd == "run":
         from fdl.runner import run
 
