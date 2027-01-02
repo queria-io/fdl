@@ -1,6 +1,14 @@
 # CHANGELOG
 
 
+## cli-v0.57.0
+
+Read private HTTP(S) dependencies directly from `fdl sql`, `fdl duckdb`, Python and dbt-duckdb without running `fdl mirror`. Set `FDL_DEP_<ALIAS>_TOKEN` or configure headers for the dataset URL in `credentials.toml`. Keep the credentials available during installation and queries.
+
+FDL verifies the pinned metadata and fetches Parquet ranges on demand. It rejects data file redirects. The DuckDB CLI uses temporary loopback URLs for private files. Keep those URLs private until the shell exits. If local listeners are disabled, use `fdl sql` or `fdl.connect()`.
+
+The package and lock formats are unchanged.
+
 ## cli-v0.56.1
 
 When DuckDB runs out of memory while checking a primary or unique key, FDL now retries the check in smaller groups. Equal keys stay together, so the check still detects duplicates across the entire table. Tables that fit in memory keep the single scan. If a group still exceeds the memory limit after three splits, the check fails with the original type of memory error.
