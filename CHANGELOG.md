@@ -1,6 +1,10 @@
 # CHANGELOG
 
 
+## cli-v0.57.1
+
+- Fix: guide dependency replacement and verify private reads and recovery (#288)
+
 ## cli-v0.57.0
 
 Read private HTTP(S) dependencies directly from `fdl sql`, `fdl duckdb`, Python and dbt-duckdb without running `fdl mirror`. Set `FDL_DEP_<ALIAS>_TOKEN` or configure headers for the dataset URL in `credentials.toml`. Keep the credentials available during installation and queries.
