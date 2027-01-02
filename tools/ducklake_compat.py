@@ -46,6 +46,14 @@ def read(root: Path) -> None:
     site = root / "site"
     commit = (root / "work/.fdl/HEAD").read_text().strip()
     path = site / "catalog" / commit / "metadata.db"
+    with duckdb.connect(str(path), read_only=True) as db:
+        assert db.execute("SELECT value FROM ducklake_metadata WHERE key='version'").fetchone() == ("1.0",)
+        assert db.execute("SELECT count(*) FROM ducklake_delete_file").fetchone() == (1,)
+        if root.name == "1.1":
+            assert db.execute("""
+                SELECT min_value, max_value FROM ducklake_file_column_stats
+                JOIN ducklake_table USING (table_id) WHERE table_name='words'
+            """).fetchall() == [(None, None)]
     with duckdb.connect() as db:
         db.execute("INSTALL ducklake")
         db.execute(

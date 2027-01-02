@@ -167,3 +167,54 @@ def test_dual_retry_checks_frozen_definitions(tmp_path: Path) -> None:
     path.write_bytes(good)
     run(root, "publish", "--ducklake", cid)
     assert path.read_bytes() == good
+
+
+def test_dual_retry_rejects_legacy_catalog_without_replacing_it(tmp_path: Path) -> None:
+    import duckdb
+
+    root, site = tmp_path / "work", tmp_path / "site"
+    init_project(root, "shop")
+    run(root, "host", "add", str(site))
+    with fdl.connect(root) as db:
+        db.execute("CREATE TABLE sales AS SELECT 1 AS id")
+    cid = run(root, "commit", "-m", "first")
+    run(root, "push", "--ducklake", cid)
+    path = site / "catalog" / cid / "metadata.db"
+    # Simulate the pre-release state after a 0.60.0 push. Even a catalog
+    # declaring 1.0 could use 2.0 storage and the 1.1 seed schema.
+    from fdl.sql import sql_path
+
+    good = path.read_bytes()
+    legacy = tmp_path / "legacy.db"
+    with duckdb.connect() as db:
+        db.execute(f"ATTACH {sql_path(path)} AS original (READ_ONLY)")
+        db.execute(f"ATTACH {sql_path(legacy)} AS olddb (BLOCK_SIZE 16384)")
+        db.execute("COPY FROM DATABASE original TO olddb")
+    for with_tag in (False, True):
+        if with_tag:
+            legacy.write_bytes(good)  # Isolate the layout mismatch from the storage mismatch.
+            with duckdb.connect(str(legacy)) as db:
+                db.execute("CREATE TABLE ducklake_view_column_tag (view_id BIGINT)")
+        before = legacy.read_bytes()
+        path.write_bytes(before)
+        assert "retry with the original CLI" in run(root, "publish", "--ducklake", cid, ok=False)
+        assert path.read_bytes() == before
+        assert not (site / "datapackage.json").exists()
+
+
+def test_dual_refuses_nested_schemas(tmp_path: Path) -> None:
+    import duckdb
+    import pytest
+    from fdl import manifest, reader_catalog
+    from fdl.errors import FdlError
+    from fdl.sql import sql_string
+
+    src = tmp_path / "src.db"
+    with duckdb.connect() as db:
+        db.execute(f"ATTACH {sql_string('ducklake:' + str(src))} AS lake (DUCKLAKE_VERSION '1.1')")
+        db.execute("CREATE SCHEMA lake.child")
+    with duckdb.connect(str(src)) as db:
+        db.execute("UPDATE ducklake_metadata SET value='tables/' WHERE key='data_path'")
+        db.execute("UPDATE ducklake_schema SET parent_schema_id=0 WHERE schema_name='child'")
+    with pytest.raises(FdlError, match="nested schemas"):
+        reader_catalog._build(src, tmp_path / "metadata.db", "https://example.org/", manifest.Snapshot({}))

@@ -830,6 +830,10 @@ A retry with a commit ID can finish a single matching immediate successor from i
 
 On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor. Copy the current snapshot into the extension’s standard schema, omitting writer settings and commit messages. Share data Parquet with Iceberg and retain DuckLake delete files through existing recovery references. Compare SQL definitions in writer catalogs and treat definition-only edits as patches. A diff against an arbitrary URL never opens recovery databases. Expire the database with its pinned catalog.
 
+### 106. Pin the DuckLake reader format
+
+Reader catalogs use DuckDB v1.5.0 storage and DuckLake 1.0. With the default extension, readers need DuckDB 1.5.2 or later. Keep the recovery catalog in its original format. Reject nested schemas when projecting 1.1. Continue to omit tags and discard row group counts and unverified bounds. Once the descriptor exists, fail a retry against an incompatible database and leave it intact.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

@@ -42,11 +42,11 @@ def _build(src: Path, dst: Path, data_url: str, snap: manifest.Snapshot) -> None
     # database, arbitrary SQL objects, removed pages or writer settings.
     with duckdb.connect() as db:
         template = dst.with_name("empty.db")
-        db.execute(f"ATTACH {sql_string('ducklake:' + str(template))} AS seed")
+        db.execute(f"ATTACH {sql_string('ducklake:' + str(template))} AS seed (DUCKLAKE_VERSION '1.0')")
         db.execute("DETACH seed")
         db.execute(f"ATTACH {sql_path(template)} AS layout (READ_ONLY)")
         db.execute(f"ATTACH {sql_path(src)} AS frozen (READ_ONLY)")
-        db.execute(f"ATTACH {sql_path(dst)} AS outdb (BLOCK_SIZE 16384)")
+        db.execute(f"ATTACH {sql_path(dst)} AS outdb (STORAGE_VERSION 'v1.5.0', BLOCK_SIZE 16384)")
         db.execute("COPY FROM DATABASE layout TO outdb (SCHEMA)")
         db.execute("SET enable_external_access=false")
         row = db.execute("SELECT value FROM frozen.ducklake_metadata WHERE key='data_path' AND scope IS NULL").fetchall()
@@ -58,6 +58,12 @@ def _build(src: Path, dst: Path, data_url: str, snap: manifest.Snapshot) -> None
                 raise FdlError("encrypted files cannot be published as DuckLake")
         if db.execute("SELECT 1 FROM frozen.ducklake_metadata WHERE key='encrypted' AND value='true'").fetchone():
             raise FdlError("encrypted DuckLake catalog")
+        versions = db.execute("SELECT value FROM frozen.ducklake_metadata WHERE key='version' AND scope IS NULL").fetchall()
+        if versions not in ([("1.0",)], [("1.1",)]):
+            raise FdlError("DuckLake publication requires a 1.0 or 1.1 source catalog")
+        newer = versions == [("1.1",)]
+        if newer and db.execute("SELECT 1 FROM frozen.ducklake_schema WHERE parent_schema_id IS NOT NULL LIMIT 1").fetchone():
+            raise FdlError("nested schemas cannot be published in DuckLake 1.0; omit --ducklake")
         for (name,) in db.execute("SHOW TABLES FROM outdb").fetchall():
             if name in ("ducklake_tag", "ducklake_column_tag", "ducklake_view_column_tag",
                         "ducklake_files_scheduled_for_deletion", "ducklake_inlined_data_tables"):
@@ -65,11 +71,20 @@ def _build(src: Path, dst: Path, data_url: str, snap: manifest.Snapshot) -> None
             projection = "*"
             if name == "ducklake_metadata":
                 db.execute("""INSERT INTO outdb.ducklake_metadata
-                    SELECT key, CASE WHEN key='data_path' THEN ? ELSE value END, scope, scope_id
+                    SELECT key, CASE WHEN key='data_path' THEN ? WHEN key='version' THEN '1.0' ELSE value END, scope, scope_id
                     FROM frozen.ducklake_metadata WHERE scope IS NULL AND key IN ('version','encrypted','data_path')""", [data_url + prefix])
                 continue
             if name == "ducklake_snapshot_changes":
                 projection = "snapshot_id, '' AS changes_made"
+            elif newer and name == "ducklake_schema":
+                projection = "* EXCLUDE (parent_schema_id)"
+            elif newer and name in ("ducklake_data_file", "ducklake_delete_file"):
+                projection = "* EXCLUDE (row_group_count)"
+            elif newer and name in ("ducklake_file_column_stats", "ducklake_table_column_stats"):
+                # 1.0 cannot distinguish truncated bounds from real values.
+                projection = """* EXCLUDE (min_is_exact, max_is_exact) REPLACE (
+                    CASE WHEN min_is_exact THEN min_value END AS min_value,
+                    CASE WHEN max_is_exact THEN max_value END AS max_value)"""
             ident = sql_ident(name)
             db.execute(f"INSERT INTO outdb.{ident} BY NAME SELECT {projection} FROM frozen.{ident}")
         _check_files(db, snap, prefix)
@@ -84,7 +99,17 @@ def _verify_retry(expected: Path, uploaded: Path) -> None:
         db.execute(f"ATTACH {sql_path(uploaded)} AS existing (READ_ONLY)")
         db.execute("SET enable_external_access=false")
         names = db.execute("SHOW TABLES FROM wanted").fetchall()
-        if names != db.execute("SHOW TABLES FROM existing").fetchall():
+        existing = db.execute("SHOW TABLES FROM existing").fetchall()
+        storage = db.execute("""
+            SELECT DISTINCT tags['storage_version'] FROM duckdb_databases()
+            WHERE database_name IN ('wanted', 'existing')
+        """).fetchall()
+        if len(storage) != 1 or ("ducklake_view_column_tag",) in existing:
+            raise FdlError(
+                "existing DuckLake catalog has an incompatible format (FDL 0.60.0 or newer storage); "
+                "retry with the original CLI or publish a new commit with --ducklake"
+            )
+        if names != existing:
             raise FdlError("unexpected DuckLake catalog relations")
         for (name,) in names:
             table = sql_ident(name)
