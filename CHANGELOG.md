@@ -1,6 +1,10 @@
 # CHANGELOG
 
 
+## cli-v0.60.0
+
+- Feature: publish a pinned DuckLake catalog sharing Iceberg data files (#295)
+
 ## cli-v0.59.0
 
 - Feature: publish to token-authenticated S3 gateways and resume interrupted releases (#292)
