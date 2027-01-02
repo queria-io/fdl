@@ -153,10 +153,25 @@ def recorded(store: Store) -> list[Version]:
     return sorted(numbers)
 
 
-def repair(host: Host, *, _locked: bool = False) -> tuple[list[Listed], bool]:
-    """Rebuild the index only from the identity reservation and verified records."""
-    from fdl import manifest, migration, publish
+def verify_active(host: Host, version: Listed) -> None:
+    """Check a modern release before recovering or acknowledging it."""
+    from fdl import manifest, publish
     from fdl.host import absent
+
+    # Deletion can stop after the checkpoint but before removing the
+    # descriptor. Its presence alone is not evidence of a live release.
+    if host.store.exists(f"expiration/{version.commit}.json"):
+        raise FdlError(f"missing expiration record for {version.number}; restore it before repair")
+    snap = version.manifest(host)
+    publish.verify_listings(host, version.commit, snap.descriptor)
+    missing = absent(host.store, [sf.key() for sf in manifest.all_files(snap)])
+    if missing:
+        raise FdlError(f"incomplete release {version.number}: missing or invalid {missing[0]}")
+
+
+def repair(host: Host, *, _locked: bool = False, _dry_run: bool = False) -> tuple[list[Listed], bool]:
+    """Rebuild the index only from the identity reservation and verified records."""
+    from fdl import migration
 
     store = host.store
 
@@ -204,15 +219,7 @@ def repair(host: Host, *, _locked: bool = False) -> tuple[list[Listed], bool]:
             if version.expired is not None:
                 _pending(store, version)
                 continue
-            # Deletion can stop after the checkpoint but before removing the
-            # descriptor. Its presence alone is not evidence of a live release.
-            if store.exists(f"expiration/{version.commit}.json"):
-                raise FdlError(f"missing expiration record for {version.number}; restore it before repair")
-            snap = version.manifest(host)
-            publish.verify_listings(host, version.commit, snap.descriptor)
-            missing = absent(store, [sf.key() for sf in manifest.all_files(snap)])
-            if missing:
-                raise FdlError(f"incomplete release {version.number}: missing or invalid {missing[0]}")
+            verify_active(host, version)
         old = None
         if cur is not None:
             try:
@@ -238,8 +245,8 @@ def repair(host: Host, *, _locked: bool = False) -> tuple[list[Listed], bool]:
                     raise FdlError("legacy history changed; restore the verified index before repair")
             if "title" in old:
                 rebuilt["title"] = old["title"]
-        if old == rebuilt:
+        if _dry_run or old == rebuilt:
             return versions, False
         return (versions, True) if write_list(store, cur, rebuilt) else None
 
-    return retry_conflicts(_attempt) if _locked else store.exclusive(lambda: retry_conflicts(_attempt))
+    return retry_conflicts(_attempt) if _locked or _dry_run else store.exclusive(lambda: retry_conflicts(_attempt))

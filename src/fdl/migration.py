@@ -95,15 +95,19 @@ def migrate(project: Project, host: Host, cid: str, registered: str, digest: str
             versions.reservation(store, registered, desc["name"])
         saved = releases._read(store, KEY) if store.exists(KEY) else None
         if saved is not None:
-            original(saved)
+            baseline = original(saved)
             if (saved.get("id"), saved.get("sha256"), saved.get("first")) != (registered, digest, cid):
                 raise FdlError("migration already bound to another snapshot or index")
             if saved.get("manifest") != sha256_bytes(frozen):
                 raise FdlError("local snapshot changed since migration")
-            if any(not v.legacy for v in versions.Listed.read(index)):
+            existing = versions.Listed.read(index)
+            if any(not v.legacy for v in existing):
                 versions.reservation(store, registered, desc["name"])
                 releases.current(store)
-                return versions.Listed.find(versions.Listed.read(index), cid).number
+                verify(store, baseline, identity)
+                first_release = versions.Listed.find(existing, cid)
+                releases.verify_active(host, first_release)
+                return first_release.number
         if sha256_bytes(current.bytes) != digest:
             raise FdlError("legacy index SHA-256 mismatch")
         listed = verify(store, index, identity)
@@ -119,8 +123,7 @@ def migrate(project: Project, host: Host, cid: str, registered: str, digest: str
             if (numbers != history | {first} or record.get("fdl:commit") != cid
                     or record.get("hash") != "sha256:" + sha256_bytes(frozen)):
                 raise FdlError("conflicting first release")
-            if write:
-                releases.repair(host, _locked=True)
+            releases.repair(host, _locked=write, _dry_run=not write)
             return first
         if numbers != history:
             raise FdlError("legacy index and release history disagree")
