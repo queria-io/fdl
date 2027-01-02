@@ -1,5 +1,7 @@
 # FDL CLI 0.51 design
 
+Files imported with `fdl add --files` are discoverable in the Iceberg table `fdl.resources` (#103). Reference its `name` with a foreign key. Its live rows and explicit file resources jointly define which objects a version retains.
+
 [日本語](overview.ja.md) · [Design decisions](decisions.md)
 
 > See [the package design](package-core.md) for the target of decision #72 and the work remaining in the current CLI.

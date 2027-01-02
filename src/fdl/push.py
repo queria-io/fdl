@@ -18,7 +18,7 @@ from fdl.uuidv7 import parse_uuid, uuid5
 
 def push(project: Project, host: Host, commit_id: str, *, _migrating: bool = False) -> None:
     """Push `commit_id` to `host` under an exclusive host lock."""
-    from fdl import assets, documents, fetch, profile, releases, versions
+    from fdl import documents, fetch, profile, releases, versions
 
     sequence = manifest.commit_ms(commit_id)
     bytes_to_write = local.distribution(project, commit_id)
@@ -81,17 +81,11 @@ def push(project: Project, host: Host, commit_id: str, *, _migrating: bool = Fal
                 entries.append((sf, lp))
         _place_all(host, entries, checked)
 
-        local_assets = assets.local(project)
-        listed_assets = manifest.assets(snap.descriptor)
-        asset_paths = {a.get("path") for a in listed_assets}
+        from fdl import resource_index
+        resource_index.from_store(snap, host.store)
         doc_entries = [
-            (
-                sf,
-                local_assets[sf.path]
-                if (sf.path in local_assets and sf.path in asset_paths)
-                else documents.local(project, sf.path),
-            )
-            for sf in manifest.document_files(snap.descriptor)
+            (sf, documents.local(project, sf.path))
+            for sf in manifest.document_files(snap.descriptor) + snap.indexed
         ]
         _place_all(host, doc_entries, checked)
 

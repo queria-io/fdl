@@ -1,5 +1,7 @@
 # Dataset packages and pinned tables
 
+Files imported with `fdl add --files` are discoverable in the Iceberg table `fdl.resources` (#103). Reference its `name` with a foreign key. Its live rows and explicit file resources jointly define which objects a version retains.
+
 [日本語](package-core.ja.md) · [Decision 72](decisions.md) · [Reader design](https://github.com/queria-io/fdl-js)
 
 DuckLake owns working tables. `fdl add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).

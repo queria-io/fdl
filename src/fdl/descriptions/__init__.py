@@ -17,7 +17,6 @@ from fdl.descriptions.constraints import drop_unfit_keys, validate_keys
 from fdl.descriptions.documents import Document, Documents
 from fdl.errors import FdlError
 from fdl.manifest import (
-    ASSET_FIELD,
     DEPENDENCIES,
     KEYWORDS,
     SCHEMAS,
@@ -345,7 +344,6 @@ def _split_multilingual(obj: dict[str, Any], default_lang: str, keywords_key: st
 
 def _normalize_field_object(f: dict[str, Any], default_lang: str) -> None:
     _split_multilingual(f, default_lang, KEYWORDS)
-    _rename_key(f, "asset", ASSET_FIELD)
     _rename_key(f, "annotations", "fdl:annotations")
 
 
@@ -603,6 +601,7 @@ class _Sources:
         if guide is not None:
             self.documents.guide(name, Path(origin), guide, origin, self.report)
         self.documents.list(name, value, origin, self.report)
+        value.pop("resources", None)
 
         records = self.tables if kind == "table" else self.schemas
         record = records.setdefault(name, {kind: name})
@@ -733,12 +732,7 @@ class _Sources:
                 column = c["name"]
                 fld = next((f for f in fields if isinstance(f, dict) and f.get("name") == column), None)
                 at = self.origins.get((name, f"column/{column}"), f"{label}/columns/{j}")
-                if fld is not None:
-                    if c.get("asset") is True and fld.get("type") != "string":
-                        self.report.errors.append(
-                            f"{at}: asset column {name}.{column} must be a string"
-                        )
-                else:
+                if fld is None:
                     self.report.errors.append(f"{at}: unknown column {name}.{column}")
 
             for j, key in enumerate(_array(table.get("primary_key"))):

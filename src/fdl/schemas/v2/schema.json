@@ -45,7 +45,12 @@
     "synonyms": {
       "$ref": "./dataset.json#/$defs/texts"
     },
+    "resources": {
+      "$ref": "./dataset.json#/$defs/paths",
+      "description": "Files to include, relative to the package root."
+    },
     "documents": {
+      "deprecated": true,
       "$ref": "./dataset.json#/$defs/paths",
       "description": "Paths of the schema's documents, relative to the dataset root."
     },

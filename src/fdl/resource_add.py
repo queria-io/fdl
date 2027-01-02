@@ -9,16 +9,12 @@ from typing import TYPE_CHECKING, Iterator
 
 from fdl import add, disk, documents, ducklake
 from fdl.errors import FdlError
-from fdl.file_resources import source_path
+from fdl.file_resources import INDEX_COLUMNS, INDEX_TABLE as TABLE, source_path
 from fdl.sql import sql_ident
 
 if TYPE_CHECKING:
     import duckdb
     from fdl.project import Project
-
-TABLE = "fdl.resources"
-_COLUMNS = {"name": "VARCHAR", "path": "VARCHAR", "mediatype": "VARCHAR", "bytes": "BIGINT", "hash": "VARCHAR"}
-
 
 def _no_links(path: Path) -> None:
     if path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction()):
@@ -96,7 +92,7 @@ def _cache(project: Project, file: Path) -> tuple[str, str, int, str]:
 
 def _check_table(db: duckdb.DuckDBPyConnection) -> bool:
     current = add._existing(db, TABLE)
-    if current and list(current.items()) != list(_COLUMNS.items()):
+    if current and list(current.items()) != list(INDEX_COLUMNS.items()):
         raise FdlError(f"unexpected schema for {TABLE}")
     return bool(current)
 

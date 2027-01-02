@@ -1,5 +1,7 @@
 # FDL CLI 0.51 の設計
 
+`fdl add --files` で収録したファイルは Iceberg の `fdl.resources` に並ぶ（#103）。行からは `name` に外部キーを張る。各版は有効な行と明示したファイルの両方から参照する実体を保持する。
+
 [English](overview.md) · [設計判断の記録](decisions.ja.md)
 
 > [パッケージの再設計](package-core.ja.md)で、決定72の目標と現行実装の差を確認できます。

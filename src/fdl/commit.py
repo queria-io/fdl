@@ -142,6 +142,9 @@ def _commit(
                 sources.mirror = Path(scratch).resolve()
                 stack.callback(sources.close)
         d = _draft(project, part, latest, host, sources)
+        if part != Part.META:
+            from fdl import resource_index
+            resource_index.working(project, d.manifest.descriptor, sources, host.store if host else None)
         if d.is_unchanged():
             return None
         if d.unknown and ducklake.managed(project.root):
@@ -190,7 +193,7 @@ def _draft(
     host: Host | None,
     sources: Any,
 ) -> _Draft:
-    from fdl import assets, descriptions, documents, parts, upstream
+    from fdl import descriptions, documents, parts, upstream
 
     if part is not None and latest is None:
         raise FdlError(
@@ -297,7 +300,9 @@ def _draft(
                     f.vector = before.vector
 
     sources.set_tables(copy.deepcopy(scans))
-    assets.attach(project, desc["resources"], earlier, part, sources)
+    if part == Part.META and published:
+        # A metadata-only edit must not drop files from a pre-index commit.
+        desc["resources"].extend(copy.deepcopy(manifest.assets(published.descriptor)))
     snap = Snapshot(descriptor=desc, tables=scans)
     return _Draft(
         manifest=snap,

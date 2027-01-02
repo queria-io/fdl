@@ -157,13 +157,16 @@ class Documents:
         image = record.get("image")
         if isinstance(image, str):
             self._name(Path(image), subject, "image", f"{origin}.image", report)
-        docs = record.get("documents")
+        key = "resources" if subject and "resources" in record else "documents"
+        if key == "resources" and "documents" in record:
+            report.errors.append(f"{origin}: declare only resources")
+        docs = record.get(key)
         if isinstance(docs, list):
             for i, value in enumerate(docs):
                 if not isinstance(value, str):
                     continue
                 path = Path(value)
-                label = f"{origin}.documents[{i}]"
+                label = f"{origin}.{key}[{i}]"
                 if path.name == "README.md":
                     self.guide(subject, path, None, label, report)
                 else:

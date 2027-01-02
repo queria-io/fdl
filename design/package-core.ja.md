@@ -1,5 +1,7 @@
 # データセットのパッケージと表の固定
 
+`fdl add --files` で収録したファイルは Iceberg の `fdl.resources` に並ぶ（#103）。行からは `name` に外部キーを張る。各版は有効な行と明示したファイルの両方から参照する実体を保持する。
+
 [English](package-core.md) · [決定72](decisions.ja.md) · [読み手の設計](https://github.com/queria-io/fdl-js)
 
 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。

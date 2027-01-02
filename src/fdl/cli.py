@@ -577,6 +577,21 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 print(f"document {doc.path} ({lang} of {of_path})")
             else:
                 print(f"document {doc.path}")
+        if "fdl.resources" in checked.tables:
+            from fdl import ducklake, keys, profile, resource_index
+
+            sources = profile.Sources(proj, ducklake.catalog(proj))
+            try:
+                sources.set_tables(checked.tables)
+                desc = checked.manifest()
+                desc["resources"].extend(
+                    {"name": (doc.resource or {}).get("name", doc.path.as_posix())}
+                    for doc in checked.documents
+                )
+                resource_index.working(proj, desc, sources)
+                keys.check(desc["resources"], None, sources)
+            finally:
+                sources.close()
         checked.preview()
         print("descriptions checked")
         return 0

@@ -136,6 +136,9 @@ def apply(dataset: dict[str, Any], tables: dict[str, dict[str, Any]]) -> None:
         qname = qualified(r["name"])
         r["name"] = qname
         table = tables[qname]
+        if qname == "fdl.resources":
+            if table.setdefault("primary_key", ["name"]) != ["name"]:
+                raise FdlError("fdl.resources must use name as its primary key")
         if "primary_key" in table:
             r["schema"]["primaryKey"] = table.pop("primary_key")
         r.pop("primary_key", None)

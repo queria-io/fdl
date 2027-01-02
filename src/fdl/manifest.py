@@ -157,6 +157,7 @@ class Snapshot:
 
     descriptor: dict[str, Any]
     tables: Tables = field(default_factory=dict)
+    indexed: list[StoredFile] = field(default_factory=list, compare=False)
 
     def __getitem__(self, key: str) -> Any:
         return self.descriptor[key]
@@ -297,7 +298,7 @@ def catalog_file(manifest: dict[str, Any]) -> StoredFile | None:
 
 
 def all_files(snapshot: Snapshot) -> list[StoredFile]:
-    out = document_files(snapshot.descriptor)
+    out = document_files(snapshot.descriptor) + snapshot.indexed
     for tbl in tables(snapshot.descriptor):
         out.extend(table_files(snapshot.tables, tbl))
     cat = catalog_file(snapshot.descriptor)

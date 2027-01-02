@@ -349,7 +349,9 @@ def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
 
     from fdl import fetch
 
+    from fdl import resource_index
     snapshot = load(host.url, descriptor, _fetch)
+    resource_index.frozen(snapshot, _fetch)
     fetch.attach_remote(host, snapshot.descriptor, snapshot.tables)
     return snapshot
 
