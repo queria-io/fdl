@@ -125,7 +125,12 @@ def diff_host(project: Project, host: Host, before: str, after: str) -> list[Cha
             return project.commit_manifest(name)
         return ver.manifest(host)
 
-    return compare(_read(before), _read(after))
+    from fdl import catalog_ddl
+
+    a, b = _read(before), _read(after)
+    return compare(a, b) + catalog_ddl.changes(
+        catalog_ddl.frozen(project, a, host), catalog_ddl.frozen(project, b, host)
+    )
 
 
 diff = diff_host

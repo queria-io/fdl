@@ -532,6 +532,13 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
             raise FdlError("use fdl restore for an older version to preserve column IDs")
         resume.materialize_tables(project, host, local_mod.remote(host, desc))
 
+    # Preserve the verified baseline before rebasing the editable catalog.
+    # Adopted pushes must support commit, status and diff without the host.
+    from fdl.store import LocalStore
+
+    cache = LocalStore(project.root / STATE_DIR)
+    if not cache.create(rel, obj.bytes) and cache.matches(rel, digest, len(obj.bytes)) is not True:
+        raise FdlError(f"{rel} differs from the local DuckLake catalog")
     if commit_pair is not None:
         _adopt(project, host, commit_pair[0])
 

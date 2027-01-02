@@ -66,12 +66,14 @@ class _Draft:
     base: str | None
     known: Snapshot | None
     unknown: int
+    ddl: list[diff_mod.Change]
 
     def is_unchanged(self) -> bool:
         if self.previous is None:
             return False
         return (
-            _content(self.previous.descriptor) == _content(self.manifest.descriptor)
+            not self.ddl
+            and _content(self.previous.descriptor) == _content(self.manifest.descriptor)
             and len(self.previous.tables) == len(self.manifest.tables)
             and all(
                 manifest.unchanged(self.previous.tables, self.manifest.tables, name)
@@ -81,7 +83,7 @@ class _Draft:
 
     def changes(self) -> list[str]:
         if self.previous is not None:
-            ch = diff_mod.compare(self.previous, self.manifest)
+            ch = diff_mod.compare(self.previous, self.manifest) + self.ddl
             lines = [str(c) for c in ch[:SHOWN]]
             more = len(ch) - SHOWN
             if more > 0:
@@ -95,13 +97,14 @@ def uncommitted(
     project: Project,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
+    *, catalog_host: Host | None = None,
 ) -> list[str]:
     from fdl import ducklake, profile
 
     with ducklake.pinned(project):
         dl = ducklake.catalog(project)
         sources = profile.Sources(project, dl, host.store if host else None)
-        d = _draft(project, None, latest, host, sources)
+        d = _draft(project, None, latest, host, sources, catalog_host=catalog_host)
     if d.is_unchanged():
         return []
     # A presentation diff may omit differences in the frozen descriptor.
@@ -160,6 +163,8 @@ def _commit(
             kept = copy.deepcopy(d.previous.descriptor.get(KEPT)) if d.previous else None
         else:
             kept = fetch.keep(project)
+            if d.ddl and kept is None and dl is not None:
+                raise FdlError("cannot preserve SQL definitions without a DuckLake recovery catalog")
 
         if d.previous is not None:
             for loss in diff_mod.losses(d.previous, d.manifest):
@@ -192,6 +197,7 @@ def _draft(
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
     sources: Any,
+    *, catalog_host: Host | None = None,
 ) -> _Draft:
     from fdl import descriptions, documents, parts, upstream
 
@@ -304,6 +310,15 @@ def _draft(
         # A metadata-only edit must not drop files from a pre-index commit.
         desc["resources"].extend(copy.deepcopy(manifest.assets(published.descriptor)))
     snap = Snapshot(descriptor=desc, tables=scans)
+    ddl = []
+    if part != Part.META and previous is not None:
+        from fdl import catalog_ddl, ducklake
+
+        dl = ducklake.catalog(project)
+        ddl = catalog_ddl.changes(
+            catalog_ddl.frozen(project, previous, catalog_host or host),
+            catalog_ddl.read(dl.path) if dl is not None else {},
+        )
     return _Draft(
         manifest=snap,
         previous=previous,
@@ -311,6 +326,7 @@ def _draft(
         base=base,
         known=known_snap,
         unknown=unknown,
+        ddl=ddl,
     )
 
 

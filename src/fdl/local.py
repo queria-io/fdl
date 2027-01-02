@@ -304,9 +304,11 @@ def diff(project: Project, before: str, after: str) -> list[Any]:
     b = open_commit(project, after)
     if _namespace(a.descriptor) != _namespace(b.descriptor):
         raise FdlError("cannot compare different datasets")
-    from fdl import diff as diff_mod
+    from fdl import catalog_ddl, diff as diff_mod
 
-    return diff_mod.compare(a, b)
+    return diff_mod.compare(a, b) + catalog_ddl.changes(
+        catalog_ddl.frozen(project, a, None), catalog_ddl.frozen(project, b, None)
+    )
 
 
 diff_local = diff
