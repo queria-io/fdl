@@ -104,7 +104,7 @@ class Listed:
                 raise FdlError("unsupported version property fdl:expiring")
             withdrawn = entry.get("fdl:withdrawn")
             if "fdl:withdrawn" in entry and (
-                not legacy or not isinstance(withdrawn, str) or not withdrawn.strip()
+                not legacy or EXPIRED in entry or not isinstance(withdrawn, str) or not withdrawn.strip()
             ):
                 raise FdlError("invalid fdl:withdrawn")
             try:
@@ -254,8 +254,10 @@ def _legacy_manifest(data: bytes) -> dict[str, Any]:
     if not isinstance(resources, list) or not all(isinstance(r, dict) for r in resources):
         raise FdlError("invalid legacy resources")
     for resource in resources:
-        if resource.get("type") == "table" and not isinstance(resource.get("fdl:files"), list):
-            raise FdlError("legacy table requires fdl:files")
+        if resource.get("type") == "table" or "fdl:files" in resource:
+            files = resource.get("fdl:files")
+            if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
+                raise FdlError("legacy table requires fdl:files")
     obj["id"] = identity
     return obj
 

@@ -204,6 +204,10 @@ def repair(host: Host, *, _locked: bool = False) -> tuple[list[Listed], bool]:
             if version.expired is not None:
                 _pending(store, version)
                 continue
+            # Deletion can stop after the checkpoint but before removing the
+            # descriptor. Its presence alone is not evidence of a live release.
+            if store.exists(f"expiration/{version.commit}.json"):
+                raise FdlError(f"missing expiration record for {version.number}; restore it before repair")
             snap = version.manifest(host)
             publish.verify_listings(host, version.commit, snap.descriptor)
             missing = absent(store, [sf.key() for sf in manifest.all_files(snap)])
@@ -220,9 +224,14 @@ def repair(host: Host, *, _locked: bool = False) -> tuple[list[Listed], bool]:
             entries = old.get("resources")
             if isinstance(entries, list):
                 known = {str(n) for n in numbers}
+                active = {str(v.number) for v in versions if v.is_active()}
                 for entry in entries:
                     if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"] not in known:
                         raise FdlError(f"unrecorded version {entry.get('name')!r}: check release history")
+                    if isinstance(entry, dict) and (EXPIRED in entry or "fdl:withdrawn" in entry):
+                        number = entry.get("fdl:version", entry.get("name"))
+                        if isinstance(number, str) and number in active:
+                            raise FdlError(f"missing retirement record for {number}; restore it before repair")
             if offset and isinstance(entries, list):
                 legacy_rows = [r for r in entries if isinstance(r, dict) and "fdl:version" in r]
                 if any(row not in prefix["resources"] for row in legacy_rows):

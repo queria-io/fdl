@@ -149,3 +149,57 @@ def test_preserve_legacy_prefix_and_require_records(tmp_path):
     assert run(root, ["host", "repair"]).returncode
     assert run(root, ["host", "expire", "3.0.0", "--yes"]).returncode
     assert index.read_bytes() == original
+
+
+@pytest.mark.parametrize("lost", ["checkpoint", "index", "neither"])
+def test_repair_cannot_revive_interrupted_expiration(tmp_path, monkeypatch, lost):
+    from fdl import expire
+    from fdl.semver import Version
+
+    root, site, index, args, _ = setup_history(tmp_path)
+    fdl(root, args + ["--yes"])
+    package = root / "datapackage.json"
+    write_json(package, {**read_json(package), "title": "next"})
+    fdl(root, ["publish"])
+
+    def interrupt(*args):
+        raise FdlError("interrupted before deleting the catalog")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(expire, "_delete_catalog", interrupt)
+        with pytest.raises(FdlError, match="interrupted"):
+            expire.expire(open_host(Project(root)), [Version.parse("3.0.0")], True, False)
+    retired = index.read_bytes()
+    marker = site / "releases/3.0.0.expired.json"
+    saved = marker.read_bytes()
+    marker.unlink()
+    checkpoint = site / "expiration" / (read_json(index)["resources"][2]["fdl:commit"] + ".json")
+    if lost == "checkpoint":
+        checkpoint.unlink()
+    if lost == "index":
+        index.unlink()
+    assert "restore it before repair" in run(root, ["host", "repair"]).stderr
+    if lost == "index":
+        assert not index.exists()
+    else:
+        assert index.read_bytes() == retired
+    marker.write_bytes(saved)
+    fdl(root, ["host", "repair"])
+    assert index.read_bytes() == retired
+
+
+def test_migration_needs_an_active_verified_release(tmp_path):
+    root, site, index, args, _ = setup_history(tmp_path)
+    listing = read_json(index)
+    first = listing["resources"][0]
+    marker = {"fdl:withdrawn": "removed"}
+    write_json(site / "releases/1.0.0.withdrawn.json", marker)
+    first.update(marker)
+    del first["hash"], first["fdl:catalog"]
+    write_json(index, listing)
+    before = index.read_bytes()
+    args[-1] = sha256_bytes(before)
+    assert "no version is published" in run(root, args + ["--yes"]).stderr
+    assert index.read_bytes() == before
+    assert not (site / migration.KEY).exists()
+    assert not (site / "commits/ID").exists()

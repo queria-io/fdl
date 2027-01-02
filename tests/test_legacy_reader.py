@@ -1,6 +1,7 @@
 """The catalog can preserve historical releases without relaxing modern descriptors."""
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -102,6 +103,7 @@ def test_verify_legacy_identity_without_relaxing_modern_validation() -> None:
         {"id": entry["fdl:commit"]}, {"fdl:id": entry["fdl:commit"]},
         {"name": "other"}, {"fdl:commit": ID}, {"resources": [False]},
         {"resources": [{"type": "table", "name": "main.test"}]},
+        {"resources": [{"name": "main.test", "fdl:files": [False]}]},
     ):
         raw = json.dumps(base | change).encode()
         entry["hash"] = "sha256:" + sha256_bytes(raw)
@@ -113,3 +115,27 @@ def test_verify_legacy_identity_without_relaxing_modern_validation() -> None:
     new = row(1, "1.0.0") | {"hash": "sha256:" + sha256_bytes(raw)}
     with pytest.raises(FdlError, match="unsupported legacy manifest"):
         Listed.read({**HEADER, "resources": [new]})[0].verified(raw)
+
+
+def test_calendar_sdk_fixture() -> None:
+    index = json.loads((Path(__file__).parent / "fixtures/calendar-history.json").read_bytes())
+    assert index["id"] == "01a2afc1-ca78-762b-bc7b-8c94ce12dc82"
+    compile_schema(CATALOG).validate(index)
+    entries = Listed.read(index)
+    assert [str(row.number) for row in entries] == ["1.0.0", "1.1.0", "1.2.0", "1.2.1", "2.0.0", "2.0.1"]
+    assert [row.legacy for row in entries] == [True] * 4 + [False] * 2
+    assert [row.path.startswith("commits/") for row in entries] == [True] * 3 + [False] * 3
+    for length in (4, 5, 6):
+        prefix = Listed.read({**index, "resources": index["resources"][:length]})
+        assert Listed.latest(prefix) == entries[length - 1]
+        for entry in entries[:length]:
+            assert Listed.find(prefix, entry.commit) == Listed.find(prefix, str(entry.number)) == entry
+
+
+def test_contradictory_retirement_markers() -> None:
+    entry = row(1, "1.0.0", old=True)
+    entry.update({"fdl:withdrawn": "retired", "fdl:expired": "2026-12-31T01:00:00Z"})
+    index = {**HEADER, "resources": [entry]}
+    assert not compile_schema(CATALOG).is_valid(index)
+    with pytest.raises(FdlError, match="fdl:withdrawn"):
+        Listed.read(index)

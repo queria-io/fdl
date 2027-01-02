@@ -38,6 +38,9 @@
         "additionalProperties": true,
         "allOf": [
           {
+            "not": { "required": ["fdl:expired", "fdl:withdrawn"] }
+          },
+          {
             "if": {
               "not": {
                 "anyOf": [
