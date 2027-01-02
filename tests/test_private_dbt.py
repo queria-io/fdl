@@ -1,4 +1,5 @@
 """Install dbt-duckdb==1.12.0 alongside the CLI and run pytest tests/test_private_dbt.py."""
+import os
 from pathlib import Path
 import sys
 from textwrap import indent
@@ -14,7 +15,10 @@ from test_lifecycle_full import fdl as command, run
 
 
 def test_private_dbt(tmp_path: Path, monkeypatch):
-    pytest.importorskip("dbt.adapters.duckdb")
+    if os.getenv("FDL_TEST_REQUIRE_TOOLS") == "1":
+        import dbt.adapters.duckdb
+    else:
+        pytest.importorskip("dbt.adapters.duckdb")
     monkeypatch.setenv("DBT_SEND_ANONYMOUS_USAGE_STATS", "false")
     monkeypatch.setenv("DBT_VERSION_CHECK", "false")
     monkeypatch.setenv("DBT_USER_CONFIG_DIR", str(tmp_path))

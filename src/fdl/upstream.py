@@ -261,7 +261,7 @@ def _resolve_one(
     if pinned is not None:
         # A repeated install must still check the publisher and the pinned bytes.
         if catalog.get("id") is not None and catalog["id"] != pinned["id"]:
-            raise FdlError(f"{name}: dataset ID changed; uninstall and reinstall if intentional")
+            raise _changed_id(name)
         if not any(str(v.number) == pinned["version"] for v in matching):
             if max(v.number for v in matching) < Version.parse(pinned["version"]):
                 raise FdlError(f"{name}: refusing downgrade; specify an exact version")
@@ -310,10 +310,18 @@ def _lock_entry_satisfies(entry: Any, dep: DeclaredDep) -> bool:
     return dep.req.matches(ver)
 
 
+def _changed_id(name: str) -> FdlError:
+    return FdlError(
+        f"{name}: dataset ID changed. Verify the publisher and the new ID. "
+        f"To accept the replacement, run `fdl uninstall {name}`, then use `fdl install` "
+        "with the verified package and version."
+    )
+
+
 def _guard_pin(name: str, candidate: dict[str, Any], old: dict[str, Any] | None) -> None:
     """Every resolution path must preserve the identity of already known releases."""
     if old and old["id"] != candidate["id"]:
-        raise FdlError(f"{name}: dataset ID changed; remove and re-add it if intentional")
+        raise _changed_id(name)
     version = candidate["version"]
     if old and Version.parse(version) < Version.parse(old["version"]):
         if candidate["requested"]["version"] not in (version, "=" + version):

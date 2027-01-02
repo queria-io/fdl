@@ -45,6 +45,8 @@ A change to a pinned version alone can be recorded with `fdl commit`.
 
 An exact pin such as `1.2.1` stays fixed on update. To allow newer 1.x versions, change the declaration with `fdl install 'queria/calendar@^1'`, then run `fdl update calendar`.
 
+If FDL reports `dataset ID changed`, verify the publisher and new ID first. To accept a replacement for the alias `calendar`, run `fdl uninstall calendar`, then use `fdl install` with the verified package and version. `fdl remove` deletes a local table.
+
 ## Authenticated dependencies
 
 Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Private hosts and authentication](/publishing/authentication) and [Credentials](/spec/credentials):

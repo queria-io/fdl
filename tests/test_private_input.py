@@ -2,6 +2,7 @@
 from pathlib import Path
 from threading import Thread
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,8 @@ def test_private_sql(tmp_path: Path, monkeypatch, shell):
     if shell:
         executable = shutil.which("duckdb")
         if not executable or subprocess.check_output([executable, "-version"], text=True).split()[0] != "v" + duckdb.__version__:
+            if os.getenv("FDL_TEST_REQUIRE_TOOLS") == "1":
+                pytest.fail("matching DuckDB CLI required")
             pytest.skip("matching DuckDB CLI not installed")
     query = ["duckdb", "--", "-no-agent", "-list", "-noheader", "-f", "read.sql"] if shell else ["sql", "read.sql"]
     site = tmp_path / "site"
