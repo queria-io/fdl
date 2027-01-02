@@ -774,6 +774,12 @@ A failed build must leave the working DuckLake tables as they were. For each SQL
 
 External effects such as files written by `COPY` fall outside this guarantee. Users who need to set transaction boundaries can use `fdl duckdb` or a Python connection.
 
+### 97. Make replacement and dependency changes explicit
+
+Resolve names on add. Persist only url and version objects in declarations and lock requests. Reject stored shorthand. Block file: dependencies in HTTP(S) distributions. Preserve the commit and hash of each dataset ID and version known to the current lock across aliases. Require an exact version for a downgrade. A targeted update checks all unrelated pins against declarations before contacting any host.
+
+Use table add --replace to overwrite a table. Missing required local files in the managed DuckLake fail check. Intentionally remote data need not be present locally.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

@@ -656,12 +656,12 @@ def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path:
         return (site / key).read_bytes()
 
     monkeypatch.setattr(http_auth, "fetch", fetch)
-    upstream.dep_add(proj, "orders", url, package="city/shop")
+    upstream.dep_add(proj, "orders", url)
     assert reads.count("datapackage.json") == 1
-    assert proj.source()[manifest.DEPENDENCIES] == {"orders": "city/shop@^1.2.2"}
-    upstream.dep_add(proj, "old", url, "1.2.1", package="city/shop")
+    assert proj.source()[manifest.DEPENDENCIES] == {"orders": {"url": url, "version": "^1.2.2"}}
+    upstream.dep_add(proj, "old", url, "1.2.1")
     assert upstream.read_lock(proj)["dependencies"]["old"] == {
-        "requested": "city/shop@1.2.1", "url": url, "version": "1.2.1", "id": dataset_id,
+        "requested": {"url": url, "version": "1.2.1"}, "url": url, "version": "1.2.1", "id": dataset_id,
         "commit": releases[0]["fdl:commit"], "hash": releases[0]["hash"],
     }
     monkeypatch.setenv("FDL_REGISTRY", "https://example.org/elsewhere/")
@@ -670,7 +670,7 @@ def test_registry_lock_is_portable_and_stale_declarations_fail_offline(tmp_path:
     reads.clear()
     assert upstream.checked_lock(proj)["dependencies"]["old"]["version"] == "1.2.1"
     source = proj.source()
-    source[manifest.DEPENDENCIES]["old"] = "city/other@1.2.1"
+    source[manifest.DEPENDENCIES]["old"] = {"url": "https://example.org/other/", "version": "1.2.1"}
     proj.write_source(source)
     before = (root / "fdl-lock.json").read_bytes()
     with pytest.raises(FdlError, match="out of date"):

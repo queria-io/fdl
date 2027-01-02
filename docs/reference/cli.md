@@ -17,7 +17,7 @@ Run `fdl add queria/calendar` to add a dependency from Queria, the default regis
 | --- | --- |
 | `fdl init [--name NAME]` | Creates `datapackage.json`, `README.md`, and `.gitignore` in the current folder. The dataset name defaults to the folder name in lowercase |
 | `fdl table` | Groups the commands for importing and removing tables |
-| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
+| `fdl table add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
 | `fdl table remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Check files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |

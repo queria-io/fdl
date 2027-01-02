@@ -15,7 +15,7 @@ Source and lock files use alias maps. The root `dependencies` array of a release
 ```json
 {
   "dependencies": {
-    "places": "city/places@^2.0.0",
+    "places": {"url": "https://data.queria.io/datasets/city/places/", "version": "^2.0.0"},
     "acme": {
       "url": "https://data.example.org/acme/",
       "version": "^1.0.0"
@@ -40,7 +40,7 @@ Source and lock files use alias maps. The root `dependencies` array of a release
   "dependencies": {
     "places": {
       "url": "https://data.queria.io/datasets/city/places/",
-      "requested": "city/places@^2.0.0",
+      "requested": {"url": "https://data.queria.io/datasets/city/places/", "version": "^2.0.0"},
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
@@ -62,6 +62,9 @@ Source and lock files use alias maps. The root `dependencies` array of a release
 - `fdl check` validates pins offline. `fdl lock --verify` also verifies remote manifests.
 - To replace an older lock, record the pinned releases first. Select the same versions explicitly and compare commits and hashes. Recreating a lock from ranges can select newer releases.
 - Resolution skips versions marked `fdl:expired` and picks the highest remaining version matching `requested`.
+- A known dataset ID and version must keep the same commit and hash across aliases in the current lock. To downgrade, specify an exact release, for example `fdl add places city/places@2.0.0`.
+- `fdl update places` leaves other inputs untouched. If other declarations and pins differ, reconcile them first with `fdl lock`.
+- HTTP(S) hosts reject push and publish of commits with file: inputs. Move inputs to HTTP(S) and make a new commit. For local-only distribution use a file URL with `host add --url`.
 
 ## Commands
 
@@ -115,4 +118,4 @@ fdl add holidays city/calendar@^1.0.0 --registry https://other.example.org/
 - DATASET supplies the local dependency name unless an alias is given. Use an explicit alias if DATASET is not a valid dependency name. Remove an existing alias before binding it by name to a different URL or dataset ID.
 - A dependency suffix `@1.0.0` means exact, `@^1.0.0` means compatible. Omitting the suffix or using `@latest` records a caret range based on the latest active stable release. A full version such as `--version 1.0.0` is also exact. Do not combine it with a suffix.
 - Names also work with `--from` on `log`, `url`, `diff` and `export`, and as the URL of `mirror`. Use the existing version arguments of these commands.
-- Default registry declarations store the package name and range. Other hosts use explicit URL objects. Locks always contain the resolved URL. Changing the environment does not redirect updates. Direct URLs ignore the environment and reject an explicit `--registry`. No other registry is tried on failure. Authentication follows the same rules as for a direct URL. Configure only trusted bases.
+- All registries use the same object with url and version. Names are accepted only as CLI arguments. Locks always contain the resolved URL. Changing the environment does not redirect updates. Direct URLs ignore the environment and reject an explicit `--registry`. No other registry is tried on failure. Authentication follows the same rules as for a direct URL. Configure only trusted bases.

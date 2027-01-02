@@ -171,7 +171,7 @@ def test_offline_check_rejects_missing_and_stale_pins(tmp_path):
     fdl(tmp_path, ["init"])
     source = tmp_path / "datapackage.json"
     doc = read_json(source)
-    doc["dependencies"] = {"shop": "city/shop@^1.0.0"}
+    doc["dependencies"] = {"shop": {"url": "https://example.org/shop/", "version": "^1.0.0"}}
     source.write_text(json.dumps(doc), encoding="utf-8")
     for args in [["check"], ["list", "--json"]]:
         result = run(tmp_path, args, {"FDL_REGISTRY": "invalid"})

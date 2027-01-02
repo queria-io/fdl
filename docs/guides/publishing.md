@@ -65,7 +65,7 @@ A package may contain only locked dependencies. Declare a nonempty `dependencies
 
 On first import FDL loads the DuckLake extension, creates a working catalog in `.fdl/metadata.db` and stores data under `tables/`. Import leaves the source `datapackage.json` unchanged. Keep both directories while you have unpublished changes. In a fresh checkout, configure the host with `fdl host add` and run `fdl ducklake fetch` before importing to download the latest editable catalog and its files. Projects configured with an external catalog use that catalog.
 
-Reimport updates the existing table. Columns with unchanged names retain their IDs. Incompatible type changes roll back the import. Rename columns explicitly with DuckLake `ALTER TABLE` to keep their IDs. Changing a header in a file drops one column and adds another. Avoid independent DuckLake file cleanup because earlier commits may still reference those files.
+If a table already exists, the import fails. Use `--replace` to replace all rows. FDL reports the old and new row counts, added and dropped columns, and type changes. Columns with unchanged names retain their IDs. Incompatible type changes roll back the import. Rename columns explicitly with DuckLake `ALTER TABLE` to keep their IDs. Changing a header in a file drops one column and adds another. Avoid independent DuckLake file cleanup because earlier commits may still reference those files.
 
 `fdl table add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
@@ -235,6 +235,8 @@ The Markdown body is the guide to the table. For a description without a guide, 
 ```sh
 fdl check
 ```
+
+`fdl check` exits with a nonzero status when a required file is missing from the managed DuckLake. External catalogs may keep their data remotely.
 
 `fdl check` reports conflicting definitions, unknown tables and columns, and invalid values, then lists the documents, tables, guides, and keys that readers will get. Errors stop a commit. Warnings do not. The command changes nothing.
 

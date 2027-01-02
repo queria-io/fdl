@@ -12,6 +12,8 @@ Declare both data and vocabulary packages in `dependencies`. Lock the same six f
 
 `fdl.connect()` and `fdl sql` connect DuckDB to the locked inputs and working catalog. `fdl.attach_inputs(db)` adds only the inputs to an existing connection (decision 95).
 
+Persist dependencies as URL and version objects. Preserve pinned release identity. Table replacement requires `--replace` (decision 97).
+
 ## Scope
 
 The [layout](../docs/spec/layout.md) and decision 74 use Iceberg to track table files both locally and on the host.

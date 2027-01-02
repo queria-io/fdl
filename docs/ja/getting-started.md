@@ -59,7 +59,7 @@ added table main.sales
   amount  integer
 ```
 
-FDL は、行を `tables/` の下の Parquet ファイルにコピーし、テーブルとその列を `datapackage.json` に書きます。テーブルは `main.sales` です。名前はファイルの名前から決まり、スキーマは `main` になります。名前、スキーマ、列の型を自分で決めるときは、[テーブル](/ja/guides/publishing#テーブル)を読んでください。
+FDL は DuckLake に取り込んだデータを `tables/` に保存します。`datapackage.json` は変わりません。テーブルは `main.sales` です。名前はファイルの名前から決まり、スキーマは `main` になります。名前、スキーマ、列の型を自分で決めるときは、[テーブル](/ja/guides/publishing#テーブル)を読んでください。
 
 ## 公開先を登録する
 
@@ -222,11 +222,11 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 
 ## データを更新する
 
-`sales.csv` に 1 行追加し、ファイルをもう一度取り込みます。`fdl table add` はテーブルを置き換えます。
+`sales.csv` に 1 行追加し、ファイルをもう一度取り込みます。`--replace` を指定して表を置き換えます。
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl table add ../sales.csv
+fdl table add ../sales.csv --replace
 fdl publish -m "Add Ueno on December 2"
 ```
 
@@ -235,6 +235,7 @@ replaced table main.sales
   date    date
   store   string
   amount  integer
+  rows: 3 -> 4
 warning: datapackage.json/licenses: the dataset has no license
 patch  main.sales: data changed, 3 to 4 rows
 pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/

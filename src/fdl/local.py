@@ -314,7 +314,7 @@ def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     return manifest.Snapshot(descriptor=descriptor, tables=tables)
 
 
-def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
+def distribution(project: Project, commit_id: str) -> bytes:
     """Return the exact bytes committed locally or adopted from the host."""
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)

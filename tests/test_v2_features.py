@@ -92,7 +92,7 @@ def publish_sample(root: Path, site: Path, csv_body: str, msg: str) -> tuple[str
         fdl(root, ["init", "--name", "upstream_shop"])
         url = file_url(site)
         fdl(root, ["host", "add", str(site), "--url", url])
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     commit = fdl(root, ["commit", "-m", msg])
     pub_out = fdl(root, ["publish"])
     version = pub_out.split()[-1]
@@ -224,7 +224,7 @@ def test_export_stdout_file_meta_only_bundle_and_from(tmp_path: Path) -> None:
     fdl(root, ["publish"])
 
     csv.write_text("id,amount\n1,10\n2,20\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     fdl(root, ["commit", "-m", "v2"])
     fdl(root, ["publish"])
 
@@ -653,7 +653,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
 
     # 3. Adding 1 row publishes as PATCH `1.0.1` (NOT minor).
     csv.write_text("id,flag,amount\n1,true,100\n2,false,200\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     c2 = fdl(root, ["commit", "--to", "default", "-m", "add row"])
     assert c2 != "nothing to commit"
     pub2 = fdl(root, ["publish"])
@@ -669,7 +669,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     (site / "releases" / "1.0.1.json").unlink()
     assert fdl(root, ["commit", "--to", "default"]) == "nothing to commit"
     # Both restores also reverted DuckLake. Reapply the edit before the data-only commit.
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     d_only = fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"])
     assert d_only != "nothing to commit"
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
@@ -920,7 +920,7 @@ def test_lockfile_validates_catalog_tampering_newlines_and_dataset_id_change(
     other_site.rename(up_site)
     out = run(down, ["update"])
     assert (
-        out.returncode != 0 and "changed dataset id" in out.stderr
+        out.returncode != 0 and "dataset ID changed" in out.stderr
     ), f"expected dataset id mismatch error, got: {out.stderr}"
 
 
@@ -1070,7 +1070,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
 
     # 3. Rule 4: updating data and running bare `publish` auto-commits, pushes, and publishes 1.0.1.
     csv.write_text("id,amount\n1,100\n2,200\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     pub2 = fdl(root, ["publish"])
     assert "as 1.0.1" in pub2, pub2
 
@@ -1103,7 +1103,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     # 6. Rule 3 (`commit --meta-only` -> `publish`): change both data (3 rows) and metadata (title),
     # commit only metadata. The working data differs, so require an explicit commit ID.
     csv.write_text("id,amount\n1,100\n2,200\n3,300\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     dp = read_json(root / "datapackage.json")
     dp["title"] = "Shop Updated"
     write_json(root / "datapackage.json", dp)

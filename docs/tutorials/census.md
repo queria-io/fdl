@@ -48,7 +48,7 @@ added table main.population
   population  integer
 ```
 
-`fdl table add` prints what it decided. Each table is named after its file, in the schema `main`. `code` is text, because `01100` would lose its first digit as a number. If a type is not what you want, import the file again with `--type`, such as `--type year=string`.
+`fdl table add` prints what it decided. Each table is named after its file, in the schema `main`. `code` is text, because `01100` would lose its first digit as a number. If a type is not what you want, import the file again with `--type`, such as `--replace --type year=string`.
 
 ## 3. Say what the data means
 
@@ -194,7 +194,7 @@ Exit DuckDB with `.quit`. Append the results of 2025. Here the command runs twic
 ```sh
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
-fdl table add ../population.csv
+fdl table add ../population.csv --replace
 fdl publish -m "Add the census of 2025"
 ```
 
@@ -203,6 +203,7 @@ replaced table main.population
   code        string
   year        integer
   population  integer
+  rows: 3 -> 9
 error: primary keys do not identify rows: correct the data or the declaration
   population: 3 values of (code, year) repeat, in 6 rows, such as (01100, 2025), (08220, 2025), (47201, 2025)
 ```
@@ -211,7 +212,7 @@ The primary key caught it: each city has two rows for 2025. Nothing was committe
 
 ```sh
 head -n 7 ../population.csv > ../fixed.csv && mv ../fixed.csv ../population.csv
-fdl table add ../population.csv
+fdl table add ../population.csv --replace
 fdl publish -m "Add the census of 2025"
 ```
 
@@ -220,6 +221,7 @@ replaced table main.population
   code        string
   year        integer
   population  integer
+  rows: 9 -> 6
 patch  main.population: data changed, 3 to 6 rows
 pushed 01a2b551-5741-752f-9002-9f078ba070c4 to http://localhost:8000/
 published 01a2b551-5741-752f-9002-9f078ba070c4 as 1.0.1
@@ -242,7 +244,7 @@ code,year,population,households
 ```
 
 ```sh
-fdl table add ../population.csv
+fdl table add ../population.csv --replace
 fdl publish -m "Add households"
 ```
 
@@ -252,6 +254,8 @@ replaced table main.population
   year        integer
   population  integer
   households  integer
+  rows: 6 -> 6
+  added column households (BIGINT)
 minor  main.population.households: column added
 patch  main.population: data changed, still 6 rows
 pushed 01a2b551-5a5c-72e6-b692-301d54b0d858 to http://localhost:8000/
@@ -266,7 +270,7 @@ Suppose that the next file you get lacks a city, and that you publish it without
 
 ```sh
 grep -v '^47201' ../population.csv > ../bad.csv
-fdl table add ../bad.csv --name population
+fdl table add ../bad.csv --name population --replace
 fdl publish -m "Update"
 ```
 
@@ -276,6 +280,7 @@ replaced table main.population
   year        integer
   population  integer
   households  integer
+  rows: 6 -> 4
 patch  main.population: data changed, 6 to 4 rows
 pushed 01a2b551-5df4-72ef-8d5e-61c30174908d to http://localhost:8000/
 published 01a2b551-5df4-72ef-8d5e-61c30174908d as 1.1.1
@@ -294,10 +299,10 @@ pushed 01a2b551-5e6d-74c7-8aaf-6a859373679c to http://localhost:8000/
 published 01a2b551-5e6d-74c7-8aaf-6a859373679c as 1.1.2
 ```
 
-`fdl restore` does not touch your own files. Import the good file again, and check that nothing is left:
+`fdl restore` restores the working DuckLake and leaves the source CSV alone. To check that the good CSV matches the restored table, import it again and inspect the status.
 
 ```sh
-fdl table add ../population.csv
+fdl table add ../population.csv --replace
 fdl status
 ```
 
@@ -307,6 +312,7 @@ replaced table main.population
   year        integer
   population  integer
   households  integer
+  rows: 6 -> 6
 commit 01a2b551-5e6d-74c7-8aaf-6a859373679c  1.1.1 lost Naha
 host default: published as 1.1.2, the latest
 nothing to commit

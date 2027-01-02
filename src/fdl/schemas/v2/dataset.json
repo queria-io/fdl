@@ -163,32 +163,24 @@
         }
       },
       "additionalProperties": {
-        "oneOf": [
-          {
+        "type": "object",
+        "required": [
+          "url",
+          "version"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "url": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*@(?:\\*|[~^]?(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}|(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}(?: *, *(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2})*)$(?!\\n)"
+            "minLength": 1,
+            "description": "Reader URL of the upstream dataset, without credentials, query or fragment."
           },
-          {
-            "type": "object",
-            "required": [
-              "url",
-              "version"
-            ],
-            "additionalProperties": false,
-            "properties": {
-              "url": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Reader URL of the upstream dataset, without credentials, query or fragment."
-              },
-              "version": {
-                "type": "string",
-                "pattern": "^(?:\\*|[~^]?(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}|(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}(?: *, *(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2})*)$(?!\\n)",
-                "description": "SemVer version requirement such as ^2.0.0, ~2.1.0, 2.0.1 or *."
-              }
-            }
+          "version": {
+            "type": "string",
+            "pattern": "^(?:\\*|[~^]?(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}|(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}(?: *, *(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2})*)$(?!\\n)",
+            "description": "SemVer version requirement such as ^2.0.0, ~2.1.0, 2.0.1 or *."
           }
-        ]
+        }
       }
     },
     "name": {

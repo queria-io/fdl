@@ -122,6 +122,8 @@ def add(
     name: str | None = None,
     encoding: str | None = None,
     types: Sequence[Typed] = (),
+    *,
+    replace: bool = False,
 ) -> list[str]:
     """Import a local file (CSV/TSV/JSON/Parquet) into the project's DuckLake.
 
@@ -185,7 +187,12 @@ def add(
                 db.begin()
                 previous = _existing(db, full_name)
             if previous:
+                if not replace:
+                    raise FdlError(f"table {full_name} already exists; use --replace to overwrite it")
+                before_rows = db.execute(f"SELECT count(*) FROM {target}").fetchone()[0]
                 _replace(db, target, previous, query)
+                after_rows = db.execute(f"SELECT count(*) FROM {target}").fetchone()[0]
+                current = _existing(db, full_name)
             else:
                 namespace = sql_ident(full_name.split(".")[0])
                 db.execute(f"CREATE SCHEMA IF NOT EXISTS lake.{namespace}")
@@ -201,6 +208,16 @@ def add(
         lines = [f"{title} {full_name}"]
         for col in columns:
             lines.append(f"  {col.name:<{width}}  {col.node.package_type()}")
+        if previous:
+            lines.append(f"  rows: {before_rows} -> {after_rows}")
+            for name, kind in previous.items():
+                if name not in current:
+                    lines.append(f"  dropped column {name} ({kind})")
+                elif current[name] != kind:
+                    lines.append(f"  changed column {name}: {kind} -> {current[name]}")
+            for name, kind in current.items():
+                if name not in previous:
+                    lines.append(f"  added column {name} ({kind})")
         return lines
     finally:
         db.close()

@@ -9,7 +9,7 @@ from typing import Any
 from fdl import local, manifest, rest, table as table_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
-from fdl.host import Host, absent, place
+from fdl.host import Host, absent, check_inputs, place
 from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, manifest_name
 from fdl.project import Project
 from fdl.store import Store
@@ -20,17 +20,15 @@ def push(project: Project, host: Host, commit_id: str) -> None:
     """Push `commit_id` to `host` under an exclusive host lock."""
     from fdl import assets, documents, fetch, profile, releases, versions
 
+    sequence = manifest.commit_ms(commit_id)
+    bytes_to_write = local.distribution(project, commit_id)
+    distribution = manifest.parse_manifest(bytes_to_write)
+    check_inputs(host, distribution)
+
     def _work() -> None:
-        try:
-            sequence = manifest.commit_ms(commit_id)
-        except FdlError as exc:
-            raise FdlError(f"invalid commit ID: {exc}") from exc
         target = manifest_name(commit_id)
         existing_pair = versions.stored_object(host.store, commit_id)
         existing = existing_pair[1] if existing_pair is not None else None
-        bytes_to_write = local.distribution(
-            project, commit_id, existing=existing.bytes if existing is not None else None
-        )
 
         def _verify(remote_bytes: bytes) -> None:
             if sha256_bytes(remote_bytes) != sha256_bytes(bytes_to_write):
@@ -50,7 +48,6 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         did = dataset_id(snap.descriptor)
         if not did:
             raise FdlError("missing dataset id")
-        distribution = manifest.parse_manifest(bytes_to_write)
         if dataset_id(distribution) != did:
             raise FdlError("dataset id mismatch between frozen and distribution manifests")
         latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair, snap.descriptor["name"])

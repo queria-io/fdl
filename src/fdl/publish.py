@@ -8,7 +8,7 @@ from fdl import fetch, local, manifest, push as push_mod
 from fdl.diff import Change, Level, compare, level
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
-from fdl.host import Host
+from fdl.host import Host, check_inputs
 from fdl.manifest import BASE, CATALOG_SCHEMA, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
@@ -30,14 +30,15 @@ def publish(
     except ValueError as exc:
         raise FdlError("invalid commit ID") from exc
 
+    frozen = local.distribution(project, commit_id)
+    check_inputs(host, manifest.parse_manifest(frozen))
+    expected_hash = sha256_bytes(frozen)
+
     def _work() -> Version:
         stored = versions.stored_object(host.store, commit_id)
         if stored is None:
             raise FdlError(f"commit {commit_id} is not on host {host.name}; run `fdl push` first")
         path, remote_obj = stored
-        expected_hash = sha256_bytes(
-            local.distribution(project, commit_id, existing=remote_obj.bytes)
-        )
         if expected_hash != sha256_bytes(remote_obj.bytes):
             raise FdlError(
                 f"commit {commit_id} on host {host.name} differs from the local commit (SHA-256 mismatch)"

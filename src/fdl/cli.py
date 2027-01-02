@@ -119,6 +119,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub_table = p_table.add_subparsers(dest="table_action", required=True)
     p_tadd = sub_table.add_parser("add", help="Import a CSV, JSON or Parquet file as a table.")
     p_tadd.add_argument("file", type=Path)
+    p_tadd.add_argument("--replace", action="store_true", help="Allow replacing an existing table.")
     p_tadd.add_argument(
         "--name",
         default=None,
@@ -431,7 +432,9 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
 
         proj = Project.open(work_dir)
         if args.table_action == "add":
-            for line in add_mod.add(proj, args.file, args.name, args.encoding, args.types):
+            for line in add_mod.add(
+                proj, args.file, args.name, args.encoding, args.types, replace=args.replace
+            ):
                 print(line)
             return 0
         if args.table_action == "remove":
@@ -464,10 +467,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             from fdl.registry import dependency
 
             name, url, version = dependency(args.name, args.source, args.version, args.registry)
-            req, resolved = upstream.dep_add(
-                proj, name, url, version,
-                package=None if "://" in args.source else args.source.partition("@")[0],
-            )
+            req, resolved = upstream.dep_add(proj, name, url, version)
             print(f"added {name} ({req}, locked at {resolved})")
             return 0
         if cmd == "remove":
@@ -532,9 +532,9 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         upstream.checked_lock(proj)
         checked = descriptions.load(proj, None, True)
         if checked.missing:
-            print(
-                f"warning: {len(checked.missing)} data files are not here, and `fdl commit` needs them",
-                file=sys.stderr,
+            raise FdlError(
+                "\n".join(checked.missing)
+                + "\nrestore missing DuckLake files before committing"
             )
         for doc in checked.documents:
             if doc.translation is not None:
@@ -655,6 +655,12 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 )
             cid, created_now = unpublished_head, False
         else:
+            from fdl import upstream
+
+            # Reject nonportable inputs before creating an unpublished HEAD.
+            inputs: dict[str, Any] = {}
+            upstream.attach(proj, inputs)
+            host_mod.check_inputs(target_host, inputs)
             latest = versions_mod.latest_from(target_host, listed) if cur_list else None
             cid = commit_mod.commit(
                 proj,

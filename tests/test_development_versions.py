@@ -28,7 +28,7 @@ def test_development_versions(tmp_path: Path) -> None:
 
     def publish(data: str, expected: str, *flags: str) -> None:
         csv.write_text(data, encoding="utf-8")
-        fdl("table", "add", str(csv))
+        fdl("table", "add", "--replace", str(csv))
         assert f" as {expected}\n" in fdl("publish", *flags)
         release = json.loads(index.read_bytes())["resources"][-1]
         assert release["name"] == expected

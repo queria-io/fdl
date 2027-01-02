@@ -40,7 +40,7 @@ class DeclaredDep:
     url: str
     version: str
     req: VersionReq
-    requested: str | dict[str, str]
+    requested: dict[str, str]
 
 
 def _get_lock_validator() -> Draft202012Validator:
@@ -53,7 +53,7 @@ def _get_lock_validator() -> Draft202012Validator:
     return _LOCK_VALIDATOR
 
 
-def check_lockfile(lock_obj: dict[str, Any]) -> None:
+def _validate_schema(lock_obj: dict[str, Any]) -> None:
     """Validate `fdl-lock.json` against the bundled v2 lockfile JSON Schema."""
     try:
         from fdl import descriptions
@@ -73,6 +73,22 @@ def check_lockfile(lock_obj: dict[str, Any]) -> None:
             for err in errors
         ]
         raise FdlError("\n".join(messages))
+
+
+def _check_releases(*groups: dict[str, Any]) -> None:
+    """A dataset version must have the same contents across aliases and mirrors."""
+    known = {}
+    for entries in groups:
+        for name, pin in entries.items():
+            key = (pin["id"], pin["version"])
+            content = (pin["commit"], pin["hash"])
+            if known.setdefault(key, content) != content:
+                raise FdlError(f"{name}@{pin['version']}: locked commit or manifest hash changed")
+
+
+def check_lockfile(lock_obj: dict[str, Any]) -> None:
+    _validate_schema(lock_obj)
+    _check_releases(lock_obj.get(DEPENDENCIES, {}))
 
 
 def _lockfile_path(project: Project) -> Path:
@@ -123,21 +139,12 @@ def declared(source: dict[str, Any], key: str) -> dict[str, DeclaredDep]:
                 f"{at}: dependency name must match [a-z_][a-z0-9_]* and must not end with "
                 "_version, _manifest, or _token"
             )
-        if isinstance(spec, str):
-            from fdl.registry import DEFAULT_REGISTRY, resolve
-
-            package, _, raw_version = spec.partition("@")
-            if not raw_version or "@" in raw_version or "://" in package:
-                raise FdlError(f"{at}: expected OWNER/DATASET@REQ")
-            # Persisted names always mean the default registry. Other hosts use URLs.
-            norm_url = resolve(package, DEFAULT_REGISTRY)
-        elif isinstance(spec, dict) and set(spec) == {"url", "version"}:
-            raw_url, raw_version = spec["url"], spec["version"]
-            if not isinstance(raw_url, str) or not isinstance(raw_version, str):
-                raise FdlError(f"{at}: expected URL and version strings")
-            norm_url = validate_url(raw_url, at)
-        else:
-            raise FdlError(f"{at}: expected OWNER/DATASET@REQ or a URL and version")
+        if not isinstance(spec, dict) or set(spec) != {"url", "version"}:
+            raise FdlError(f"{at}: expected url and version; use `fdl add {name} OWNER/DATASET@REQ`")
+        raw_url, raw_version = spec["url"], spec["version"]
+        if not isinstance(raw_url, str) or not isinstance(raw_version, str):
+            raise FdlError(f"{at}: expected URL and version strings")
+        norm_url = validate_url(raw_url, at)
         req = _requirement(raw_version, at)
         out[name] = DeclaredDep(url=norm_url, version=raw_version, req=req, requested=spec)
     return out
@@ -286,13 +293,24 @@ def _lock_entry_satisfies(entry: Any, dep: DeclaredDep) -> bool:
     return dep.req.matches(ver)
 
 
+def _guard_pin(name: str, candidate: dict[str, Any], old: dict[str, Any] | None) -> None:
+    """Every resolution path must preserve the identity of already known releases."""
+    if old and old["id"] != candidate["id"]:
+        raise FdlError(f"{name}: dataset ID changed; remove and re-add it if intentional")
+    version = candidate["version"]
+    if old and Version.parse(version) < Version.parse(old["version"]):
+        if candidate["requested"]["version"] not in (version, "=" + version):
+            raise FdlError(
+                f"{name}: refusing downgrade from {old['version']} to {version}; "
+                f"specify the exact version with `fdl add {name} {candidate['url']} --version {version}`"
+            )
+
+
 def dep_add(
     project: Project,
     name: str,
     url: str,
     version: str | None = None,
-    *,
-    package: str | None = None,
 ) -> tuple[str, Version]:
     """`fdl add <name> <url> [--version <req>]`."""
     section_key = DEPENDENCIES
@@ -312,10 +330,9 @@ def dep_add(
     lock_section = DEPENDENCIES
     entries = lock_obj.setdefault(lock_section, {})
     previous = entries.get(name)
-    if package is not None:
-        old = declared(source, section_key).get(name)
-        if (old and old.url != norm_url) or (previous and previous["url"] != norm_url):
-            raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
+    old = declared(source, section_key).get(name)
+    if (old and old.url != norm_url) or (previous and previous["url"] != norm_url):
+        raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
 
     catalog = None
     if version is not None and version != "latest":
@@ -326,17 +343,11 @@ def dep_add(
         newest = Listed.latest([v for v in versions if v.number.is_portable()])
         req_str = f"^{newest.number}"
 
-    from fdl.registry import DEFAULT_REGISTRY, resolve
-
-    if package and resolve(package, DEFAULT_REGISTRY) == norm_url:
-        section[name] = f"{package}@{req_str}"
-    else:
-        section[name] = {"url": norm_url, "version": req_str}
+    section[name] = {"url": norm_url, "version": req_str}
     dep = declared(source, section_key)[name]
     locked_entry, resolved_ver = _resolve_one(name, dep, catalog)
-
-    if previous is not None and previous.get("id") != locked_entry["id"]:
-        raise FdlError(f"{at}: dataset ID changed, remove the dependency before rebinding")
+    _guard_pin(name, locked_entry, previous)
+    _check_releases(entries, {name: locked_entry})
     entries[name] = locked_entry
     check_lockfile(lock_obj)
     project.write_source(source)
@@ -456,10 +467,10 @@ def lock(project: Project, verify: bool = False) -> list[str]:
                     entry, ver = _resolve_one(name, dep)
                 except FdlError as exc:
                     raise FdlError(f"resolving {name}: {exc}") from exc
-                if prev is not None and prev["id"] != entry["id"]:
-                    raise FdlError(f"{name} changed dataset id: remove and re-add it if intentional")
+                _guard_pin(name, entry, prev)
                 messages.append(f"locked {name} at {ver}")
                 out[name] = entry
+        _check_releases(existing_section or {}, out)
         next_lock[DEPENDENCIES] = out
 
     if deps or _lockfile_path(project).is_file():
@@ -476,42 +487,34 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
         if target not in deps:
             raise FdlError(f"unknown dependency {target!r}")
     existing = read_lock(project) or _empty_lock()
-    next_lock = _empty_lock()
+    pins = existing.get(DEPENDENCIES, {})
+    selected = set(target_list or deps)
+    # A targeted update must not implicitly resolve or discard other inputs.
+    for name in sorted((set(deps) | set(pins)) - selected):
+        if name not in deps or not _lock_entry_satisfies(pins.get(name), deps[name]):
+            raise FdlError(f"{name} is outside this update and out of date: run `fdl lock` first")
+    out = {}
     messages: list[str] = []
-
-    if deps:
-        existing_section = existing.get(DEPENDENCIES)
-        out: dict[str, Any] = {}
-        for name, dep in deps.items():
-            should_update = not target_list or name in target_list
-            old = existing_section.get(name) if isinstance(existing_section, dict) else None
-            if not should_update and old is not None and _lock_entry_satisfies(old, dep):
-                out[name] = _copy.deepcopy(old)
-                continue
-            try:
-                entry, ver = _resolve_one(name, dep)
-            except FdlError as exc:
-                raise FdlError(f"updating {name}: {exc}") from exc
-            if isinstance(old, dict):
-                old_id = old.get("id")
-                if isinstance(old_id, str) and entry.get("id") != old_id:
-                    new_id = entry.get("id", "<missing>")
-                    raise FdlError(
-                        f"{name} at {dep.url} changed dataset id from {old_id} to {new_id}: "
-                        "remove and re-add it if this is intentional"
-                    )
-                old_ver = old.get("version") if isinstance(old.get("version"), str) else None
-            else:
-                old_ver = None
-            if old_ver != str(ver):
-                if old_ver is not None:
-                    messages.append(f"updated {name}: {old_ver} -> {ver}")
-                else:
-                    messages.append(f"locked {name} at {ver}")
-            out[name] = entry
-        next_lock[DEPENDENCIES] = out
-
-    write_lock(project, next_lock)
+    for name, dep in deps.items():
+        old = pins.get(name)
+        if name not in selected:
+            out[name] = old
+            continue
+        try:
+            entry, ver = _resolve_one(name, dep)
+        except FdlError as exc:
+            raise FdlError(f"updating {name}: {exc}") from exc
+        _guard_pin(name, entry, old)
+        if not old:
+            messages.append(f"locked {name} at {ver}")
+        elif old["version"] != str(ver):
+            messages.append(f"updated {name}: {old['version']} -> {ver}")
+        elif entry != old:
+            messages.append(f"updated declaration for {name} at {ver}")
+        out[name] = entry
+    _check_releases(pins, out)
+    if out != pins:
+        write_lock(project, {**_empty_lock(), DEPENDENCIES: out})
     return messages
 
 

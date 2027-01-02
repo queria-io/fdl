@@ -38,7 +38,7 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     site = tmp_path / "site"
     fdl(root, ["init"])
     (root / "README.md").unlink()
-    fdl(root, ["host", "add", "../site"])
+    fdl(root, ["host", "add", "../site", "--url", file_url(site)])
     fdl(root, ["add", "shop", file_url(upstream), "--version", "^1.0.0"])
     fdl(root, ["lock"])
     pin = read_json(root / "fdl-lock.json")["dependencies"]["shop"]
@@ -100,7 +100,7 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     second_version = publish(second, moved.name, MODEL, pin)
     # Change the pinned input too. A restore must not re-resolve the range to latest.
     sales.write_text("amount\n20\n", encoding="utf-8")
-    fdl(shop, ["table", "add", str(sales)])
+    fdl(shop, ["table", "add", str(sales), "--replace"])
     fdl(shop, ["publish"])
     fdl(root, ["update"])
     updated = read_json(root / "fdl-lock.json")["dependencies"]["shop"]
@@ -214,7 +214,7 @@ def test_dependencies_only_restore_expire_and_major_removal(tmp_path: Path) -> N
     package.pop("resources", None)
     write_json(source, package)
     assert "nothing to commit" in run(root, ["commit"]).stderr
-    fdl(root, ["host", "add", "../site"])
+    fdl(root, ["host", "add", "../site", "--url", file_url(site)])
     fdl(root, ["add", "shop", file_url(upstream), "--version", "^1.0.0"])
     original = read_json(lock)
     fdl(root, ["check"])

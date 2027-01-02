@@ -107,7 +107,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
     data = next((root / "tables").rglob("*.parquet"))
     old_data = data.read_bytes()
     csv.write_text("id,price,tax\n2,99,5\n")
-    _run(root, "table", "add", csv.name)
+    _run(root, "table", "add", "--replace", csv.name)
     _run(root, "publish", _run(root, "commit", "-m", "tax"))
     data.unlink()  # The previous version is now available only from the host.
     if clone:
@@ -133,7 +133,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
     _run(root, "host", "expire", "1.0.0", "--yes")
     assert (site / "commits" / f"{restored}.db").exists()
     csv.write_text("id,price,discount\n1,12,2\n")
-    _run(root, "table", "add", csv.name)
+    _run(root, "table", "add", "--replace", csv.name)
     assert _fields(working) == {"id": 1, "price": 2, "discount": 4}
     edited = _run(root, "commit", "-m", "discount")
     _run(root, "publish", edited)
@@ -155,7 +155,7 @@ def test_restore_delete_files_and_edit(tmp_path: Path) -> None:
         db.execute("DELETE FROM lake.sales WHERE id = 2")
     _run(root, "publish", _run(root, "commit", "-m", "delete"))
     csv.write_text("id,price\n1,12\n")
-    _run(root, "table", "add", csv.name)
+    _run(root, "table", "add", "--replace", csv.name)
     _run(root, "publish", _run(root, "commit", "-m", "replace"))
     clone = tmp_path / "clone"
     clone.mkdir()

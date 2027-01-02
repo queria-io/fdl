@@ -45,6 +45,18 @@ class Host:
             (project.root / STATE_DIR / READ_CACHE).unlink(missing_ok=True)
 
 
+def check_inputs(host: Host, descriptor: dict[str, Any]) -> None:
+    """Never send machine-local dependency URLs to an HTTP distribution."""
+    if host.url.startswith(("https://", "http://")):
+        for pin in descriptor.get("dependencies", []):
+            if pin["url"].lower().startswith("file:"):
+                raise FdlError(
+                    f"dependency {pin['name']} uses a file: URL; "
+                    "use an HTTP(S) dependency and make a new commit, "
+                    "or configure a file: host for local use"
+                )
+
+
 def root_url(url: str) -> str:
     """Validate and normalize a dataset root URL with a trailing slash."""
     if not (url.startswith("https://") or url.startswith("http://") or url.startswith("file://")):

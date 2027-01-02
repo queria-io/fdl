@@ -75,7 +75,7 @@ def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
     fdl(moved, ["push"])
 
     csv.write_text("id\n1\n2\n", encoding="utf-8")
-    fdl(moved, ["table", "add", str(csv)])
+    fdl(moved, ["table", "add", "--replace", str(csv)])
     second = fdl(moved, ["commit"])
     assert "1 to 2 rows" in fdl(moved, ["diff", first, second])
     fdl(moved, ["push"])

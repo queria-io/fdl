@@ -59,7 +59,7 @@ added table main.sales
   amount  integer
 ```
 
-FDL copies the rows to a Parquet file under `tables/` and lists the table with its columns in `datapackage.json`. The table is `main.sales`: it takes the name of the file, in the schema `main`. To choose the name, the schema or the type of a column, see [Add a table](/guides/publishing#tables).
+FDL imports the rows into DuckLake under `tables/` and leaves `datapackage.json` unchanged. The table is `main.sales`: it takes the name of the file, in the schema `main`. To choose the name, the schema or the type of a column, see [Add a table](/guides/publishing#tables).
 
 ## Name a host
 
@@ -222,11 +222,11 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 
 ## Update the data
 
-Add a row to `sales.csv` and import the file again. `fdl table add` replaces the table:
+Add a row to `sales.csv` and import the file again. Use `--replace` to replace the table.
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl table add ../sales.csv
+fdl table add ../sales.csv --replace
 fdl publish -m "Add Ueno on December 2"
 ```
 
@@ -235,6 +235,7 @@ replaced table main.sales
   date    date
   store   string
   amount  integer
+  rows: 3 -> 4
 warning: datapackage.json/licenses: the dataset has no license
 patch  main.sales: data changed, 3 to 4 rows
 pushed 01a2ab74-b478-7769-9ffd-311d87e296d5 to http://localhost:8000/

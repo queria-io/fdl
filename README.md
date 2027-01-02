@@ -55,7 +55,7 @@ fdl log --from queria/calendar
 fdl url --from queria/calendar 1.2.1
 ```
 
-In a project, run `fdl add queria/calendar@^1.0.0` to lock the release. The declaration stores `queria/calendar@^1.0.0`. Direct URLs and custom registries store a URL and version instead. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
+In a project, run `fdl add queria/calendar@^1.0.0` to lock the release. Each declaration stores the resolved URL and version range, including when using the default registry. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl add calendar URL`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
 
 ## Quick start
 
@@ -148,7 +148,7 @@ Run `fdl config show` to inspect destinations and external DuckLake settings in 
 | Command | What it does |
 | --- | --- |
 | `fdl init [--name NAME]` | Initialize `datapackage.json`, `README.md`, and `.gitignore` |
-| `fdl table add FILE [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
+| `fdl table add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COL=TYPE]...` | Import CSV, JSON, or Parquet as a table with field IDs and column statistics |
 | `fdl table remove TABLE` | Remove a table from the next commit |
 | `fdl check` | Check local files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |

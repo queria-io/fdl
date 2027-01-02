@@ -79,7 +79,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
 
     # Update CSV and commit 2 (still unpushed!)
     csv1.write_text("id,amount,note\n1,100,a\n2,200,b\n3,300,c\n", encoding="utf-8")
-    run_fdl(work, "table", "add", str(csv1))
+    run_fdl(work, "table", "add", "--replace", str(csv1))
     c2 = run_fdl(work, "commit", "-m", "add note column").stdout.strip()
 
     # Offline diff between two unpushed local commits

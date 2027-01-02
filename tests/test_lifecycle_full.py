@@ -358,7 +358,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
 
     # A new column is a minor version; the old commit stays readable.
     csv.write_text("id,store,amount,staff\n1,a,1.5,x\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     second = fdl(root, ["commit", "-m", "Update"]).strip()
     manifest = read_json(root / ".fdl" / "commits" / second / "datapackage.json")
     assert "fdl:parent" not in manifest
@@ -416,7 +416,7 @@ def test_02_push_preserves_source_column_names_in_qualified_local_metadata(tmp_p
     root = project(tmp_path)
     csv = tmp_path / "t.csv"
     csv.write_text("Code,金額\n1,20\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     fdl(root, ["check"])
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
@@ -480,11 +480,11 @@ def test_04_hosts_and_tables_are_edited_with_commands(tmp_path: Path) -> None:
 
     # No hash for the new data can be recovered from the parent commit.
     csv.write_text("番号,名\n2,b\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", str(csv), "--replace"])
     shutil.rmtree(root / "tables")
     out = run(root, ["check"])
-    assert out.returncode == 0
-    assert "1 data files are not here" in out.stderr
+    assert out.returncode != 0
+    assert "missing file" in out.stderr and ".parquet" in out.stderr
     assert "missing file" in err(["commit"])
 
 
@@ -494,7 +494,7 @@ def test_05_dropped_column_ids_are_not_reused(tmp_path: Path) -> None:
     fdl(root, ["init"])
     for header in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,2\n"]:
         csv.write_text(header, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv), "--name", "t"])
+        fdl(root, ["table", "add", "--replace", str(csv), "--name", "t"])
     cid = fdl(root, ["commit"]).strip()
     schema, _ = local_data(root, cid, "main.t")
     ids = [(f["name"], f["id"]) for f in schema["fields"]]
@@ -591,7 +591,7 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
 
     def commit_val(value: str) -> None:
         csv.write_text(f"day\n{value}\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
         fdl(root, ["commit", "-m", value])
         fdl(root, ["push"])
 
@@ -964,7 +964,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
 
     def import_sql(sql: str) -> None:
         db.execute(f"COPY ({sql}) TO '{file}' (FORMAT PARQUET, OVERWRITE)")
-        fdl(root, ["table", "add", str(file)])
+        fdl(root, ["table", "add", "--replace", str(file)])
 
     import_sql(
         "SELECT i::INTEGER AS i, CASE i WHEN 0 THEN 'nan'::DOUBLE WHEN 1 THEN NULL ELSE i END AS f,"
@@ -1198,7 +1198,7 @@ def test_24_readers_find_the_columns_after_a_dropped_one(tmp_path: Path) -> None
     csv = tmp_path / "d.csv"
     for text in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,77\n"]:
         csv.write_text(text, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
     metadata = read_json(site / f"catalog/{cid}/main.d/metadata/v1.metadata.json")
@@ -1247,7 +1247,7 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
 
     def add(content: str) -> str:
         csv.write_text(content, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
         return fdl(root, ["commit"]).strip()
 
     def describe(title: str, column: str) -> str:
@@ -1342,7 +1342,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     def add(name: str, content: str) -> None:
         csv = tmp_path / name
         csv.write_text(content, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
 
     def release(d: Path, args: list[str]) -> tuple[str, dict[str, Any]]:
         cid = fdl(d, args).strip()
@@ -1582,7 +1582,7 @@ def test_30_decimals_and_infinities_have_the_same_bounds_locally_and_after_push(
     pq_file = other / "t.parquet"
     with duckdb.connect() as db:
         db.execute(f"COPY ({rows_sql}) TO '{pq_file}'")
-    fdl(added, ["table", "add", str(pq_file)])
+    fdl(added, ["table", "add", "--replace", str(pq_file)])
 
     for root, imported in [(lake, False), (added, True)]:
         site = root.parent / "site"
@@ -2176,7 +2176,7 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
 
     def release(value: str) -> str:
         csv.write_text(f"day\n{value}\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
         cid = fdl(root, ["commit", "-m", value]).strip()
         fdl(root, ["push"])
         fdl(root, ["publish"])
@@ -2340,7 +2340,7 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     def make_table(hashes: list[str]) -> None:
         rows_txt = "".join(f"1,{h}\n" for h in hashes)
         csv.write_text(f"id,sha256\n{rows_txt}2,\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
 
     def release(args: list[str]) -> dict[str, Any]:
         cid = fdl(root, args).strip()
@@ -2668,6 +2668,7 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
 
     (tmp_path / "down").mkdir()
     down = project(tmp_path / "down")
+    local_host(down, file_url(tmp_path / "down/site"))
 
     def url_of(name: str) -> str:
         return file_url(tmp_path / name / "site")
@@ -2720,12 +2721,13 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     def add(root: Path, name: str, content: str) -> None:
         csv = tmp_path / name
         csv.write_text(content, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", str(csv), *(["--replace"] if name == "t.csv" else [])])
 
     (tmp_path / "up").mkdir()
     (tmp_path / "down").mkdir()
     up = project(tmp_path / "up")
     down = project(tmp_path / "down")
+    local_host(down, file_url(tmp_path / "down/site"))
     _, first = release(up, ["commit"])
     version, before = release(down, ["commit"])
     assert version == "1.0.0"
@@ -2890,7 +2892,7 @@ def test_52_status_shows_what_is_left_to_do(tmp_path: Path) -> None:
     fdl(root, ["init"])
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    add_args = ["table", "add", str(csv)]
+    add_args = ["table", "add", "--replace", str(csv)]
     fdl(root, add_args)
     said = fdl(root, ["status"])
     assert said.startswith("no commit here yet\nno host"), said
@@ -2939,7 +2941,7 @@ def test_53_add_takes_or_finds_the_name_and_the_types(tmp_path: Path) -> None:
     found = "table main.my_sales\n  code    string\n  amount  integer\n"
     assert fdl(root, ["table", "add", str(csv)]) == f"added {found}"
     write_rows("13101,2\n")
-    assert fdl(root, ["table", "add", str(csv)]) == f"replaced {found}"
+    assert fdl(root, ["table", "add", str(csv), "--replace"]) == f"replaced {found}  rows: 2 -> 1\n"
 
     write_rows("01100,1\n")
     said = fdl(
@@ -3029,7 +3031,7 @@ def test_57_primary_keys_have_to_identify_rows(tmp_path: Path) -> None:
 
     def add(r: str) -> None:
         csv.write_text(f"City,year,n\n{r}", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
 
     def refused() -> str:
         out = run(root, ["commit"])
@@ -3157,7 +3159,7 @@ def test_60_importing_the_same_rows_again_is_nothing_to_commit(tmp_path: Path) -
     root = project(tmp_path)
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    add_args = ["table", "add", str(csv)]
+    add_args = ["table", "add", "--replace", str(csv)]
     fdl(root, add_args)
     fdl(root, ["commit"])
     fdl(root, ["push"])
@@ -3213,7 +3215,7 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
     def release(r: str, msg: list[str]) -> str:
         csv = tmp_path / "t.csv"
         csv.write_text(r, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
         cid = fdl(root, ["commit", *msg]).strip()
         fdl(root, ["push"])
         fdl(root, ["publish"])
@@ -3281,7 +3283,7 @@ def test_64_local_diff_reads_only_frozen_iceberg_snapshots(tmp_path: Path) -> No
 
     def commit(val: int) -> tuple[str, Path]:
         csv.write_text(f"amount\n{val}\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["table", "add", "--replace", str(csv)])
         cid = fdl(root, ["commit"]).strip()
         _, entries = local_data(root, cid, "main.sales")
         fpath = uri_to_path(entries[0]["data_file"]["file_path"])
@@ -3370,7 +3372,7 @@ def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Pa
     # Restore an earlier commit after publishing a different set of rows.
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["table", "add", "--replace", str(csv)])
     latest = fdl(root, ["commit"]).strip()
     fdl(root, ["publish", latest])
     shutil.rmtree(catalog)
