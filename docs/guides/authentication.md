@@ -5,6 +5,10 @@ description: Serve private FDL datasets behind an authentication proxy and read 
 
 FDL uses the exact same static file layout for public and private datasets. To restrict access, place an authentication proxy or gateway in front of your static bucket and authenticate readers with standard HTTP headers or Bearer tokens.
 
+## Supported access
+
+`fdl install` and `fdl install --frozen` can authenticate per dependency for metadata reads. Data access still requires permission. Automatic attachment in `fdl sql`, `fdl duckdb` and Python supports public HTTP(S) tables. CLI tokens are never copied to DuckDB. For private tables use `fdl mirror` or configure credentials in your reader. Published parents expose dependency URLs, versions and IDs. Keep parents with internal references private.
+
 ## Architecture for private datasets
 
 Keep the object storage bucket private (no public anonymous read) and serve it through an HTTPS gateway that validates requests before proxying to the bucket:

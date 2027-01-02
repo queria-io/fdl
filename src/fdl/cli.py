@@ -97,8 +97,15 @@ def _parse_version_arg(value: str) -> Version:
         raise argparse.ArgumentTypeError(f"invalid version {value!r}: {exc}") from exc
 
 
+class _Parser(argparse.ArgumentParser):
+    """Keep long option spellings stable when new options are added."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, allow_abbrev=False, **kwargs)
+
+
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="fdl",
         description="Distribute datasets from static file hosts with FDL descriptors and Apache Iceberg v3 tables.",
     )
@@ -433,7 +440,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         proj = Project.open(work_dir)
         if cmd == "add":
             for line in add_mod.add(
-                proj, args.file, args.name, args.encoding, args.types, replace=args.replace
+                proj, work_dir / args.file, args.name, args.encoding, args.types, replace=args.replace
             ):
                 print(line)
             return 0
@@ -471,10 +478,17 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 if not lines:
                     print("lockfile verified" if args.frozen else "lockfile is up to date")
                 return 0
+            from fdl.connection import RESERVED_CATALOGS
             from fdl.registry import dependency
 
             name, url, version = dependency(args.name, args.source, args.version, args.registry)
             req, resolved = upstream.dep_add(proj, name, url, version)
+            if name in RESERVED_CATALOGS:
+                print(
+                    f"warning: DuckDB reserves {name} in FDL sessions. To query its tables, "
+                    f"run fdl uninstall {name} and reinstall with --name {name}_data",
+                    file=sys.stderr,
+                )
             print(f"installed {name} ({req}, locked at {resolved})")
         elif cmd == "uninstall":
             upstream.dep_remove(proj, args.name)
@@ -504,8 +518,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         from fdl import export as export_mod
 
         opts = export_mod.Options(
-            output=args.output,
-            out_dir=args.out_dir,
+            output=work_dir / args.output if args.output is not None else None,
+            out_dir=work_dir / args.out_dir if args.out_dir is not None else None,
             meta_only=args.meta_only,
             to=args.to,
             from_url=args.from_url,

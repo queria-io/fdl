@@ -12,6 +12,8 @@ The CLI moves to 1.0.0 after one calendar month without a breaking public API ch
 
 Persist dependencies as URL and version objects. Preserve pinned release identity. Table replacement requires `--replace` (decision 97).
 
+Decision 99 defines CLI exit codes, type inference, public URLs and authentication scope.
+
 ## Goals
 
 1. Distribute datasets as Apache Iceberg tables so that the many tools that read Iceberg can read them

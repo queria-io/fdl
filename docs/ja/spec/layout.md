@@ -7,6 +7,8 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 配布者は DuckLake の表を使うか、`fdl add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` で版を公開します。読み手は公開された版を変更できません。
 
+例えばレジストリの基点が `https://example.org/packages/` の場合、`city/sales` は `https://example.org/packages/city/sales/` を公開先のルートとします。保存先のバケット名やプレフィックスは任意です。静的ホストやゲートウェイはそのルート以下の相対パスを保ち、一覧の読み取りとデータの範囲取得を提供します。専用の検索 API は不要です。読み取り URL には認証情報、クエリ、フラグメント、空白、バックスラッシュ、ドットだけの相対パス、符号化したパス区切りを含めません。
+
 | パス | 内容 |
 | --- | --- |
 | `datapackage.json` | FDL のバージョン一覧 |

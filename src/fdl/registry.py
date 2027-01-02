@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import os
 import re
-from urllib.parse import urlsplit
 
 from fdl.errors import FdlError
-from fdl.upstream import validate_url
+from fdl.http_auth import validate_url
 
 DEFAULT_REGISTRY = "https://data.queria.io/datasets/"
 _PART = r"[A-Za-z0-9_][A-Za-z0-9_.-]*"
@@ -19,24 +18,13 @@ def resolve(source: str, registry: str | None) -> str:
     if "://" in source:
         if registry is not None:
             raise FdlError("--registry requires a package name, not a URL")
-        return source
+        return validate_url(source, "source")
     if not _PACKAGE.fullmatch(source):
         raise FdlError("expected OWNER/DATASET or a URL (must start with https://, http:// or file://)")
     base = os.environ.get("FDL_REGISTRY", DEFAULT_REGISTRY) if registry is None else registry
     if not base:
         raise FdlError("--registry or FDL_REGISTRY cannot be empty")
     root = validate_url(base, "registry")
-    try:
-        parts = urlsplit(root)
-        if parts.scheme == "file":
-            if parts.netloc or not parts.path.startswith("/"):
-                raise ValueError
-        elif not parts.hostname or parts.port == 0:
-            raise ValueError
-        if "\\" in root:
-            raise ValueError
-    except ValueError as exc:
-        raise FdlError("invalid registry base URL") from exc
     return root + source + "/"
 
 

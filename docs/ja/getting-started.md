@@ -61,6 +61,14 @@ added table main.sales
 
 FDL は DuckLake に取り込んだデータを `tables/` に保存します。`datapackage.json` は変わりません。テーブルは `main.sales` です。名前はファイルの名前から決まり、スキーマは `main` になります。名前、スキーマ、列の型を自分で決めるときは、[テーブル](/ja/guides/publishing#テーブル)を読んでください。
 
+CSV と JSON では DuckDB が全行を調べて型を推論します。後半に初めて現れる文字列や JSON の項目も推論に使うため、大きなファイルほど読み取りに時間がかかります。Parquet ではファイルに記録された型を使います。
+
+CSV で整数候補の列に `00123` のような値があると、FDL は先頭のゼロを残すために文字列として読みます。すべて数字のコードは整数に、小数の金額は浮動小数点数になることがあります。コードや金額を正確に扱うには、取り込み時に列の型を指定します。
+
+```sh
+fdl add ../payments.csv --type code=string --type 'amount=DECIMAL(38,2)'
+```
+
 ## 公開先を登録する
 
 公開先は、データセットを公開する場所です。まず、自分のコンピューターのフォルダを登録します。引数を省くと、データセットのディレクトリの中の `site` になります。
@@ -255,8 +263,6 @@ patch  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
 
-別のデータセットでポート 8000 を使う前に、Ctrl+C で Caddy を停止します。
-
 ## 次に読むページ
 
 - [チュートリアル](/ja/tutorials/census)では、2 つのテーブルを公開し、5 つのバージョンにわたって更新し、間違いを元に戻します
@@ -264,3 +270,29 @@ patch  main.sales: data changed, 3 to 4 rows
 - [GitHub Pages で公開する](/ja/guides/github-pages)では、GitHub Actions で公開のデータセットを毎日更新します
 - [バージョン](/ja/guides/versions)は、以前のバージョンへの戻し方とデータの削除を扱います
 - [読む](/ja/guides/reading)は、バージョンの固定、説明の読み方、ジオメトリの列を扱います
+
+
+## 別のプロジェクトで集計する
+
+HTTP サーバーを動かしたまま別の空フォルダで実行します。`fdl install` は公開版を固定します。表はクエリの実行時に読みます。
+
+```sh
+fdl init --name report
+fdl install http://localhost:8000/ --name inventory
+fdl install --frozen
+```
+
+次の内容を `build.sql` に保存します。整数の合計は DuckDB で 128 ビット整数になる場合があります。Iceberg に保存できるように DECIMAL に変換します。
+
+```sql
+CREATE TABLE totals AS
+SELECT sum(amount)::DECIMAL(38,0) AS total FROM inventory.main.sales;
+SELECT * FROM totals;
+```
+
+```sh
+fdl sql build.sql
+fdl check
+```
+
+別のデータセットでポート 8000 を使う前に、Ctrl+C で Caddy を停止します。

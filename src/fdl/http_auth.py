@@ -142,6 +142,38 @@ def has_dot_segments(path: str) -> bool:
     return any(segment in (".", "..") for segment in decoded.split("/"))
 
 
+def validate_url(url: str, at: str) -> str:
+    """Validate and normalize an upstream dataset root URL."""
+    trimmed = url.rstrip("/")
+    if "://" not in trimmed:
+        raise FdlError(f"{at}: the URL must start with https://, http:// or file://")
+    scheme, rest = trimmed.split("://", 1)
+    if scheme not in ("https", "http", "file") or not rest:
+        raise FdlError(f"{at}: the URL must start with https://, http:// or file://")
+    authority = rest.split("/", 1)[0]
+    if (
+        any(c in "?#" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in rest)
+        or "@" in authority
+    ):
+        raise FdlError(
+            f"{at}: the URL must not include a user, a query, a fragment or spaces"
+        )
+    if has_dot_segments(rest):
+        raise FdlError(f"{at}: the URL must not include '.' or '..' path segments")
+    try:
+        parts = urlparse(trimmed)
+        if "\\" in rest or re.search(r"%(2f|5c)", rest, re.I):
+            raise ValueError
+        if scheme == "file":
+            if parts.netloc or not parts.path.startswith("/"):
+                raise ValueError
+        elif not parts.hostname or parts.port == 0:
+            raise ValueError
+    except ValueError as exc:
+        raise FdlError(f"{at}: invalid dataset URL") from exc
+    return f"{trimmed}/"
+
+
 def match_prefix(target: str, prefix: str) -> int | None:
     """Match target against prefix on exact origin and '/' path-segment boundary.
 

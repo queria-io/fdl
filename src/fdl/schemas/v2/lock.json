@@ -21,14 +21,14 @@
         "$ref": "#/$defs/dependencyName"
       },
       "additionalProperties": {
-        "$ref": "#/$defs/lockedDependency"
+        "$ref": "#/$defs/lockedBase"
       }
     }
   },
   "$defs": {
     "dependencyName": {
       "type": "string",
-      "pattern": "^[a-z_][a-z0-9_]*$",
+      "pattern": "^[a-z_][a-z0-9_]*$(?!\\n)",
       "not": {
         "pattern": "_(version|manifest|token)$"
       }
@@ -46,7 +46,7 @@
       "properties": {
         "url": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^(?!.*[\\s?#\\\\\\x00-\\x1f\\x7f])(?:https?://[^/@]+|file://[^/@]*/[^/]+)(?:/.*)?/$(?!\\n)"
         },
         "requested": {
           "type": "object",
@@ -58,8 +58,8 @@
           "properties": {
             "url": {
               "type": "string",
-              "minLength": 1,
-              "description": "Reader URL of the upstream dataset, without credentials, query or fragment."
+              "pattern": "^(?!.*[\\s?#\\\\\\x00-\\x1f\\x7f])(?:https?://[^/@]+|file://[^/@]*/[^/]+)(?:/.*)?$(?!\\n)",
+              "description": "Reader URL without credentials, query or fragment."
             },
             "version": {
               "type": "string",
@@ -82,17 +82,10 @@
         },
         "hash": {
           "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
         }
-      }
-    },
-    "lockedDependency": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/lockedBase"
-        }
-      ],
-      "unevaluatedProperties": false
+      },
+      "additionalProperties": false
     }
   }
 }

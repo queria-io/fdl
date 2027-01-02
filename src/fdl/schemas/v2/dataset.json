@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/dataset.json",
   "title": "FDL v2 source dataset descriptor",
-  "description": "Source datapackage.json authored in a dataset repository. Supports shorthand syntax and multilingual text maps, which fdl commit and fdl export normalize into Data Package 2.0 manifests.",
+  "description": "Source datapackage.json for an FDL package. FDL uses Data Package metadata with Iceberg tables and named files.",
   "type": "object",
   "required": [
     "name",
@@ -29,10 +29,7 @@
   ],
   "properties": {
     "$schema": {
-      "enum": [
-        "https://fdl.queria.io/schemas/v2/dataset.json",
-        "https://datapackage.org/profiles/2.0/datapackage.json"
-      ]
+      "const": "https://fdl.queria.io/schemas/v2/dataset.json"
     },
     "id": {
       "type": "string",
@@ -157,7 +154,8 @@
     "dependencyMap": {
       "type": "object",
       "propertyNames": {
-        "pattern": "^[a-z_][a-z0-9_]*$",
+        "type": "string",
+        "pattern": "^[a-z_][a-z0-9_]*$(?!\\n)",
         "not": {
           "pattern": "_(version|manifest|token)$"
         }
@@ -172,8 +170,8 @@
         "properties": {
           "url": {
             "type": "string",
-            "minLength": 1,
-            "description": "Reader URL of the upstream dataset, without credentials, query or fragment."
+            "pattern": "^(?!.*[\\s?#\\\\\\x00-\\x1f\\x7f])(?:https?://[^/@]+|file://[^/@]*/[^/]+)(?:/.*)?$(?!\\n)",
+            "description": "Reader URL without credentials, query or fragment."
           },
           "version": {
             "type": "string",

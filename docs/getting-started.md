@@ -61,6 +61,14 @@ added table main.sales
 
 FDL imports the rows into DuckLake under `tables/` and leaves `datapackage.json` unchanged. The table is `main.sales`: it takes the name of the file, in the schema `main`. To choose the name, the schema or the type of a column, see [Add a table](/guides/publishing#tables).
 
+DuckDB infers CSV and JSON types from all rows. This includes mixed values and JSON fields that appear late in the file and takes longer for large inputs. Parquet supplies its own types.
+
+If an integer candidate in a CSV contains a value like `00123`, FDL reads the column as text to preserve leading zeros. Other numeric codes can become integers, and fractional amounts can become floating-point numbers. Set types at import time to preserve codes and exact amounts.
+
+```sh
+fdl add ../payments.csv --type code=string --type 'amount=DECIMAL(38,2)'
+```
+
 ## Name a host
 
 A host is where the dataset is published. Start with a folder on your computer. Without an argument, it is `site` in the dataset directory:
@@ -255,8 +263,6 @@ patch  main.sales: title changed
 patch  main.sales: data changed, 3 to 4 rows
 ```
 
-Stop Caddy with Ctrl+C before using port 8000 for another dataset.
-
 ## Next steps
 
 - The [tutorial](/tutorials/census) publishes two tables, updates them over five versions and undoes a mistake
@@ -264,3 +270,29 @@ Stop Caddy with Ctrl+C before using port 8000 for another dataset.
 - [Publish on GitHub Pages](/guides/github-pages) updates a public dataset every day with GitHub Actions
 - [Versions](/guides/versions) covers going back to an earlier version and deleting data
 - [Reading](/guides/reading) covers pinning a version, reading the descriptions, and geometry columns
+
+
+## Build a report in another project
+
+Keep the HTTP server running. In another empty directory, pin the release. Queries fetch table data on demand.
+
+```sh
+fdl init --name report
+fdl install http://localhost:8000/ --name inventory
+fdl install --frozen
+```
+
+Save this as `build.sql`. DuckDB can return a 128-bit integer for an integer sum. Cast it to DECIMAL to store the result in Iceberg.
+
+```sql
+CREATE TABLE totals AS
+SELECT sum(amount)::DECIMAL(38,0) AS total FROM inventory.main.sales;
+SELECT * FROM totals;
+```
+
+```sh
+fdl sql build.sql
+fdl check
+```
+
+Stop Caddy with Ctrl+C before using port 8000 for another dataset.

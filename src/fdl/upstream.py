@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from fdl import http_auth
 from fdl.disk import read_object, sha256_bytes, write_json
 from fdl.errors import FdlError
-from fdl.http_auth import Scope
+from fdl.http_auth import Scope, validate_url
 from fdl.manifest import (
     DEPENDENCIES,
     LOCK_SCHEMA,
@@ -93,27 +93,6 @@ def check_lockfile(lock_obj: dict[str, Any]) -> None:
 
 def _lockfile_path(project: Project) -> Path:
     return project.root / LOCKFILE
-
-
-def validate_url(url: str, at: str) -> str:
-    """Validate and normalize an upstream dataset root URL."""
-    trimmed = url.rstrip("/")
-    if "://" not in trimmed:
-        raise FdlError(f"{at}: the URL must start with https://, http:// or file://")
-    scheme, rest = trimmed.split("://", 1)
-    if scheme not in ("https", "http", "file") or not rest:
-        raise FdlError(f"{at}: the URL must start with https://, http:// or file://")
-    authority = rest.split("/", 1)[0]
-    if (
-        any(c in "?#" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in rest)
-        or "@" in authority
-    ):
-        raise FdlError(
-            f"{at}: the URL must not include a user, a query, a fragment or spaces"
-        )
-    if http_auth.has_dot_segments(rest):
-        raise FdlError(f"{at}: the URL must not include '.' or '..' path segments")
-    return f"{trimmed}/"
 
 
 def _requirement(value: str, at: str) -> VersionReq:

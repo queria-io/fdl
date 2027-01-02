@@ -11,6 +11,14 @@ Use `--to HOST` to select a host in `.fdl/config.json`. FDL uses the only host o
 
 Run `fdl install queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/dependencies). Use `fdl add` to import a local table.
 
+## Scripting
+
+Spell long options in full. With `-C DIR`, input files, SQL files and export paths are relative to DIR.
+
+Exit codes are 0 on success, 1 for runtime errors and 2 for argument syntax errors. After starting a child, `run` and `duckdb` propagate its exit status. Use JSON from `fdl list --json`, `fdl url` and `fdl export` for automation. Display messages and formatted SQL tables can change.
+
+Avoid the aliases `lake`, `memory`, `temp` and `system` for DuckDB queries. For example, use `fdl install city/lake --name lakes`.
+
 ## Make a dataset
 
 | Command | What it does |

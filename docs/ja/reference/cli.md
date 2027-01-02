@@ -11,6 +11,14 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 依存を追加するには `fdl install queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl add` で取り込みます。
 
+## スクリプトでの利用
+
+長いオプションは省略せず指定します。`-C DIR` の場合、取り込むファイル、SQL ファイル、エクスポート先の相対パスは DIR が基準です。
+
+終了コードは成功が 0、実行時のエラーが 1、引数の構文エラーが 2 です。`run` と `duckdb` は起動した子プロセスの終了コードを返します。機械処理には `fdl list --json`、`fdl url`、`fdl export` の JSON を使います。表示メッセージや SQL の表組みは変わることがあります。
+
+DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`system` を避けます。例えば `fdl install city/lake --name lakes` とします。
+
 ## データセットを作る
 
 | コマンド | すること |

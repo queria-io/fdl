@@ -7,6 +7,8 @@ A host is a prefix of an object-storage bucket or a directory served over HTTP. 
 
 Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
 
+For registry base `https://example.org/packages/`, the package `city/sales` has the public root `https://example.org/packages/city/sales/`. Choose any storage bucket and prefix. A static host or gateway preserves paths relative to this root and supports index reads and byte ranges. No registry search API is required. Reader URLs exclude credentials, queries, fragments, whitespace, backslashes, dot segments and encoded path separators.
+
 | Path | Contents |
 | --- | --- |
 | `datapackage.json` | FDL version index |

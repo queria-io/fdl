@@ -59,9 +59,9 @@ def check_inputs(host: Host, descriptor: dict[str, Any]) -> None:
 
 def root_url(url: str) -> str:
     """Validate and normalize a dataset root URL with a trailing slash."""
-    if not (url.startswith("https://") or url.startswith("http://") or url.startswith("file://")):
-        raise FdlError("the URL must start with https://, http:// or file://")
-    return url if url.endswith("/") else f"{url}/"
+    from fdl.http_auth import validate_url
+
+    return validate_url(url, "host")
 
 
 def _config(settings: dict[str, Any], name: str | None) -> tuple[str, dict[str, Any]]:

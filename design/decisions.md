@@ -786,6 +786,12 @@ Use `fdl add --replace` to overwrite a table. Missing required local files in th
 
 With no source, `fdl install` resolves new or changed declarations. Reinstalling an unchanged declaration keeps the pin. Use `fdl update` to select newer compatible versions. `fdl install --frozen` checks the existing lock against declarations and hosts without rewriting it. Use `fdl mirror` to save data for offline queries.
 
+### 99. CLI, registry and reader contract
+
+Use full long options. Exit codes are 0 for success, 1 for execution failure and 2 for argument syntax errors. Child commands propagate their exit status. Scripts consume JSON from list --json, url and export. CSV and JSON inference examines all rows. Identifiers and fixed-point amounts can use explicit types.
+
+The source descriptor may omit $schema. When present it identifies FDL's schema. Validate declarations, format 2 locks and published pins according to their roles. Separate reader URLs from storage and resolve names only at the registry boundary. Keep credentials in the execution environment. Automatic SQL attachment covers public HTTP(S) tables. File-only packages need no catalog.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

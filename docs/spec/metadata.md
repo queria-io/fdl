@@ -18,7 +18,9 @@ All six FDL JSON Schemas (Draft 2020-12) are published under `https://fdl.queria
 | Source table file (`*.fdl.yml` / `*.fdl.md`) | `https://fdl.queria.io/schemas/v2/table.json` | Rejected (`false`), except namespaced `ns:key` (`ns != fdl`) and `annotations` |
 | Lockfile (`fdl-lock.json`) | `https://fdl.queria.io/schemas/v2/lock.json` | Rejected |
 
-- Source `datapackage.json` also accepts the official Data Package 2.0 `$schema` URL (`https://datapackage.org/profiles/2.0/datapackage.json`).
+- The source `datapackage.json` and `fdl-lock.json` may omit `$schema`. When supplied, use the FDL URLs above. FDL reuses Data Package metadata and defines its own rules for Iceberg tables and pinned dependencies.
+- A declaration and its lock entry’s `requested` object both contain `url` and `version`. The lock also records the resolved URL, ID, exact version, commit and descriptor hash. The published manifest replaces `requested` with the dependency name.
+- The CLI uses bundled schemas offline. It also checks URL safety, version ranges and agreement between the declarations and lock. Use `fdl install --frozen` to verify pins against the host.
 - Unknown `fdl:*` keys in source files are always errors so typos are caught by `fdl check`.
 - Non-breaking additions to schema v2 update the `/schemas/v2/` definitions in place. Only breaking format changes introduce a new major schema path.
 

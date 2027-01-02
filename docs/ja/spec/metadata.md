@@ -18,7 +18,9 @@ FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.q
 | ソース テーブル記述（`*.fdl.yml` / `*.fdl.md`） | `https://fdl.queria.io/schemas/v2/table.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
 | ロックファイル（`fdl-lock.json`） | `https://fdl.queria.io/schemas/v2/lock.json` | 拒否 |
 
-- ソース `datapackage.json` では、Data Package 2.0 公式の `$schema` URL（`https://datapackage.org/profiles/2.0/datapackage.json`）も受理します。
+- 手元の `datapackage.json` と `fdl-lock.json` の `$schema` は省略できます。指定する場合は上の FDL の URL を使います。FDL は Data Package のメタデータ項目を利用します。Iceberg テーブルと固定した依存関係には FDL の規則が適用されます。
+- 依存の宣言とロックの `requested` は同じ `url` と `version` の組です。ロックには解決後の URL、ID、確定版、コミット、目録ハッシュも記録します。公開目録では `requested` を除き、依存名を追加します。
+- CLI は同梱のスキーマでオフライン検証します。URL の安全性、バージョン範囲、宣言とロックの整合性は CLI が追加で検査します。固定した版を配信元と照合するには `fdl install --frozen` を実行します。
 - ソースファイル内の未知の `fdl:*` キーは常にエラーとし、`fdl check` でタイプミスを検知します。
 - スキーマ v2 での後方互換な項目追加は `/schemas/v2/` をそのまま更新し、破壊的変更のときだけ新しいメジャーパスを作ります。
 

@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     import duckdb
 
 
+RESERVED_CATALOGS = frozenset({"lake", "memory", "temp", "system"})
+
+
 def _inputs(project: Project) -> dict[str, str]:
     pins = upstream.checked_lock(project).get(DEPENDENCIES, {})
     statements = {}
@@ -23,8 +26,8 @@ def _inputs(project: Project) -> dict[str, str]:
         endpoint = upstream.verify_locked(name, pin)
         if endpoint is None:  # The package contains only documents or dependencies.
             continue
-        if name in {"lake", "memory", "temp", "system"}:
-            raise FdlError(f"rename dependency {name} to avoid a DuckDB catalog conflict")
+        if name in RESERVED_CATALOGS:
+            raise FdlError(f"rename dependency {name} with --name {name}_data to avoid a DuckDB catalog conflict")
         if not endpoint.startswith(("https://", "http://")):
             raise FdlError(f"{name} needs an HTTP Iceberg catalog")
         statements[name] = (
