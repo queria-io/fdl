@@ -79,6 +79,28 @@ class Target:
         return disk.to_file_url(self.root, path)
 
 
+def rebase_tables(host: Host, snap: manifest.Snapshot, target: Target) -> None:
+    """Write only Iceberg metadata, resolving data references through target."""
+    from fdl import table
+
+    commit = snap.descriptor["fdl:commit"]
+    ns = uuid.UUID(snap.descriptor["id"])
+    language = manifest.default_language(snap.descriptor)
+    for resource in manifest.tables(snap.descriptor):
+        name = resource["name"]
+        qualified = manifest.qualified(name)
+        table.write_table(
+            host,
+            manifest.commit_ms(commit),
+            resource,
+            language,
+            qualified,
+            uuid.uuid5(ns, name),
+            target,
+            manifest.scan(snap.tables, name),
+        )
+
+
 def _key(path: str) -> str:
     return disk.sha256_bytes(path.encode("utf-8"))
 

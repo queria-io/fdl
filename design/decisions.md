@@ -800,6 +800,14 @@ Treat withdrawal and expiration as mutually exclusive. If an index entry or a de
 
 Require the registered UUID and SHA-256 of the original index on migration. Check historical publication records and active descriptors. Bind the original index and first commit in `commits/legacy.json` for recovery. Never reconstruct publication records from the index alone. Verification leaves existing dependency locks untouched. See the [layout specification](../docs/spec/layout.md).
 
+### 101. Read authenticated inputs through DuckDB's Python filesystem interface
+
+For private HTTP(S) dependencies, verify each pinned catalog and rebase its metadata into temporary storage for the connection. Expose views over DuckDB's iceberg_scan. A separate fsspec filesystem per attachment reads only listed data files by range. Public catalogs still use REST ATTACH.
+
+Keep dependency credentials out of SQL, DuckDB secrets and published files. Resolve authentication by alias and URL at connection time. An HTTP secret's scope does not constrain every redirected request in DuckDB 2.0.1. Never follow Parquet redirects. Restrict metadata authentication to the configured prefix within the dataset. Reconnect to change credentials. Only use trusted projects and SQL.
+
+This extends decisions 95 and 99 for fdl sql, fdl.connect() and fdl.attach_inputs(db). External DuckDB shells and dbt do not inherit this filesystem. No publication or lock format changes.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

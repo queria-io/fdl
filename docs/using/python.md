@@ -45,7 +45,7 @@ Follow the [authentication guide](/publishing/authentication) to install `shop`.
 import fdl
 
 with fdl.connect() as db:
-    print(db.sql("SELECT sum(amount) FROM shop.main.sales").fetchone())
+    print(db.execute("SELECT sum(amount) FROM shop.main.sales").fetchone())
 ```
 
 With `fdl.attach_inputs(db)`, run the same SQL on the connection you passed in. Private tables appear as read-only views. Keep credentials out of SQL.

@@ -45,7 +45,7 @@ with duckdb.connect() as db:
 import fdl
 
 with fdl.connect() as db:
-    print(db.sql("SELECT sum(amount) FROM shop.main.sales").fetchone())
+    print(db.execute("SELECT sum(amount) FROM shop.main.sales").fetchone())
 ```
 
 既存の接続に `fdl.attach_inputs(db)` で追加した場合も、その接続で同じ SQL を実行できます。非公開の表は読み取り専用のビューです。認証情報は SQL に書く必要がありません。

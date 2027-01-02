@@ -13,11 +13,10 @@ import threading
 import time
 from typing import BinaryIO
 from urllib.parse import urlsplit
-import uuid
 
 import httpx
 
-from fdl import disk, http_auth, local, manifest, rest, table
+from fdl import disk, http_auth, local, manifest, rest
 from fdl.errors import FdlError
 from fdl.host import Host, root_url
 from fdl.project import SOURCE, identifier
@@ -134,23 +133,9 @@ def _offline(root: Path, snap: manifest.Snapshot, commit: str) -> None:
     """Generate local references from verified inputs, without modifying the public catalog."""
     output = _path(root, f".fdl-mirror/{commit}")
     target = _OfflineTarget(root, LocalStore(root), local.ProjectInputs())
-    ns = uuid.UUID(snap.descriptor["id"])
-    language = manifest.default_language(snap.descriptor)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         host = Host("mirror", disk.slashed(output) + "/", LocalStore(Path(tmp)))
-        for resource in manifest.tables(snap.descriptor):
-            name = resource["name"]
-            qualified = manifest.qualified(name)
-            table.write_table(
-                host,
-                manifest.commit_ms(commit),
-                resource,
-                language,
-                qualified,
-                uuid.uuid5(ns, name),
-                target,
-                manifest.scan(snap.tables, name),
-            )
+        local.rebase_tables(host, snap, target)
         _install(root, Path(tmp), f".fdl-mirror/{commit}/")
 
 

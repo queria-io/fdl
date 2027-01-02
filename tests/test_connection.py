@@ -35,7 +35,10 @@ def test_sql_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     command(root, ["commit", "-m", "SQL build"])
 
 
-def test_verified_inputs(tmp_path: Path) -> None:
+@pytest.mark.parametrize("private", [False, True])
+def test_verified_inputs(tmp_path: Path, private, monkeypatch) -> None:
+    if private:
+        monkeypatch.setenv("FDL_DEP_INVENTORY_TOKEN", "test-token")
     site = tmp_path / "site"
     site.mkdir()
     server = create_server(Host("test", "http://127.0.0.1:0/", LocalStore(site)))
