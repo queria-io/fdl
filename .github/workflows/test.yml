@@ -1,13 +1,12 @@
 name: Test
 
 on:
-  workflow_call:
   pull_request:
   push:
     branches: [main]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   # A newer push to a pull request makes the older run useless.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -168,3 +167,29 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+
+  version:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - id: compare
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: uv run --no-project --python 3.13 --with packaging .github/scripts/release_version.py >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [package, docs, version]
+    if: needs.version.outputs.version != ''
+    permissions:
+      contents: write
+      actions: write
+    uses: ./.github/workflows/cli-release.yml
+    with:
+      version: ${{ needs.version.outputs.version }}

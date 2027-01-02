@@ -1,28 +1,42 @@
 name: CLI release
 
 on:
-  push:
-    tags: ["cli-v*"]
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  pull_request:
+    paths:
+      - ".github/workflows/cli-release.yml"
+      - ".github/workflows/test.yml"
+      - ".github/scripts/*release_version.py"
+      - "pyproject.toml"
+      - "uv.lock"
 
 permissions:
   contents: read
 
 jobs:
-  check-tag:
+  check-version:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - run: test "$(uv version --short)" = "${GITHUB_REF_NAME#cli-v}"
-
-  wheels:
-    needs: check-tag
-    uses: ./.github/workflows/test.yml
+      - run: uv run --no-project --python 3.13 --with packaging python -m unittest discover -s .github/scripts
+      - name: Check the release version
+        if: github.event_name == 'push'
+        env:
+          VERSION: ${{ inputs.version }}
+        run: test "$(uv version --short)" = "$VERSION"
 
   release:
-    needs: wheels
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check-version
+    env:
+      TAG: cli-v${{ inputs.version }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -35,18 +49,20 @@ jobs:
       - name: Create GitHub release from the tested wheels
         working-directory: dist
         run: |
+          test "$(find . -name '*.whl' | wc -l)" -eq 5
           sha256sum *.whl | diff - SHA256SUMS
-          version="${GITHUB_REF_NAME#cli-v}"
+          version="${TAG#cli-v}"
+          gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
           args=()
           if [[ "$version" =~ [a-z] ]]; then
             args+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" *.whl SHA256SUMS \
+          gh release create "$TAG" *.whl SHA256SUMS \
             --verify-tag "${args[@]}" --title "FDL $version" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-      - run: gh workflow run publish.yml --ref "$GITHUB_REF_NAME" -f ref="$GITHUB_REF_NAME"
+      - run: gh workflow run publish.yml --ref "$TAG" -f ref="$TAG"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
