@@ -796,6 +796,8 @@ The source descriptor may omit $schema. When present it identifies FDL's schema.
 
 Identify historical entries by the presence of `fdl:version`. Preserve their objects and order, numbers, descriptor bytes, fixed REST endpoints and referenced files. Assign a complete new snapshot to the next `x.0.0` after the highest major ever used, counting withdrawn and expired versions. Reject historical entries after the first modern release.
 
+Treat withdrawal and expiration as mutually exclusive. If an index entry or a deletion checkpoint shows expiration but the corresponding record is missing, stop repair before rewriting the index. Never reactivate a release by repairing it.
+
 Require the registered UUID and SHA-256 of the original index on migration. Check historical publication records and active descriptors. Bind the original index and first commit in `commits/legacy.json` for recovery. Never reconstruct publication records from the index alone. Verification leaves existing dependency locks untouched. See the [layout specification](../docs/spec/layout.md).
 
 ## Open questions

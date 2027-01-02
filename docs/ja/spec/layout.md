@@ -30,6 +30,8 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 既存の URL と ID を引き継ぐ場合は、[移行コマンド](/ja/reference/cli)を使います。以下の一覧例は新規パッケージのものです。
 
+取下げと失効は同じ行に併記できません。一覧または削除の完了記録が失効を示すのに、対応する `releases/<version>.expired.json` がない場合、`fdl host repair` は一覧を変更せずに停止します。信頼できるバックアップから記録を復元してください。
+
 ## バージョンの一覧
 
 バージョン一覧には [Data Catalog レシピ](https://datapackage.org/recipes/data-catalog/) のプロパティを利用します。各リソースは 1 つの FDL 目録を指します。

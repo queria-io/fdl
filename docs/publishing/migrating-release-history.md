@@ -61,3 +61,11 @@ fdl url 2.0.0 --to site
 ## Recover an interrupted migration
 
 If interrupted, retry with the same HEAD, ID and original digest. Once the new number is reserved, `fdl host repair` can also recover the index. Restore missing historical publication records from a trusted backup. Use regular `fdl publish` for subsequent releases. See the [release history rules](/spec/layout).
+
+## SDK compatibility fixture
+
+Use [calendar-history.json](https://github.com/queria-io/fdl/blob/388f8df7e8d187f6204d8833f581b8cbd54d7a9c/tests/fixtures/calendar-history.json) to test index parsing. This sample omits author and message fields. The 2.x commits and hashes come from a local registry. Do not request them from production.
+
+Keep the header and take the first four, five and six entries in turn. Fresh installs resolve to 1.2.1, 2.0.0 and 2.0.1 respectively. The range `^1` selects 1.2.1 throughout. Pinning 1.0.0 selects its original `commits/<commit>.json`. The fourth entry also uses the historical format despite its `datapackage-<commit>.json` path.
+
+Resolve the fixed catalog at `rest/<commit>` relative to the package URL. Verify a locked release by number, commit, dataset ID and manifest hash. Never replace a missing or retired pin with the latest version. Read a v1 lock in memory and leave the files unchanged on `fdl install --frozen`.

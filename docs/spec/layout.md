@@ -30,6 +30,8 @@ See the [registry protocol](/spec/registry) for name resolution and the [package
 
 Use the [migration command](/reference/cli) to keep an existing URL and ID. The following example shows a new package.
 
+A release cannot be both withdrawn and expired. If the index or deletion checkpoint indicates expiration but `releases/<version>.expired.json` is missing, `fdl host repair` stops without rewriting the index. Restore the record from a trusted backup.
+
 ## The version list
 
 The version index borrows properties from the [Data Catalog recipe](https://datapackage.org/recipes/data-catalog/). Each resource points to one FDL manifest.
