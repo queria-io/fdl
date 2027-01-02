@@ -140,7 +140,7 @@ def declared(source: dict[str, Any], key: str) -> dict[str, DeclaredDep]:
                 "_version, _manifest, or _token"
             )
         if not isinstance(spec, dict) or set(spec) != {"url", "version"}:
-            raise FdlError(f"{at}: expected url and version; use `fdl add {name} OWNER/DATASET@REQ`")
+            raise FdlError(f"{at}: expected url and version; use `fdl install OWNER/DATASET@REQ --name {name}`")
         raw_url, raw_version = spec["url"], spec["version"]
         if not isinstance(raw_url, str) or not isinstance(raw_version, str):
             raise FdlError(f"{at}: expected URL and version strings")
@@ -241,6 +241,7 @@ def _resolve_one(
     name: str,
     dep: DeclaredDep,
     catalog: dict[str, Any] | None = None,
+    *, pinned: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], Version]:
     if catalog is None:
         catalog = _read_list(dep.url, name)
@@ -250,6 +251,15 @@ def _resolve_one(
         raise FdlError(
             f"no active version of {name} at {dep.url} matches {dep.version}"
         )
+    if pinned is not None:
+        # A repeated install must still check the publisher and the pinned bytes.
+        if catalog.get("id") is not None and catalog["id"] != pinned["id"]:
+            raise FdlError(f"{name}: dataset ID changed; uninstall and reinstall if intentional")
+        if not any(str(v.number) == pinned["version"] for v in matching):
+            if max(v.number for v in matching) < Version.parse(pinned["version"]):
+                raise FdlError(f"{name}: refusing downgrade; specify an exact version")
+            raise FdlError(f"{name}: locked version unavailable; run `fdl update {name}`")
+        matching = [v for v in matching if str(v.number) == pinned["version"]]
     chosen = max(matching, key=lambda v: v.number)
     try:
         parse_uuid(chosen.commit)
@@ -302,7 +312,7 @@ def _guard_pin(name: str, candidate: dict[str, Any], old: dict[str, Any] | None)
         if candidate["requested"]["version"] not in (version, "=" + version):
             raise FdlError(
                 f"{name}: refusing downgrade from {old['version']} to {version}; "
-                f"specify the exact version with `fdl add {name} {candidate['url']} --version {version}`"
+                f"specify the exact version with `fdl install {candidate['url']} --name {name} --version {version}`"
             )
 
 
@@ -312,7 +322,7 @@ def dep_add(
     url: str,
     version: str | None = None,
 ) -> tuple[str, Version]:
-    """`fdl add <name> <url> [--version <req>]`."""
+    """`fdl install <url> --name <name> [--version <req>]`."""
     section_key = DEPENDENCIES
     at = f"{SOURCE}/{section_key}/{name}"
     if not dependency_name(name):
@@ -335,7 +345,9 @@ def dep_add(
         raise FdlError(f"{at}: URL changed, remove the dependency or use another alias")
 
     catalog = None
-    if version is not None and version != "latest":
+    if old is not None and version is None:
+        req_str = old.version
+    elif version is not None and version != "latest":
         req_str = version
     else:
         catalog = _read_list(norm_url, name)
@@ -345,9 +357,12 @@ def dep_add(
 
     section[name] = {"url": norm_url, "version": req_str}
     dep = declared(source, section_key)[name]
-    locked_entry, resolved_ver = _resolve_one(name, dep, catalog)
+    pinned = previous if _lock_entry_satisfies(previous, dep) else None
+    locked_entry, resolved_ver = _resolve_one(name, dep, catalog, pinned=pinned)
     _guard_pin(name, locked_entry, previous)
     _check_releases(entries, {name: locked_entry})
+    if pinned is not None and old == dep:
+        return req_str, resolved_ver
     entries[name] = locked_entry
     check_lockfile(lock_obj)
     project.write_source(source)
@@ -356,7 +371,7 @@ def dep_add(
 
 
 def dep_remove(project: Project, name: str) -> None:
-    """`fdl remove <name>`."""
+    """`fdl uninstall <name>`."""
     section_key = DEPENDENCIES
     source = project.source()
     section = source.get(section_key)
@@ -433,20 +448,20 @@ def _check_declarations(source: dict[str, Any], existing: dict[str, Any]) -> Non
     entries = existing.get(DEPENDENCIES, {})
     for name, dep in declarations.items():
         if not _lock_entry_satisfies(entries.get(name), dep):
-            raise FdlError(f"{LOCKFILE}/{DEPENDENCIES}/{name} is missing or out of date: run `fdl lock`")
+            raise FdlError(f"{LOCKFILE}/{DEPENDENCIES}/{name} is missing or out of date: run `fdl install`")
     for name in entries:
         if name not in declarations:
-            raise FdlError(f"{LOCKFILE}/{DEPENDENCIES}/{name} is not declared in {SOURCE}: run `fdl lock`")
+            raise FdlError(f"{LOCKFILE}/{DEPENDENCIES}/{name} is not declared in {SOURCE}: run `fdl install`")
 
 
 def lock(project: Project, verify: bool = False) -> list[str]:
-    """`fdl lock [--verify]`: resolve unlocked/changed declarations, preserving existing locks."""
+    """`fdl install [--frozen]`: resolve unlocked/changed declarations, preserving existing locks."""
     source = project.source()
     deps = declared(source, DEPENDENCIES)
     existing = read_lock(project)
     if verify:
         if existing is None:
-            raise FdlError(f"missing {LOCKFILE}: run `fdl lock` before verification")
+            raise FdlError(f"missing {LOCKFILE}: run `fdl install` before verification")
         _check_declarations(source, existing)
         for name, entry in existing.get(DEPENDENCIES, {}).items():
             verify_locked(name, entry)
@@ -473,7 +488,7 @@ def lock(project: Project, verify: bool = False) -> list[str]:
         _check_releases(existing_section or {}, out)
         next_lock[DEPENDENCIES] = out
 
-    if deps or _lockfile_path(project).is_file():
+    if next_lock != existing:
         write_lock(project, next_lock)
     return messages
 
@@ -492,7 +507,7 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
     # A targeted update must not implicitly resolve or discard other inputs.
     for name in sorted((set(deps) | set(pins)) - selected):
         if name not in deps or not _lock_entry_satisfies(pins.get(name), deps[name]):
-            raise FdlError(f"{name} is outside this update and out of date: run `fdl lock` first")
+            raise FdlError(f"{name} is outside this update and out of date: run `fdl install` first")
     out = {}
     messages: list[str] = []
     for name, dep in deps.items():

@@ -42,7 +42,7 @@ CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がな�
 
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
-1. 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl table add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。大きなデータは置き場所に直接書いてかまいません（決定16）
+1. 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。大きなデータは置き場所に直接書いてかまいません（決定16）
 2. `fdl commit` は説明とキーを検証し、目録、Iceberg スナップショット、復旧記録を固定します。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
@@ -121,7 +121,7 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 
 ## フェデレーション
 
-依存関係は `fdl add`、`fdl remove`、`fdl list` で操作する。表と公開先の操作は `fdl table` と `fdl host` に分ける。依存の追加で版を省略した場合は、解決した版 V に対して ^V を宣言し、V をロックする。
+依存関係は `fdl install`、`fdl uninstall`、`fdl list` で操作する。手元の表には `fdl add` と `fdl remove` を使う（決定98）。依存の追加で版を省略した場合は、解決した版 V に対して ^V を宣言し、V をロックする。
 
 既定は Queria です。--registry または FDL_REGISTRY を指定した場合は、その基点だけを使います。名前は指定した基点の下の `owner/dataset/` に解決します。既定の登録先は `owner/dataset@範囲`、他の登録先は URL と範囲を宣言します。ロック形式 2 は各入力の宣言、URL、データセット ID、版、コミット ID、目録ハッシュを固定します。複数のレジストリの依存を一緒に使えます。公開時の ping は行いません。詳しくは[依存関係の仕様](../docs/ja/spec/dependencies.md)を参照してください。
 
@@ -130,13 +130,17 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 | コマンド | 役割 |
 | --- | --- |
 | `fdl init` | datapackage.json、README.md、.gitignore を作る |
-| `fdl table add` | 単一のファイルを表として取り込む |
+| `fdl add FILE` | 単一のファイルを表として取り込む |
+| `fdl remove TABLE` | 作業中の表を削除する |
+| `fdl install SOURCE [--name NAME]` | 依存を追加し、版を固定する。URL には名前が必要 |
+| `fdl uninstall NAME` | 依存宣言と固定版を削除する |
+| `fdl update [NAME...]` | 宣言範囲内で固定版を更新する |
 | `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
-| `fdl lock` | ビルドの入力を固定する |
+| `fdl install` | ビルドの入力を固定する |
 | `fdl sql FILE` | 固定した入力と作業先に接続し、ファイルまたは標準入力（`-`）全体を1つのトランザクションで実行します（決定96） |
 | `fdl duckdb [-- ARGS...]` | 同じ入力と作業先に接続した DuckDB CLI を開きます |
 | `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
-| `fdl lock --verify` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
+| `fdl install --frozen` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl log` | 公開したバージョンを並べる |
@@ -149,8 +153,6 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 | `fdl host repair` | 記録からバージョン一覧を作り直す |
 | `fdl host expire` | 古いバージョンのデータを消す |
 | `fdl host unlock` | S3 のロックを表示し、実行元の停止を確認してから解放する（決定75） |
-
-名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
 
 ## まだ決まっていないこと
 

@@ -65,7 +65,7 @@ def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
     _init_moved_project(original)
     csv = tmp_path / "sales.csv"
     csv.write_text("id\n1\n", encoding="utf-8")
-    fdl(original, ["table", "add", str(csv)])
+    fdl(original, ["add", str(csv)])
     first = fdl(original, ["commit"])
 
     moved = tmp_path / "moved shop"
@@ -75,7 +75,7 @@ def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
     fdl(moved, ["push"])
 
     csv.write_text("id\n1\n2\n", encoding="utf-8")
-    fdl(moved, ["table", "add", "--replace", str(csv)])
+    fdl(moved, ["add", "--replace", str(csv)])
     second = fdl(moved, ["commit"])
     assert "1 to 2 rows" in fdl(moved, ["diff", first, second])
     fdl(moved, ["push"])
@@ -282,7 +282,7 @@ def _desc_project(tmp: Path) -> Path:
     csv = tmp / "sales.csv"
     csv.write_text("id,amount\n1,10\n2,20\n", encoding="utf-8")
     fdl(root, ["init"])
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     return root
 
 
@@ -296,7 +296,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     doc["title"] = {"en": "Shop", "ja": "店舗"}
     fdl(root, ["host", "add", str(site), "--name", "local", "--url", file_url(site)])
     for name in ("plain", "guided", "shown"):
-        fdl(root, ["table", "add", str(tmp_path / "sales.csv"), "--name", name])
+        fdl(root, ["add", str(tmp_path / "sales.csv"), "--name", name])
     write_json(source, doc)
 
     (root / "guided.fdl.md").write_text(

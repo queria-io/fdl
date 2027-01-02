@@ -5,20 +5,19 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 ソースの `datapackage.json` があるディレクトリで実行します。スクリプトなどで別の場所から実行するには、`git -C` と同じように、コマンドの前に `-C DIR` または `--dir DIR` を指定します。各コマンドに `-h` または `--help` を付けると使い方を表示します。`fdl -V` または `fdl --version` で CLI のバージョンを表示します。
 
-たとえば、`fdl table --help` で表の操作を一覧し、`fdl table add --help` で表の追加方法を確認できます。
+表の取り込みは `fdl add --help`、依存関係の設定は `fdl install --help` で確認できます。
 
 `--to HOST` で `.fdl/config.json` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
-依存を追加するには `fdl add queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl table add` で取り込みます。
+依存を追加するには `fdl install queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl add` で取り込みます。
 
 ## データセットを作る
 
 | コマンド | すること |
 | --- | --- |
 | `fdl init [--name NAME]` | 現在のフォルダに `datapackage.json`・`README.md`・`.gitignore` を作ります。データセット名を省くとフォルダ名を小文字にして使います |
-| `fdl table` | テーブルの取り込みと削除に使うコマンドをまとめています |
-| `fdl table add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | CSV・JSON・Parquet のファイルを修飾名 `<schema>.<table>` のテーブルとして取り込みます。入れ子の `STRUCT`/`LIST`/`MAP` や `JSON` 列にも対応し、列 ID と Parquet フッターの統計を記録します。UTF-8 でない文字のファイルは `--encoding shift_jis` のように指定します |
-| `fdl table remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
+| `fdl add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | CSV・JSON・Parquet のファイルを修飾名 `<schema>.<table>` のテーブルとして取り込みます。入れ子の `STRUCT`/`LIST`/`MAP` や `JSON` 列にも対応し、列 ID と Parquet フッターの統計を記録します。UTF-8 でない文字のファイルは `--encoding shift_jis` のように指定します |
+| `fdl remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
 | `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
 | `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | 正規化した FDL 目録を標準出力または `-o FILE` に出力します。`--out-dir DIR` では公開先と同じ `datapackage.json` と `assets/<sha256>` の一式を書き出します。`--meta-only` を付けると、手元にデータファイルが無くても説明だけを出力できます |
@@ -52,11 +51,12 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 | コマンド | すること |
 | --- | --- |
-| `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
-| `fdl add NAME URL [--version RANGE]` | `datapackage.json` に依存関係を宣言し、`fdl-lock.json` に解決結果を書き込みます |
-| `fdl remove NAME` | `datapackage.json` と `fdl-lock.json` から依存関係を削除します |
+| `fdl install OWNER/DATASET[@REQ] [--name NAME] [--registry BASE]` | 名前から URL を解決して依存関係を固定します |
+| `fdl install URL --name NAME [--version RANGE]` | `datapackage.json` に依存関係を宣言し、`fdl-lock.json` に解決結果を書き込みます |
+| `fdl uninstall NAME` | `datapackage.json` と `fdl-lock.json` から依存関係を削除します |
 | `fdl list` | 宣言した依存関係について、バージョン範囲とロック済みバージョンを一覧にします |
-| `fdl lock [--verify]` | 未ロックまたは変更された宣言だけを `fdl-lock.json` に解決します（既にロック済みのバージョンは勝手に上げません）。`--verify` は `fdl-lock.json` が `datapackage.json` および公開先と一致するか検証します  検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。 |
+| `fdl install` | 未固定または宣言が変わった依存先だけを解決し、残りの固定版を維持します。 |
+| `fdl install --frozen` | 既存のロックと全宣言を照合した後、配信先で固定版と目録ハッシュを検証します。ファイルは変更しません。 |
 | `fdl update [NAME...]` | すべて、または指定した依存関係を、宣言した SemVer 範囲に一致する最新の公開バージョンへ更新します |
 | `fdl sql FILE` | 固定した入力と作業先に接続して SQL を実行します。`-` で標準入力を読みます |
 | `fdl duckdb [-- ARGS...]` | 同じ入力と作業先に接続した DuckDB CLI を開きます |

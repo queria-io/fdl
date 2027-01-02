@@ -29,7 +29,7 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     sales.write_text("amount\n10\n", encoding="utf-8")
     fdl(shop, ["init"])
     fdl(shop, ["host", "add", "../input"])
-    fdl(shop, ["table", "add", str(sales)])
+    fdl(shop, ["add", str(sales)])
     fdl(shop, ["publish"])
     upstream = tmp_path / "input"
     release = read_json(upstream / "datapackage.json")["resources"][0]
@@ -39,8 +39,8 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     fdl(root, ["init"])
     (root / "README.md").unlink()
     fdl(root, ["host", "add", "../site", "--url", file_url(site)])
-    fdl(root, ["add", "shop", file_url(upstream), "--version", "^1.0.0"])
-    fdl(root, ["lock"])
+    fdl(root, ["install", file_url(upstream), "--name", "shop", "--version", "^1.0.0"])
+    fdl(root, ["install"])
     pin = read_json(root / "fdl-lock.json")["dependencies"]["shop"]
     assert pin["commit"] == release["fdl:commit"]
     source = root / "datapackage.json"
@@ -100,7 +100,7 @@ def test_publish_and_restore_model_only_package(tmp_path: Path) -> None:
     second_version = publish(second, moved.name, MODEL, pin)
     # Change the pinned input too. A restore must not re-resolve the range to latest.
     sales.write_text("amount\n20\n", encoding="utf-8")
-    fdl(shop, ["table", "add", str(sales), "--replace"])
+    fdl(shop, ["add", str(sales), "--replace"])
     fdl(shop, ["publish"])
     fdl(root, ["update"])
     updated = read_json(root / "fdl-lock.json")["dependencies"]["shop"]
@@ -145,7 +145,7 @@ def test_files_share_bytes_but_not_names_with_a_working_table(tmp_path: Path) ->
     fdl(root, ["host", "add", "../site"])
     sales = tmp_path / "sales.csv"
     sales.write_text("amount\n10\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(sales)])
+    fdl(root, ["add", str(sales)])
     content = b"\x00\xff\r\n"
     source = root / "datapackage.json"
     package = read_json(source)
@@ -179,7 +179,7 @@ def test_restore_across_first_working_table(tmp_path: Path) -> None:
     initial = fdl(root, ["publish"]).split()[-1]
     sales = tmp_path / "sales.csv"
     sales.write_text("amount\n10\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(sales)])
+    fdl(root, ["add", str(sales)])
     model.write_bytes(MODEL.replace(b"SUM", b"MAX"))
     mixed = fdl(root, ["publish"]).split()[-1]
     db = root / ".fdl/metadata.db"
@@ -215,7 +215,7 @@ def test_dependencies_only_restore_expire_and_major_removal(tmp_path: Path) -> N
     write_json(source, package)
     assert "nothing to commit" in run(root, ["commit"]).stderr
     fdl(root, ["host", "add", "../site", "--url", file_url(site)])
-    fdl(root, ["add", "shop", file_url(upstream), "--version", "^1.0.0"])
+    fdl(root, ["install", file_url(upstream), "--name", "shop", "--version", "^1.0.0"])
     original = read_json(lock)
     fdl(root, ["check"])
     first = fdl(root, ["commit"]).strip()

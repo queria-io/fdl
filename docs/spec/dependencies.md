@@ -59,11 +59,11 @@ Source and lock files use alias maps. The root `dependencies` array of a release
 ```
 
 - Each dependency in lock format 2 contains exactly `requested`, `url`, `id`, `version`, `commit` and `hash`. The original declaration is stored as `requested`. Use separate aliases for different releases of a package.
-- `fdl check` validates pins offline. `fdl lock --verify` also verifies remote manifests.
+- `fdl check` validates pins offline. `fdl install --frozen` also verifies remote manifests.
 - To replace an older lock, record the pinned releases first. Select the same versions explicitly and compare commits and hashes. Recreating a lock from ranges can select newer releases.
 - Resolution skips versions marked `fdl:expired` and picks the highest remaining version matching `requested`.
-- A known dataset ID and version must keep the same commit and hash across aliases in the current lock. To downgrade, specify an exact release, for example `fdl add places city/places@2.0.0`.
-- `fdl update places` leaves other inputs untouched. If other declarations and pins differ, reconcile them first with `fdl lock`.
+- A known dataset ID and version must keep the same commit and hash across aliases in the current lock. To downgrade, specify an exact release, for example `fdl install city/places@2.0.0 --name places`.
+- `fdl update places` leaves other inputs untouched. If other declarations and pins differ, reconcile them first with `fdl install`.
 - HTTP(S) hosts reject push and publish of commits with file: inputs. Move inputs to HTTP(S) and make a new commit. For local-only distribution use a file URL with `host add --url`.
 
 ## Commands
@@ -72,10 +72,11 @@ Dependency resolution, update and build execution are separate operations:
 
 | Command | Behavior |
 | --- | --- |
-| `fdl add <name> <url> [--version <req>]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
-| `fdl remove <name>` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
+| `fdl install <url> --name <name> [--version <req>]` | Adds or updates a declaration in `datapackage.json` and resolves it into `fdl-lock.json` |
+| `fdl uninstall <name>` | Removes a declaration from `datapackage.json` and `fdl-lock.json` |
 | `fdl list` | Lists declared dependencies and their locked versions |
-| `fdl lock [--verify]` | Resolves only unlocked or changed declarations into `fdl-lock.json`, keeping existing locked entries untouched. `--verify` checks locked hashes and availability online  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
+| `fdl install` | Resolve new or changed declarations and keep the other locked versions. |
+| `fdl install --frozen` | Check all declarations against the existing lock, then verify pinned releases and manifest hashes online without writing files. |
 | `fdl update [name...]` | Re-resolves named (or all) declarations to the highest version matching their SemVer ranges and updates `fdl-lock.json` |
 | `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
 | `fdl list --json` | Validate declarations and print local pins without fetching data. |
@@ -103,19 +104,19 @@ Build from the committed lock. Run `fdl update` explicitly to refresh pins.
 
 ## Static registry resolution
 
-`fdl add [ALIAS] OWNER/DATASET[@REQ]` resolves a name to a dataset root URL and locks it like a direct URL. A registry is a base URL serving multiple datasets. It needs no additional index file or notification API.
+`fdl install OWNER/DATASET[@REQ] [--name ALIAS]` resolves a name to a dataset root URL and locks it like a direct URL. A registry is a base URL serving multiple datasets. It needs no additional index file or notification API.
 
 ```sh
 export FDL_REGISTRY=https://data.example.org/packages/
 fdl log --from city/calendar
 fdl url --from city/calendar 1.0.0
-fdl add city/calendar@1.0.0
-fdl add holidays city/calendar@^1.0.0 --registry https://other.example.org/
+fdl install city/calendar@1.0.0
+fdl install city/calendar@^1.0.0 --name holidays --registry https://other.example.org/
 ```
 
 - An explicit `--registry` overrides `FDL_REGISTRY`. When neither is set, names go to Queria (`https://data.queria.io/datasets/`). Set a private base before resolving private names. Lookup errors never trigger a retry on another registry. Use HTTP(S) or a local file URL without credentials, query or fragment.
 - The first name resolves to `https://data.example.org/packages/city/calendar/`. Both parts start with a letter, digit or underscore and continue with letters, digits, underscores, hyphens or dots. Names are ASCII and case sensitive. Publishers serve a regular dataset at that URL.
 - DATASET supplies the local dependency name unless an alias is given. Use an explicit alias if DATASET is not a valid dependency name. Remove an existing alias before binding it by name to a different URL or dataset ID.
-- A dependency suffix `@1.0.0` means exact, `@^1.0.0` means compatible. Omitting the suffix or using `@latest` records a caret range based on the latest active stable release. A full version such as `--version 1.0.0` is also exact. Do not combine it with a suffix.
+- A dependency suffix `@1.0.0` means exact, `@^1.0.0` means compatible. Reinstalling without a suffix preserves the declaration and pin. Omitting the suffix on first install or explicitly using `@latest` records a caret range based on the latest active stable release. A full version such as `--version 1.0.0` is also exact. Do not combine it with a suffix.
 - Names also work with `--from` on `log`, `url`, `diff` and `export`, and as the URL of `mirror`. Use the existing version arguments of these commands.
 - All registries use the same object with url and version. Names are accepted only as CLI arguments. Locks always contain the resolved URL. Changing the environment does not redirect updates. Direct URLs ignore the environment and reject an explicit `--registry`. No other registry is tried on failure. Authentication follows the same rules as for a direct URL. Configure only trusted bases.

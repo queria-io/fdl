@@ -89,7 +89,7 @@ def test_targeted_update_preflight(consumer, tmp_path, monkeypatch, change):
     consumer.write_source(source)
     before = snapshot(consumer)
     monkeypatch.setattr(http_auth, "fetch", lambda *_: pytest.fail("unexpected network read"))
-    with pytest.raises(FdlError, match="fdl lock"):
+    with pytest.raises(FdlError, match="fdl install"):
         upstream.update(consumer, ["alpha"])
     assert snapshot(consumer) == before
 
@@ -101,7 +101,7 @@ def test_saved_short_names_never_use_registry(consumer, tmp_path, monkeypatch):
     monkeypatch.setattr(http_auth, "fetch", lambda *_: pytest.fail("unexpected network read"))
     original = consumer.source()
     consumer.write_source({**original, "dependencies": {"sales": "private/sales@1.0.0"}})
-    with pytest.raises(FdlError, match="fdl add"):
+    with pytest.raises(FdlError, match="fdl install"):
         upstream.update(consumer)
     consumer.write_source(original)
     path = consumer.root / "fdl-lock.json"

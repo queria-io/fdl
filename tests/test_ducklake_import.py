@@ -89,7 +89,7 @@ def test_table_add_requires_explicit_replacement(tmp_path: Path) -> None:
     fdl(tmp_path, ["init", "--name", "test"])
     path = tmp_path / "items.csv"
     path.write_text("id,prior\n1,a\n2,b\n", encoding="utf-8")
-    args = ["table", "add", str(path)]
+    args = ["add", str(path)]
     fdl(tmp_path, args)
     path.write_text("id,afterwards\n3,c\n", encoding="utf-8")
     refused = run(tmp_path, args)
@@ -112,6 +112,6 @@ def test_check_allows_external_catalog_without_local_data(tmp_path: Path) -> Non
     fdl(tmp_path, ["config", "ducklake", ".fdl/work.sqlite", "--path", "tables/"])
     path = tmp_path / "items.csv"
     path.write_text("id\n1\n", encoding="utf-8")
-    fdl(tmp_path, ["table", "add", str(path)])
+    fdl(tmp_path, ["add", str(path)])
     next((tmp_path / "tables").rglob("*.parquet")).unlink()
     fdl(tmp_path, ["check"])

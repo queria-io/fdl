@@ -1,4 +1,4 @@
-"""`fdl table add` and `fdl table remove`: import a single file as a table with DuckDB."""
+"""`fdl add` and `fdl remove`: import a single file as a table with DuckDB."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ _CSV_SUFFIXES = (".csv", ".tsv", ".csv.gz", ".tsv.gz", ".csv.zst", ".tsv.zst")
 
 
 class TypeNode:
-    """Recursive schema representation for a column imported by `fdl table add`."""
+    """Recursive schema representation for a column imported by `fdl add`."""
 
     def package_type(self) -> str:
         raise NotImplementedError

@@ -57,7 +57,7 @@ def test_direct_parquet_cannot_publish_even_if_a_working_table_exists(tmp_path: 
     assert not (root / ".fdl/metadata.db").exists()
 
     write_json(source, package)
-    fdl(root, ["table", "add", str(raw)])
+    fdl(root, ["add", str(raw)])
     reject({"name": "main.orders", "schema": {"fields": [{"name": "id", "fdl:id": 42}]}})
     # A file with a Parquet extension is just a file when named explicitly.
     package["resources"] = [

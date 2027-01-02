@@ -46,7 +46,7 @@ os.chdir(tempfile.mkdtemp())
 db = duckdb.connect()
 db.sql(LOAD)
 db.sql("COPY (SELECT ST_Point(100, 30) AS g) TO 'p.parquet'")
-for command in ("init", "table add p.parquet", "host add", "commit", "push"):
+for command in ("init", "add p.parquet", "host add", "commit", "push"):
     subprocess.run(["fdl", *command.split()], check=True, stdout=subprocess.DEVNULL)
 server = subprocess.Popen(["fdl", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 try:

@@ -81,7 +81,7 @@ jobs:
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
         run: |
-          fdl lock --verify
+          fdl install --frozen
           fdl check
           python build.py
       - name: Publish to private R2 bucket
@@ -98,7 +98,7 @@ jobs:
 
 Notice the two separate credential channels:
 
-- **Reading** over HTTPS (`fdl lock`, `fdl update`, `fdl log --from`, `fdl export --from`) uses `FDL_DEP_<NAME>_TOKEN`, `FDL_TOKEN`, or `credentials.toml`.
+- **Reading** over HTTPS (`fdl install`, `fdl update`, `fdl log --from`, `fdl export --from`) uses `FDL_DEP_<NAME>_TOKEN`, `FDL_TOKEN`, or `credentials.toml`.
 - **Publishing** to an `s3://` store (`fdl push`, `fdl publish`, `fdl host expire`, `fdl host repair`) uses standard AWS / S3 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL`, `AWS_REGION`, or `AWS_PROFILE`).
 
 ## Query a private host with DuckDB

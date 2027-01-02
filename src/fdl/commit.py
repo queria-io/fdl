@@ -204,7 +204,7 @@ def _draft(
     if checked.missing:
         raise FdlError(
             "\n".join(checked.missing)
-            + "\nimport the data with `fdl table add`, or commit the descriptions alone with --meta-only"
+            + "\nimport the data with `fdl add`, or commit the descriptions alone with --meta-only"
         )
     doc_resources = documents.store(project, checked.documents)
     desc = checked.manifest()

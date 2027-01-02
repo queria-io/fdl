@@ -63,7 +63,7 @@ jobs:
         run: |
           fdl host add ../site --url https://example.github.io/shop/ --name pages
           fdl ducklake fetch --to pages
-          fdl table add sales.csv
+          fdl add sales.csv
           fdl publish --to pages
       - name: Save the published files
         working-directory: site

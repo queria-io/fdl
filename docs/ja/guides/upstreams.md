@@ -16,10 +16,12 @@ Git の `user.name` を設定していない場合は、環境変数 `FDL_AUTHOR
 ```sh
 mkdir totals && cd totals
 fdl init
-fdl add shop http://localhost:8000/ --version "^1.0.0"
+fdl install http://localhost:8000/ --name shop --version "^1.0.0"
 ```
 
-`fdl add` は `datapackage.json` を更新します。
+URL から追加するときは `--name` が必要です。`fdl install owner/shop` のように名前で追加するときは、既定で `shop` を使います。表データは問い合わせの際に読み込みます。
+
+この例では `datapackage.json` に次の宣言が入ります。
 
 ```json
 {
@@ -57,7 +59,7 @@ CI でもチームメンバーの手元でも同じ上流スナップショッ�
 
 ## SQL で集計表を作る
 
-`shop` は `fdl add` で付けた名前です。入力は `依存名.スキーマ名.表名` で指定します。次の SQL を `build.sql` に保存してください。
+`shop` は `fdl install` で付けた名前です。入力は `依存名.スキーマ名.表名` で指定します。次の SQL を `build.sql` に保存してください。
 
 ```sql
 CREATE OR REPLACE TABLE totals AS
@@ -128,12 +130,12 @@ plugins:
 ## ロック済みバージョンを更新・検証する
 
 - `fdl list` は、宣言した依存関係ごとのバージョン範囲とロック済みバージョンを一覧にします
-- `fdl lock` は、未ロックまたは変更された宣言だけを解決します（既にロック済みのバージョンは勝手に上げません）
-- `fdl lock --verify` — 検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。
+- `fdl install` は、未ロックまたは変更された宣言だけを解決します（既にロック済みのバージョンは勝手に上げません）
+- `fdl install --frozen` — 検証には既存の `fdl-lock.json` が必要です。通信前にすべての依存宣言とロックを照合し、各公開先で固定した版と目録のハッシュを検証します。検証ではファイルを作成・更新しません。
 - `fdl update`（または `fdl update shop`）は、宣言した SemVer 範囲に一致する最新の公開バージョンへロックを更新します
-- `fdl remove shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
+- `fdl uninstall shop` は、`datapackage.json` と `fdl-lock.json` の両方から依存関係を削除します
 
-ロックファイルの更新だけでは `nothing to commit` になります。新しい上流バージョンは、次にデータや説明を変更したコミットで記録されます。
+依存の固定版だけを更新した場合も、`fdl commit` で記録できます。
 
 ## 認証が必要な依存先
 

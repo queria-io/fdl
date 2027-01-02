@@ -5,20 +5,19 @@ description: Every command and environment variable of the fdl CLI, with what it
 
 Run commands in the directory with the source `datapackage.json`. To run a command from elsewhere, such as in a script, put `-C DIR` or `--dir DIR` before the command, as with `git -C`. Use `-h` or `--help` to display help. Use `fdl -V` or `fdl --version` to print the CLI version.
 
-For example, run `fdl table --help` to list table commands and `fdl table add --help` to see how to add a table.
+Run `fdl add --help` for local imports or `fdl install --help` for package dependencies.
 
 Use `--to HOST` to select a host in `.fdl/config.json`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
-Run `fdl add queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/dependencies). Use `fdl table add` to import a local table.
+Run `fdl install queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/dependencies). Use `fdl add` to import a local table.
 
 ## Make a dataset
 
 | Command | What it does |
 | --- | --- |
 | `fdl init [--name NAME]` | Creates `datapackage.json`, `README.md`, and `.gitignore` in the current folder. The dataset name defaults to the folder name in lowercase |
-| `fdl table` | Groups the commands for importing and removing tables |
-| `fdl table add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
-| `fdl table remove TABLE` | Takes a table out of the next commit. Published versions keep it |
+| `fdl add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
+| `fdl remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Check files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
 | `fdl export [--from URL \| --to HOST] [VERSION] [--meta-only] [-o FILE \| --out-dir DIR]` | Outputs a normalized FDL manifest to stdout or `-o FILE`, or writes a host-identical `datapackage.json` + `assets/<sha256>` bundle to `--out-dir DIR`. With `--meta-only`, exports descriptions without local data files |
@@ -52,11 +51,12 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 
 | Command | What it does |
 | --- | --- |
-| `fdl add [NAME] OWNER/DATASET[@REQ] [--registry BASE]` | Resolve a name and lock the resulting URL dependency |
-| `fdl add NAME URL [--version RANGE]` | Declares a dependency in `datapackage.json` and resolves it into `fdl-lock.json` |
-| `fdl remove NAME` | Removes a dependency from `datapackage.json` and `fdl-lock.json` |
+| `fdl install OWNER/DATASET[@REQ] [--name NAME] [--registry BASE]` | Resolve a name and lock the resulting URL dependency |
+| `fdl install URL --name NAME [--version RANGE]` | Declares a dependency in `datapackage.json` and resolves it into `fdl-lock.json` |
+| `fdl uninstall NAME` | Removes a dependency from `datapackage.json` and `fdl-lock.json` |
 | `fdl list` | Lists declared dependencies with their ranges and locked versions |
-| `fdl lock [--verify]` | Resolves unlocked or changed declarations into `fdl-lock.json` without upgrading already-locked entries. `--verify` checks that `fdl-lock.json` matches `datapackage.json` and the remote hosts  Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file. |
+| `fdl install` | Resolve new or changed declarations and keep the other locked versions. |
+| `fdl install --frozen` | Check all declarations against the existing lock, then verify pinned releases and manifest hashes online without writing files. |
 | `fdl update [NAME...]` | Updates all or named locked entries to the newest published version matching their declared SemVer range |
 | `fdl sql FILE` | Run SQL with locked inputs and the working catalog. Use `-` for standard input. |
 | `fdl duckdb [-- ARGS...]` | Open the DuckDB CLI with the same inputs and working catalog. |

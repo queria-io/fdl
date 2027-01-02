@@ -33,8 +33,8 @@ code,year,population
 export FDL_AUTHOR_NAME=Alice
 mkdir census && cd census
 fdl init
-fdl table add ../cities.csv
-fdl table add ../population.csv
+fdl add ../cities.csv
+fdl add ../population.csv
 ```
 
 ```
@@ -48,7 +48,7 @@ added table main.population
   population  integer
 ```
 
-`fdl table add` prints what it decided. Each table is named after its file, in the schema `main`. `code` is text, because `01100` would lose its first digit as a number. If a type is not what you want, import the file again with `--type`, such as `--replace --type year=string`.
+`fdl add` prints what it decided. Each table is named after its file, in the schema `main`. `code` is text, because `01100` would lose its first digit as a number. If a type is not what you want, import the file again with `--type`, such as `--replace --type year=string`.
 
 ## 3. Say what the data means
 
@@ -194,7 +194,7 @@ Exit DuckDB with `.quit`. Append the results of 2025. Here the command runs twic
 ```sh
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl publish -m "Add the census of 2025"
 ```
 
@@ -212,7 +212,7 @@ The primary key caught it: each city has two rows for 2025. Nothing was committe
 
 ```sh
 head -n 7 ../population.csv > ../fixed.csv && mv ../fixed.csv ../population.csv
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl publish -m "Add the census of 2025"
 ```
 
@@ -244,7 +244,7 @@ code,year,population,households
 ```
 
 ```sh
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl publish -m "Add households"
 ```
 
@@ -270,7 +270,7 @@ Suppose that the next file you get lacks a city, and that you publish it without
 
 ```sh
 grep -v '^47201' ../population.csv > ../bad.csv
-fdl table add ../bad.csv --name population --replace
+fdl add ../bad.csv --name population --replace
 fdl publish -m "Update"
 ```
 
@@ -302,7 +302,7 @@ published 01a2b551-5e6d-74c7-8aaf-6a859373679c as 1.1.2
 `fdl restore` restores the working DuckLake and leaves the source CSV alone. To check that the good CSV matches the restored table, import it again and inspect the status.
 
 ```sh
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl status
 ```
 

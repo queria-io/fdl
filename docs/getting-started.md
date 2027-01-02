@@ -49,7 +49,7 @@ created ./datapackage.json
 ## Add a table
 
 ```sh
-fdl table add ../sales.csv
+fdl add ../sales.csv
 ```
 
 ```
@@ -226,7 +226,7 @@ Add a row to `sales.csv` and import the file again. Use `--replace` to replace t
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl table add ../sales.csv --replace
+fdl add ../sales.csv --replace
 fdl publish -m "Add Ueno on December 2"
 ```
 

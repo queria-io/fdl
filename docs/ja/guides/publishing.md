@@ -8,7 +8,7 @@ description: fdl init から fdl publish までの各手順、S3 互換ストレ
 | 手順 | コマンド | 変更するもの |
 | --- | --- | --- |
 | データセットを作る | `fdl init` | データセットのディレクトリ |
-| ファイルやテーブルを追加する | `resources` にファイルを指定する、`fdl table add` を実行する、または DuckLake でビルドする | データセットのディレクトリ |
+| ファイルやテーブルを追加する | `resources` にファイルを指定する、`fdl add` を実行する、または DuckLake でビルドする | データセットのディレクトリ |
 | バージョンを公開する | `fdl publish -m "..."` | `.fdl/` にコミットを固定し、公開先へ push してバージョンの一覧を更新 |
 
 公開前に差分を確認したい場合や、データとメタデータを分けて公開したい場合は、単独の `fdl commit` と `fdl push` を先に実行します。
@@ -48,7 +48,7 @@ fdl init --name shop
 依存先と公開先を設定したら、通常の手順で公開します。
 
 ```sh
-fdl lock
+fdl install
 fdl check
 fdl commit -m "Add the financial model"
 fdl push
@@ -59,7 +59,7 @@ fdl publish
 
 内容・論理名・公開メタデータが同じなら、手元のパスの変更だけでは新しい版を作りません。名前付きファイルの削除・改名は破壊的変更です。復元には最後にコミットした相対パスを使います。
 
-依存だけのパッケージも公開できます。空でない `dependencies` を宣言し、`fdl lock`、`fdl check` の順に実行します。公開目録の `resources` は空配列にできます。固定先の更新だけでもコミットできます。復元時は配信先に問い合わせず固定した版を戻します。失効処理は依存先のデータを削除しません。
+依存だけのパッケージも公開できます。空でない `dependencies` を宣言し、`fdl install`、`fdl check` の順に実行します。公開目録の `resources` は空配列にできます。固定先の更新だけでもコミットできます。復元時は配信先に問い合わせず固定した版を戻します。失効処理は依存先のデータを削除しません。
 
 ## テーブル
 
@@ -67,10 +67,10 @@ fdl publish
 
 同名の表があると取り込みは失敗します。表全体を置き換えるには `--replace` を指定します。置換前後の行数と、追加・削除・型変更した列を表示します。同じ列名は ID を維持し、列の追加・削除に対応します。互換性のない型変更は失敗し、表は元のままです。改名時に ID を維持するには DuckLake で `ALTER TABLE` を実行します。ファイルで列名だけを変えると列の削除と追加として扱います。古いコミットの参照先を保つため、DuckLake 側でファイルを独自に削除しないでください。
 
-`fdl table add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。名前や型を指定せずに取り込めます。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
+`fdl add FILE` は、CSV・JSON・Parquet のファイルをテーブルとして取り込み、テーブルの名前と列を表示します。名前や型を指定せずに取り込めます。テーブルの名前はファイルの名前、スキーマは `main` になり、列の型は値から決まります。自分で決めるときは、名前と型を渡します。
 
 ```sh
-fdl table add sales.csv --name main.sales --type store=string --type amount=number
+fdl add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
 - `--name` には `TABLE` か `SCHEMA.TABLE` を渡します。たとえば `shop.sales` を指定すると、テーブルは `shop` スキーマに入ります。公開する前に決めてください。名前を変えると、読む人には別のテーブルになります
@@ -79,7 +79,7 @@ fdl table add sales.csv --name main.sales --type store=string --type amount=numb
 
 UTF-8 でない文字のファイルは、`--encoding shift_jis` のように文字コードを渡します。
 
-`fdl table remove TABLE` は、テーブルを次のコミットから外します。Parquet ファイルは `tables/` に残り、公開済みのバージョンにもテーブルは残ります。
+`fdl remove TABLE` は、テーブルを次のコミットから外します。Parquet ファイルは `tables/` に残り、公開済みのバージョンにもテーブルは残ります。
 
 スキーマとテーブルの名前は `[a-z_][a-z0-9_]*` に一致する必要があります。列は、大文字や日本語を含め、ソースの名前のままです。
 

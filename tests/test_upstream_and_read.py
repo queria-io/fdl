@@ -596,7 +596,7 @@ def test_upstream_dep_lifecycle_and_offline_pins(tmp_path: Path) -> None:
         assert f"dependency\tshop\t^1.2.0\t1.2.0\t{shop_url}" in listed
         assert f"dependency\tgeo\t^1.0.0\t1.0.0\t{defs_url}" in listed
 
-        # lock --verify succeeds online.
+        # install --frozen succeeds online.
         assert upstream.lock(proj, verify=True) == []
 
         # Publish 1.3.0 to shop and run update.

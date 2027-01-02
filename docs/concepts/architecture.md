@@ -15,7 +15,7 @@ FDL builds on existing open specifications rather than inventing a proprietary b
 
 ```
                      ┌───────────────────────────────────────────┐
-  Publisher (CI/CLI) │  fdl table add / check / publish          │
+  Publisher (CI/CLI) │  fdl add / check / publish          │
                      └─────────────────────┬─────────────────────┘
                                            │ S3 / R2 / GitHub Pages / Folder
                                            ▼

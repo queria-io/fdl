@@ -17,7 +17,7 @@ def test_file_inputs_only_publish_to_file_hosts(tmp_path: Path) -> None:
         write_json(doc, {**read_json(doc), "resources": [{"name": "notes", "path": "notes.txt"}]})
     fdl(upstream, ["host", "add", str(directory)])
     fdl(upstream, ["publish"])
-    fdl(src, ["add", "local_input", file_url(directory)])
+    fdl(src, ["install", file_url(directory), "--name", "local_input"])
     fdl(src, ["host", "add", str(site), "--url", "https://example.org/test/"])
 
     def rejected(*args: str) -> None:
@@ -30,7 +30,7 @@ def test_file_inputs_only_publish_to_file_hosts(tmp_path: Path) -> None:
     assert not (src / ".fdl/HEAD").exists()
     assert not site.exists()
     old = fdl(src, ["commit"]).strip()
-    fdl(src, ["remove", "local_input"])
+    fdl(src, ["uninstall", "local_input"])
     current = fdl(src, ["commit"]).strip()
     assert old != current
     # Explicit IDs use the frozen pins even when HEAD and working inputs changed.

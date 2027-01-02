@@ -35,7 +35,7 @@ https://data.example.org/shop/
 ```sh
 mkdir shop && cd shop
 fdl init
-fdl table add ../sales.csv
+fdl add ../sales.csv
 fdl host add
 fdl publish -m "First sales"
 ```
@@ -73,7 +73,7 @@ FDL は複数クライアントからの同時トランザクション更新は�
 - [メタデータとカタログの作成](/ja/guides/metadata) — `datapackage.json`・`*.fdl.yml` / `*.fdl.md`・多言語・ライセンス・列のクラス URI・`fdl export`
 - [プライベート公開と認証](/ja/guides/authentication) — 認証プロキシ構成・`credentials.toml`・CI トークン・認証付き DuckDB クエリ
 - [読む](/ja/guides/reading) — DuckDB・JavaScript・Data Package のツール・テーブルプロファイル
-- [依存関係](/ja/guides/upstreams) — SemVer 範囲・`fdl-lock.json`・`fdl lock --verify`・`fdl update`
+- [依存関係](/ja/guides/upstreams) — SemVer 範囲・`fdl-lock.json`・`fdl install --frozen`・`fdl update`
 - [バージョン](/ja/guides/versions) — 自動 SemVer・`fdl diff`・`fdl restore`・`fdl host expire`・`fdl host repair`
 - [ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets) — Iceberg v3 ジオメトリ列と行参照アセット
 - [dbt のモデルを公開する](/ja/guides/dbt) — dbt で作った DuckLake の表を公開する

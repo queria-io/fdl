@@ -81,7 +81,7 @@ jobs:
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
         run: |
-          fdl lock --verify
+          fdl install --frozen
           fdl check
           python build.py
       - name: 非公開 R2 バケットへ公開する
@@ -98,7 +98,7 @@ jobs:
 
 読み取り用と書き込み用の認証情報は分かれています。
 
-- **HTTPS での読み取り**（`fdl lock`・`fdl update`・`fdl log --from`・`fdl export --from`）は `FDL_DEP_<NAME>_TOKEN`・`FDL_TOKEN`・`credentials.toml` を使います。
+- **HTTPS での読み取り**（`fdl install`・`fdl update`・`fdl log --from`・`fdl export --from`）は `FDL_DEP_<NAME>_TOKEN`・`FDL_TOKEN`・`credentials.toml` を使います。
 - **`s3://` ストアへの書き込み**（`fdl push`・`fdl publish`・`fdl host expire`・`fdl host repair`）は AWS / S3 互換ストレージの環境変数（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_ENDPOINT_URL`・`AWS_REGION`・`AWS_PROFILE`）を使います。
 
 ## DuckDB から非公開ホストへ問い合わせる

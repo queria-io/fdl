@@ -5,7 +5,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 公開先は、オブジェクトストレージのバケットのプレフィックスかフォルダで、HTTP で配信されます。このページは、FDL で公開先のルート以下に置くファイルを定義します。
 
-配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` で版を公開します。読み手は公開された版を変更できません。
+配布者は DuckLake の表を使うか、`fdl add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` で版を公開します。読み手は公開された版を変更できません。
 
 | パス | 内容 |
 | --- | --- |
@@ -86,7 +86,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 ### テーブルの resource
 
 - すべてのテーブルの resource は、`type: "table"`、`format: "parquet"`、`mediatype: "application/vnd.apache.parquet"`、`schema` を持ちます。`type: "table"` の無い resource はテーブルではありません。
-- `name` は `fdl table add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
+- `name` は `fdl add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
 - 新しいコミットのテーブルには `path` と `fdl:files` を書きません。ファイル、列、削除した行、統計は Iceberg から取得します。バージョン一覧や文書の `path` は引き続き使えます。
 列 ID、採番済みの最大 ID、精密な型、入れ子の構造は Iceberg に記録します。固定版の REST カタログから物理スキーマを取得します。目録には列名、一般的な型、説明、キーを残します。表のないパッケージでは Iceberg を参照する必要はありません。
 
@@ -190,7 +190,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 
 ## データファイル
 
-データファイルは不変で、バージョンの間で共有されます。`fdl table add` で取り込んだテーブルは `tables/` の下に置きます。DuckLake データセットでは、`fdl config ducklake --path` に指定した相対プレフィックスの下に置きます。
+データファイルは不変で、バージョンの間で共有されます。`fdl add` で取り込んだテーブルは `tables/` の下に置きます。DuckLake データセットでは、`fdl config ducklake --path` に指定した相対プレフィックスの下に置きます。
 
 ## 公開先に必要なこと
 

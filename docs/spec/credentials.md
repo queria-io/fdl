@@ -11,7 +11,7 @@ Credentials must **never** appear in `datapackage.json`, `datapackage-<commit>.j
 
 ## Supported authentication methods
 
-FDL supports standard HTTP request authentication when reading remote datasets (`fdl lock`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`, `fdl mirror`):
+FDL supports standard HTTP request authentication when reading remote datasets (`fdl install`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`, `fdl mirror`):
 
 1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE http` secrets) and OAuth 2.0 / OIDC access tokens.
 2. **Custom HTTP headers** — sends arbitrary headers such as `CF-Access-Client-Id` / `CF-Access-Client-Secret` or `X-API-Key`.

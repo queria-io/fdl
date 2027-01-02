@@ -175,7 +175,7 @@ fdl check
 `fdl check` は次の項目を検証します。
 
 - `datapackage.json`・各 `*.fdl.yml` / `*.fdl.md`・`fdl-lock.json` の JSON Schema 適合性
-- 依存宣言とロックの一致。公開先との照合には `fdl lock --verify` を使います。
+- 依存宣言とロックの一致。公開先との照合には `fdl install --frozen` を使います。
 - 取り込んだテーブルや DuckLake カタログのテーブル・列名との一致
 - 主キー・一意キー・外部キーの定義
 - `README.md`・`*.fdl.md` 内のリンク先と添付文書ファイルの存在

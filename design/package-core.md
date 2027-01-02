@@ -2,7 +2,7 @@
 
 [日本語](package-core.ja.md) · [Decision 72](decisions.md) · [Reader design](https://github.com/queria-io/fdl-js)
 
-DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
+DuckLake owns working tables. `fdl add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
 
 The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`. Keep credentials separate. Use `id` for package identity. Catalog listing policies and build tool settings belong to the consuming tools (#90).
 
@@ -30,7 +30,7 @@ The writer conditionally creates `releases/<version>.json` before updating the i
 
 Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
-A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl install`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
 
 ## Reader contract
 

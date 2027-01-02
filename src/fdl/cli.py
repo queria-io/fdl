@@ -115,9 +115,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--name", default=None, help="Dataset name. Defaults to the directory name.")
 
     # table
-    p_table = sub.add_parser("table", help="Import or remove tables in the dataset.")
-    sub_table = p_table.add_subparsers(dest="table_action", required=True)
-    p_tadd = sub_table.add_parser("add", help="Import a CSV, JSON or Parquet file as a table.")
+    p_tadd = sub.add_parser("add", help="Import a CSV, JSON or Parquet file as a table.")
     p_tadd.add_argument("file", type=Path)
     p_tadd.add_argument("--replace", action="store_true", help="Allow replacing an existing table.")
     p_tadd.add_argument(
@@ -139,8 +137,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.",
     )
-    p_trem = sub_table.add_parser(
-        "remove", help="Remove a table that `fdl table add` made. Published versions keep it."
+    p_trem = sub.add_parser(
+        "remove", help="Remove a table that `fdl add` made. Published versions keep it."
     )
     p_trem.add_argument("table")
 
@@ -183,13 +181,17 @@ def _build_parser() -> argparse.ArgumentParser:
     lake.add_argument("--path", default="tables/", help="Relative data prefix at the host.")
 
     p_dadd = sub.add_parser(
-        "add", help="Add or update a dependency and lock it in fdl-lock.json."
+        "install", help="Lock declared dependencies or install a named package without downloading tables."
     )
-    p_dadd.add_argument("name", nargs="?", metavar="NAME", help="Local alias, required for a URL.")
-    p_dadd.add_argument("source", metavar="SOURCE", help="OWNER/DATASET[@REQ] or a dataset URL.")
+    p_dadd.add_argument("--name", metavar="NAME", help="Local alias, required for a URL.")
+    p_dadd.add_argument("source", nargs="?", metavar="SOURCE", help="OWNER/DATASET[@REQ] or a dataset URL.")
     p_dadd.add_argument("--version", default=None)
+    p_dadd.add_argument(
+        "--frozen", action="store_true",
+        help="Verify existing pins against declarations and hosts without changing files.",
+    )
     p_drem = sub.add_parser(
-        "remove", help="Remove a dependency from datapackage.json and fdl-lock.json."
+        "uninstall", help="Remove a dependency from datapackage.json and fdl-lock.json."
     )
     p_drem.add_argument("name")
     sql = sub.add_parser("sql", help="Run DuckDB SQL with locked inputs and working tables.")
@@ -203,13 +205,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
     listing = sub.add_parser("list", help="List dependencies and their locked versions.")
     listing.add_argument("--json", action="store_true", help="Print the verified local lock as JSON.")
-
-    # lock
-    p_lock = sub.add_parser("lock", help="Resolve unlocked or changed dependencies into fdl-lock.json.")
-    p_lock.add_argument(
-        "--verify", action="store_true",
-        help="Check the existing lockfile against declarations and hosts without changing it.",
-    )
 
     # update
     p_upd = sub.add_parser(
@@ -321,7 +316,12 @@ def _resolve_commit(project: Project, commit_arg: str | None) -> str:
 
 def _validate_conflicts(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
     cmd = args.command
-    if cmd == "export":
+    if cmd == "install":
+        if args.source is not None and args.frozen:
+            parser.error("--frozen cannot be combined with SOURCE")
+        if args.source is None and any(v is not None for v in (args.name, args.version, args.registry)):
+            parser.error("--name, --version and --registry require SOURCE")
+    elif cmd == "export":
         if args.version is not None and args.to is None and args.from_url is None:
             parser.error("export VERSION requires --from URL or --to HOST")
         if args.output is not None and args.out_dir is not None:
@@ -427,17 +427,17 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         proj.write_settings(settings)
         return 0
 
-    if cmd == "table":
+    if cmd in {"add", "remove"}:
         from fdl import add as add_mod
 
         proj = Project.open(work_dir)
-        if args.table_action == "add":
+        if cmd == "add":
             for line in add_mod.add(
                 proj, args.file, args.name, args.encoding, args.types, replace=args.replace
             ):
                 print(line)
             return 0
-        if args.table_action == "remove":
+        else:
             removed = add_mod.remove(proj, args.table)
             print(f"removed table {removed}")
             return 0
@@ -459,40 +459,32 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
                 print(f"{name}\t{url}\t{store_val}")
             return 0
 
-    if cmd in {"add", "remove", "list"}:
+    if cmd in {"install", "uninstall", "list"}:
         from fdl import upstream
 
         proj = Project.open(work_dir)
-        if cmd == "add":
+        if cmd == "install":
+            if args.source is None:
+                lines = upstream.lock(proj, args.frozen)
+                for line in lines:
+                    print(line)
+                if not lines:
+                    print("lockfile verified" if args.frozen else "lockfile is up to date")
+                return 0
             from fdl.registry import dependency
 
             name, url, version = dependency(args.name, args.source, args.version, args.registry)
             req, resolved = upstream.dep_add(proj, name, url, version)
-            print(f"added {name} ({req}, locked at {resolved})")
-            return 0
-        if cmd == "remove":
+            print(f"installed {name} ({req}, locked at {resolved})")
+        elif cmd == "uninstall":
             upstream.dep_remove(proj, args.name)
-            print(f"removed {args.name}")
-            return 0
-        if cmd == "list":
-            if args.json:
-                import json
+            print(f"uninstalled {args.name}")
+        elif args.json:
+            import json
 
-                print(json.dumps(upstream.checked_lock(proj), ensure_ascii=False))
-                return 0
-            for line in upstream.dep_list(proj):
-                print(line)
-            return 0
-
-    if cmd == "lock":
-        from fdl import upstream
-
-        proj = Project.open(work_dir)
-        lines = upstream.lock(proj, args.verify)
-        if not lines:
-            print("lockfile verified" if args.verify else "lockfile is up to date")
+            print(json.dumps(upstream.checked_lock(proj), ensure_ascii=False))
         else:
-            for line in lines:
+            for line in upstream.dep_list(proj):
                 print(line)
         return 0
 

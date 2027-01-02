@@ -161,13 +161,13 @@ def test_both_commands_publish_the_same_manifest(tmp_path: Path) -> None:
             source.update(title="売上", licenses=["CC0-1.0"])
             (work / "datapackage.json").write_text(json.dumps(source), encoding="utf-8")
             (work / "sales.csv").write_text("id,price,large,whole\n1,0.5,1e21,2.0\n2,1e-7,-1e300,3.0\n", encoding="utf-8")
-            _run(PY_FDL, work, "table", "add", "sales.csv")
+            _run(PY_FDL, work, "add", "sales.csv")
             with duckdb.connect() as db:
                 db.execute(
                     "COPY (SELECT unnest([-3.4e38, 1048576.25])::FLOAT AS f, 1125899906842624.25::DOUBLE AS d, unnest([0.000244140625, 1234567.25])::FLOAT AS h,"
                     f" '売'::VARCHAR AS s, 1.50::DECIMAL(5, 2) AS e) TO '{work}/kinds.parquet'"
                 )
-            _run(PY_FDL, work, "table", "add", "kinds.parquet")
+            _run(PY_FDL, work, "add", "kinds.parquet")
             _run(PY_FDL, work, "host", "add", "../site", "--url", "https://example.org/same/")
             commit = _run(PY_FDL, work, "commit", "-m", "first")
             shutil.copytree(base, tmp_path / "rust")

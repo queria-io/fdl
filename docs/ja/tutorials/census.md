@@ -33,8 +33,8 @@ code,year,population
 export FDL_AUTHOR_NAME=Alice
 mkdir census && cd census
 fdl init
-fdl table add ../cities.csv
-fdl table add ../population.csv
+fdl add ../cities.csv
+fdl add ../population.csv
 ```
 
 ```
@@ -48,7 +48,7 @@ added table main.population
   population  integer
 ```
 
-`fdl table add` は、自動で決めたことを表示します。テーブルの名前はファイルの名前から決まり、スキーマは `main` です。`code` は文字列になりました。数値にすると、`01100` の先頭の 0 が消えるためです。型が思ったものと違うときは、`--replace --type year=string` のように型を渡して取り込み直します。
+`fdl add` は、自動で決めたことを表示します。テーブルの名前はファイルの名前から決まり、スキーマは `main` です。`code` は文字列になりました。数値にすると、`01100` の先頭の 0 が消えるためです。型が思ったものと違うときは、`--replace --type year=string` のように型を渡して取り込み直します。
 
 ## 3. データの意味を書く
 
@@ -194,7 +194,7 @@ ORDER BY code, year;
 ```sh
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
 printf '01100,2025,1961996\n08220,2025,268832\n47201,2025,310705\n' >> ../population.csv
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl publish -m "Add the census of 2025"
 ```
 
@@ -212,7 +212,7 @@ error: primary keys do not identify rows: correct the data or the declaration
 
 ```sh
 head -n 7 ../population.csv > ../fixed.csv && mv ../fixed.csv ../population.csv
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl publish -m "Add the census of 2025"
 ```
 
@@ -244,7 +244,7 @@ code,year,population,households
 ```
 
 ```sh
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl publish -m "Add households"
 ```
 
@@ -270,7 +270,7 @@ published 01a2b551-5a5c-72e6-b692-301d54b0d858 as 1.1.0
 
 ```sh
 grep -v '^47201' ../population.csv > ../bad.csv
-fdl table add ../bad.csv --name population --replace
+fdl add ../bad.csv --name population --replace
 fdl publish -m "Update"
 ```
 
@@ -302,7 +302,7 @@ published 01a2b551-5e6d-74c7-8aaf-6a859373679c as 1.1.2
 `fdl restore` で作業中の DuckLake が復元されます。元の CSV は変わりません。正しい CSV を取り込み直し、復元した表と差がないことを確かめます。
 
 ```sh
-fdl table add ../population.csv --replace
+fdl add ../population.csv --replace
 fdl status
 ```
 

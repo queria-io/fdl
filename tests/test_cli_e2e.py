@@ -31,9 +31,9 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
 
 def test_unknown_commands_use_the_parser(tmp_path: Path) -> None:
     help_text = run_fdl(tmp_path, "--help").stdout
-    for command in ("dep", "preview", "fetch", "unknown"):
+    for command in ("table", "lock", "dep", "preview", "fetch", "unknown"):
         assert not any(line.lstrip().startswith(command + " ") for line in help_text.splitlines())
-    for args in ("dep list", "preview", "fetch --pushed", "unknown --help"):
+    for args in ("table add file.csv", "table remove sales", "lock", "lock --verify", "dep list", "preview", "fetch --pushed", "unknown --help"):
         res = run_fdl(tmp_path, *args.split(), check=False)
         assert res.returncode == 2
         assert "fdl [-h]" in res.stderr
@@ -41,7 +41,7 @@ def test_unknown_commands_use_the_parser(tmp_path: Path) -> None:
 
 
 def test_nested_help_without_project(tmp_path: Path) -> None:
-    for command in ("table", "table add", "table remove", "check", "ducklake fetch"):
+    for command in ("add", "remove", "check", "ducklake fetch"):
         res = run_fdl(tmp_path, *command.split(), "--help")
         assert f"fdl {command} [-h]" in res.stdout
 
@@ -63,7 +63,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     # Import CSV table
     csv1 = work / "sales.csv"
     csv1.write_text("id,amount\n1,100\n2,200\n", encoding="utf-8")
-    run_fdl(work, "table", "add", str(csv1))
+    run_fdl(work, "add", str(csv1))
 
     # Check descriptions
     chk = run_fdl(work, "check")
@@ -79,7 +79,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
 
     # Update CSV and commit 2 (still unpushed!)
     csv1.write_text("id,amount,note\n1,100,a\n2,200,b\n3,300,c\n", encoding="utf-8")
-    run_fdl(work, "table", "add", "--replace", str(csv1))
+    run_fdl(work, "add", "--replace", str(csv1))
     c2 = run_fdl(work, "commit", "-m", "add note column").stdout.strip()
 
     # Offline diff between two unpushed local commits

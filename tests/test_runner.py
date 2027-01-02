@@ -43,7 +43,7 @@ def test_locked_inputs_are_offline_and_required(tmp_path: Path) -> None:
     fdl(shop, ["host", "add", "../site"])
     fdl(shop, ["publish"])
     fdl(root, ["init", "--name", "consumer"])
-    fdl(root, ["add", "my_shop", site.resolve().as_uri(), "--version", "^1.0.0"])
+    fdl(root, ["install", site.resolve().as_uri(), "--name", "my_shop", "--version", "^1.0.0"])
     lock = root / "fdl-lock.json"
     pin = read_json(lock)["dependencies"]["my_shop"]
     site.rename(tmp_path / "offline")

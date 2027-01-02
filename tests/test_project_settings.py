@@ -39,7 +39,7 @@ def test_settings_follow_checkout_not_package(tmp_path: Path) -> None:
     assert not (tmp_path / "fdl.toml").exists()
     assert run(tmp_path, "host", "list").splitlines() == ["local\thttp://localhost:8000/\tsite"]
     (tmp_path / "sales.csv").write_text("id,amount\n1,15\n")
-    run(tmp_path, "table", "add", "sales.csv")
+    run(tmp_path, "add", "sales.csv")
     assert "as 0.1.0" in run(tmp_path, "publish", "--minor")
     assert package.read_bytes() == clean
     run(tmp_path, "host", "add", "preview", "--name", "preview")

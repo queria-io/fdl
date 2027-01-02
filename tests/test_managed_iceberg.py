@@ -35,7 +35,7 @@ def test_rename_delete_and_recreation(tmp_path: Path) -> None:
     cli("init", "--name", "shop")
     original = (tmp_path / "datapackage.json").read_bytes()
     (tmp_path / "sales.csv").write_text("id,price,tax\n1,10,3\n2,15,4\n")
-    cli("table", "add", "sales.csv")
+    cli("add", "sales.csv")
     first = cli("commit")
     edit("ALTER TABLE lake.sales RENAME price TO amount")
     edit("ALTER TABLE lake.sales DROP tax")

@@ -51,14 +51,14 @@ def test_verified_inputs(tmp_path: Path) -> None:
             command(src, ["host", "add", str(site / name), "--url", url + name + "/"])
             if name == "source":
                 (src / "items.csv").write_text("n\n12\n30\n", encoding="utf-8")
-                command(src, ["table", "add", str(src / "items.csv")])
+                command(src, ["add", str(src / "items.csv")])
             else:
                 doc = read_json(src / "datapackage.json")
                 doc["resources"] = [{"name": "model", "path": "model.sql"}]
                 (src / "model.sql").write_text("SELECT 1", encoding="utf-8")
                 write_json(src / "datapackage.json", doc)
             command(src, ["publish", "-m", "test"])
-            command(root, ["add", alias, url + name + "/"])
+            command(root, ["install", url + name + "/", "--name", alias])
         sql = "SELECT sum(n) FROM inventory.main.items"
         with duckdb.connect() as db:
             fdl.attach_inputs(db, root)

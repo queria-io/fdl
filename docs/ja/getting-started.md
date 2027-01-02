@@ -49,7 +49,7 @@ created ./datapackage.json
 ## テーブルを追加する
 
 ```sh
-fdl table add ../sales.csv
+fdl add ../sales.csv
 ```
 
 ```
@@ -226,7 +226,7 @@ published 01a2ab74-b108-76e0-8eb6-9311025c0484 as 1.1.0
 
 ```sh
 echo "2026-12-02,Ueno,950" >> ../sales.csv
-fdl table add ../sales.csv --replace
+fdl add ../sales.csv --replace
 fdl publish -m "Add Ueno on December 2"
 ```
 

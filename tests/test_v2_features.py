@@ -92,7 +92,7 @@ def publish_sample(root: Path, site: Path, csv_body: str, msg: str) -> tuple[str
         fdl(root, ["init", "--name", "upstream_shop"])
         url = file_url(site)
         fdl(root, ["host", "add", str(site), "--url", url])
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     commit = fdl(root, ["commit", "-m", msg])
     pub_out = fdl(root, ["publish"])
     version = pub_out.split()[-1]
@@ -110,20 +110,20 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     c1, v1 = publish_sample(up_root, up_site, "id,amount\n1,100\n", "v1")
     assert v1 == "1.0.0"
 
-    # Consumer dataset declares dependency via `fdl add`.
+    # Consumer dataset declares dependency via `fdl install`.
     down = base / "down"
     down.mkdir()
     fdl(down, ["init", "--name", "downstream"])
     up_url = file_url(up_site)
-    missing = run(down, ["lock", "--verify"])
+    missing = run(down, ["install", "--frozen"])
     assert missing.returncode != 0 and "fdl-lock.json" in missing.stderr
     assert not (down / "fdl-lock.json").exists()
-    added = fdl(down, ["add", "places", up_url, "--version", "^1.0.0"])
+    added = fdl(down, ["install", up_url, "--name", "places", "--version", "^1.0.0"])
     assert "1.0.0" in added, added
 
     # Reserved suffixes must be rejected.
     for bad in ("places_version", "places_manifest", "places_token"):
-        out = run(down, ["add", bad, up_url])
+        out = run(down, ["install", up_url, "--name", bad])
         assert out.returncode != 0, f"{bad} should be rejected"
 
     # Lockfile conforms to v2/lock.json and records 1.0.0.
@@ -136,16 +136,18 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
 
     # CI must fail on a missing lock even if the dependency can be resolved.
     (down / "fdl-lock.json").unlink()
-    assert run(down, ["lock", "--verify"]).returncode != 0
+    assert run(down, ["install", "--frozen"]).returncode != 0
     assert not (down / "fdl-lock.json").exists()
-    fdl(down, ["lock"])
+    fdl(down, ["install"])
     assert read_json(down / "fdl-lock.json") == lock
 
-    # Publish 1.0.1 upstream: `fdl lock` keeps 1.0.0; `fdl update` bumps to 1.0.1.
+    # Publish 1.0.1 upstream: `fdl install` keeps 1.0.0; `fdl update` bumps to 1.0.1.
     c2, v2 = publish_sample(up_root, up_site, "id,amount\n1,100\n2,200\n", "v1.0.1")
     assert v2 == "1.0.1"
-    fdl(down, ["lock", "--verify"])
-    assert read_json(down / "fdl-lock.json")["dependencies"]["places"]["version"] == "1.0.0"
+    pinned = (down / "fdl-lock.json").read_bytes()
+    for args in ([], ["--frozen"], [up_url, "--name", "places", "--version", "^1.0.0"]):
+        fdl(down, ["install", *args])
+        assert (down / "fdl-lock.json").read_bytes() == pinned
 
     updated = fdl(down, ["update"])
     assert "1.0.0 -> 1.0.1" in updated, updated
@@ -158,7 +160,7 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     # Commit embeds `dependencies` using `version` and `commit` keys (not `fdl:version`/`fdl:commit`).
     down_csv = down / "summary.csv"
     down_csv.write_text("k,v\na,1\n", encoding="utf-8")
-    fdl(down, ["table", "add", str(down_csv)])
+    fdl(down, ["add", str(down_csv)])
     down_commit = fdl(down, ["commit", "-m", "Build from places"])
     manifest = read_json(down / ".fdl" / "commits" / down_commit / "datapackage.json")
     dep = manifest["dependencies"][0]
@@ -168,10 +170,10 @@ def test_dependencies_lockfile_update_env_run_and_commit(tmp_path: Path) -> None
     assert "fdl:version" not in dep
     assert "fdl:commit" not in dep
 
-    # `fdl list` and `fdl remove`.
+    # `fdl list` and `fdl uninstall`.
     listed = fdl(down, ["list"])
     assert "places" in listed and "1.0.1" in listed, listed
-    fdl(down, ["remove", "places"])
+    fdl(down, ["uninstall", "places"])
     assert "dependencies" not in read_json(down / "fdl-lock.json")
 
 
@@ -219,12 +221,12 @@ def test_export_stdout_file_meta_only_bundle_and_from(tmp_path: Path) -> None:
     fdl(root, ["host", "add", str(site), "--url", site_url])
     csv = root / "sales.csv"
     csv.write_text("id,amount\n1,10\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     fdl(root, ["commit", "-m", "v1"])
     fdl(root, ["publish"])
 
     csv.write_text("id,amount\n1,10\n2,20\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     fdl(root, ["commit", "-m", "v2"])
     fdl(root, ["publish"])
 
@@ -381,7 +383,7 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
         fdl(root, ["host", "add", str(site), "--url", url_a])
         csv = root / "sales.csv"
         csv.write_text("id\n1\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["add", str(csv)])
         fdl(root, ["commit", "-m", "v1"])
         fdl(root, ["publish"])
 
@@ -401,14 +403,14 @@ def test_http_credentials_enforce_fdl_token_scoping_and_path_boundaries(
         assert "secret-a" not in urls
         assert json.loads(urls)["catalog"].startswith(url_a + "rest/")
 
-        # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl add`),
+        # 2. `FDL_TOKEN` must NEVER be sent to a dependency (`fdl install`),
         # whereas `FDL_DEP_PRIV_TOKEN` IS sent.
         consumer = base / "consumer"
         consumer.mkdir()
         fdl(consumer, ["init", "--name", "consumer"])
         fdl(
             consumer,
-            ["add", "priv", url_ab, "--version", "^1.0.0"],
+            ["install", url_ab, "--name", "priv", "--version", "^1.0.0"],
             {"FDL_TOKEN": "from-only-token", "FDL_CREDENTIALS_FILE": str(creds)},
         )
         fdl(
@@ -520,7 +522,7 @@ def test_add_temporal_bounds_and_nested_json_columns(tmp_path: Path) -> None:
             """
         )
 
-    fdl(root, ["table", "add", str(parquet)])
+    fdl(root, ["add", str(parquet)])
     commit = fdl(root, ["commit", "-m", "temporal and nested"])
     fdl(root, ["push"])
 
@@ -590,7 +592,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     fdl(root, ["host", "add", str(site), "--url", site_url])
     csv = root / "sales.csv"
     csv.write_text("id,flag,amount\n1,true,100\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
 
     src = read_json(root / "datapackage.json")
     src["language"] = "en"
@@ -653,7 +655,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
 
     # 3. Adding 1 row publishes as PATCH `1.0.1` (NOT minor).
     csv.write_text("id,flag,amount\n1,true,100\n2,false,200\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     c2 = fdl(root, ["commit", "--to", "default", "-m", "add row"])
     assert c2 != "nothing to commit"
     pub2 = fdl(root, ["publish"])
@@ -669,7 +671,7 @@ def test_a_fresh_checkout_can_commit_restore_and_export_from_iceberg(
     (site / "releases" / "1.0.1.json").unlink()
     assert fdl(root, ["commit", "--to", "default"]) == "nothing to commit"
     # Both restores also reverted DuckLake. Reapply the edit before the data-only commit.
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     d_only = fdl(root, ["commit", "--to", "default", "--data-only", "-m", "data"])
     assert d_only != "nothing to commit"
     src["title"] = {"en": "Renamed Shop", "ja": "新ショップ"}
@@ -708,7 +710,7 @@ def test_extensions_are_published_without_analysis_inference(tmp_path: Path) -> 
     write_json(root / "datapackage.json", src)
     csv = root / "sales.csv"
     csv.write_text("city,city_name,year,kind,amount\n13101,x,2026,a,1\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
 
     (root / "sales.fdl.yml").write_text(
         "table: main.sales\n"
@@ -746,7 +748,7 @@ def test_expire_refuses_to_delete_when_kept_manifest_is_missing(
     shared_csv = root / "shared.csv"
     shared_csv.write_text("k\na\n", encoding="utf-8")
     publish_sample(root, site, "id\n1\n", "v1")
-    fdl(root, ["table", "add", str(shared_csv)])
+    fdl(root, ["add", str(shared_csv)])
     c2 = fdl(root, ["commit", "-m", "v2"])
     fdl(root, ["publish"])
     c3, _ = publish_sample(root, site, "id\n1\n2\n", "v3")
@@ -885,16 +887,16 @@ def test_lockfile_validates_catalog_tampering_newlines_and_dataset_id_change(
     down.mkdir()
     fdl(down, ["init", "--name", "down"])
     up_url = file_url(up_site)
-    fdl(down, ["add", "up", up_url, "--version", "^1.0.0"])
+    fdl(down, ["install", up_url, "--name", "up", "--version", "^1.0.0"])
 
     lock_path = down / "fdl-lock.json"
     orig_lock = read_json(lock_path)
 
-    # 1. Tampering `catalog` to another host must fail BOTH `lock --verify` and `list --json`.
+    # 1. Tampering `catalog` to another host must fail BOTH `install --frozen` and `list --json`.
     bad_cat = copy.deepcopy(orig_lock)
     bad_cat["dependencies"]["up"]["catalog"] = "https://evil.example/rest/fake"
     write_json(lock_path, bad_cat)
-    assert run(down, ["lock", "--verify"]).returncode != 0
+    assert run(down, ["install", "--frozen"]).returncode != 0
     assert run(down, ["list", "--json"]).returncode != 0
 
     # 2. Injecting newline into `url`, `version`, or `path` must fail `env`.
@@ -973,7 +975,7 @@ def test_http_auth_blocks_same_host_redirect_leak_encoded_traversal_and_caches_p
         fdl(root, ["host", "add", str(site), "--url", url_a])
         csv = root / "sales.csv"
         csv.write_text("id\n1\n", encoding="utf-8")
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["add", str(csv)])
         c1 = fdl(root, ["commit", "-m", "v1"])
         fdl(root, ["publish"])
 
@@ -1051,13 +1053,13 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     root.mkdir()
     site.mkdir()
 
-    # 1. Fresh dataset: `init` -> `table add` -> `publish -m` directly becomes 1.0.0.
+    # 1. Fresh dataset: `init` -> `add` -> `publish -m` directly becomes 1.0.0.
     fdl(root, ["init", "--name", "shop"])
     site_url = file_url(site)
     fdl(root, ["host", "add", str(site), "--url", site_url])
     csv = root / "sales.csv"
     csv.write_text("id,amount\n1,100\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     pub1 = fdl(root, ["publish", "-m", "Initial release"])
     c1 = (root / ".fdl" / "HEAD").read_text(encoding="utf-8").strip()
     assert f"pushed {c1} to {site_url}" in pub1, pub1
@@ -1070,7 +1072,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
 
     # 3. Rule 4: updating data and running bare `publish` auto-commits, pushes, and publishes 1.0.1.
     csv.write_text("id,amount\n1,100\n2,200\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     pub2 = fdl(root, ["publish"])
     assert "as 1.0.1" in pub2, pub2
 
@@ -1103,7 +1105,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     # 6. Rule 3 (`commit --meta-only` -> `publish`): change both data (3 rows) and metadata (title),
     # commit only metadata. The working data differs, so require an explicit commit ID.
     csv.write_text("id,amount\n1,100\n2,200\n3,300\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     dp = read_json(root / "datapackage.json")
     dp["title"] = "Shop Updated"
     write_json(root / "datapackage.json", dp)
@@ -1140,7 +1142,7 @@ def test_publish_commits_pushes_and_follows_all_four_selection_rules(
     fdl(root2, ["host", "add", str(site2), "--url", site2_url])
     csv2 = root2 / "sales.csv"
     csv2.write_text("id,amount\n1,10\n", encoding="utf-8")
-    fdl(root2, ["table", "add", str(csv2)])
+    fdl(root2, ["add", str(csv2)])
     # Place a regular file at `site2/tables` so `commit` succeeds and `push` fails.
     (site2 / "tables").write_text("blocker", encoding="utf-8")
     failed = run(root2, ["publish", "-m", "First try"])

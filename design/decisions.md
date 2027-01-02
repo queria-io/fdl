@@ -129,7 +129,7 @@ A pushed commit has no version number yet, so directories are named by commit ID
 
 Each host maintains the authoritative version list. Registries may offer their own discovery and notification services.
 
-Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
+Use `fdl install`, `fdl uninstall` and `fdl list` for dependencies. Use `fdl add` and `fdl remove` for local tables (#98). Adding a dependency without a version records ^V and locks the resolved version V.
 
 Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
@@ -594,7 +594,7 @@ Identify a table by `type: "table"`. Readers use the static Iceberg REST catalog
 - Decision #69 defines the table read path. This decision specifies how readers choose the endpoint
 - This replaces the instruction in #21 to follow `fdl:catalog`. That field identifies the Iceberg metadata directory. Resolve a version number or range once to a live entry. Use its `fdl:commit` to connect to `<host>/rest/<commit>` for every table. Readers with that URL can skip the version list
 - This replaces the exception in #41 that required readers to locate tables themselves on folder hosts. A static HTTP server serves each directory's `index.html` for listing requests. Report catalog errors without switching commits
-- Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI freezes, uploads and publishes the package
+- Published versions are read-only. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl add`. The FDL CLI freezes, uploads and publishes the package
 
 ### 72. Manage packages at dataset scope (2026-12-31, revises the manifest in #5, #25 and #69)
 
@@ -718,7 +718,7 @@ Persist stable three-component versions, caret and tilde ranges, the wildcard *,
 
 This supersedes earlier CLI and listing decisions, including the temporary migration commands. Use the matching prior CLI for old checkout conversions. Keep package identity, dependency pins, named files, working tables, optional descriptions, versioning and recovery. Use `host` for lock recovery, repair and expiration. Partial selection belongs to commit. Publish an explicit commit ID to release just that selection.
 
-Check declarations against pins locally with `check` or `list --json`. Use `lock --verify` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
+Check declarations against pins locally with `check` or `list --json`. Use `install --frozen` for remote verification. Resolve a version once with `url` and return immutable endpoints as JSON even for packages without tables. Build orchestration, static HTTP serving, generated SQL, dbt integration, listing policies and interpretation of analytics or vocabulary belong outside the package manager. Keep keys, rdfType and namespaced extensions. These are breaking changes under #76.
 
 ### 91. Version segment in HTTP paths
 
@@ -738,7 +738,7 @@ Only writers need `commits/<commit>/ducklake.json`. The optional record identifi
 
 The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
 
-A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl install`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
 
 Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
 
@@ -758,7 +758,7 @@ This format requires a matching CLI and SDK. Republish older packages into a sep
 
 ### 94. Pass the build environment to a child process
 
-`fdl run -- COMMAND [ARGS...]` lets Python and dbt share the same workspace and pins. Reuse path resolution from `fdl table add` and local checks from `fdl list --json`. Projects without declared inputs need no lock. Remote validation remains explicit through `fdl lock --verify`.
+`fdl run -- COMMAND [ARGS...]` lets Python and dbt share the same workspace and pins. Reuse path resolution from `fdl add` and local checks from `fdl list --json`. Projects without declared inputs need no lock. Remote validation remains explicit through `fdl install --frozen`.
 
 Start the command directly in the project root and propagate its exit code. Pass absolute `FDL_WORKING` and `FDL_DATA_PATH` paths, derive `FDL_DEP_<NAME>` and `_MANIFEST` URLs from the pinned commit, and expose the pinned `_VERSION`. Keep stored credentials private. Build steps and tool configuration stay outside the public protocol.
 
@@ -778,7 +778,13 @@ External effects such as files written by `COPY` fall outside this guarantee. Us
 
 Resolve names on add. Persist only url and version objects in declarations and lock requests. Reject stored shorthand. Block file: dependencies in HTTP(S) distributions. Preserve the commit and hash of each dataset ID and version known to the current lock across aliases. Require an exact version for a downgrade. A targeted update checks all unrelated pins against declarations before contacting any host.
 
-Use table add --replace to overwrite a table. Missing required local files in the managed DuckLake fail check. Intentionally remote data need not be present locally.
+Use `fdl add --replace` to overwrite a table. Missing required local files in the managed DuckLake fail check. Intentionally remote data need not be present locally.
+
+### 98. Separate local tables from package dependencies
+
+`fdl add FILE` and `fdl remove TABLE` edit the working DuckLake tables. `fdl install SOURCE` and `fdl uninstall NAME` edit dependency declarations and pins. The local alias defaults to the package name. Pass `--name NAME` to override it or when installing from a URL.
+
+With no source, `fdl install` resolves new or changed declarations. Reinstalling an unchanged declaration keeps the pin. Use `fdl update` to select newer compatible versions. `fdl install --frozen` checks the existing lock against declarations and hosts without rewriting it. Use `fdl mirror` to save data for offline queries.
 
 ## Open questions
 

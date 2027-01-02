@@ -38,7 +38,7 @@ def test_iceberg_metrics(tmp_path):
             map(['k'],[42]) AS pairs, NULL::INTEGER AS missing
         UNION ALL SELECT """ + ",".join(["NULL"] * 20) + """)
         TO ? (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH')""", [str(path)])
-    run("table", "add", str(path))
+    run("add", str(path))
     cid = run("commit", "-m", "types")
     folder = next((tmp_path / ".fdl/commits" / cid / "catalog").glob("*/metadata"))
     meta = json.loads((folder / "v1.metadata.json").read_text())

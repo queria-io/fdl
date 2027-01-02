@@ -35,7 +35,7 @@ https://data.example.org/shop/
 ```sh
 mkdir shop && cd shop
 fdl init
-fdl table add ../sales.csv
+fdl add ../sales.csv
 fdl host add
 fdl publish -m "First sales"
 ```
@@ -73,7 +73,7 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 - [Metadata and catalog authoring](/guides/metadata) — `datapackage.json`, `*.fdl.yml` / `*.fdl.md`, multilingual docs, licenses, column classes, and `fdl export`
 - [Private hosts and authentication](/guides/authentication) — auth proxies, `credentials.toml`, CI tokens, and authenticated DuckDB queries
 - [Reading](/guides/reading) — DuckDB, JavaScript, Data Package tools, and table profiles
-- [Dependencies](/guides/upstreams) — SemVer ranges, `fdl-lock.json`, `fdl lock --verify`, and `fdl update`
+- [Dependencies](/guides/upstreams) — SemVer ranges, `fdl-lock.json`, `fdl install --frozen`, and `fdl update`
 - [Versions](/guides/versions) — automatic SemVer, `fdl diff`, `fdl restore`, `fdl host expire`, and `fdl host repair`
 - [Geometry and asset columns](/guides/geometry-and-assets) — Iceberg v3 geometry and row-referenced files
 - [Publish a dbt model](/guides/dbt) — publish DuckLake tables built by dbt

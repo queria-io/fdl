@@ -722,7 +722,7 @@ class _Sources:
 
             if input_tables is not None and name not in input_tables:
                 self.report.errors.append(
-                    f"{label}: {name} is not in DuckLake; import it with `fdl table add`"
+                    f"{label}: {name} is not in DuckLake; import it with `fdl add`"
                 )
 
             table = self.tables.setdefault(name, {})

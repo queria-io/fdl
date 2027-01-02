@@ -23,7 +23,7 @@ def test_push_probes_and_repairs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     project = Project(root)
     project.write_source({**project.source(), "licenses": ["CC0-1.0"]})
     (root / "items.csv").write_text("id\n1\n")
-    cli.main(["table", "add", "items.csv"])
+    cli.main(["add", "items.csv"])
     cli.main(["publish", "-m", "initial"])
     parent = project.head()
     (root / "items.fdl.yml").write_text("table: main.items\ndescription: Items\n")

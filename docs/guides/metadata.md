@@ -175,7 +175,7 @@ fdl check
 `fdl check` validates:
 
 - JSON Schema conformance for `datapackage.json`, every `*.fdl.yml` / `*.fdl.md`, and `fdl-lock.json`
-- Agreement between dependency declarations and local pins. Use `fdl lock --verify` to check the remote packages as well.
+- Agreement between dependency declarations and local pins. Use `fdl install --frozen` to check the remote packages as well.
 - Table and column names against imported tables or DuckLake catalog tables
 - Primary, unique, and foreign key definitions
 - Links inside `README.md` and `*.fdl.md` guides and attached documents

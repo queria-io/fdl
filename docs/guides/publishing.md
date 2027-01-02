@@ -8,7 +8,7 @@ Publishing takes three steps in the dataset directory:
 | Step | Command | What it changes |
 | --- | --- | --- |
 | Make the dataset | `fdl init` | The dataset directory |
-| Add files or tables | Declare files in `resources`, run `fdl table add` or build in DuckLake | The dataset directory |
+| Add files or tables | Declare files in `resources`, run `fdl add` or build in DuckLake | The dataset directory |
 | Publish a version | `fdl publish -m "..."` | Freezes a commit in `.fdl/`, uploads to the host, and updates the version list |
 
 When you want to inspect changes before publishing, or publish data and metadata separately, run `fdl commit` and `fdl push` on their own before `fdl publish`.
@@ -48,7 +48,7 @@ To distribute an analysis model that uses [other datasets](/guides/upstreams), y
 After adding the dependencies and configuring a host, publish the package as usual.
 
 ```sh
-fdl lock
+fdl install
 fdl check
 fdl commit -m "Add the financial model"
 fdl push
@@ -59,7 +59,7 @@ A guide can link to the file with a relative path such as `[Model](semantic/fina
 
 Changing only the local file path leaves the release unchanged if bytes, logical name and public metadata match. Removing or renaming a named file is breaking. The last committed source path remains the restore target.
 
-A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl lock`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
+A package may contain only locked dependencies. Declare a nonempty `dependencies` map, run `fdl install`, then `fdl check`. The release may have an empty `resources` array. A pin update alone creates a new commit. Restore reinstates those pins offline. Expiration never deletes upstream data.
 
 ## Tables
 
@@ -67,10 +67,10 @@ On first import FDL loads the DuckLake extension, creates a working catalog in `
 
 If a table already exists, the import fails. Use `--replace` to replace all rows. FDL reports the old and new row counts, added and dropped columns, and type changes. Columns with unchanged names retain their IDs. Incompatible type changes roll back the import. Rename columns explicitly with DuckLake `ALTER TABLE` to keep their IDs. Changing a header in a file drops one column and adds another. Avoid independent DuckLake file cleanup because earlier commits may still reference those files.
 
-`fdl table add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
+`fdl add FILE` imports a CSV, JSON or Parquet file as a table, and prints its name and columns. You can import the file without specifying names or types. By default, the table takes the name of the file, in the schema `main`, and FDL finds the types from the values. To decide yourself, name the table and the types:
 
 ```sh
-fdl table add sales.csv --name main.sales --type store=string --type amount=number
+fdl add sales.csv --name main.sales --type store=string --type amount=number
 ```
 
 - `--name` takes `TABLE` or `SCHEMA.TABLE`. For example, `shop.sales` puts the table in the `shop` schema. Choose it before you publish: to readers, another name is another table
@@ -79,7 +79,7 @@ fdl table add sales.csv --name main.sales --type store=string --type amount=numb
 
 For text that is not UTF-8, pass its encoding, such as `--encoding shift_jis`.
 
-`fdl table remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
+`fdl remove TABLE` takes a table out of the next commit. Its Parquet file stays in `tables/`, and the versions already published keep the table.
 
 Schema and table names must match `[a-z_][a-z0-9_]*`. Columns keep their source names, including uppercase and Japanese characters.
 

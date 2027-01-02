@@ -5,7 +5,7 @@ description: The FDL index, immutable descriptors, Iceberg v3 tables and writer 
 
 A host is a prefix of an object-storage bucket or a directory served over HTTP. This page defines the files under a host root.
 
-Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
+Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
 
 | Path | Contents |
 | --- | --- |
@@ -86,7 +86,7 @@ A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json`. 
 ### Table resources
 
 - Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, and `schema`. A resource without `type: "table"` is not a table.
-- `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl table add`.
+- `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl add`.
 - New commits omit `path` and `fdl:files` on tables. Read files, columns, deleted rows and statistics from Iceberg. Version entries and documents keep their paths.
 Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
 
@@ -190,7 +190,7 @@ A gateway in front of a host may accept a version as one path segment that start
 
 ## Data files
 
-Data files are immutable and shared across versions. Tables imported with `fdl table add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl config ducklake --path`.
+Data files are immutable and shared across versions. Tables imported with `fdl add` are stored under `tables/`. DuckLake datasets keep their data files under the relative prefix configured in `fdl config ducklake --path`.
 
 ## What the host must do
 

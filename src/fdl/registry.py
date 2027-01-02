@@ -45,7 +45,7 @@ def dependency(
 ) -> tuple[str, str, str | None]:
     if "://" in source:
         if alias is None:
-            raise FdlError("use 'fdl add NAME URL' for a direct URL")
+            raise FdlError("use 'fdl install URL --name NAME' for a direct URL")
         return alias, resolve(source, registry), version
 
     name, sep, suffix = source.partition("@")
@@ -55,8 +55,7 @@ def dependency(
             raise FdlError("choose either @REQ or --version")
         if not suffix or "@" in suffix:
             raise FdlError("expected one version or range after @")
-        if suffix != "latest":
-            version = suffix
+        version = suffix
     if alias is None:
         alias = re.sub(r"[^a-z0-9_]", "_", name.split("/")[1].lower())
         if alias[0].isdigit():

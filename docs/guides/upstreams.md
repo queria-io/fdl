@@ -16,10 +16,12 @@ Create a new dataset of sales totals and add `shop` as a dependency with a SemVe
 ```sh
 mkdir totals && cd totals
 fdl init
-fdl add shop http://localhost:8000/ --version "^1.0.0"
+fdl install http://localhost:8000/ --name shop --version "^1.0.0"
 ```
 
-`fdl add` updates `datapackage.json`:
+A URL requires `--name`. Installing by package name, as in `fdl install owner/shop`, defaults to `shop`. Queries read table data on demand.
+
+The example adds this declaration to `datapackage.json`.
 
 ```json
 {
@@ -57,7 +59,7 @@ Dependency names must match `[a-z_][a-z0-9_]*` and cannot end with `_version`, `
 
 ## Build a table with SQL
 
-Use the alias from `fdl add` as the first part of `alias.schema.table`. Save this query as `build.sql`.
+Use the alias from `fdl install` as the first part of `alias.schema.table`. Save this query as `build.sql`.
 
 ```sql
 CREATE OR REPLACE TABLE totals AS
@@ -128,12 +130,12 @@ Use the `SELECT` as a dbt table model and run `fdl run -- dbt build`. The launch
 ## Update and verify locked versions
 
 - `fdl list` shows each declared dependency, its range, and its locked version
-- `fdl lock` resolves only unlocked or changed declarations without upgrading already-locked versions
-- `fdl lock --verify` — Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file.
+- `fdl install` resolves only unlocked or changed declarations without upgrading already-locked versions
+- `fdl install --frozen` — Verification requires an existing `fdl-lock.json`. Check all dependency declarations against the lock before contacting any host, then verify the pinned releases and manifest hashes. Verification never creates or updates the file.
 - `fdl update` (or `fdl update shop`) upgrades locked versions to the newest published version matching each declared SemVer range
-- `fdl remove shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
+- `fdl uninstall shop` removes the dependency from both `datapackage.json` and `fdl-lock.json`
 
-A lockfile update alone produces `nothing to commit`; the new upstream version is recorded with the next change to your data or descriptions.
+A change to a pinned version alone can be recorded with `fdl commit`.
 
 ## Authenticated dependencies
 

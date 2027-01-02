@@ -99,7 +99,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
     _run(root, "host", "add", str(site), "--url", "https://example.org/shop/")
     csv = root / "sales.csv"
     csv.write_text("id,price\n1,12\n")
-    _run(root, "table", "add", csv.name)
+    _run(root, "add", csv.name)
     first = _run(root, "commit", "-m", "initial")
     _run(root, "publish", first)
     initial = site / "commits" / f"{first}.db"
@@ -107,7 +107,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
     data = next((root / "tables").rglob("*.parquet"))
     old_data = data.read_bytes()
     csv.write_text("id,price,tax\n2,99,5\n")
-    _run(root, "table", "add", "--replace", csv.name)
+    _run(root, "add", "--replace", csv.name)
     _run(root, "publish", _run(root, "commit", "-m", "tax"))
     data.unlink()  # The previous version is now available only from the host.
     if clone:
@@ -133,7 +133,7 @@ def test_restore_then_edit_and_publish(tmp_path: Path, clone: bool) -> None:
     _run(root, "host", "expire", "1.0.0", "--yes")
     assert (site / "commits" / f"{restored}.db").exists()
     csv.write_text("id,price,discount\n1,12,2\n")
-    _run(root, "table", "add", "--replace", csv.name)
+    _run(root, "add", "--replace", csv.name)
     assert _fields(working) == {"id": 1, "price": 2, "discount": 4}
     edited = _run(root, "commit", "-m", "discount")
     _run(root, "publish", edited)
@@ -149,13 +149,13 @@ def test_restore_delete_files_and_edit(tmp_path: Path) -> None:
     _run(root, "host", "add", str(site), "--url", "https://example.org/shop/")
     csv = root / "sales.csv"
     csv.write_text("id,price\n1,10\n2,20\n3,30\n")
-    _run(root, "table", "add", csv.name)
+    _run(root, "add", csv.name)
     with duckdb.connect() as db:
         _attach(db, root / ducklake.MANAGED)
         db.execute("DELETE FROM lake.sales WHERE id = 2")
     _run(root, "publish", _run(root, "commit", "-m", "delete"))
     csv.write_text("id,price\n1,12\n")
-    _run(root, "table", "add", "--replace", csv.name)
+    _run(root, "add", "--replace", csv.name)
     _run(root, "publish", _run(root, "commit", "-m", "replace"))
     clone = tmp_path / "clone"
     clone.mkdir()
@@ -178,7 +178,7 @@ def test_metadata_release_keeps_the_catalog_without_a_public_pointer(tmp_path: P
     _run(work, "init", "--name", "shop")
     _run(work, "host", "add", str(site), "--url", "https://example.org/shop/")
     (work / "sales.csv").write_text("id,price\n1,12\n", encoding="utf-8")
-    _run(work, "table", "add", "sales.csv")
+    _run(work, "add", "sales.csv")
     first = _run(work, "commit", "-m", "data")
     _run(work, "publish", first)
     source = work / "datapackage.json"

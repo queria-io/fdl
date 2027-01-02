@@ -184,7 +184,7 @@ def project(tmp: Path, *, seed: bool = True) -> Path:
     csv.write_text("a\n1\n", encoding="utf-8")
     fdl(root, ["init"])
     if seed:
-        fdl(root, ["table", "add", str(csv)])
+        fdl(root, ["add", str(csv)])
     local_host(root, "https://example.com/ds/")
     return root
 
@@ -331,7 +331,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
     csv.write_text("id,store,amount\n1,a,1.5\n2,b,2.5\n3,a,3.5\n", encoding="utf-8")
 
     fdl(root, ["init"])
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     original = (root / "datapackage.json").read_bytes()
     site.mkdir(parents=True, exist_ok=True)
     site = site.resolve()
@@ -358,7 +358,7 @@ def test_01_lifecycle(tmp_path: Path) -> None:
 
     # A new column is a minor version; the old commit stays readable.
     csv.write_text("id,store,amount,staff\n1,a,1.5,x\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     second = fdl(root, ["commit", "-m", "Update"]).strip()
     manifest = read_json(root / ".fdl" / "commits" / second / "datapackage.json")
     assert "fdl:parent" not in manifest
@@ -416,7 +416,7 @@ def test_02_push_preserves_source_column_names_in_qualified_local_metadata(tmp_p
     root = project(tmp_path)
     csv = tmp_path / "t.csv"
     csv.write_text("Code,金額\n1,20\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     fdl(root, ["check"])
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
@@ -457,30 +457,30 @@ def test_04_hosts_and_tables_are_edited_with_commands(tmp_path: Path) -> None:
     # 番号,名 in Shift_JIS.
     csv = tmp_path / "t.csv"
     csv.write_bytes(b"\x94\xd4\x8d\x86,\x96\xbc\n1,a\n")
-    said = err(["table", "add", str(csv)])
+    said = err(["add", str(csv)])
     assert "--encoding" in said and len(said.splitlines()) == 1, said
-    assert "nope" in err(["table", "add", str(csv), "--encoding", "nope"])
-    fdl(root, ["table", "add", str(csv), "--encoding", "shift_jis"])
+    assert "nope" in err(["add", str(csv), "--encoding", "nope"])
+    fdl(root, ["add", str(csv), "--encoding", "shift_jis"])
     doc = read_json(root / "datapackage.json")
     assert doc["resources"] == []
     empty = tmp_path / "e.csv"
     empty.write_text("", encoding="utf-8")
-    assert "is empty" in err(["table", "add", str(empty)])
+    assert "is empty" in err(["add", str(empty)])
 
     out = run(root, ["commit"])
     assert "first commit: 1 table" in out.stderr
     schema, _ = local_data(root, out.stdout.strip(), "main.t")
     assert schema["fields"][0]["name"] == "番号"
-    fdl(root, ["table", "add", str(csv), "--encoding", "shift_jis", "--name", "u"])
+    fdl(root, ["add", str(csv), "--encoding", "shift_jis", "--name", "u"])
     out = run(root, ["commit"])
     assert "minor  main.u: table added" in out.stderr
     assert len(out.stdout) == 37
-    fdl(root, ["table", "remove", "u"])
-    assert "no table u" in err(["table", "remove", "u"])
+    fdl(root, ["remove", "u"])
+    assert "no table u" in err(["remove", "u"])
 
     # No hash for the new data can be recovered from the parent commit.
     csv.write_text("番号,名\n2,b\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv), "--replace"])
+    fdl(root, ["add", str(csv), "--replace"])
     shutil.rmtree(root / "tables")
     out = run(root, ["check"])
     assert out.returncode != 0
@@ -494,7 +494,7 @@ def test_05_dropped_column_ids_are_not_reused(tmp_path: Path) -> None:
     fdl(root, ["init"])
     for header in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,2\n"]:
         csv.write_text(header, encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv), "--name", "t"])
+        fdl(root, ["add", "--replace", str(csv), "--name", "t"])
     cid = fdl(root, ["commit"]).strip()
     schema, _ = local_data(root, cid, "main.t")
     ids = [(f["name"], f["id"]) for f in schema["fields"]]
@@ -591,7 +591,7 @@ def test_08_the_version_list_is_made_again_from_the_records(tmp_path: Path) -> N
 
     def commit_val(value: str) -> None:
         csv.write_text(f"day\n{value}\n", encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
         fdl(root, ["commit", "-m", value])
         fdl(root, ["push"])
 
@@ -731,7 +731,7 @@ def test_09_check_reports_all_invalid_identifiers_and_blocks_commit(tmp_path: Pa
     assert not (root / ".fdl/HEAD").exists()
     csv = tmp_path / "columns.csv"
     csv.write_text("3d\n1\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv), "--name", "_one.t2"])
+    fdl(root, ["add", str(csv), "--name", "_one.t2"])
     doc["resources"][0]["name"] = "_one.t2"
     write_json(path, doc)
     fdl(root, ["check"])
@@ -930,7 +930,7 @@ def test_17_commits_record_author_message_and_source_commit(tmp_path: Path) -> N
 
     csv = tmp_path / "more.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     out = command(None, None, ["commit"])
     assert out.returncode == 0, out.stderr
     m2 = read_json(root / f".fdl/commits/{out.stdout.strip()}/datapackage.json")
@@ -964,7 +964,7 @@ def test_19_profiles_summarize_tables_and_are_shared_between_commits(tmp_path: P
 
     def import_sql(sql: str) -> None:
         db.execute(f"COPY ({sql}) TO '{file}' (FORMAT PARQUET, OVERWRITE)")
-        fdl(root, ["table", "add", "--replace", str(file)])
+        fdl(root, ["add", "--replace", str(file)])
 
     import_sql(
         "SELECT i::INTEGER AS i, CASE i WHEN 0 THEN 'nan'::DOUBLE WHEN 1 THEN NULL ELSE i END AS f,"
@@ -1079,7 +1079,7 @@ def test_21_profiles_keep_every_digit_and_an_unreadable_table_is_committed_witho
             f"COPY (SELECT 22.878154609952578::DOUBLE + 1.1 * i AS v, 92008.64::DOUBLE AS same,"
             f" NULL::BOOLEAN AS b FROM range(50) r(i)) TO '{file}' (FORMAT PARQUET)"
         )
-    fdl(root, ["table", "add", str(file)])
+    fdl(root, ["add", str(file)])
     cid = fdl(root, ["commit", "--profile", "-m", "Update"]).strip()
     fdl(root, ["push"])
     m = read_json(site / f"datapackage-{cid}.json")
@@ -1198,7 +1198,7 @@ def test_24_readers_find_the_columns_after_a_dropped_one(tmp_path: Path) -> None
     csv = tmp_path / "d.csv"
     for text in ["a,b\n1,2\n", "a\n1\n", "a,c\n1,77\n"]:
         csv.write_text(text, encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
     cid = fdl(root, ["commit", "-m", "Update"]).strip()
     fdl(root, ["push"])
     metadata = read_json(site / f"catalog/{cid}/main.d/metadata/v1.metadata.json")
@@ -1247,7 +1247,7 @@ def test_26_versions_are_compared_and_restored(tmp_path: Path) -> None:
 
     def add(content: str) -> str:
         csv.write_text(content, encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
         return fdl(root, ["commit"]).strip()
 
     def describe(title: str, column: str) -> str:
@@ -1342,7 +1342,7 @@ def test_27_data_and_descriptions_are_committed_apart(tmp_path: Path) -> None:
     def add(name: str, content: str) -> None:
         csv = tmp_path / name
         csv.write_text(content, encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
 
     def release(d: Path, args: list[str]) -> tuple[str, dict[str, Any]]:
         cid = fdl(d, args).strip()
@@ -1582,7 +1582,7 @@ def test_30_decimals_and_infinities_have_the_same_bounds_locally_and_after_push(
     pq_file = other / "t.parquet"
     with duckdb.connect() as db:
         db.execute(f"COPY ({rows_sql}) TO '{pq_file}'")
-    fdl(added, ["table", "add", "--replace", str(pq_file)])
+    fdl(added, ["add", "--replace", str(pq_file)])
 
     for root, imported in [(lake, False), (added, True)]:
         site = root.parent / "site"
@@ -2176,7 +2176,7 @@ def test_41_an_expired_version_loses_its_data_and_manifest(tmp_path: Path) -> No
 
     def release(value: str) -> str:
         csv.write_text(f"day\n{value}\n", encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
         cid = fdl(root, ["commit", "-m", value]).strip()
         fdl(root, ["push"])
         fdl(root, ["publish"])
@@ -2302,7 +2302,7 @@ def test_43_documents_are_distributed_and_versioned(tmp_path: Path) -> None:
     write("README.md", "Draft\n")
     csv = tmp_path / "more.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     _, third = release(["commit", "--data-only"])
     assert text_of(third, "README.md") == "New\n"
 
@@ -2340,7 +2340,7 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     def make_table(hashes: list[str]) -> None:
         rows_txt = "".join(f"1,{h}\n" for h in hashes)
         csv.write_text(f"id,sha256\n{rows_txt}2,\n", encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
 
     def release(args: list[str]) -> dict[str, Any]:
         cid = fdl(root, args).strip()
@@ -2571,7 +2571,7 @@ def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -
             }
             if token is not None:
                 extra["FDL_DEP_SHOP_TOKEN"] = token
-            return run(down, ["lock"], env_extra=extra, env_remove=["FDL_DEP_SHOP_TOKEN"])
+            return run(down, ["install"], env_extra=extra, env_remove=["FDL_DEP_SHOP_TOKEN"])
 
         assert lock_with(None).returncode != 0
         assert lock_with("theirs").returncode != 0
@@ -2608,7 +2608,7 @@ def test_48_dependencies_do_not_inherit_store_credentials(tmp_path: Path) -> Non
         def lock_s3(ep: str, token: str) -> subprocess.CompletedProcess[str]:
             return run(
                 down,
-                ["lock"],
+                ["install"],
                 env_extra={
                     "AWS_ENDPOINT_URL": ep,
                     "AWS_REGION": "auto",
@@ -2687,9 +2687,9 @@ def test_49_definitions_of_other_datasets_are_recorded(tmp_path: Path) -> None:
             },
         ),
     )
-    assert "run `fdl lock`" in run(down, ["check"]).stderr
-    assert "run `fdl lock`" in run(down, ["commit"]).stderr
-    fdl(down, ["lock"])
+    assert "run `fdl install`" in run(down, ["check"]).stderr
+    assert "run `fdl install`" in run(down, ["commit"]).stderr
+    fdl(down, ["install"])
     _, one = release(down, ["commit"])
     assert "fdl:definitions" not in one
     assert {d["name"] for d in one["dependencies"]} == {"shop", "other"}
@@ -2721,7 +2721,7 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     def add(root: Path, name: str, content: str) -> None:
         csv = tmp_path / name
         csv.write_text(content, encoding="utf-8")
-        fdl(root, ["table", "add", str(csv), *(["--replace"] if name == "t.csv" else [])])
+        fdl(root, ["add", str(csv), *(["--replace"] if name == "t.csv" else [])])
 
     (tmp_path / "up").mkdir()
     (tmp_path / "down").mkdir()
@@ -2738,9 +2738,9 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
     edit_source(down, lambda doc: doc.__setitem__("dependencies", {"shop": {"url": url, "version": "^1.0.0"}}))
     out = run(down, ["commit"])
     assert out.returncode != 0
-    assert "run `fdl lock`" in out.stderr
+    assert "run `fdl install`" in out.stderr
 
-    fdl(down, ["lock"])
+    fdl(down, ["install"])
     first_commit = first["fdl:commit"]
     assert first_commit in fdl(down, ["list", "--json"])
     version, one = release(down, ["commit"])
@@ -2801,7 +2801,7 @@ def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
     fdl(root, ["host", "add", "s3://b/x/", "--url", "https://example.com/"])
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     fdl(root, ["commit"])
 
     seen: queue.Queue[str] = queue.Queue()
@@ -2892,7 +2892,7 @@ def test_52_status_shows_what_is_left_to_do(tmp_path: Path) -> None:
     fdl(root, ["init"])
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    add_args = ["table", "add", "--replace", str(csv)]
+    add_args = ["add", "--replace", str(csv)]
     fdl(root, add_args)
     said = fdl(root, ["status"])
     assert said.startswith("no commit here yet\nno host"), said
@@ -2939,15 +2939,14 @@ def test_53_add_takes_or_finds_the_name_and_the_types(tmp_path: Path) -> None:
 
     write_rows("01100,1\n13101,2\n")
     found = "table main.my_sales\n  code    string\n  amount  integer\n"
-    assert fdl(root, ["table", "add", str(csv)]) == f"added {found}"
+    assert fdl(root, ["add", str(csv)]) == f"added {found}"
     write_rows("13101,2\n")
-    assert fdl(root, ["table", "add", str(csv), "--replace"]) == f"replaced {found}  rows: 2 -> 1\n"
+    assert fdl(root, ["add", str(csv), "--replace"]) == f"replaced {found}  rows: 2 -> 1\n"
 
     write_rows("01100,1\n")
     said = fdl(
         root,
         [
-            "table",
             "add",
             str(csv),
             "--name",
@@ -2962,11 +2961,11 @@ def test_53_add_takes_or_finds_the_name_and_the_types(tmp_path: Path) -> None:
 
     jfile = tmp_path / "j.json"
     jfile.write_text('[{"code": 1}]', encoding="utf-8")
-    said = fdl(root, ["table", "add", str(jfile), "--type", "code=string"])
+    said = fdl(root, ["add", str(jfile), "--type", "code=string"])
     assert said.endswith("  code  string\n"), said
 
     def refused(extra: list[str], why: str) -> None:
-        out = run(root, ["table", "add", str(csv), *extra])
+        out = run(root, ["add", str(csv), *extra])
         assert out.returncode != 0 and why in out.stderr, out.stderr
 
     refused(["--name", "a.b.c"], "--name")
@@ -2995,7 +2994,7 @@ def test_54_imported_tables_with_a_schema_stand_beside_a_ducklake_catalog(tmp_pa
     root = ducklake(tmp_path, 0, sql)
     csv = tmp_path / "added.csv"
     csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv), "--name", "shop.added"])
+    fdl(root, ["add", str(csv), "--name", "shop.added"])
     cid = fdl(root, ["commit", "--profile"]).strip()
     manifest = read_json(root / f".fdl/commits/{cid}/datapackage.json")
     for tbl in ["shop.made", "shop.added"]:
@@ -3013,13 +3012,13 @@ def test_56_upstreams_are_read_over_http(tmp_path: Path) -> None:
         doc = read_json(source)
         doc["dependencies"] = {"shop": {"url": f"{url}/site/", "version": "^1.0.0"}}
         write_json(source, doc)
-        fdl(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
+        fdl(root, ["install"], env_extra={"NO_PROXY": "127.0.0.1"})
         env_out = fdl(root, ["list", "--json"])
         assert cid in env_out, env_out
 
         doc["dependencies"] = {"shop": {"url": f"{url}/gone/", "version": "^1.0.0"}}
         write_json(source, doc)
-        out = run(root, ["lock"], env_extra={"NO_PROXY": "127.0.0.1"})
+        out = run(root, ["install"], env_extra={"NO_PROXY": "127.0.0.1"})
         assert "/gone/datapackage.json not found" in out.stderr, out.stderr
     finally:
         server.shutdown()
@@ -3031,7 +3030,7 @@ def test_57_primary_keys_have_to_identify_rows(tmp_path: Path) -> None:
 
     def add(r: str) -> None:
         csv.write_text(f"City,year,n\n{r}", encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
 
     def refused() -> str:
         out = run(root, ["commit"])
@@ -3159,7 +3158,7 @@ def test_60_importing_the_same_rows_again_is_nothing_to_commit(tmp_path: Path) -
     root = project(tmp_path)
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n", encoding="utf-8")
-    add_args = ["table", "add", "--replace", str(csv)]
+    add_args = ["add", "--replace", str(csv)]
     fdl(root, add_args)
     fdl(root, ["commit"])
     fdl(root, ["push"])
@@ -3183,7 +3182,7 @@ def test_61_publish_writes_no_html_page_and_export_outputs_manifest(tmp_path: Pa
     page = tmp_path / "site/index.html"
     csv = tmp_path / "t.csv"
     csv.write_text("a\nfirst\n", encoding="utf-8")
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     (root / "README.md").write_text("# Ds\n\nAbout **this**.\n", encoding="utf-8")
     fdl(root, ["commit"])
     fdl(root, ["push"])
@@ -3215,7 +3214,7 @@ def test_62_versions_are_listed_and_located(tmp_path: Path) -> None:
     def release(r: str, msg: list[str]) -> str:
         csv = tmp_path / "t.csv"
         csv.write_text(r, encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
         cid = fdl(root, ["commit", *msg]).strip()
         fdl(root, ["push"])
         fdl(root, ["publish"])
@@ -3283,7 +3282,7 @@ def test_64_local_diff_reads_only_frozen_iceberg_snapshots(tmp_path: Path) -> No
 
     def commit(val: int) -> tuple[str, Path]:
         csv.write_text(f"amount\n{val}\n", encoding="utf-8")
-        fdl(root, ["table", "add", "--replace", str(csv)])
+        fdl(root, ["add", "--replace", str(csv)])
         cid = fdl(root, ["commit"]).strip()
         _, entries = local_data(root, cid, "main.sales")
         fpath = uri_to_path(entries[0]["data_file"]["file_path"])
@@ -3372,7 +3371,7 @@ def test_73_restored_descriptor_recovers_only_its_published_catalog(tmp_path: Pa
     # Restore an earlier commit after publishing a different set of rows.
     csv = tmp_path / "t.csv"
     csv.write_text("a\n1\n2\n", encoding="utf-8")
-    fdl(root, ["table", "add", "--replace", str(csv)])
+    fdl(root, ["add", "--replace", str(csv)])
     latest = fdl(root, ["commit"]).strip()
     fdl(root, ["publish", latest])
     shutil.rmtree(catalog)

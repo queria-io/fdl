@@ -42,7 +42,7 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
-1. DuckLake owns working tables. `fdl table add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80). Large files may be written directly to the host (#16)
+1. DuckLake owns working tables. `fdl add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80). Large files may be written directly to the host (#16)
 2. `fdl commit` freezes the descriptor, Iceberg snapshots and writer recovery record after checking descriptions and keys.
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
@@ -121,7 +121,7 @@ Authors can only raise the level. Users choose an exact version (`@1.4.27`), a c
 
 ## Federation
 
-Use `fdl add`, `fdl remove` and `fdl list` for dependencies. Keep table and host operations under `fdl table` and `fdl host`. Adding a dependency without a version records ^V and locks the resolved version V.
+Use `fdl install`, `fdl uninstall` and `fdl list` for dependencies. Use `fdl add` and `fdl remove` for local tables (#98). Adding a dependency without a version records ^V and locks the resolved version V.
 
 Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
@@ -130,13 +130,17 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl table add` | Import a single file as a table |
+| `fdl add FILE` | Import a single file as a table |
+| `fdl remove TABLE` | Remove a working table |
+| `fdl install SOURCE [--name NAME]` | Declare and pin a dependency. A URL requires a name |
+| `fdl uninstall NAME` | Remove a dependency declaration and its pin |
+| `fdl update [NAME...]` | Refresh pins within the declared version ranges |
 | `fdl check` | Check files, descriptions and dependency pins offline |
-| `fdl lock` | Resolve inputs for the build |
+| `fdl install` | Resolve inputs for the build |
 | `fdl sql FILE` | Run the file or standard input (`-`) in one transaction with locked inputs and the working catalog (#96). |
 | `fdl duckdb [-- ARGS...]` | Open the DuckDB CLI with the same inputs and working catalog. |
 | `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
-| `fdl lock --verify` | Verify an existing lock against declarations and hosts without changes (#88) |
+| `fdl install --frozen` | Verify an existing lock against declarations and hosts without changes (#88) |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |
@@ -149,8 +153,6 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 | `fdl host repair` | Make the version list again from the records |
 | `fdl host expire` | Delete the data of old versions |
 | `fdl host unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |
-
-The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).
 
 ## Open questions
 
