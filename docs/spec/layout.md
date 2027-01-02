@@ -17,6 +17,7 @@ For registry base `https://example.org/packages/`, the package `city/sales` has 
 | `releases/<version>.expired.json` | Record written when a version's data is expired |
 | `commits/<commit>/recovery.json` | Required writer recovery record |
 | `commits/<commit>.db` | A copy of the DuckLake catalog, if the dataset has one |
+| `commits/legacy.json` | Recovery checkpoint on migrated hosts only |
 | `commits/ID` | Reserved package name and ID |
 | `commits/HEAD` | The commit whose DuckLake catalog was pushed last |
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
@@ -27,7 +28,7 @@ For registry base `https://example.org/packages/`, the package `city/sales` has 
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a SemVer label that the version list assigns to a commit.
 
-This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
+Use the [migration command](/reference/cli) to keep an existing URL and ID. The following example shows a new package.
 
 ## The version list
 
@@ -59,6 +60,16 @@ The version index borrows properties from the [Data Catalog recipe](https://data
 - Follow `path`, verify the manifest bytes against `hash` and check `fdl:commit` before combining metadata and tables.
 - `fdl:published` records the publication time. Author and message belong to the commit manifest.
 - An expired version retains its number and `fdl:expired` UTC timestamp (`YYYY-MM-DDTHH:mm:ssZ`). Its hash is removed. Reject an explicit request for it.
+
+## Migrated release histories
+
+For example, keep the four entries for `1.0.0`, `1.1.0`, `1.2.0` and `1.2.1` intact and in order at the same URL and append `2.0.0`. The first modern release is the next `x.0.0` above the highest major ever used, including withdrawals and expirations. A historical `2.x` requires `3.0.0`. Subsequent numbers increase strictly. Numbers and commits cannot repeat.
+
+- Identify historical entries by the presence of `fdl:version`. This gives their version and must equal `name` when present. They form a prefix. Modern entries use only `name` for the version.
+- A historical `path` is either `commits/<commit>.json` or `datapackage-<commit>.json`. Check active descriptors against their SHA-256, name, commit and registered ID. Historical descriptors may use `fdl:id`. Both IDs must agree if present. Historical tables require an `fdl:files` array. Preserve descriptors, fixed REST responses, data and attachments.
+- A historical `fdl:withdrawn` contains a nonempty reason. Skip withdrawn and expired releases. A legacy-only index may lack `id` and `$schema`. Fill these in after verifying the registered ID against all active descriptors. Migration requires at least one active release.
+- Check historical publication, withdrawal and expiration records against the index. Historical versions need neither `previous` nor `recovery.json`. Save the original index, its SHA-256, registered ID, first modern commit and its descriptor SHA-256 in `commits/legacy.json`. Keep this checkpoint and `commits/ID` for recovery.
+- Prepare the complete snapshot and any fixed REST responses before reserving the number in `releases/2.0.0.json`. The first modern record points to the highest historical number in `previous`. Update `datapackage.json` last, conditional on the original index remaining unchanged.
 
 ## Caching and immutability
 
@@ -202,4 +213,4 @@ Data files are immutable and shared across versions. Tables imported with `fdl a
 
 ## Forward compatibility
 
-Ignore unknown optional properties. Reject obsolete release keys (`fdl:version`, `fdl:withdrawn` and `fdl:expiring`) to avoid ambiguous release selection.
+Ignore unknown optional properties. Omit `fdl:version`, `fdl:catalog` and `fdl:withdrawn` on new entries. Reject `fdl:expiring` anywhere in the index.

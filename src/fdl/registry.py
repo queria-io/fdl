@@ -43,7 +43,8 @@ def dependency(
             raise FdlError("choose either @REQ or --version")
         if not suffix or "@" in suffix:
             raise FdlError("expected one version or range after @")
-        version = suffix
+        # CLI shorthand only. Persist a portable, complete requirement.
+        version = suffix + ".0.0" if re.fullmatch(r"\^[1-9][0-9]*", suffix) else suffix
     if alias is None:
         alias = re.sub(r"[^a-z0-9_]", "_", name.split("/")[1].lower())
         if alias[0].isdigit():

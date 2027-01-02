@@ -45,13 +45,19 @@ def test_verified_inputs(tmp_path: Path) -> None:
     try:
         root = tmp_path / "consumer"
         command(root, ["init", "--name", "consumer"])
-        for name, alias in [("source", "inventory"), ("docs", "definitions")]:
+        for name, alias in [("source", "inventory"), ("docs", "definitions"), ("vocabulary", "vocab")]:
             src = tmp_path / name
             command(src, ["init", "--name", name])
             command(src, ["host", "add", str(site / name), "--url", url + name + "/"])
             if name == "source":
                 (src / "items.csv").write_text("n\n12\n30\n", encoding="utf-8")
                 command(src, ["add", str(src / "items.csv")])
+            elif name == "vocabulary":
+                (src / "terms.sql").write_text(
+                    "CREATE SCHEMA terms; CREATE TABLE terms.entities AS SELECT 42 AS id;",
+                    encoding="utf-8",
+                )
+                command(src, ["sql", "terms.sql"])
             else:
                 doc = read_json(src / "datapackage.json")
                 doc["resources"] = [{"name": "model", "path": "model.sql"}]
@@ -59,7 +65,7 @@ def test_verified_inputs(tmp_path: Path) -> None:
                 write_json(src / "datapackage.json", doc)
             command(src, ["publish", "-m", "test"])
             command(root, ["install", url + name + "/", "--name", alias])
-        sql = "SELECT sum(n) FROM inventory.main.items"
+        sql = "SELECT sum(n) FROM inventory.main.items HAVING sum(n) = (SELECT id FROM vocab.terms.entities)"
         with duckdb.connect() as db:
             fdl.attach_inputs(db, root)
             assert db.execute(sql).fetchone() == (42,)

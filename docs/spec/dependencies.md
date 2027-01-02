@@ -60,8 +60,9 @@ Source and lock files use alias maps. The root `dependencies` array of a release
 
 - Each dependency in lock format 2 contains exactly `requested`, `url`, `id`, `version`, `commit` and `hash`. The original declaration is stored as `requested`. Use separate aliases for different releases of a package.
 - `fdl check` validates pins offline. `fdl install --frozen` also verifies remote manifests.
-- To replace an older lock, record the pinned releases first. Select the same versions explicitly and compare commits and hashes. Recreating a lock from ranges can select newer releases.
-- Resolution skips versions marked `fdl:expired` and picks the highest remaining version matching `requested`.
+- The CLI reads a 0.55.0 format 1 lock and its matching `fdl:dependencies` declaration in memory. Locks containing `definitions` are unsupported. Plain `fdl install` and `fdl install --frozen` leave the pins and files unchanged. The latter checks the historical `path` against the index entry. Any historical `catalog` must match the fixed REST URL.
+- `fdl update NAME` resolves the selected dependency within its declared range and saves format 2. Other pins stay fixed.
+- Resolution skips versions marked `fdl:expired` or `fdl:withdrawn` and picks the highest remaining version matching `requested`.
 - A known dataset ID and version must keep the same commit and hash across aliases in the current lock. To downgrade, specify an exact release, for example `fdl install city/places@2.0.0 --name places`.
 - `fdl update places` leaves other inputs untouched. If other declarations and pins differ, reconcile them first with `fdl install`.
 - HTTP(S) hosts reject push and publish of commits with file: inputs. Move inputs to HTTP(S) and make a new commit. For local-only distribution use a file URL with `host add --url`.

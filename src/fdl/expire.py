@@ -133,6 +133,10 @@ def _plan(
         known_commits.add(cid)
         numbers.add(v.number)
         is_target = v.number in targets or v.expiring
+        if v.legacy:
+            if is_target:
+                raise FdlError("cannot expire a preserved legacy version")
+            continue
         if is_target and v.number == latest_num:
             raise FdlError(f"version {latest_num} is the latest: its data stays")
         if is_target and (v.expired is None or v.expiring):
@@ -241,6 +245,10 @@ def _plan(
 
     if unknown_recovery.is_set():
         needed_paths.update(key for key in old_paths if key.startswith("commits/"))
+    if any(v.legacy for v in listed):
+        # Legacy snapshots lack a complete recovery graph. Never collect
+        # potentially shared data, documents or attachments on these hosts.
+        needed_paths.update(old_paths)
     plan.kept = len(old_paths & needed_paths)
     plan.delete = old_paths - needed_paths
     return plan

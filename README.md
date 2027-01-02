@@ -36,7 +36,7 @@ time. Keep the name when moving the file. Readers use the published path, and
 
 Use `fdl url` to resolve a release once. Packages without tables require no Iceberg REST endpoints. Readers use FDL descriptors based on Data Package properties. A table has no `path` or `data`, so the descriptor does not claim full Data Package compliance.
 
-Publication records under `releases/` are immutable. The writer records the number before updating the public index. `fdl host repair` verifies these records and reconstructs the index. Use a separate destination when upgrading an older layout.
+Publication records under `releases/` are immutable. The writer records the number before updating the public index. `fdl host repair` verifies these records and reconstructs the index. To keep the same public URL, verify the existing history and publish the next major release with [fdl host migrate](docs/reference/cli.md).
 
 ## Key concepts
 

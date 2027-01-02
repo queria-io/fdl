@@ -63,7 +63,7 @@ def _project(store: Store, number: Version, previous: Version | None) -> dict[st
     expected = str(previous) if previous is not None else None
     if entry.pop("previous", None) != expected:
         raise FdlError(f"missing or inconsistent predecessor of {key}: run `fdl host repair` first")
-    if entry.get("name") != str(number) or EXPIRED in entry:
+    if entry.get("name") != str(number) or EXPIRED in entry or "fdl:version" in entry:
         raise FdlError(f"invalid release record {key}")
     marker = _key(number, True)
     if store.exists(marker):
@@ -85,10 +85,19 @@ def _pending(store: Store, version: Listed) -> None:
 
 def check_records(store: Store, versions: Sequence[Listed], index: dict[str, Any]) -> None:
     """Verify all predecessors concurrently, requiring GET/HEAD but never LIST."""
+    from fdl import migration
+
+    if any(v.legacy for v in versions):
+        migration.check_prefix(store, index, list(versions))
+    elif store.exists(migration.KEY):
+        raise FdlError("missing migrated history: run `fdl host repair` first")
     ordered = sorted(versions, key=lambda v: v.number)
 
     def check(i: int) -> None:
         version = ordered[i]
+        if version.legacy:
+            migration.check_record(store, version, index["resources"][version.position])
+            return
         entry = _project(store, version.number, ordered[i - 1].number if i else None)
         if entry != index["resources"][version.position]:
             raise FdlError(f"version {version.number} conflicts with {_key(version.number)}: run `fdl host repair` first")
@@ -129,22 +138,24 @@ def recorded(store: Store) -> list[Version]:
         if not filename.endswith(".json"):
             continue
         stem = filename.removesuffix(".json")
-        number = stem.removesuffix(".expired")
+        number = stem.removesuffix(".expired") if stem.endswith(".expired") else stem.removesuffix(".withdrawn")
         try:
             version = Version.parse(number)
         except ValueError as exc:
             raise FdlError(f"invalid release key {filename}") from exc
         if str(version) != number:
             raise FdlError(f"invalid release key {filename}")
+        if stem.endswith(".withdrawn") and "fdl:version" not in _read(store, _key(version)):
+            raise FdlError(f"withdrawal marker for modern release {number}")
         (numbers if stem == number else expired).add(version)
     if expired - numbers:
         raise FdlError(f"missing {_key(min(expired - numbers))}")
     return sorted(numbers)
 
 
-def repair(host: Host) -> tuple[list[Listed], bool]:
+def repair(host: Host, *, _locked: bool = False) -> tuple[list[Listed], bool]:
     """Rebuild the index only from the identity reservation and verified records."""
-    from fdl import manifest, publish
+    from fdl import manifest, migration, publish
     from fdl.host import absent
 
     store = host.store
@@ -156,23 +167,40 @@ def repair(host: Host) -> tuple[list[Listed], bool]:
         if not numbers:
             raise FdlError(f"host {host.name} has no records in {DIR} to make the version list from")
 
+        prefix: dict[str, Any] = {}
+        offset = 0
+        if store.exists(migration.KEY):
+            saved = _read(store, migration.KEY)
+            prefix = migration.original(saved)
+            if not identity.get("id") or not identity.get("name") or saved.get("id") != identity["id"]:
+                raise FdlError("migration identity mismatch")
+            legacy = migration.verify(store, prefix, identity)
+            offset = len(legacy)
+            if numbers[:offset] != sorted(v.number for v in legacy) or len(numbers) <= offset:
+                raise FdlError("incomplete migration: resume `fdl host migrate`")
+        elif "fdl:version" in _read(store, _key(numbers[0])):
+            raise FdlError("missing legacy checkpoint")
+
         def project(i: int) -> dict[str, Any]:
             return _project(store, numbers[i], numbers[i - 1] if i else None)
 
         with ThreadPoolExecutor(max_workers=16) as pool:
             rebuilt = {
+                **prefix,
                 "$schema": CATALOG_SCHEMA,
                 "profile": "data-package-catalog",
                 "name": identity.get("name"),
                 "id": identity.get("id"),
-                "resources": list(pool.map(project, range(len(numbers)))),
+                "resources": prefix.get("resources", []) + list(pool.map(project, range(offset, len(numbers)))),
             }
             versions = Listed.read(rebuilt)
+            if offset:
+                migration.check_prefix(store, rebuilt, versions)
 
         # Each catalog scan already parallelizes table and object requests.
         # A reservation may have outlived an interrupted publish. Do not make
         # the release visible until the stored catalog is readable again.
-        for version in versions:
+        for version in versions[offset:]:
             if version.expired is not None:
                 _pending(store, version)
                 continue
@@ -195,10 +223,14 @@ def repair(host: Host) -> tuple[list[Listed], bool]:
                 for entry in entries:
                     if isinstance(entry, dict) and isinstance(entry.get("name"), str) and entry["name"] not in known:
                         raise FdlError(f"unrecorded version {entry.get('name')!r}: check release history")
+            if offset and isinstance(entries, list):
+                legacy_rows = [r for r in entries if isinstance(r, dict) and "fdl:version" in r]
+                if any(row not in prefix["resources"] for row in legacy_rows):
+                    raise FdlError("legacy history changed; restore the verified index before repair")
             if "title" in old:
                 rebuilt["title"] = old["title"]
         if old == rebuilt:
             return versions, False
         return (versions, True) if write_list(store, cur, rebuilt) else None
 
-    return store.exclusive(lambda: retry_conflicts(_attempt))
+    return retry_conflicts(_attempt) if _locked else store.exclusive(lambda: retry_conflicts(_attempt))

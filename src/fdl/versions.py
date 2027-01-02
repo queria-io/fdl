@@ -14,6 +14,7 @@ from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.manifest import (
+    CATALOG_SCHEMA,
     EXPIRED,
     Published,
     Snapshot,
@@ -52,7 +53,7 @@ class Listed:
     position: int
     number: Version
     commit: str
-    # When the version was expired, if it was.
+    # Expiration timestamp, or the withdrawal reason for a historical entry.
     expired: str | None
     # Derived from the writer records, never serialized in the index.
     expiring: bool
@@ -60,6 +61,8 @@ class Listed:
     hash: str | None
     package_id: str | None = None
     package_name: str | None = None
+    legacy: bool = False
+    withdrawn: str | None = None
 
     @classmethod
     def read(cls, version_list: dict[str, Any]) -> list[Listed]:
@@ -68,12 +71,18 @@ class Listed:
             raise FdlError("version list has no resources")
         identity = version_list.get("id")
         name = version_list.get("name")
-        if not isinstance(identity, str) or not isinstance(name, str) or not name:
+        has_old = any(isinstance(row, dict) and "fdl:version" in row for row in entries)
+        old_only = has_old and all(isinstance(row, dict) and "fdl:version" in row for row in entries)
+        if not isinstance(name, str) or not name or (not old_only and "id" not in version_list):
             raise FdlError("version list requires a dataset id and name")
-        try:
-            parse_uuid(identity)
-        except ValueError as exc:
-            raise FdlError("invalid dataset id") from exc
+        if "id" in version_list:
+            _check_id(identity)
+        if has_old and not old_only and (
+            version_list.get("$schema") != CATALOG_SCHEMA or version_list.get("profile") != "data-package-catalog"
+        ):
+            raise FdlError("mixed version list requires the FDL catalog schema and profile")
+        previous: Version | None = None
+        highest_old = -1
         result: list[Listed] = []
         seen_versions: set[Version] = set()
         seen_commits: set[str] = set()
@@ -87,10 +96,17 @@ class Listed:
                     raise FdlError(f"version {_pos} of the list has no {key}")
                 return val
 
-            for key in ("fdl:version", "fdl:withdrawn", "fdl:expiring"):
-                if key in entry:
-                    raise FdlError(f"unsupported version property {key}")
-            raw_version = _text("name")
+            legacy = "fdl:version" in entry
+            raw_version = _text("fdl:version" if legacy else "name")
+            if legacy and "name" in entry and entry["name"] != raw_version:
+                raise FdlError("name and fdl:version disagree")
+            if "fdl:expiring" in entry:
+                raise FdlError("unsupported version property fdl:expiring")
+            withdrawn = entry.get("fdl:withdrawn")
+            if "fdl:withdrawn" in entry and (
+                not legacy or not isinstance(withdrawn, str) or not withdrawn.strip()
+            ):
+                raise FdlError("invalid fdl:withdrawn")
             try:
                 number = Version.parse(raw_version)
             except ValueError as exc:
@@ -104,16 +120,31 @@ class Listed:
             raw_hash = entry.get("hash")
             if str(number) != raw_version or not number.is_portable():
                 raise FdlError(f"invalid version name {raw_version!r}")
+            if legacy:
+                if previous is not None:
+                    raise FdlError("legacy fdl:version after a modern release")
+                highest_old = max(highest_old, number.major)
+            else:
+                if previous is None and highest_old >= 0 and number != Version(highest_old + 1, 0, 0):
+                    raise FdlError("first modern release must be the next major version")
+                if previous is not None and number <= previous:
+                    raise FdlError("release numbers must increase")
+                previous = number
             if "fdl:published" in entry:
                 try:
                     expiration(entry["fdl:published"])
                 except FdlError as exc:
                     raise FdlError("invalid fdl:published timestamp") from exc
             commit_ms(commit)
-            if _text("path") != manifest_name(commit):
+            if str(parse_uuid(commit)) != commit:
+                raise FdlError("noncanonical commit ID")
+            if "fdl:catalog" in entry and (not legacy or entry["fdl:catalog"] != f"catalog/{commit}/"):
+                raise FdlError("invalid fdl:catalog")
+            path = _text("path")
+            if path != manifest_name(commit) and not (legacy and path == f"commits/{commit}.json"):
                 raise FdlError(f"unsupported manifest path for commit {commit}")
             raw_expired = expiration(entry[EXPIRED]) if EXPIRED in entry else None
-            if raw_expired is None or "hash" in entry:
+            if (raw_expired is None and withdrawn is None) or "hash" in entry:
                 if not isinstance(raw_hash, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", raw_hash):
                     raise FdlError(f"invalid hash for version {number}, run `fdl host repair`")
 
@@ -124,9 +155,11 @@ class Listed:
                     commit=commit,
                     package_id=version_list.get("id"),
                     package_name=version_list.get("name"),
-                    path=_text("path"),
+                    path=path,
+                    legacy=legacy,
+                    withdrawn=withdrawn,
                     hash=raw_hash if isinstance(raw_hash, str) else None,
-                    expired=raw_expired,
+                    expired=raw_expired or withdrawn,
                     expiring=False,
                 )
             )
@@ -157,12 +190,16 @@ class Listed:
         )
         if version is None:
             raise FdlError(f"no version {name}")
+        if version.withdrawn is not None:
+            raise FdlError(f"version {version.number} was withdrawn: {version.withdrawn}")
         if version.expired is not None:
             raise FdlError(f"version {version.number} was expired at {version.expired}")
         return version
 
     def has_data(self) -> None:
         """An expired version cannot be read or built on."""
+        if self.withdrawn is not None:
+            raise FdlError(f"version {self.number} was withdrawn: {self.withdrawn}")
         if self.expired is not None:
             raise FdlError(f"the data of version {self.number} was deleted at {self.expired}")
 
@@ -176,11 +213,12 @@ class Listed:
 
     def verified(self, data: bytes) -> dict[str, Any]:
         """Read the manifest if it matches the published SHA-256 hash and commit ID."""
+        self.has_data()
         digest = f"sha256:{sha256_bytes(data)}"
         if digest != self.hash:
             raise FdlError(f"{self.path} differs from what was published (SHA-256 mismatch)")
         try:
-            manifest = parse_manifest(data)
+            manifest = _legacy_manifest(data) if self.legacy else parse_manifest(data)
         except FdlError as exc:
             raise FdlError(f"invalid {self.path}: {exc}") from exc
         if manifest.get("fdl:commit") != self.commit:
@@ -190,6 +228,36 @@ class Listed:
         if self.package_name is not None and manifest.get("name") != self.package_name:
             raise FdlError("dataset name mismatch between version list and manifest")
         return manifest
+
+
+def _check_id(value: Any) -> None:
+    try:
+        if not isinstance(value, str) or str(parse_uuid(value)) != value:
+            raise ValueError
+    except ValueError as exc:
+        raise FdlError("invalid dataset id") from exc
+
+
+def _legacy_manifest(data: bytes) -> dict[str, Any]:
+    """Only an explicitly legacy index entry may opt into the historical vocabulary."""
+    try:
+        obj = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise FdlError("invalid legacy manifest JSON") from exc
+    if not isinstance(obj, dict) or any(k in obj for k in ("fdl:withdrawn", EXPIRED, "fdl:expiring")):
+        raise FdlError("invalid legacy manifest")
+    identity = obj.get("id", obj.get("fdl:id"))
+    _check_id(identity)
+    if "fdl:id" in obj and obj["fdl:id"] != identity:
+        raise FdlError("legacy dataset id mismatch")
+    resources = obj.get("resources")
+    if not isinstance(resources, list) or not all(isinstance(r, dict) for r in resources):
+        raise FdlError("invalid legacy resources")
+    for resource in resources:
+        if resource.get("type") == "table" and not isinstance(resource.get("fdl:files"), list):
+            raise FdlError("legacy table requires fdl:files")
+    obj["id"] = identity
+    return obj
 
 
 def parse_list(data: bytes) -> dict[str, Any]:

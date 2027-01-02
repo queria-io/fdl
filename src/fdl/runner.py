@@ -13,7 +13,8 @@ from fdl.project import Project
 
 
 def run(project: Project, argv: list[str]) -> int:
-    pins = upstream.checked_lock(project).get(DEPENDENCIES, {})
+    lock, paths = upstream.checked_lock_with_paths(project)
+    pins = lock.get(DEPENDENCIES, {})
     target = ducklake.writable_catalog(project)
     # A nested invocation must not accidentally read pins from its caller.
     env = {
@@ -26,7 +27,7 @@ def run(project: Project, argv: list[str]) -> int:
         key = "FDL_DEP_" + alias.upper()
         root, commit = pin["url"], pin["commit"]
         env[key] = f"{root}rest/{commit}"
-        env[key + "_MANIFEST"] = root + manifest_name(commit)
+        env[key + "_MANIFEST"] = root + paths.get(alias, manifest_name(commit))
         env[key + "_VERSION"] = pin["version"]
 
     target.path.parent.mkdir(parents=True, exist_ok=True)

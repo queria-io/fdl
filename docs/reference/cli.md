@@ -53,6 +53,28 @@ If a local commit is pending, `fdl publish` retries it only when the working con
 
 Use `fdl export` for the working description. A version requires `fdl export --to HOST VERSION` or `fdl export --from URL VERSION`. An unavailable version fails without writing output.
 
+### Add a new format at the same URL
+
+`fdl host migrate [--to HOST] --id UUID --index-sha256 HEX [--yes]` publishes local HEAD as the next major on a host containing only historical releases. Regular `publish` cannot start a migration.
+
+1. Upgrade the CLI and SDK readers first. CLI 0.55.0 cannot read a mixed index, even to verify existing locks or add a dependency. Use the new CLI to [verify existing locks](/spec/dependencies).
+2. Stop old builds and revoke their write access. Grant the migration writer permission to list `releases/` as well.
+3. In a fresh workspace, set the source `name` and `id` to the registered name and UUID. Configure the existing store and reader URL. Prepare all tables and attachments without using an old descriptor as a parent.
+4. Set `ID` to the independently confirmed registration UUID. Set `SHA` to the SHA-256 of the exact bytes of the published `datapackage.json` you reviewed, in 64 lowercase hex digits without a prefix. Replace `site` with your host name or omit `--to site` for a single host.
+
+```sh
+fdl commit -m "Rebuild snapshot"
+fdl host migrate --to site --id "$ID" --index-sha256 "$SHA"
+```
+
+The check does not write to the host. Review the version, commit ID and public URL before publishing.
+
+```sh
+fdl host migrate --to site --id "$ID" --index-sha256 "$SHA" --yes
+```
+
+If interrupted, retry with the same HEAD, ID and original digest. Once the new number is reserved, `fdl host repair` can also recover the index. Restore missing historical publication records from a trusted backup. Use regular `fdl publish` for subsequent releases. See the [release history rules](/spec/layout).
+
 ## Dependencies
 
 See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/dependencies).
@@ -115,6 +137,8 @@ Both commands verify locked dependencies with their hosts. Dependencies with tab
 For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or commit ID; the first three default to `latest`. Each side of `diff` also accepts `latest`. Repeat `-m` on `commit`, `publish`, or `restore` for separate paragraphs.
 
 Use version numbers for `expire`. `fdl host expire` prints what it would delete until you add `--yes`. Add `--resume` to finish an interrupted deletion. Deletion cannot be undone.
+
+On migrated hosts, historical versions cannot be expired. Expiring a modern version removes its descriptor and dedicated Iceberg catalog and REST responses. All potentially shared data files, delete files, attachments and profiles stay in place.
 
 ## Environment variables
 

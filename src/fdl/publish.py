@@ -22,6 +22,7 @@ def publish(
     host: Host,
     commit_id: str,
     at_least: Level | None = None,
+    *, _migration: Object | None = None,
 ) -> Version:
     """Publish a pushed commit on `host`."""
     from fdl import versions
@@ -54,11 +55,11 @@ def publish(
         _verify_catalog(host, commit_id, local_snap, remote_snap)
 
         version = versions.retry_conflicts(
-            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj)
+            lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj, _migration)
         )
         return version
 
-    return host.store.exclusive(_work)
+    return _work() if _migration is not None else host.store.exclusive(_work)
 
 
 def _verify_catalog(
@@ -136,11 +137,12 @@ def _publish_once(
     hash_hex: str,
     at_least: Level | None,
     remote_obj: Object,
+    migration: Object | None = None,
 ) -> Version | None:
     from fdl import releases, versions
 
     store = host.store
-    current = releases.current(store)
+    current = migration if migration is not None else releases.current(store)
     ds_id = dataset_id(snap.descriptor)
     if not ds_id:
         raise FdlError("commit manifest has no dataset id")
@@ -159,7 +161,7 @@ def _publish_once(
 
     listed = versions.Listed.read(vlist)
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
-    latest_desc = versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj), snap.descriptor["name"])
+    latest_desc = None if migration is not None else versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj), snap.descriptor["name"])
     vlist["id"] = ds_id
     missing_keys = absent(store, [sf.key() for sf in manifest.all_files(snap)])
     if missing_keys:
@@ -173,7 +175,9 @@ def _publish_once(
         if existing.commit == commit_id:
             return existing.number
 
-    if not listed:
+    if migration is not None:
+        version = versions.bump(max(v.number for v in listed), Level.MAJOR)
+    elif not listed:
         version = versions.FIRST_MINOR if at_least == Level.MINOR else versions.FIRST
     else:
         latest = versions.Listed.latest(listed)
@@ -208,5 +212,8 @@ def _publish_once(
     }
     releases.reserve(store, version, entry, listed)
     vlist["resources"].append(entry)
+    versions.Listed.read(vlist)
     written = versions.write_list(store, current, vlist)
+    if not written and migration is not None:
+        raise FdlError("index changed during migration; verify history before repair")
     return version if written else None

@@ -20,10 +20,11 @@ RESERVED_CATALOGS = frozenset({"lake", "memory", "temp", "system"})
 
 
 def _inputs(project: Project) -> dict[str, str]:
-    pins = upstream.checked_lock(project).get(DEPENDENCIES, {})
+    lock, paths = upstream.checked_lock_with_paths(project)
+    pins = lock.get(DEPENDENCIES, {})
     statements = {}
     for name, pin in pins.items():
-        endpoint = upstream.verify_locked(name, pin)
+        endpoint = upstream.verify_locked(name, pin, expected_path=paths.get(name))
         if endpoint is None:  # The package contains only documents or dependencies.
             continue
         if name in RESERVED_CATALOGS:
@@ -32,7 +33,7 @@ def _inputs(project: Project) -> dict[str, str]:
             raise FdlError(f"{name} needs an HTTP Iceberg catalog")
         statements[name] = (
             f"ATTACH 'x' AS {sql_ident(name)} (TYPE iceberg, URI {sql_string(endpoint)}, "
-            "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none', DEFAULT_SCHEMA 'main')"
+            "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')"
         )
     return statements
 

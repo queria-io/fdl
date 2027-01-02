@@ -102,7 +102,9 @@ Use `rest/<commit>` to read a table. Iceberg metadata contains host-specific abs
 
 Use `name` alone for SemVer. `fdl log` prints version, commit ID and publication time. Expiration is public as `fdl:expired`. A surviving expired manifest indicates unfinished cleanup to the writer. This decision supersedes the older layout, publication order and compatibility rules.
 
-The writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
+Upgrade readers to support both kinds of index entries first. To retain the URL and dataset ID, stop legacy writers and use `fdl host migrate` to append the next major release (#100).
+
+For new releases the writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 | Property | Content |
 | --- | --- |
@@ -152,6 +154,7 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
 | `fdl ducklake fetch` | Get the DuckLake catalog of a published version |
+| `fdl host migrate` | Verify legacy history and, with `--yes`, publish the first modern major at the same URL |
 | `fdl host repair` | Make the version list again from the records |
 | `fdl host expire` | Delete the data of old versions |
 | `fdl host unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |

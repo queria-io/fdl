@@ -34,7 +34,9 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
     fdl(consumer, ["install", "city/sales@latest"], env)
     assert read_json(source)["dependencies"]["sales"]["version"] == "^1.0.0"
     before = source.read_bytes(), lock.read_bytes()
-    for invalid in ("1", "1.0", "1.*", "1.x", "1.0.*", "^1", "1.0.0-rc.1"):
+    fdl(consumer, ["install", "city/sales@^1"], env)
+    assert before == (source.read_bytes(), lock.read_bytes())
+    for invalid in ("1", "1.0", "1.*", "1.x", "1.0.*", "^0", "^01", "1.0.0-rc.1"):
         result = run(consumer, ["install", "city/sales@" + invalid], env)
         assert result.returncode and "invalid SemVer requirement" in result.stderr
         assert before == (source.read_bytes(), lock.read_bytes())

@@ -754,7 +754,7 @@ Writers require `commits/<commit>/recovery.json`. It contains `commit` and, when
 
 Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
-This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
+Upgrade readers to support both kinds of index entries first. To retain the URL and dataset ID, stop legacy writers and use `fdl host migrate` to append the next major release (#100).
 
 ### 94. Pass the build environment to a child process
 
@@ -791,6 +791,12 @@ With no source, `fdl install` resolves new or changed declarations. Reinstalling
 Use full long options. Exit codes are 0 for success, 1 for execution failure and 2 for argument syntax errors. Child commands propagate their exit status. Scripts consume JSON from list --json, url and export. CSV and JSON inference examines all rows. Identifiers and fixed-point amounts can use explicit types.
 
 The source descriptor may omit $schema. When present it identifies FDL's schema. Validate declarations, format 2 locks and published pins according to their roles. Separate reader URLs from storage and resolve names only at the registry boundary. Keep credentials in the execution environment. Automatic SQL attachment covers public HTTP(S) tables. File-only packages need no catalog.
+
+### 100. Preserve release history at the same URL and dataset ID
+
+Identify historical entries by the presence of `fdl:version`. Preserve their objects and order, numbers, descriptor bytes, fixed REST endpoints and referenced files. Assign a complete new snapshot to the next `x.0.0` after the highest major ever used, counting withdrawn and expired versions. Reject historical entries after the first modern release.
+
+Require the registered UUID and SHA-256 of the original index on migration. Check historical publication records and active descriptors. Bind the original index and first commit in `commits/legacy.json` for recovery. Never reconstruct publication records from the index alone. Verification leaves existing dependency locks untouched. See the [layout specification](../docs/spec/layout.md).
 
 ## Open questions
 

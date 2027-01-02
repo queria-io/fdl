@@ -167,6 +167,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p_unl.add_argument("--to", default=None)
     p_unl.add_argument("--stopped-owner", type=_parse_uuid_arg, default=None)
 
+    migrate = sub_host.add_parser("migrate", help="Verify a legacy host and publish its next major from HEAD.")
+    migrate.add_argument("--to")
+    migrate.add_argument("--id", required=True, help="Independently registered dataset UUID.")
+    migrate.add_argument("--index-sha256", required=True, help="SHA-256 of the original version list.")
+    migrate.add_argument("--yes", action="store_true", help="Publish after verification.")
+
     # repair
     p_rpr = sub_host.add_parser("repair", help="Make the version list of a host again from the records of its versions.")
     p_rpr.add_argument("--to", default=None)
@@ -751,6 +757,17 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         print(target_host.store.unlock(args.stopped_owner))
+        return 0
+
+    if cmd == "host" and args.host_action == "migrate":
+        from fdl import host as host_mod, migration
+
+        proj = Project.open(work_dir)
+        target_host = host_mod.open_host(proj, args.to)
+        cid = _resolve_commit(proj, None)
+        number = migration.migrate(proj, target_host, cid, args.id, args.index_sha256, args.yes)
+        action = "published" if args.yes else "verified legacy history; would publish"
+        print(f"{action} {number} ({cid}) on {target_host.url}")
         return 0
 
     if cmd == "host" and args.host_action == "repair":

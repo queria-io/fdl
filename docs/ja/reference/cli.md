@@ -53,6 +53,28 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 
 作業中の目録を出力する場合は `fdl export` を使います。版を指定する場合は `fdl export --to HOST VERSION` または `fdl export --from URL VERSION` を使います。取得できない版を作業中の内容で置き換えることはありません。
 
+### 同じ URL に新形式を追加する
+
+`fdl host migrate [--to HOST] --id UUID --index-sha256 HEX [--yes]` は旧形式だけの公開先に、ローカルの HEAD を新しいメジャー版として追加します。通常の `publish` では移行しません。
+
+1. 新旧の一覧行を読める CLI と SDK を先に配布します。0.55.0 の CLI は移行後の一覧を読めず、既存ロックの検証も新規の依存追加もできません。新 CLI で [旧ロックを検証](/ja/spec/dependencies)してください。
+2. 旧版のビルドを停止し、旧版の書き手から書き込み権限を外します。移行には `releases/` の一覧取得権限も必要です。
+3. 空の作業先で、登録済みの名前と UUID をソースの `name` と `id` に設定します。従来の保存先と配信 URL を設定し、すべての表と添付を用意します。旧版の目録を親に使いません。
+4. 登録情報で確認した UUID を `ID` に、承認対象となる公開中の `datapackage.json` の元のバイト列の SHA-256 を `SHA` に設定します。ハッシュは接頭辞なしの小文字 64 桁です。以下の `site` はホスト名の例です。公開先が 1 つなら `--to site` を省略できます。
+
+```sh
+fdl commit -m "Rebuild snapshot"
+fdl host migrate --to site --id "$ID" --index-sha256 "$SHA"
+```
+
+検査だけでは公開先に書き込みません。表示された版番号、コミット ID と公開 URL を確認し、公開するときだけ次を実行します。
+
+```sh
+fdl host migrate --to site --id "$ID" --index-sha256 "$SHA" --yes
+```
+
+中断した場合は、同じ HEAD、登録 ID と元のハッシュで再実行します。新しい版番号を予約済みなら `fdl host repair` でも一覧を復旧できます。旧公開記録が欠けている場合は、信頼できるバックアップから元の記録を復元してください。移行後の更新には通常の `fdl publish` を使います。[公開履歴の仕様](/ja/spec/layout)も参照してください。
+
 ## 依存関係
 
 詳しくは[依存関係](/ja/guides/upstreams)と[依存関係の仕様](/ja/spec/dependencies)を見てください。
@@ -115,6 +137,8 @@ fdl duckdb -- -cmd "SHOW DATABASES"
 `ducklake fetch`・`url`・`export`・`restore` にはバージョン番号かコミット ID を指定します。最初の 3 つでは省くと `latest` になります。`diff` の比較元と比較先にも `latest` を指定できます。`commit`・`publish`・`restore` では `-m` を繰り返すと段落を分けられます。
 
 `expire` にはバージョン番号を指定します。`--yes` を付けるまでは削除対象を表示するだけです。中断した削除を完了するには `--resume` を付けます。削除は元に戻せません。
+
+移行済みの公開先では旧版を失効させられません。新形式の版を失効させると、その版の個別目録と専用の Iceberg カタログ・REST 応答を削除し、共有されうるデータ、削除ファイル、添付、プロファイルはすべて残します。
 
 ## 環境変数
 

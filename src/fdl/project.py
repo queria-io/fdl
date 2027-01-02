@@ -31,6 +31,14 @@ class Project:
 
     def source(self) -> dict[str, Any]:
         source = read_object(self.root / SOURCE)
+        # 0.55 paired this spelling with lockfileVersion 1. Keep both files
+        # untouched until the user explicitly changes dependencies.
+        if (
+            "fdl:dependencies" in source and "dependencies" not in source
+            and (self.root / LOCKFILE).is_file()
+            and read_object(self.root / LOCKFILE).get("lockfileVersion") == 1
+        ):
+            source["dependencies"] = source.pop("fdl:dependencies")
         old = LEGACY_KEYS.intersection(source)
         if old:
             raise FdlError(f"{', '.join(sorted(old))} unsupported in {SOURCE}")

@@ -76,8 +76,6 @@ class Dataset:
             parse_uuid(wanted.commit)
         except ValueError as exc:
             raise FdlError("invalid commit ID") from exc
-        if wanted.path != manifest_mod.manifest_name(wanted.commit):
-            raise FdlError(f"unsupported manifest path: {wanted.path}")
         raw = self.find(wanted.path)
         if raw is None:
             raise FdlError(f"missing {wanted.path}")
@@ -125,7 +123,9 @@ class Dataset:
 
 
 def _describe(version: Listed, entry: dict[str, Any]) -> list[str]:
-    if version.expired is not None:
+    if version.withdrawn is not None:
+        mark = "  (withdrawn)"
+    elif version.expired is not None:
         mark = "  (expired)"
     else:
         mark = ""

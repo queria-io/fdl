@@ -32,20 +32,25 @@
       "items": {
         "type": "object",
         "required": [
-          "name",
-          "profile",
-          "format",
           "path",
-          "fdl:commit",
-          "fdl:published"
+          "fdl:commit"
         ],
         "additionalProperties": true,
         "allOf": [
           {
             "if": {
               "not": {
-                "required": [
-                  "fdl:expired"
+                "anyOf": [
+                  {
+                    "required": [
+                      "fdl:expired"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "fdl:withdrawn"
+                    ]
+                  }
                 ]
               }
             },
@@ -56,24 +61,44 @@
             }
           },
           {
-            "not": {
-              "anyOf": [
-                {
-                  "required": [
-                    "fdl:version"
-                  ]
-                },
-                {
-                  "required": [
-                    "fdl:withdrawn"
-                  ]
-                },
-                {
-                  "required": [
-                    "fdl:expiring"
-                  ]
-                }
+            "if": {
+              "required": [
+                "fdl:version"
               ]
+            },
+            "then": {
+              "properties": {
+                "fdl:version": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+                },
+                "fdl:withdrawn": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "fdl:catalog": {
+                  "type": "string",
+                  "pattern": "^catalog/[0-9a-f-]{36}/$"
+                },
+                "path": {
+                  "pattern": "^(commits/|datapackage-)[0-9a-f-]{36}\\.json$"
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "name",
+                "profile",
+                "format",
+                "fdl:published"
+              ],
+              "properties": {
+                "fdl:withdrawn": false,
+                "fdl:catalog": false,
+                "path": {
+                  "pattern": "^datapackage-[0-9a-f-]{36}\\.json$"
+                }
+              }
             }
           }
         ],
@@ -92,8 +117,7 @@
             "const": "application/json"
           },
           "path": {
-            "type": "string",
-            "pattern": "^datapackage-[0-9a-f-]{36}\\.json$"
+            "type": "string"
           },
           "hash": {
             "type": "string",
@@ -112,7 +136,8 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
-          }
+          },
+          "fdl:expiring": false
         }
       }
     }

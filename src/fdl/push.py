@@ -16,7 +16,7 @@ from fdl.store import Store
 from fdl.uuidv7 import parse_uuid, uuid5
 
 
-def push(project: Project, host: Host, commit_id: str) -> None:
+def push(project: Project, host: Host, commit_id: str, *, _migrating: bool = False) -> None:
     """Push `commit_id` to `host` under an exclusive host lock."""
     from fdl import assets, documents, fetch, profile, releases, versions
 
@@ -37,7 +37,7 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         if existing is not None:
             _verify(existing.bytes)
 
-        current_list = releases.current(host.store)
+        current_list = None if _migrating else releases.current(host.store)
         index = versions.parse_list(current_list.bytes) if current_list is not None else {}
         listed = versions.Listed.read(index) if current_list is not None else []
         if listed:
@@ -167,7 +167,10 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         host.forget_read(project)
         fetch.pushed(project, host, commit_id, snap.descriptor)
 
-    host.store.exclusive(_work)
+    if _migrating:
+        _work()  # The migration holds the writer lock across push and publish.
+    else:
+        host.store.exclusive(_work)
 
 
 def _tables_to_json(tables: manifest.Tables) -> dict[str, list[dict[str, Any]]]:

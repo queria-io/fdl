@@ -173,12 +173,15 @@ def test_versions_next_bump_and_find() -> None:
     for invalid in ("1.2.3-rc.1", "1.2.3+build", "9007199254740992.0.0"):
         with pytest.raises(FdlError, match="invalid version name"):
             versions.Listed.read({**data, "resources": [entry(invalid)]})
+    with pytest.raises(FdlError, match="release numbers must increase"):
+        versions.Listed.read(data)
+    items.insert(0, items.pop())
     listed = versions.Listed.read(data)
     assert [str(v) for v in versions.next_versions(listed)] == ["1.10.2", "1.11.0", "2.0.0"]
     assert [str(v) for v in versions.next_versions([])] == ["1.0.0", "0.1.0"]
     items.append({**entry("2.1.0"), manifest.EXPIRED: "2026-12-29T00:00:00Z"})
     vs = versions.Listed.read(data)
-    for name, expected in (("latest", 1), ("1.9.3", 0), (items[2]["fdl:commit"], 2)):
+    for name, expected in (("latest", 2), ("1.9.3", 1), (items[0]["fdl:commit"], 0)):
         assert versions.Listed.find(vs, name).commit == items[expected]["fdl:commit"]
 
     for bad in ("1.9", "2.0.0", "2.1.0"):

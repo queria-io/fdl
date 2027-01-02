@@ -175,16 +175,44 @@ def validate_lock_entry(section: str, name: str, entry: dict[str, Any]) -> None:
 
 def read_lock(project: Project) -> dict[str, Any] | None:
     """Read and validate `fdl-lock.json` if it exists."""
+    return _read_lock(project)[0]
+
+
+def _import_v1(obj: dict[str, Any]) -> dict[str, str]:
+    """Normalize in memory. Never fetch an unchecked path from a legacy pin."""
+    paths: dict[str, str] = {}
+    entries = obj.get(DEPENDENCIES, {})
+    if not isinstance(entries, dict):
+        raise FdlError(f"{LOCKFILE}: expected dependencies object")
+    for name, entry in entries.items():
+        at = f"{LOCKFILE}/{DEPENDENCIES}/{name}"
+        if not isinstance(entry, dict) or not isinstance(entry.get("requested"), str):
+            raise FdlError(f"{at}: expected a legacy version requirement")
+        commit, url = entry.get("commit"), entry.get("url")
+        path = entry.pop("path", None)
+        if not isinstance(commit, str) or path not in (manifest_name(commit), f"commits/{commit}.json"):
+            raise FdlError(f"{at}: invalid locked path")
+        if "catalog" in entry and entry.pop("catalog") != f"{url}rest/{commit}":
+            raise FdlError(f"{at}: invalid locked catalog")
+        paths[name] = path
+        entry["requested"] = {"url": url, "version": entry["requested"]}
+    obj["lockfileVersion"] = 2
+    return paths
+
+
+def _read_lock(project: Project) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
     path = _lockfile_path(project)
     if not path.is_file():
-        return None
+        return None, None
     obj = read_object(path)
     if "definitions" in obj:
         raise FdlError(f"{LOCKFILE}: legacy definitions are unsupported")
+    version = obj.get("lockfileVersion")
+    paths = _import_v1(obj) if type(version) is int and version == 1 else None
     check_lockfile(obj)
     for name, entry in obj.get(DEPENDENCIES, {}).items():
         validate_lock_entry(DEPENDENCIES, name, entry)
-    return obj
+    return obj, paths
 
 
 def write_lock(project: Project, lock_obj: dict[str, Any]) -> None:
@@ -208,12 +236,6 @@ def _read_list(url: str, name: str) -> dict[str, Any]:
     if not isinstance(obj, dict):
         raise FdlError("invalid version list")
     return obj
-
-
-def _manifest_key(release: Listed) -> str:
-    if release.path != manifest_name(release.commit):
-        raise FdlError(f"unexpected manifest path for {release.number}")
-    return release.path
 
 
 def _resolve_one(
@@ -245,7 +267,7 @@ def _resolve_one(
     except ValueError as exc:
         raise FdlError("invalid commit ID") from exc
 
-    manifest_bytes = _get(dep.url, _manifest_key(chosen), name)
+    manifest_bytes = _get(dep.url, chosen.path, name)
     manifest = chosen.verified(manifest_bytes)
     ds_id = dataset_id(manifest)
     if ds_id is None:
@@ -315,7 +337,8 @@ def dep_add(
     section = source.setdefault(section_key, {})
     if not isinstance(section, dict):
         raise FdlError(f"{SOURCE}/{section_key} must be an object")
-    lock_obj = read_lock(project) or _empty_lock()
+    existing, paths = _read_lock(project)
+    lock_obj = existing or _empty_lock()
     lock_section = DEPENDENCIES
     entries = lock_obj.setdefault(lock_section, {})
     previous = entries.get(name)
@@ -337,6 +360,11 @@ def dep_add(
     section[name] = {"url": norm_url, "version": req_str}
     dep = declared(source, section_key)[name]
     pinned = previous if _lock_entry_satisfies(previous, dep) else None
+    if pinned and paths:
+        catalog = catalog or _read_list(norm_url, name)
+        found = Listed.find(Listed.read(catalog), pinned["version"])
+        if found.path != paths[name]:
+            raise FdlError(f"locked path for {name} does not match host catalog")
     locked_entry, resolved_ver = _resolve_one(name, dep, catalog, pinned=pinned)
     _guard_pin(name, locked_entry, previous)
     _check_releases(entries, {name: locked_entry})
@@ -382,7 +410,9 @@ def dep_list(project: Project) -> list[str]:
     return lines
 
 
-def verify_locked(name: str, entry: dict[str, Any]) -> str | None:
+def verify_locked(
+    name: str, entry: dict[str, Any], *, expected_path: str | None = None,
+) -> str | None:
     """Check the release and manifest, returning the fixed REST root for tables."""
     for field_name in ("url", "hash", "version", "commit", "id"):
         if not isinstance(entry.get(field_name), str):
@@ -403,11 +433,13 @@ def verify_locked(name: str, entry: dict[str, Any]) -> str | None:
         raise FdlError(
             f"locked version {expected_ver} of {name} is unavailable: {exc}"
         ) from exc
+    if expected_path is not None and found.path != expected_path:
+        raise FdlError(f"locked path for {name}@{expected_ver} does not match host catalog")
     if found.commit != expected_commit:
         raise FdlError(
             f"locked commit for {name}@{expected_ver} does not match host catalog"
         )
-    manifest_bytes = _get(url, _manifest_key(found), name)
+    manifest_bytes = _get(url, found.path, name)
     actual_hash = f"sha256:{sha256_bytes(manifest_bytes)}"
     if actual_hash != expected_hash or found.hash != expected_hash:
         raise FdlError(f"hash mismatch for locked {name}@{expected_ver}")
@@ -437,13 +469,14 @@ def lock(project: Project, verify: bool = False) -> list[str]:
     """`fdl install [--frozen]`: resolve unlocked/changed declarations, preserving existing locks."""
     source = project.source()
     deps = declared(source, DEPENDENCIES)
-    existing = read_lock(project)
-    if verify:
+    existing, paths = _read_lock(project)
+    if verify or paths is not None:
         if existing is None:
             raise FdlError(f"missing {LOCKFILE}: run `fdl install` before verification")
         _check_declarations(source, existing)
-        for name, entry in existing.get(DEPENDENCIES, {}).items():
-            verify_locked(name, entry)
+        if verify:
+            for name, entry in existing.get(DEPENDENCIES, {}).items():
+                verify_locked(name, entry, expected_path=(paths or {}).get(name))
         return []
     existing = existing or _empty_lock()
     next_lock = _empty_lock()
@@ -480,8 +513,8 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
     for target in target_list:
         if target not in deps:
             raise FdlError(f"unknown dependency {target!r}")
-    existing = read_lock(project) or _empty_lock()
-    pins = existing.get(DEPENDENCIES, {})
+    existing, paths = _read_lock(project)
+    pins = (existing or {}).get(DEPENDENCIES, {})
     selected = set(target_list or deps)
     # A targeted update must not implicitly resolve or discard other inputs.
     for name in sorted((set(deps) | set(pins)) - selected):
@@ -507,18 +540,25 @@ def update(project: Project, targets: list[str] | None = None) -> list[str]:
             messages.append(f"updated declaration for {name} at {ver}")
         out[name] = entry
     _check_releases(pins, out)
-    if out != pins:
+    if paths is not None:
+        project.write_source(source)
+    if out != pins or paths is not None:
         write_lock(project, {**_empty_lock(), DEPENDENCIES: out})
     return messages
 
 
 def checked_lock(project: Project) -> dict[str, Any]:
     """Check local pins without resolving names or contacting a host."""
-    existing = read_lock(project)
+    return checked_lock_with_paths(project)[0]
+
+
+def checked_lock_with_paths(project: Project) -> tuple[dict[str, Any], dict[str, str]]:
+    """Keep historical paths for callers that need the physical manifest URL."""
+    existing, paths = _read_lock(project)
     if existing is None:
         existing = {**_empty_lock(), DEPENDENCIES: {}}
     _check_declarations(project.source(), existing)
-    return existing
+    return existing, paths or {}
 
 
 def _to_manifest_entry(

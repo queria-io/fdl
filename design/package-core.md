@@ -56,7 +56,7 @@ Offline readers can use the local Iceberg metadata from `fdl mirror` (#79). Copy
 - Compare data and per-file deleted positions independently of host or commit-specific URLs. Test equal-size substitutions and changes to the deleted positions with identical counts. Treat absent metrics as unknown. Check keys and compute optional profiles on visible rows.
 - Publish only complete packages with a conditional index update. Keep pushed and published states distinct. Lock direct input identities, versions, commits and hashes. Keep credentials out of published files and locks.
 - A restore must survive expiration of its source. Protect unpublished and shared objects, documents, assets and files needed by saved builder catalogs. Reject unreadable, unsupported or out-of-scope references before deleting anything. Protect against concurrent publication. Persist completion of shared-object cleanup before removing catalog metadata. Test interrupted cleanup, repair and resume.
-- This format requires a matching CLI and SDK. Republish older packages into a separate destination before switching readers. Do not mix formats in one release history.
+- Upgrade readers to support both kinds of index entries first. To retain the URL and dataset ID, stop legacy writers and use `fdl host migrate` to append the next major release (#100).
 
 ## First acceptance test
 
