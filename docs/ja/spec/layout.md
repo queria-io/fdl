@@ -1,5 +1,5 @@
 ---
-title: 配置
+title: Iceberg と公開先の配置
 description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、書き手用の記録。
 ---
 
@@ -7,7 +7,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 配布者は DuckLake の表を使うか、`fdl add` で CSV、JSON、Parquet を直接取り込めます。FDL CLI は表と説明をまとめ、`fdl commit` で内容を固定し、`fdl push` で転送し、`fdl publish` で版を公開します。読み手は公開された版を変更できません。
 
-例えばレジストリの基点が `https://example.org/packages/` の場合、`city/sales` は `https://example.org/packages/city/sales/` を公開先のルートとします。保存先のバケット名やプレフィックスは任意です。静的ホストやゲートウェイはそのルート以下の相対パスを保ち、一覧の読み取りとデータの範囲取得を提供します。専用の検索 API は不要です。読み取り URL には認証情報、クエリ、フラグメント、空白、バックスラッシュ、ドットだけの相対パス、符号化したパス区切りを含めません。
+名前の解決は[レジストリ仕様](/ja/spec/registry)、コミットの目録の内容は[パッケージ仕様](/ja/spec/package)に従います。
 
 | パス | 内容 |
 | --- | --- |
@@ -88,78 +88,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 
 初回 push は公開先の `commits/ID` に `name` と `id` を JSON で記録します。作成には条件付き書き込みが必要です。公開先の名前と ID は変更できません。失効後も版番号とコミットの対応を保持します。予約と公開履歴を削除しないでください。ストレージ全体の削除や所有者移転をまたぐ名前の予約はレジストリ側で管理します。
 
-`fdl push`、`fdl publish`、`fdl host repair`、`fdl host expire --yes` は、配信先への書き込みが重ならないように `.fdl-publish.lock` を使います。ローカルでは一時ファイルを作ります。S3 では JSON に所有者の UUID（`owner`）、取得時刻（`acquiredAt`）、実行元（`source`）を記録し、書き込み中は約 10 秒ごとに `heartbeat` を更新します。解放時は条件付き PUT で `owner` を `null` にします。強制終了後の復旧は[公開の手順](/ja/guides/publishing)を参照してください。
-
-## コミットの目録
-
-コミットの目録は公開先のルートに置きます。文書や資産の相対パスはこのルートを基準に解決します。
-
-コミットの目録は `https://fdl.queria.io/schemas/v2/manifest.json` に従います。Data Package の記述項目を利用しますが、テーブルに `path` や `data` がないため Data Package 2.0 への完全準拠はうたいません。標準プロパティ（`id`・`name`・`title`・`description`・`keywords`・`languages`・`homepage`・`created`・`licenses`・`sources`・`contributors`・`resources`）にデータセットの基本メタデータを置き、FDL 独自の拡張には `fdl:` + lowerCamelCase を使います（詳しくは[メタデータと出力](/ja/spec/metadata)を参照してください）。
-
-### テーブルの resource
-
-- すべてのテーブルの resource は、`type: "table"`、`format: "parquet"`、`mediatype: "application/vnd.apache.parquet"`、`schema` を持ちます。`type: "table"` の無い resource はテーブルではありません。
-- `name` は `fdl add` で `main` に取り込んだテーブルも含め、**常に `<schema>.<table>`（例：`main.sales`）の完全修飾名**にします。
-- 新しいコミットのテーブルには `path` と `fdl:files` を書きません。ファイル、列、削除した行、統計は Iceberg から取得します。バージョン一覧や文書の `path` は引き続き使えます。
-列 ID、採番済みの最大 ID、精密な型、入れ子の構造は Iceberg に記録します。固定版の REST カタログから物理スキーマを取得します。目録には列名、一般的な型、説明、キーを残します。表のないパッケージでは Iceberg を参照する必要はありません。
-
-書き手には `commits/<commit>/recovery.json` が必要です。`commit` と、必要に応じて `catalog`（保存した DuckLake データベース）、`parent`、`base`、`files`（元の相対パス）、`deletes`（DuckLake の削除元）を記録します。目録のハッシュはこの記録を含みません。復元には信頼できる保存先を使います。読み手には不要です。
-
-### コミットの目録に記録するキー
-
-テーブルの制約は Table Schema 2.0 に合わせて `schema` の下に記録します。
-
-- `schema.primaryKey`: 列名の配列（NULL と重複を許しません）
-- `schema.uniqueKeys`: 列名配列の配列（構成する列のいずれかが NULL の行は検査から除きます）
-- `schema.foreignKeys`: `{ "fields": [...], "reference": { "resource"?: "<schema>.<table>", "fields": [...] } }` の配列（自己参照は `resource` を省略します。参照先の列は主キーまたは一意キーである必要があり、全列に値がある行には参照先の行が必要です）
-
-`fdl:unchecked` には、コミット時に検証できなかった制約の種類（`primary_key`・`unique_keys`・`foreign_keys`）を記録します。空配列の場合は、宣言されたすべてのキーが検査を通過したことを意味します。
-
-### 名前付きファイルのリソース
-
-[名前付きファイル](/ja/guides/publishing#名前付きファイル)は `name` で探し、パッケージのルートから `path` を解決します。内容が同じファイルは保存先を共有します。
-
-```json
-{
-  "name": "financials",
-  "path": "assets/<SHA-256>",
-  "bytes": 2048,
-  "hash": "sha256:<SHA-256>",
-  "format": "yaml",
-  "mediatype": "application/yaml"
-}
-```
-
-### 文書とアセットの resource
-
-ガイドと表の行が参照するファイルも `assets/<SHA-256>` に保存します。ガイドの名前には元のパスを使います。
-
-```json
-{
-  "name": "README.md",
-  "path": "assets/<SHA-256 of the content>",
-  "bytes": 7,
-  "hash": "sha256:<SHA-256 of the content>",
-  "mediatype": "text/markdown",
-  "fdl:about": [""],
-  "fdl:role": "guide"
-}
-```
-
-- `fdl:about` は、その文書が説明するスキーマとテーブル（`<schema>.<table>`）の一覧です。データセット全体は `""` で表します。
-- `fdl:role` は `guide`・`image`・`asset` のいずれかです。
-- ガイドの翻訳は `fdl:about` や `fdl:role` を持たず、`fdl:translationOf` に元のガイド名、`fdl:language` に BCP 47 言語タグを持ちます。元のガイドの言語は `languages[0]` です。
-
-### コミット全体のプロパティ
-
-| プロパティ | 内容 |
-| --- | --- |
-| `id` | データセットの変わらない UUID |
-| `fdl:commit` | このコミットの UUIDv7 |
-| `created`・`fdl:author`・`fdl:message` | コミットの時刻・作者・メッセージ |
-| `fdl:gitHead` | チェックアウトしていた Git のコミットハッシュ（ある場合） |
-| `fdl:restored` | 内容を復元した元のコミット（ある場合） |
-| `dependencies` | データの作成に使った上流データセットの固定バージョン |
+`fdl push`、`fdl publish`、`fdl host repair`、`fdl host expire --yes` は、配信先への書き込みが重ならないように `.fdl-publish.lock` を使います。ローカルでは一時ファイルを作ります。S3 では JSON に所有者の UUID（`owner`）、取得時刻（`acquiredAt`）、実行元（`source`）を記録し、書き込み中は約 10 秒ごとに `heartbeat` を更新します。解放時は条件付き PUT で `owner` を `null` にします。強制終了後の復旧は[公開の手順](/ja/publishing/hosts)を参照してください。
 
 ## Iceberg メタデータと静的 REST カタログ
 
@@ -184,22 +113,6 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 3. Iceberg メタデータが欠けている場合や形式に対応していない場合はエラーを返します。resource の `path` や `fdl:files` を代わりに使ったり、別のコミットに切り替えたりしません。
 
 ライセンス、出典、説明など、パッケージの情報が必要なときはコミットの目録を取得します。テーブルの読み取りには、この目録のファイル一覧を使いません。
-
-## ゲートウェイでのバージョン指定
-
-公開先の前に置くゲートウェイは、`@` で始まるパスの 1 段でバージョンを受け付けられます。静的な公開先では不要です。読み手が `datapackage.json` からバージョンを選び、コミットのパスを使います。
-
-| データセットの URL に続くパス | 返すファイル |
-| --- | --- |
-| `@1.2.0/datapackage.json` | バージョンの一覧の `path` が指す目録（通常は `datapackage-<commit>.json`） |
-| `@1.2.0/iceberg/…` | `rest/<commit>/…` |
-| `@1.2.0/` に、目録に書かれた相対パス（`tables/…`、`assets/…`、`profiles/…`、`commits/<commit>.db` など）を続けたもの | バージョンの段を除いた同じパス |
-
-- 段には、`@` に完全なバージョン番号を続けたもの、`@1` のようにメジャーバージョンを続けたもの（1.x の最新）、`@latest` のどれかを使います。ゲートウェイはバージョンの一覧からコミットを探し、取り下げたバージョンと期限切れのバージョンは選びません。ファイルはバージョンごとに複製しません。
-- `@1` と `@latest` が指すバージョンは、公開によって変わることがあります。その下の `iceberg/v1/config` では、選んだコミットを `overrides.prefix` に入れて返し、同じ段の `iceberg/v1/<commit>/…` には `rest/v1/<commit>/…` を返します。接続中に別のバージョンが公開されても、クライアントは 1 つのバージョンを読み続けます。
-- `@1` と `@latest` の下の `datapackage.json` と、コミットを含まない `iceberg/…` の応答は、公開で変わることがあるため、キャッシュを短くします（例: `max-age=60`）。
-- `@` で始まる先頭の段は、バージョンの指定に予約します。公開先のルートの下に、この形の名前は置きません。
-- パッケージ名では `owner/name@1.2.0` のように、名前の後ろにバージョンを付けます。同じバージョンの URL は `<データセットの URL>/@1.2.0/` です。
 
 ## データファイル
 

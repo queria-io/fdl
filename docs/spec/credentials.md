@@ -54,6 +54,4 @@ To prevent leaking tokens or headers to unintended origins, FDL enforces the fol
 
 Neither `fdl url` nor `fdl list --json` prints credentials.
 
-## Forward compatibility for OAuth 2.0 / OIDC (`fdl login`)
-
-The `credentials.toml` format reserves optional fields (`refresh_token`, `expires_at`, `issuer`, `client_id`) for future FDL interactive SSO (`fdl login <URL>` using OAuth 2.0 PKCE / Device Flow with OIDC Discovery and RFC 9728 Protected Resource Metadata), OAuth 2.0 Client Credentials, and CI OIDC workload token exchange. Hosts that validate standard Bearer tokens today will work with those flows without layout changes.
+See [environment variables](/reference/environment) for process settings. Automatic SQL connections to dependencies require public catalogs. HTTP credentials for the CLI do not configure DuckDB.

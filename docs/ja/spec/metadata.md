@@ -5,20 +5,11 @@ description: JSON Schema の URL 体系、ソース記述から FDL メタデー
 
 FDL はデータセットのメタデータをパッケージ管理フローに統合し、手元の記述ファイルを FDL のメタデータ JSON に正規化します。
 
-## JSON Schema
+## 検証
 
-FDL の 6 種類の JSON Schema（Draft 2020-12）は、すべて `https://fdl.queria.io/schemas/v2/` の下で公開します。
+[スキーマリファレンス](/ja/reference/descriptions)に 6 種類の定義をまとめています。ソースの目録、表とスキーマの記述ファイルには `annotations` と `example:label` などの外部の名前空間の項目を追加できます。ロックでは未知の項目を拒否します。
 
-| ファイル | `$schema` URL | 未知プロパティの扱い |
-| --- | --- | --- |
-| 公開バージョン一覧（`datapackage.json`） | `https://fdl.queria.io/schemas/v2/catalog.json` | 許容（`true`） |
-| 公開コミット目録（`datapackage-<commit>.json`） | `https://fdl.queria.io/schemas/v2/manifest.json` | 未定義の項目は拒否。拡張は `fdl:` 以外の名前空間を使用 |
-| ソース `datapackage.json` | `https://fdl.queria.io/schemas/v2/dataset.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
-| ソース スキーマ記述（`*.fdl.yml` / `*.fdl.md`） | `https://fdl.queria.io/schemas/v2/schema.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
-| ソース テーブル記述（`*.fdl.yml` / `*.fdl.md`） | `https://fdl.queria.io/schemas/v2/table.json` | 拒否（`false`）。ただし他名前空間 `ns:key`（`ns != fdl`）と `annotations` は許容 |
-| ロックファイル（`fdl-lock.json`） | `https://fdl.queria.io/schemas/v2/lock.json` | 拒否 |
-
-- 手元の `datapackage.json` と `fdl-lock.json` の `$schema` は省略できます。指定する場合は上の FDL の URL を使います。FDL は Data Package のメタデータ項目を利用します。Iceberg テーブルと固定した依存関係には FDL の規則が適用されます。
+- 手元の `datapackage.json` と `fdl-lock.json` の `$schema` は省略できます。指定する場合はリファレンスにある FDL の URL を使います。FDL は Data Package のメタデータ項目を利用します。Iceberg テーブルと固定した依存関係には FDL の規則が適用されます。
 - 依存の宣言とロックの `requested` は同じ `url` と `version` の組です。ロックには解決後の URL、ID、確定版、コミット、目録ハッシュも記録します。公開目録では `requested` を除き、依存名を追加します。
 - CLI は同梱のスキーマでオフライン検証します。URL の安全性、バージョン範囲、宣言とロックの整合性は CLI が追加で検査します。固定した版を配信元と照合するには `fdl install --frozen` を実行します。
 - ソースファイル内の未知の `fdl:*` キーは常にエラーとし、`fdl check` でタイプミスを検知します。

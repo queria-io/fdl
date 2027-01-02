@@ -44,7 +44,7 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
-      "hash": "sha256:..."
+      "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     },
     "acme": {
       "url": "https://data.example.org/acme/",
@@ -52,7 +52,7 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
       "id": "0198a000-0000-7000-8000-000000000001",
       "version": "1.0.0",
       "commit": "019a0000-0000-7000-8000-000000000001",
-      "hash": "sha256:..."
+      "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   }
 }
@@ -67,20 +67,7 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 - `fdl update places` で他の依存は変更しません。他の宣言とロックが一致しない場合は、先に `fdl install` で解消します。
 - HTTP(S) 配信では `file:` 依存を含むコミットを push・publish できません。依存先を HTTP(S) に移して新しくコミットしてください。ローカル限定の配布には host add の `--url` で file URL を指定します。
 
-## コマンド
-
-依存の解決・更新と、ビルドでの利用は別々のコマンドに分けます。
-
-| コマンド | 動作 |
-| --- | --- |
-| `fdl install <url> --name <name> [--version <req>]` | `datapackage.json` に宣言を追加・更新し、`fdl-lock.json` へ解決結果を記録します |
-| `fdl uninstall <name>` | `datapackage.json` と `fdl-lock.json` から宣言を削除します |
-| `fdl list` | 宣言されている依存とロック済みバージョンを一覧表示します |
-| `fdl install` | 未固定または宣言が変わった依存先だけを解決し、残りの固定版を維持します。 |
-| `fdl install --frozen` | 既存のロックと全宣言を照合した後、配信先で固定版と目録ハッシュを検証します。ファイルは変更しません。 |
-| `fdl update [name...]` | 指定した依存（省略時はすべて）を SemVer 範囲内の最新バージョンへ解決し直して `fdl-lock.json` を更新します |
-| `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
-| `fdl list --json` | 通信せずに宣言と照合し、固定内容を出力します。 |
+操作手順は[依存先の追加と更新](/ja/using/install)、名前の解決は[レジストリ仕様](/ja/spec/registry)を参照してください。
 
 ## コミット時の整合性検査と CI 運用
 
@@ -95,29 +82,10 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
-      "hash": "sha256:..."
+      "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   ]
 }
 ```
 
 ビルドでは保存したロックを使います。更新するときだけ `fdl update` を実行します。
-
-## 静的レジストリからの名前解決
-
-`fdl install OWNER/DATASET[@REQ] [--name ALIAS]` は、名前をデータセットのルート URL に変換し、URL 指定と同じ方法で依存を固定します。レジストリは複数のデータセットを置く基点です。専用の一覧ファイルや通知 API は不要です。
-
-```sh
-export FDL_REGISTRY=https://data.example.org/packages/
-fdl log --from city/calendar
-fdl url --from city/calendar 1.0.0
-fdl install city/calendar@1.0.0
-fdl install city/calendar@^1.0.0 --name holidays --registry https://other.example.org/
-```
-
-- 明示した `--registry`、環境変数 `FDL_REGISTRY` の順に基点を選びます。どちらも未指定なら Queria（`https://data.queria.io/datasets/`）に名前を送ります。非公開の名前を使う場合は事前に専用の基点を設定してください。失敗しても別のレジストリには問い合わせません。基点は HTTP(S) またはローカルの file URL です。認証情報、クエリ、フラグメントは含めません。
-- 例の最初の名前は `https://data.example.org/packages/city/calendar/` に解決します。各部分の先頭は英数字か下線、以降は英数字、下線、ハイフン、ピリオドです。ASCII のみで大文字と小文字を区別します。公開者はこの URL に通常のデータセットを置きます。
-- 別名を省略すると DATASET を依存名にします。依存名に使えない文字を含む場合は別名を明記します。既存の別名を別の URL や ID に付け替える場合は、先に削除します。
-- 依存の `@1.0.0` は完全一致、`@^1.0.0` は互換範囲です。再インストール時に版を省略すると既存の宣言と固定版を維持します。初回の省略時や `@latest` の明示時は最新の有効な安定版を基準にキャレット範囲を保存します。接尾辞と `--version` は併用できません。`--version 1.0.0` も完全一致です。
-- `log`、`url`、`diff`、`export` の `--from` と `mirror` の URL にも名前を指定できます。これらのバージョンは各コマンドの既存の引数で指定します。
-- どの登録先でも URL と範囲のオブジェクトを保存します。短縮名は CLI の引数だけで使えます。ロックには解決済み URL を保存します。環境変数を変えても更新先は変わりません。URL 直指定は環境変数を無視します。URL と `--registry` の併用はエラーです。失敗時に別のレジストリを試しません。認証の範囲は解決後の URL を直接指定した場合と同じです。信頼する基点だけを指定してください。

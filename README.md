@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Publish versioned datasets as static files — FDL manifests using [Data Package](https://datapackage.org/) properties paired with [Apache Iceberg](https://iceberg.apache.org/) v3 metadata and Parquet data files.
+FDL is a data package manager. Install a published dataset, query it with SQL and share your own tables and files as a versioned package. [Try the quick start](docs/introduction/quick-start.md).
 
 FDL is a static-file layout and a CLI for publishing and consuming datasets from any static host: S3, Cloudflare R2, GitHub Pages, or a local folder. Readers query datasets directly over HTTP without running a database server — using Apache Iceberg readers such as DuckDB or a JavaScript library.
 
@@ -23,10 +23,10 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
 
 The full documentation and FDL specification are at [fdl.queria.io](https://fdl.queria.io).
 
-- [Static Database architecture](https://fdl.queria.io/concepts/architecture)
-- [Getting started](https://fdl.queria.io/getting-started) & [Publishing guide](https://fdl.queria.io/guides/publishing)
-- [Metadata and catalog authoring](https://fdl.queria.io/guides/metadata) & [Private hosts and authentication](https://fdl.queria.io/guides/authentication)
-- [Reading (DuckDB, JS/browser)](https://fdl.queria.io/guides/reading) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/guides/upstreams)
+- [Static Database architecture](https://fdl.queria.io/spec/architecture)
+- [Getting started](https://fdl.queria.io/introduction/quick-start) & [Publishing guide](https://fdl.queria.io/publishing/hosts)
+- [Metadata and catalog authoring](https://fdl.queria.io/creating/metadata) & [Private hosts and authentication](https://fdl.queria.io/publishing/authentication)
+- [Reading (DuckDB, JS/browser)](https://fdl.queria.io/using/sql) & [Dependencies (`fdl-lock.json`)](https://fdl.queria.io/using/install)
 
 Packages can publish named files and locked dependencies without any local tables.
 For example, add `{"name":"financials","path":"semantic/financials.ossie.yml"}`
@@ -55,16 +55,17 @@ fdl log --from queria/calendar
 fdl url --from queria/calendar 1.2.1
 ```
 
-In a project, run `fdl install queria/calendar@^1.0.0` to lock the release. Each declaration stores the resolved URL and version range, including when using the default registry. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl install URL --name calendar`. See [registry resolution](docs/spec/dependencies.md#static-registry-resolution).
+In a project, run `fdl install queria/calendar@^1.0.0` to lock the release. Each declaration stores the resolved URL and version range, including when using the default registry. The version 2 lock pins each resolved URL, dataset ID, version, commit and manifest hash alongside the original request. You can use `--registry` for a different host on each addition or pass a URL directly with `fdl install URL --name calendar`. See [registry resolution](docs/spec/registry.md).
 
 ## Quick start
 
-Install `fdl` with [uv](https://docs.astral.sh/uv/) or pipx. It needs Python 3.11 or later:
+The examples below use a development revision. Install `fdl` with [uv](https://docs.astral.sh/uv/) or pipx. It needs Python 3.11 or later:
 
 Pin `fdl-cli==0.50.2` if you use the commands of FDL 0.50.x.
 
 ```sh
-uv tool install 'fdl-cli==0.55.0'
+FDL_REF=e023d73dcfd4af60da53460fc1663fe5a3679fb8
+uv tool install "git+https://github.com/queria-io/fdl.git@$FDL_REF"
 fdl --version
 ```
 
@@ -96,7 +97,7 @@ session with a matching DuckDB CLI on PATH.
 
 In Python, `with fdl.connect() as db:` gives you the same catalogs.
 Use `fdl.attach_inputs(db)` to add just the inputs to an existing connection.
-See the [SQL, Python and dbt examples](docs/guides/upstreams.md).
+See the examples for [SQL](docs/using/sql.md), [Python](docs/using/python.md), [JavaScript](docs/using/javascript.md) and [dbt](docs/creating/ducklake.md).
 
 `fdl run` passes the DuckLake catalog (`FDL_WORKING`), data directory
 (`FDL_DATA_PATH`) and locked inputs to a command in the project directory.
@@ -178,7 +179,7 @@ On S3-compatible storage, `fdl push` and `fdl publish` require read and write pe
 
 ## Earlier releases
 
-FDL 0.50.x (DuckLake metadata snapshots) is preserved under the [`v0.50.2`](https://github.com/queria-io/fdl/releases/tag/v0.50.2) release. See [Moving from FDL 0.50.x](https://fdl.queria.io/guides/migrating-from-v1) to publish an existing 0.50.x dataset in the current layout.
+FDL 0.50.x (DuckLake metadata snapshots) is preserved under the [`v0.50.2`](https://github.com/queria-io/fdl/releases/tag/v0.50.2) release. See [Moving from FDL 0.50.x](https://fdl.queria.io/publishing/migrating-from-v1) to publish an existing 0.50.x dataset in the current layout.
 
 ## License
 

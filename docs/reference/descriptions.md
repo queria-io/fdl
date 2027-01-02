@@ -7,20 +7,20 @@ FDL validates source descriptions, published manifests, version lists, and lockf
 
 | Document | Schema URL | File | Required property |
 | --- | --- | --- | --- |
-| [Dataset](https://fdl.queria.io/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | Source `datapackage.json` | `name` |
+| [Dataset](https://fdl.queria.io/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | Source `datapackage.json` | `name`, `id` |
 | [Schema](https://fdl.queria.io/schemas/v2/schema.json) | `https://fdl.queria.io/schemas/v2/schema.json` | `*.fdl.yml` or front matter of `*.fdl.md` | `schema` |
 | [Table](https://fdl.queria.io/schemas/v2/table.json) | `https://fdl.queria.io/schemas/v2/table.json` | `*.fdl.yml` or front matter of `*.fdl.md` | `table` (`<schema>.<table>`) |
 | [Commit manifest](https://fdl.queria.io/schemas/v2/manifest.json) | `https://fdl.queria.io/schemas/v2/manifest.json` | Published `datapackage-<commit>.json` | `$schema`, `id`, `name`, `fdl:commit`, `created`, `resources` |
 | [Version list](https://fdl.queria.io/schemas/v2/catalog.json) | `https://fdl.queria.io/schemas/v2/catalog.json` | Published `datapackage.json` | `$schema`, `profile`, `id`, `name`, `resources` |
 | [Lockfile](https://fdl.queria.io/schemas/v2/lock.json) | `https://fdl.queria.io/schemas/v2/lock.json` | `fdl-lock.json` | `lockfileVersion` |
 
-In source files, the optional `$schema` property identifies the definition for editors. FDL checks files against the bundled schemas locally even when you omit `$schema`. See [Metadata and catalog authoring](/guides/metadata) for a full walkthrough and [Metadata and export](/spec/metadata) for how source properties normalize into FDL descriptors on commit and export.
+In source files, the optional `$schema` property identifies the definition for editors. FDL checks files against the bundled schemas locally even when you omit `$schema`. See [Metadata and catalog authoring](/creating/metadata) for a full walkthrough and [Metadata and export](/spec/metadata) for how source properties normalize into FDL descriptors on commit and export.
 
 Use `id` (UUID) for the permanent dataset identifier and `keywords` for tags.
 
 ## Check a set of files
 
-Start in an empty directory with [FDL installed](/getting-started#install).
+Start in an empty directory with [FDL installed](/introduction/quick-start#install).
 
 ```sh
 fdl init --name shop
@@ -28,7 +28,7 @@ printf 'store,amount\nUeno,800\n' > sales.csv
 fdl add sales.csv
 ```
 
-The source `datapackage.json` now has these properties among others. Keep the permanent `id` that commits need and the `resources` that describe the data.
+Add `keywords` to the source `datapackage.json`. Keep your generated `id` and other properties. The UUID below is an example.
 
 ```json
 {
@@ -62,4 +62,4 @@ columns:
 fdl check
 ```
 
-`fdl check` checks property names and types, then matches descriptions to schemas, tables, and columns and prints the resolved table summary. If a property is unknown, check the file and property path in the error. If a column is unknown, compare its name with the fields in `datapackage.json`. In the output, `main.sales` has two columns and one described column.
+`fdl check` checks property names and types, then matches descriptions to schemas, tables, and columns and prints the resolved table summary. If a property is unknown, check the file and property path in the error. If a column is unknown, compare its name with the actual table columns. In the output, `main.sales` has two columns and one described column.

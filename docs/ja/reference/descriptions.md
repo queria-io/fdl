@@ -7,20 +7,20 @@ FDL は同梱の `/schemas/v2/` 配下の JSON Schema（Draft 2020-12）で、�
 
 | 文書 | スキーマ URL | ファイル | 必須のプロパティ |
 | --- | --- | --- | --- |
-| [データセット](https://fdl.queria.io/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | ソースの `datapackage.json` | `name` |
+| [データセット](https://fdl.queria.io/schemas/v2/dataset.json) | `https://fdl.queria.io/schemas/v2/dataset.json` | ソースの `datapackage.json` | `name`, `id` |
 | [スキーマ](https://fdl.queria.io/schemas/v2/schema.json) | `https://fdl.queria.io/schemas/v2/schema.json` | `*.fdl.yml` または `*.fdl.md` のフロントマター | `schema` |
 | [テーブル](https://fdl.queria.io/schemas/v2/table.json) | `https://fdl.queria.io/schemas/v2/table.json` | `*.fdl.yml` または `*.fdl.md` のフロントマター | `table`（`<schema>.<table>`） |
 | [コミット目録](https://fdl.queria.io/schemas/v2/manifest.json) | `https://fdl.queria.io/schemas/v2/manifest.json` | 公開先の `datapackage-<commit>.json` | `$schema`, `id`, `name`, `fdl:commit`, `created`, `resources` |
 | [バージョン一覧](https://fdl.queria.io/schemas/v2/catalog.json) | `https://fdl.queria.io/schemas/v2/catalog.json` | 公開先の `datapackage.json` | `$schema`, `profile`, `id`, `name`, `resources` |
 | [ロックファイル](https://fdl.queria.io/schemas/v2/lock.json) | `https://fdl.queria.io/schemas/v2/lock.json` | `fdl-lock.json` | `lockfileVersion` |
 
-ソースファイルで省略できる `$schema` はエディター向けの定義を識別します。省いても FDL は手元の同梱スキーマでファイルを検証します。実践的な書き方は[メタデータとカタログの作成](/ja/guides/metadata)を、ソースの各項目がコミット時・エクスポート時に FDL 目録へどう正規化されるかは[メタデータとエクスポートの仕様](/ja/spec/metadata)を参照してください。
+ソースファイルで省略できる `$schema` はエディター向けの定義を識別します。省いても FDL は手元の同梱スキーマでファイルを検証します。実践的な書き方は[メタデータとカタログの作成](/ja/creating/metadata)を、ソースの各項目がコミット時・エクスポート時に FDL 目録へどう正規化されるかは[メタデータとエクスポートの仕様](/ja/spec/metadata)を参照してください。
 
 ソースファイルでは、永続的なデータセット ID に `id`（UUID）、タグに `keywords` を使います。
 
 ## ファイルをまとめて検証する
 
-[FDL をインストール](/ja/getting-started#インストール)して、空のディレクトリで始めます。
+[FDL をインストール](/ja/introduction/quick-start#インストール)して、空のディレクトリで始めます。
 
 ```sh
 fdl init --name shop
@@ -28,7 +28,7 @@ printf 'store,amount\nUeno,800\n' > sales.csv
 fdl add sales.csv
 ```
 
-ソースの `datapackage.json` には次のプロパティが含まれます。コミットに必要な永続的な `id` と、データを記述する `resources` も残します。
+ソースの `datapackage.json` に `keywords` を追加します。以下の UUID は例です。生成済みの `id` とほかのプロパティを保持してください。
 
 ```json
 {
@@ -62,4 +62,4 @@ columns:
 fdl check
 ```
 
-`fdl check` はプロパティの名前と型を検証し、説明をスキーマ、テーブル、列と照合したうえでテーブルの概要を表示します。未知のプロパティがある場合は、エラーに示されたファイルとプロパティのパスを確認します。未知の列がある場合は、列名を `datapackage.json` のフィールド名と照合します。出力では `main.sales` の列は 2 つ、説明がある列は 1 つです。
+`fdl check` はプロパティの名前と型を検証し、説明をスキーマ、テーブル、列と照合したうえでテーブルの概要を表示します。未知のプロパティがある場合は、エラーに示されたファイルとプロパティのパスを確認します。未知の列がある場合は、列名を実際の表の列名と照合します。出力では `main.sales` の列は 2 つ、説明がある列は 1 つです。

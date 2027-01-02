@@ -5,20 +5,11 @@ description: JSON Schema URLs, normalization of FDL metadata, and standalone met
 
 FDL integrates dataset metadata directly into the package workflow and normalizes authored descriptions into FDL metadata JSON using Data Package properties.
 
-## JSON Schemas
+## Validation
 
-All six FDL JSON Schemas (Draft 2020-12) are published under `https://fdl.queria.io/schemas/v2/`:
+The [schema reference](/reference/descriptions) lists all six definitions. The source descriptor, table files and schema files accept annotations and third-party keys such as `example:label`. The lock rejects unknown properties.
 
-| File | `$schema` URL | Unknown properties |
-| --- | --- | --- |
-| Published version list (`datapackage.json`) | `https://fdl.queria.io/schemas/v2/catalog.json` | Allowed (`true`) |
-| Published commit manifest (`datapackage-<commit>.json`) | `https://fdl.queria.io/schemas/v2/manifest.json` | Rejected unless in a third-party namespace such as `example:label` |
-| Source `datapackage.json` | `https://fdl.queria.io/schemas/v2/dataset.json` | Rejected (`false`), except namespaced `ns:key` (`ns != fdl`) and `annotations` |
-| Source schema file (`*.fdl.yml` / `*.fdl.md`) | `https://fdl.queria.io/schemas/v2/schema.json` | Rejected (`false`), except namespaced `ns:key` (`ns != fdl`) and `annotations` |
-| Source table file (`*.fdl.yml` / `*.fdl.md`) | `https://fdl.queria.io/schemas/v2/table.json` | Rejected (`false`), except namespaced `ns:key` (`ns != fdl`) and `annotations` |
-| Lockfile (`fdl-lock.json`) | `https://fdl.queria.io/schemas/v2/lock.json` | Rejected |
-
-- The source `datapackage.json` and `fdl-lock.json` may omit `$schema`. When supplied, use the FDL URLs above. FDL reuses Data Package metadata and defines its own rules for Iceberg tables and pinned dependencies.
+- The source `datapackage.json` and `fdl-lock.json` may omit `$schema`. When supplied, use the FDL URLs in the schema reference. FDL reuses Data Package metadata and defines its own rules for Iceberg tables and pinned dependencies.
 - A declaration and its lock entry’s `requested` object both contain `url` and `version`. The lock also records the resolved URL, ID, exact version, commit and descriptor hash. The published manifest replaces `requested` with the dependency name.
 - The CLI uses bundled schemas offline. It also checks URL safety, version ranges and agreement between the declarations and lock. Use `fdl install --frozen` to verify pins against the host.
 - Unknown `fdl:*` keys in source files are always errors so typos are caught by `fdl check`.

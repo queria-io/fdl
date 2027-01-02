@@ -54,6 +54,4 @@ credential_process = ["acme-auth", "print-token"]
 
 `fdl url` と `fdl list --json` は認証情報を出力しません。
 
-## OAuth 2.0 / OIDC（`fdl login`）への前方互換性
-
-`credentials.toml` の形式は、将来の FDL での対話型 SSO（OIDC Discovery と RFC 9728 Protected Resource Metadata を使った OAuth 2.0 PKCE / Device Flow による `fdl login <URL>`）、OAuth 2.0 Client Credentials、CI の OIDC ワークロード連携に備えて、任意の予約フィールド（`refresh_token`・`expires_at`・`issuer`・`client_id`）を受け入れます。現在標準の Bearer トークンを検証する公開先であれば、ファイル配置を変えずにこれらの方式へ対応できます。
+プロセスでの設定は[環境変数](/ja/reference/environment)を参照してください。依存先への SQL 自動接続には認証不要のカタログが必要です。CLI の HTTP 認証情報は DuckDB に設定されません。

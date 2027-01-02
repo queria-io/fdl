@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: Every command and environment variable of the fdl CLI, with what it reads and writes.
+description: FDL commands, arguments, exit codes and changes to project files.
 ---
 
 Run commands in the directory with the source `datapackage.json`. To run a command from elsewhere, such as in a script, put `-C DIR` or `--dir DIR` before the command, as with `git -C`. Use `-h` or `--help` to display help. Use `fdl -V` or `fdl --version` to print the CLI version.
@@ -9,7 +9,7 @@ Run `fdl add --help` for local imports or `fdl install --help` for package depen
 
 Use `--to HOST` to select a host in `.fdl/config.json`. FDL uses the only host or the one named `default` if you omit it. With `--from URL`, `fdl log`, `fdl url`, `fdl diff`, and `fdl export` read a dataset over HTTP without a local project. Private hosts are authenticated via `FDL_TOKEN` or `~/.config/fdl/credentials.toml` (see [Credentials](/spec/credentials)).
 
-Run `fdl install queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/dependencies). Use `fdl add` to import a local table.
+Run `fdl install queria/calendar` to add a dependency from Queria, the default registry. Use `--registry` to select another [static registry](/spec/registry). Use `fdl add` to import a local table.
 
 ## Scripting
 
@@ -57,11 +57,11 @@ Use `fdl export` for the working description. A version requires `fdl export --t
 
 `fdl host migrate [--to HOST] --id UUID --index-sha256 HEX [--yes]` publishes local HEAD as the next major on a host containing only historical releases. Regular `publish` cannot start a migration.
 
-The default is a read-only check. Add `--yes` to publish. See [preparation, examples and recovery](/guides/migrating-release-history).
+The default is a read-only check. Add `--yes` to publish. See [preparation, examples and recovery](/publishing/migrating-release-history).
 
 ## Dependencies
 
-See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/dependencies).
+See [Dependencies](/using/install) and [the dependency specification](/spec/dependencies).
 
 | Command | What it does |
 | --- | --- |
@@ -89,28 +89,20 @@ FDL rejects explicit transaction control statements such as `BEGIN`, `COMMIT` an
 fdl duckdb -- -cmd "SHOW DATABASES"
 ```
 
-Both commands verify locked dependencies with their hosts. Dependencies with tables must serve them over public HTTP(S). The default destination is the working DuckLake catalog `lake`. Use only trusted SQL and startup arguments. [SQL, Python and dbt examples](/guides/upstreams)
+Both commands verify locked dependencies with their hosts. Dependencies with tables must serve them over public HTTP(S). The default destination is the working DuckLake catalog `lake`. Use only trusted SQL and startup arguments. [SQL](/using/sql) · [Python](/using/python) · [dbt](/creating/ducklake)
 
-## Build environment
+## Build commands
 
 `fdl -C DIR run -- COMMAND [ARGS...]` starts the command directly in DIR without a shell and returns its exit code. FDL checks declared dependencies against the local lock before launch. No lockfile is needed without dependencies.
 
-| Variable | Value passed to the child |
-| --- | --- |
-| `FDL_WORKING` | Absolute DuckLake catalog path (default `.fdl/metadata.db`) |
-| `FDL_DATA_PATH` | Absolute data directory ending in `/` (default `tables/`) |
-| `FDL_DEP_<NAME>` | `<url>rest/<commit>`. A package without tables may have no catalog. |
-| `FDL_DEP_<NAME>_MANIFEST` | `<url>datapackage-<commit>.json` |
-| `FDL_DEP_<NAME>_VERSION` | Locked version |
-
-`fdl config ducklake` overrides the defaults. FDL creates directories and leaves catalog creation to the child. `<NAME>` is the uppercase dependency alias. FDL clears inherited `FDL_DEP_*` values except explicit `FDL_DEP_<NAME>_TOKEN` variables. Run trusted commands only, as they inherit the rest of your environment. FDL leaves the credential store untouched. [Build examples](/guides/upstreams)
+[Environment variables](/reference/environment) · [Python API](/reference/python)
 
 ## Work with versions
 
 | Command | What it does |
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | Lists the published versions, newest first |
-| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [Mirror one release](/guides/reading#read-offline) for local queries. Prints JSON with the commit ID and the number of distinct data, delete, asset and profile files |
+| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [Mirror one release](/using/sql) for local queries. Prints JSON with the commit ID and the number of distinct data, delete, asset and profile files |
 | `fdl url [VERSION] [--from SOURCE \| --to HOST]` | Print JSON with version, commit, manifest URL and a catalog URL for packages with tables. |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Shows what changed between two versions or commits |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | Commits the content of an earlier version again. With `--data-only`, keeps the latest descriptions |
@@ -123,17 +115,3 @@ For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or co
 Use version numbers for `expire`. `fdl host expire` prints what it would delete until you add `--yes`. Add `--resume` to finish an interrupted deletion. Deletion cannot be undone.
 
 On migrated hosts, historical versions cannot be expired. Expiring a modern version removes its descriptor and dedicated Iceberg catalog and REST responses. All potentially shared data files, delete files, attachments and profiles stay in place.
-
-## Environment variables
-
-| Variable | Used for |
-| --- | --- |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` | Credentials for an `s3://` store |
-| `AWS_PROFILE`, `AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE` | AWS configuration used when `AWS_ACCESS_KEY_ID` is not set |
-| `AWS_REGION` | Region of the store (`auto` for Cloudflare R2) |
-| `AWS_ENDPOINT_URL` | S3 API endpoint of a provider other than Amazon S3, without the bucket or prefix |
-| `FDL_AUTHOR_NAME`, `FDL_AUTHOR_EMAIL` | Author recorded in a commit. The name falls back to Git's `user.name`; the email is recorded only when set |
-| `FDL_REGISTRY` | Base URL for `OWNER/DATASET`. Defaults to Queria. Overridden by `--registry`. Direct URLs and saved dependencies ignore it. |
-| `FDL_TOKEN` | Bearer token sent only to the host named by `--from` or `fdl mirror` (never to dependencies) |
-| `FDL_DEP_<NAME>_TOKEN` | Bearer token for a specific dependency named `<name>` (uppercase) |
-| `FDL_CREDENTIALS_FILE` | Path to the HTTP credentials file (default `~/.config/fdl/credentials.toml`, permissions `0600` on Unix) |

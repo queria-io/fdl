@@ -1,5 +1,5 @@
 ---
-title: Layout
+title: Iceberg and the host layout
 description: The FDL index, immutable descriptors, Iceberg v3 tables and writer records.
 ---
 
@@ -7,7 +7,7 @@ A host is a prefix of an object-storage bucket or a directory served over HTTP. 
 
 Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl add`. The FDL CLI packages tables and descriptions, freezes their contents with `fdl commit`, uploads them with `fdl push` and publishes a version with `fdl publish`. Readers cannot modify published versions.
 
-For registry base `https://example.org/packages/`, the package `city/sales` has the public root `https://example.org/packages/city/sales/`. Choose any storage bucket and prefix. A static host or gateway preserves paths relative to this root and supports index reads and byte ranges. No registry search API is required. Reader URLs exclude credentials, queries, fragments, whitespace, backslashes, dot segments and encoded path separators.
+See the [registry protocol](/spec/registry) for name resolution and the [package specification](/spec/package) for the contents of a commit manifest.
 
 | Path | Contents |
 | --- | --- |
@@ -88,78 +88,7 @@ The writer conditionally creates `releases/<version>.json` before updating the i
 
 The first push conditionally creates `commits/ID` with the JSON properties `name` and `id`. A destination cannot change identity. Release numbers retain their commit assignments after expiration. Preserve this record and the release history. A registry must also reserve retired names across storage deletion and ownership transfers.
 
-`fdl push`, `fdl publish`, `fdl host repair` and `fdl host expire --yes` use `.fdl-publish.lock` to serialize host writes. Local hosts use a temporary file. S3 hosts record a UUID (`owner`), acquisition time (`acquiredAt`) and origin (`source`) in JSON. Writers update `heartbeat` about every 10 seconds and set `owner` to `null` with a conditional PUT on release. See [Publishing](/guides/publishing) for crash recovery.
-
-## Commit manifests
-
-The commit manifest sits at the host root. Resolve relative paths for documents and assets from this root.
-
-A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json`. It uses Data Package properties. Table resources omit both `path` and `data`, so the manifest does not claim full Data Package 2.0 compliance. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
-
-### Table resources
-
-- Every table resource has `type: "table"`, `format: "parquet"`, `mediatype: "application/vnd.apache.parquet"`, and `schema`. A resource without `type: "table"` is not a table.
-- `name` is **always fully qualified** as `<schema>.<table>` (for example `main.sales`), including tables imported into `main` via `fdl add`.
-- New commits omit `path` and `fdl:files` on tables. Read files, columns, deleted rows and statistics from Iceberg. Version entries and documents keep their paths.
-Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
-
-Writers require `commits/<commit>/recovery.json`. It contains `commit` and, when needed, `catalog` (saved DuckLake database), `parent`, `base`, `files` (original relative paths) and `deletes` (DuckLake delete sources). This record falls outside the manifest hash. Restore only from trusted storage. Package readers need no access to writer records.
-
-### Keys in the commit manifest
-
-Table constraints follow Table Schema 2.0 under `schema`:
-
-- `schema.primaryKey`: array of column names (rejects nulls and duplicates)
-- `schema.uniqueKeys`: array of column-name arrays (rows with any null key component are skipped)
-- `schema.foreignKeys`: array of `{ "fields": [...], "reference": { "resource"?: "<schema>.<table>", "fields": [...] } }` (omit `resource` for a self-reference; referenced columns must form a primary or unique key; non-null keys must match a target row)
-
-`fdl:unchecked` lists any constraint kinds (`primary_key`, `unique_keys`, `foreign_keys`) that could not be verified at commit time. An empty array means all declared keys were checked and passed.
-
-### Named file resources
-
-Look up a [named file](/guides/publishing#named-files) by `name` and resolve its `path` relative to the package root. Identical files share one object.
-
-```json
-{
-  "name": "financials",
-  "path": "assets/<SHA-256>",
-  "bytes": 2048,
-  "hash": "sha256:<SHA-256>",
-  "format": "yaml",
-  "mediatype": "application/yaml"
-}
-```
-
-### Document and asset resources
-
-Guides and row-referenced files also use `assets/<SHA-256>`. A guide uses its original path as its name.
-
-```json
-{
-  "name": "README.md",
-  "path": "assets/<SHA-256 of the content>",
-  "bytes": 7,
-  "hash": "sha256:<SHA-256 of the content>",
-  "mediatype": "text/markdown",
-  "fdl:about": [""],
-  "fdl:role": "guide"
-}
-```
-
-- `fdl:about` lists the schemas and tables (`<schema>.<table>`) that the document describes, with `""` for the dataset.
-- `fdl:role` is `guide`, `image` or `asset`.
-- A translation of a guide has `fdl:translationOf` and `fdl:language` (BCP 47) instead of `fdl:about` and `fdl:role`. The source guide's language is `languages[0]`.
-
-### Commit-level properties
-
-| Property | Content |
-| --- | --- |
-| `id` | Permanent UUID of the dataset |
-| `fdl:commit` | UUIDv7 of this commit |
-| `created`, `fdl:author`, `fdl:message` | Timestamp, author and message of the commit |
-| `fdl:gitHead` | Checked-out Git commit hash, if any |
-| `fdl:restored` | Commit whose content was restored, if any |
-| `dependencies` | Locked versions of upstream datasets used to build the data |
+`fdl push`, `fdl publish`, `fdl host repair` and `fdl host expire --yes` use `.fdl-publish.lock` to serialize host writes. Local hosts use a temporary file. S3 hosts record a UUID (`owner`), acquisition time (`acquiredAt`) and origin (`source`) in JSON. Writers update `heartbeat` about every 10 seconds and set `owner` to `null` with a conditional PUT on release. See [Publishing](/publishing/hosts) for crash recovery.
 
 ## Iceberg metadata and static REST catalog
 
@@ -184,22 +113,6 @@ Readers pin the commit as follows.
 3. Report missing or unsupported Iceberg metadata. Never fall back to a resource's `path` or `fdl:files`, or switch to a different commit.
 
 The commit manifest provides package information such as licenses, sources and descriptions. Fetch it when that information is needed. Its file list plays no part in the table read.
-
-## Version paths on a gateway
-
-A gateway in front of a host may accept a version as one path segment that starts with `@`. Static hosts do not need this: readers resolve the version from `datapackage.json` and use the commit paths.
-
-| Path under the dataset URL | Served from |
-| --- | --- |
-| `@1.2.0/datapackage.json` | The manifest at the `path` of the version list entry, normally `datapackage-<commit>.json` |
-| `@1.2.0/iceberg/…` | `rest/<commit>/…` |
-| `@1.2.0/` and a relative path from the manifest, such as `tables/…`, `assets/…`, `profiles/…` or `commits/<commit>.db` | The same path without the version segment |
-
-- The segment is `@` and a complete version number, `@` and a major version such as `@1` for the newest 1.x release, or `@latest`. The gateway finds the commit in the version list and ignores withdrawn and expired versions. Files are not copied for each version.
-- `@1` and `@latest` can move to a newer version. For their `iceberg/v1/config`, the gateway sets `overrides.prefix` to the selected commit and serves `iceberg/v1/<commit>/…` below the same segment from `rest/v1/<commit>/…`. A client then reads one version even if another is published while it is connected.
-- Below `@1` and `@latest`, responses for `datapackage.json` and for `iceberg/…` paths without a commit can change with each publication and need a short cache (for example `max-age=60`).
-- A first path segment that starts with `@` is reserved for versions. Nothing under a host root uses such a name.
-- Package names keep the version after the name, as in `owner/name@1.2.0`. The URL of the same version is `<dataset URL>/@1.2.0/`.
 
 ## Data files
 

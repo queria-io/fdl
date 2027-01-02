@@ -1,6 +1,6 @@
 ---
 title: コマンド
-description: fdl CLI のすべてのコマンドと環境変数、およびそれぞれが読み書きするもの。
+description: FDL のコマンド、引数、終了コードとファイルへの変更。
 ---
 
 ソースの `datapackage.json` があるディレクトリで実行します。スクリプトなどで別の場所から実行するには、`git -C` と同じように、コマンドの前に `-C DIR` または `--dir DIR` を指定します。各コマンドに `-h` または `--help` を付けると使い方を表示します。`fdl -V` または `fdl --version` で CLI のバージョンを表示します。
@@ -9,7 +9,7 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 `--to HOST` で `.fdl/config.json` の公開先を選びます。省くと公開先が 1 つならそれを、複数なら `default` を使います。`fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from URL` を渡すと、手元にプロジェクトがなくても HTTP 経由で公開データセットを読めます。認証が必要な公開先は `FDL_TOKEN` または `~/.config/fdl/credentials.toml` で認証します（[認証情報の仕様](/ja/spec/credentials)）。
 
-依存を追加するには `fdl install queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/dependencies)を使う場合は `--registry` を指定します。ローカルの表は `fdl add` で取り込みます。
+依存を追加するには `fdl install queria/calendar` を実行します。既定は Queria です。別の[静的レジストリ](/ja/spec/registry)を使う場合は `--registry` を指定します。ローカルの表は `fdl add` で取り込みます。
 
 ## スクリプトでの利用
 
@@ -57,11 +57,11 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 
 `fdl host migrate [--to HOST] --id UUID --index-sha256 HEX [--yes]` は旧形式だけの公開先に、ローカルの HEAD を新しいメジャー版として追加します。通常の `publish` では移行しません。
 
-既定では検査だけを行います。`--yes` で公開します。[移行前の準備、実行例、復旧手順](/ja/guides/migrating-release-history)を参照してください。
+既定では検査だけを行います。`--yes` で公開します。[移行前の準備、実行例、復旧手順](/ja/publishing/migrating-release-history)を参照してください。
 
 ## 依存関係
 
-詳しくは[依存関係](/ja/guides/upstreams)と[依存関係の仕様](/ja/spec/dependencies)を見てください。
+詳しくは[依存関係](/ja/using/install)と[依存関係の仕様](/ja/spec/dependencies)を見てください。
 
 | コマンド | すること |
 | --- | --- |
@@ -89,28 +89,20 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 fdl duckdb -- -cmd "SHOW DATABASES"
 ```
 
-各コマンドは固定した依存先を公開先と照合します。表を持つ依存先は認証不要の HTTP(S) で配信してください。既定の書き込み先は作業用 DuckLake の `lake` です。信頼できる SQL と起動引数だけを使ってください。[SQL・Python・dbt の例](/ja/guides/upstreams)
+各コマンドは固定した依存先を公開先と照合します。表を持つ依存先は認証不要の HTTP(S) で配信してください。既定の書き込み先は作業用 DuckLake の `lake` です。信頼できる SQL と起動引数だけを使ってください。[SQL](/ja/using/sql) · [Python](/ja/using/python) · [dbt](/ja/creating/ducklake)
 
-## ビルドに渡す環境変数
+## ビルドコマンド
 
 `fdl -C DIR run -- COMMAND [ARGS...]` は DIR 直下でシェルを介さずに実行し、終了コードを引き継ぎます。依存宣言があれば起動前にロックと手元で照合します。依存がなければロックは不要です。
 
-| 変数 | 子プロセスに渡す値 |
-| --- | --- |
-| `FDL_WORKING` | DuckLake カタログの絶対パス（既定は `.fdl/metadata.db`） |
-| `FDL_DATA_PATH` | 末尾に `/` が付いたデータディレクトリの絶対パス（既定は `tables/`） |
-| `FDL_DEP_<NAME>` | `<url>rest/<commit>`。表のないパッケージにはカタログが存在しない場合があります |
-| `FDL_DEP_<NAME>_MANIFEST` | `<url>datapackage-<commit>.json` |
-| `FDL_DEP_<NAME>_VERSION` | 固定したバージョン |
-
-`fdl config ducklake` の指定を優先します。FDL が必要なディレクトリを作成し、子プロセスがカタログを作成します。`<NAME>` は依存名の大文字表記です。親の `FDL_DEP_*` は明示済みの `FDL_DEP_<NAME>_TOKEN` を除いて引き継ぎません。通常の親環境は継承するので、信頼できるコマンドを指定してください。認証ストアは読みません。[ビルド例](/ja/guides/upstreams)
+[環境変数](/ja/reference/environment) · [Python API](/ja/reference/python)
 
 ## バージョンを扱う
 
 | コマンド | すること |
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | 公開済みのバージョンを新しい順に一覧にします |
-| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [選択した版を手元に保存](/ja/guides/reading#オフラインで読む)します。コミット ID とデータ・削除元・添付資料・プロファイルの重複を除いたファイル数を JSON で表示します |
+| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [選択した版を手元に保存](/ja/using/sql)します。コミット ID とデータ・削除元・添付資料・プロファイルの重複を除いたファイル数を JSON で表示します |
 | `fdl url [VERSION] [--from SOURCE \| --to HOST]` | 版、コミット、固定目録URLをJSONで出力。表があれば固定カタログURLも含みます。 |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | 2 つのバージョンまたはコミットの間の変更を表示します |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | 以前のバージョンの内容をもう一度コミットします。`--data-only` で最新の説明を引き継ぎます |
@@ -123,17 +115,3 @@ fdl duckdb -- -cmd "SHOW DATABASES"
 `expire` にはバージョン番号を指定します。`--yes` を付けるまでは削除対象を表示するだけです。中断した削除を完了するには `--resume` を付けます。削除は元に戻せません。
 
 移行済みの公開先では旧版を失効させられません。新形式の版を失効させると、その版の個別目録と専用の Iceberg カタログ・REST 応答を削除し、共有されうるデータ、削除ファイル、添付、プロファイルはすべて残します。
-
-## 環境変数
-
-| 変数 | 用途 |
-| --- | --- |
-| `AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_SESSION_TOKEN` | `s3://` のストアの認証情報 |
-| `AWS_PROFILE`・`AWS_CONFIG_FILE`・`AWS_SHARED_CREDENTIALS_FILE` | `AWS_ACCESS_KEY_ID` を設定しないときに認証情報を読む AWS の設定 |
-| `AWS_REGION` | ストアのリージョン。Cloudflare R2 では `auto` |
-| `AWS_ENDPOINT_URL` | Amazon S3 以外のプロバイダーの S3 API のエンドポイント。バケットとプレフィックスは含めません |
-| `FDL_AUTHOR_NAME`・`FDL_AUTHOR_EMAIL` | コミットに記録する作者。名前は指定が無ければ Git の `user.name` を使います。アドレスは指定したときだけ記録します |
-| `FDL_REGISTRY` | `OWNER/DATASET` を解決する基点の URL です。既定は Queria です。`--registry` を優先します。URL 直指定と既存の依存には影響しません |
-| `FDL_TOKEN` | `--from` または `fdl mirror` で指定した公開先だけに送る Bearer トークン（依存先には送りません） |
-| `FDL_DEP_<NAME>_TOKEN` | 特定の依存関係 `<name>` に送る Bearer トークン（大文字） |
-| `FDL_CREDENTIALS_FILE` | HTTP 認証情報ファイルのパス（既定は `~/.config/fdl/credentials.toml`、Unix ではパーミッション `0600`） |

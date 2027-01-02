@@ -2,6 +2,11 @@ import { defineMeta } from "blume";
 
 export default defineMeta({
   title: "リファレンス",
-  order: 5,
-  pages: ["cli", "descriptions"],
+  order: 6,
+  pages: [
+    "cli",
+    "python",
+    "environment",
+    "descriptions",
+  ],
 });

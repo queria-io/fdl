@@ -1,5 +1,6 @@
 """Use the introductory sales example with a plain HTTP registry and a fresh project."""
 import json
+import re
 from pathlib import Path
 from threading import Thread
 import sys
@@ -61,11 +62,28 @@ def test_first_package_and_private_install(tmp_path: Path):
         shop, client = tmp_path / "shop", tmp_path / "report"
         for root in (shop, client):
             fdl(root, ["init"])
-        guide = Path(__file__).resolve().parents[1] / "docs/getting-started.md"
-        csv = guide.read_text(encoding="utf-8").split("```csv\n", 1)[1].split("```", 1)[0]
-        assert csv in (guide.parent / "ja/getting-started.md").read_text(encoding="utf-8")
+        guide = Path(__file__).resolve().parents[1] / "docs/introduction/quick-start.md"
+        en = guide.read_text(encoding="utf-8")
+        ja = (guide.parents[1] / "ja/introduction/quick-start.md").read_text(encoding="utf-8")
+        blocks = re.compile(r"```(csv|sql|sh)\n(.*?)```", re.S)
+        examples = blocks.findall(en)
+        assert examples == blocks.findall(ja)
+        monthly, build = [code for lang, code in examples if lang == "sql"]
+        csv, = [code for lang, code in examples if lang == "csv"]
+        # Use the documented query against a local calendar so CI never
+        # depends on the public registry or a particular release remaining live.
+        calendar = tmp_path / "calendar"
+        fdl(calendar, ["init"])
+        (calendar / "days.csv").write_text("date,year,month\n2026-12-01,2026,12\n2026-12-02,2026,12\n")
+        fdl(calendar, ["add", "days.csv", "--name", "calendar.day"])
+        fdl(calendar, ["host", "add", str(site / "org/calendar"), "--url", base + "org/calendar/"])
+        fdl(calendar, ["publish", "-m", "Calendar"])
+        fdl(shop, ["install", "org/calendar@1.0.0"], env_extra={"FDL_REGISTRY": base})
+        fdl(shop, ["install", "--frozen"])
         (tmp_path / "sales.csv").write_text(csv, encoding="utf-8")
         fdl(shop, ["add", "../sales.csv"])
+        (shop / "monthly.sql").write_text(monthly, encoding="utf-8")
+        assert "3500" in fdl(shop, ["sql", "monthly.sql"])
         fdl(shop, ["check"])
         for name in ("public", "private"):
             key = "org/" + name
@@ -88,8 +106,6 @@ def test_first_package_and_private_install(tmp_path: Path):
         assert warning.returncode == 0 and "--name lake_data" in warning.stderr
         fdl(client, ["uninstall", "lake"])
         fdl(client, ["install", "org/public@1.0.0", "--name", "inventory"], env_extra={"FDL_REGISTRY": base})
-        build = guide.read_text(encoding="utf-8").rsplit("```sql\n", 1)[1].split("```", 1)[0]
-        assert build in (guide.parent / "ja/getting-started.md").read_text(encoding="utf-8")
         (client / "build.sql").write_text(build, encoding="utf-8")
         assert "3500" in fdl(client, ["sql", "build.sql"])
         fdl(client, ["check"])
