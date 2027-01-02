@@ -52,6 +52,8 @@ def restore(
     if data_only:
         snap.descriptor[BASE] = latest.commit
 
+    from fdl import resource_index
+    resource_index.restore_cache(project, snap, host.store)
     head = project.head()
     parent = max(head, latest.commit) if head is not None else latest.commit
     from fdl import ducklake, resume

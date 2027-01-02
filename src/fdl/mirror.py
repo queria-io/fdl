@@ -183,7 +183,19 @@ def _run(remote: _Remote, root: Path, version: str, staging: Path) -> dict:
 
     snap = local.load(remote.root, descriptor, fetch)
     entries: dict[str, manifest.StoredFile] = {}
-    objects = manifest.document_files(snap.descriptor)
+    from fdl import resource_index
+    # Reuse verified local index parts on repeat mirrors. The normal object
+    # pass below will skip them after checking the same hash.
+    parts = {df.file.path: df.file for df in snap.tables.get(resource_index.TABLE, [])}
+
+    def read_index(key: str) -> bytes:
+        local_part = _path(root, key)
+        local_part.parent.mkdir(parents=True, exist_ok=True)
+        _copy(remote, root, staging, parts[key])
+        return local_part.read_bytes()
+
+    resource_index.frozen(snap, read_index)
+    objects = manifest.document_files(snap.descriptor) + snap.indexed
     for tbl in manifest.tables(snap.descriptor):
         objects.extend(manifest.table_files(snap.tables, tbl))
     for obj in objects:

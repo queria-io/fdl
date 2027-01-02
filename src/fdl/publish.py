@@ -53,6 +53,8 @@ def publish(
         if fetch.recovery(local_snap) != fetch.recovery(remote_snap):
             raise FdlError(f"Writer recovery record differs from local commit {commit_id}")
         _verify_catalog(host, commit_id, local_snap, remote_snap)
+        from fdl import resource_index
+        resource_index.verify_published(remote_snap, host.store)
 
         version = versions.retry_conflicts(
             lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj, _migration)

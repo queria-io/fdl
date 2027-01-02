@@ -9,6 +9,15 @@ from typing import Any
 from fdl.errors import FdlError
 from fdl.manifest import SOURCE_PATH
 
+INDEX_TABLE = "fdl.resources"
+INDEX_COLUMNS = {
+    "name": "VARCHAR",
+    "path": "VARCHAR",
+    "mediatype": "VARCHAR",
+    "bytes": "BIGINT",
+    "hash": "VARCHAR",
+}
+
 _OPTIONAL = ("title", "description", "format", "mediatype")
 _DEVICE = re.compile(r"con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]", re.IGNORECASE)
 _RESERVED = {"datapackage.json", "fdl-lock.json", "readme.md", "tables"}

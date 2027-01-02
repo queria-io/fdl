@@ -23,7 +23,7 @@ description: FDL のバージョン一覧、固定目録、Iceberg v3 の表、�
 | `catalog/<commit>/<schema>.<table>/metadata/` | 1 つのテーブルの Iceberg v3 メタデータ |
 | `rest/<commit>/v1/…` | 固定した 1 つのコミットを読む人への静的 REST 応答 |
 | `tables/…` | Parquet データファイル |
-| `assets/<SHA-256>` | 名前付きファイル、文書、ガイド、アセット列が参照するファイル |
+| `assets/<SHA-256>` | 名前付きファイル、文書、ガイド、`fdl.resources` にあるファイル |
 | `profiles/<SHA-256>.json` | 列統計とサンプル行（任意） |
 
 `<commit>` は UUIDv7 です。`1.2.0` のようなバージョン番号は、バージョンの一覧がコミットに付ける SemVer ラベルです。

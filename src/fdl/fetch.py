@@ -334,6 +334,17 @@ def _copy_latest(src: Path, dst: Path, data_path: str) -> str | None:
             "SELECT value FROM c.ducklake_metadata WHERE key = 'data_path' AND scope IS NULL"
         ).fetchone()
         orig_data = data_row[0] if data_row else ""
+        # A table created alongside its schema can have an absolute path
+        # on Windows. Only rebase an immediate child of the recorded schema.
+        if orig_data.endswith("/"):
+            con.execute(
+                "UPDATE c.ducklake_table t SET path = substr(t.path, length(d.dir) + 1), path_is_relative = true "
+                "FROM (SELECT schema_id, ? || path AS dir FROM c.ducklake_schema "
+                "WHERE path_is_relative AND regexp_full_match(path, '[a-zA-Z0-9_-]+/')) d "
+                "WHERE t.schema_id = d.schema_id AND NOT t.path_is_relative AND starts_with(t.path, d.dir) "
+                "AND regexp_full_match(substr(t.path, length(d.dir) + 1), '[a-zA-Z0-9_-]+/')",
+                [orig_data],
+            )
         for ftbl in ("ducklake_data_file", "ducklake_delete_file"):
             con.execute(
                 f"UPDATE c.{ftbl} f SET path = substr(f.path, length(d.dir) + 1), path_is_relative = true "

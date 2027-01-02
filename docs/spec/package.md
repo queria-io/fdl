@@ -32,7 +32,7 @@ File paths are relative to the project root. FDL discovers tables in the working
 
 ## Commit manifests
 
-The commit manifest sits at the host root. Resolve relative paths for documents and assets from this root.
+The commit manifest sits at the host root. Resolve relative paths for resources from this root.
 
 A commit manifest conforms to `https://fdl.queria.io/schemas/v2/manifest.json`. It uses Data Package properties. Table resources omit both `path` and `data`, so the manifest does not claim full Data Package 2.0 compliance. Standard properties (`id`, `name`, `title`, `description`, `keywords`, `languages`, `homepage`, `created`, `licenses`, `sources`, `contributors`, `resources`) carry the dataset's primary metadata; FDL-specific extensions use `fdl:` + lowerCamelCase (see [Metadata and export](/spec/metadata)).
 
@@ -70,7 +70,9 @@ Look up a [named file](/creating/resources) by `name` and resolve its `path` rel
 }
 ```
 
-### Document and asset resources
+### Guides and indexed files
+
+The Iceberg table `fdl.resources` created by `fdl add --files` has a primary key `name`, a host-relative `path`, `mediatype`, `bytes` and a `hash` prefixed with `sha256:`. The manifest lists the table once and omits individual entries for its rows.
 
 Guides and row-referenced files also use `assets/<SHA-256>`. A guide uses its original path as its name.
 
@@ -87,7 +89,7 @@ Guides and row-referenced files also use `assets/<SHA-256>`. A guide uses its or
 ```
 
 - `fdl:about` lists the schemas and tables (`<schema>.<table>`) that the document describes, with `""` for the dataset.
-- `fdl:role` is `guide`, `image` or `asset`.
+- `fdl:role` is `guide` or `image`.
 - A translation of a guide has `fdl:translationOf` and `fdl:language` (BCP 47) instead of `fdl:about` and `fdl:role`. The source guide's language is `languages[0]`.
 
 ### Commit-level properties

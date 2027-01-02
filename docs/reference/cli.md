@@ -25,6 +25,8 @@ Avoid the aliases `lake`, `memory`, `temp` and `system` for DuckDB queries. For 
 | --- | --- |
 | `fdl init [--name NAME]` | Creates `datapackage.json`, `README.md`, and `.gitignore` in the current folder. The dataset name defaults to the folder name in lowercase |
 | `fdl add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | Imports a CSV, JSON, or Parquet file as a qualified `<schema>.<table>` table. Supports nested `STRUCT`/`LIST`/`MAP` and `JSON` columns, assigns stable field IDs, and records Parquet footer statistics. `--encoding` takes the encoding of non-UTF-8 text such as `shift_jis` |
+| `fdl add --files PATH [--as NAME] [--from TABLE --column COLUMN] [--replace]` | [Collect files](/creating/resources) and record names and locations in `fdl.resources` |
+| `fdl remove --files NAME` | Remove one exact file name from the next commit |
 | `fdl remove TABLE` | Takes a table out of the next commit. Published versions keep it |
 | `fdl check` | Check files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Shows the last commit, whether the host has it, and the changes that are not committed |
@@ -102,11 +104,11 @@ Both commands verify locked dependencies and select the working DuckLake catalog
 | Command | What it does |
 | --- | --- |
 | `fdl log [--to HOST \| --from URL]` | Lists the published versions, newest first |
-| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [Mirror one release](/using/sql) for local queries. Prints JSON with the commit ID and the number of distinct data, delete, asset and profile files |
+| `fdl mirror URL DIRECTORY [--version VERSION] [--interval-ms MS]` | [Mirror one release](/using/sql) for local queries. Prints JSON with the commit ID and the number of distinct data, delete, resource and profile files |
 | `fdl url [VERSION] [--from SOURCE \| --to HOST]` | Print JSON with version, commit, manifest URL and a catalog URL for packages with tables. |
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Shows what changed between two versions or commits |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | Commits the content of an earlier version again. With `--data-only`, keeps the latest descriptions |
-| `fdl host expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced assets, and commit manifests of retired versions |
+| `fdl host expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced files, and commit manifests of retired versions |
 | `fdl host repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records. Before replacing the index, checks active manifests, Iceberg catalogs, REST responses and referenced file presence and sizes. Does not rehash all data. |
 | `fdl host unlock [--to HOST] [--stopped-owner UUID]` | Inspects an S3 writer lock. Supply the UUID of a confirmed stopped writer to release an unchanged lock |
 

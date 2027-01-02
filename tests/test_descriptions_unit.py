@@ -1,4 +1,4 @@
-"""Unit tests for fdl.descriptions, fdl.documents, and fdl.assets."""
+"""Unit tests for fdl.descriptions, fdl.documents, and fdl.resource_index."""
 
 from __future__ import annotations
 
@@ -10,11 +10,10 @@ import subprocess
 import sys
 from typing import Any
 
-import duckdb
 import pytest
 
 from fdl import add
-from fdl import assets as assets_mod
+from fdl import resource_index
 from fdl import documents as doc_store
 from fdl.descriptions import (
     Checked,
@@ -34,7 +33,7 @@ from fdl.descriptions import (
 from fdl.descriptions.documents import Documents
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
-from fdl.manifest import DataFile, MANIFEST_SCHEMA, Part, Snapshot, StoredFile
+from fdl.manifest import MANIFEST_SCHEMA
 from fdl.project import Project
 from fdl.uuidv7 import now_v7
 
@@ -737,89 +736,24 @@ def test_documents_store_and_mediatype(tmp_path: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# fdl/assets.py tests
-# ---------------------------------------------------------------------------
-
-
-class _DummySource:
-    def __init__(self, db: duckdb.DuckDBPyConnection, tables: dict[str, list[DataFile]]) -> None:
-        self.db = db
-        self.tables = tables
-
-    def relation(self, resource: dict[str, Any]) -> str:
-        return resource["name"].split(".", 1)[-1]
-
-
-class _DummySources:
-    def __init__(self, db: duckdb.DuckDBPyConnection, tables: dict[str, list[DataFile]]) -> None:
-        self.tables = tables
-        self._source = _DummySource(db, tables)
-
-    def can_read(self, resource: dict[str, Any]) -> bool:
-        return True
-
-    def of(self, resource: dict[str, Any]) -> _DummySource:
-        return self._source
-
-
-def test_assets_local_and_attach(tmp_path: Path) -> None:
-    p = Project(tmp_path)
-    img_bytes = b"hello-image"
-    digest = sha256_bytes(img_bytes)
-    assets_dir = tmp_path / "data/assets"
-    assets_dir.mkdir(parents=True)
-    img_file = assets_dir / f"{digest}.png"
-    img_file.write_bytes(img_bytes)
-    (assets_dir / "not-a-hash.png").write_bytes(b"ignore")
-
-    found_local = assets_mod.local(p)
-    assert found_local == {f"assets/{digest}": img_file}
-
-    db = duckdb.connect(":memory:")
-    db.execute(f"CREATE TABLE t AS SELECT '{digest}' AS photo, 1 AS id")
-    tables = {"main.t": [DataFile(file=StoredFile(path="t.parquet", bytes=10), rows=1)]}
-    sources = _DummySources(db, tables)
-
-    resources: list[dict[str, Any]] = [
-        {
-            "name": "main.t",
-            "type": "table",
-            "schema": {
-                "fields": [
-                    {"name": "photo", "type": "string", "fdl:asset": True},
-                    {"name": "id", "type": "integer"},
-                ]
-            },
-        }
-    ]
-    assets_mod.attach(p, resources, [], None, sources)
-    assert len(resources) == 2
-    asset = resources[1]
-    assert asset["path"] == f"assets/{digest}"
-    assert asset["hash"] == f"sha256:{digest}"
-    assert asset["bytes"] == len(img_bytes)
-    assert asset["mediatype"] == "image/png"
-    assert asset["fdl:role"] == "asset"
-    assert asset["fdl:about"] == ["main.t"]
-
-    # Reuse from previous snapshot even when local file is deleted.
-    img_file.unlink()
-    snap = Snapshot(descriptor={"resources": copy.deepcopy(resources)}, tables=copy.deepcopy(tables))
-    resources2 = [copy.deepcopy(resources[0])]
-    assets_mod.attach(p, resources2, [snap], None, sources)
-    assert len(resources2) == 2
-    assert resources2[1]["path"] == f"assets/{digest}"
-
-    # Missing file without previous snapshot raises FdlError.
-    resources3 = [copy.deepcopy(resources[0])]
-    with pytest.raises(FdlError, match="neither in data/assets nor in the previous commit"):
-        assets_mod.attach(p, resources3, [], None, sources)
-
-    # Checksum mismatch raises FdlError.
-    img_file.write_bytes(b"corrupted")
-    resources4 = [copy.deepcopy(resources[0])]
-    with pytest.raises(FdlError, match="the SHA-256 of"):
-        assets_mod.attach(p, resources4, [], None, sources)
+# File resource validation
+def test_index_entries_are_bounded_and_content_addressed() -> None:
+    digest = sha256_bytes(b"original")
+    row = ("a.png", f"assets/{digest}", "image/png", 8, "sha256:" + digest)
+    desc = {"resources": []}
+    validate = resource_index._validate
+    files = validate([row, ("b.png", *row[1:])], desc)
+    assert len(files) == 1 and files[0].path == row[1] and files[0].bytes == 8
+    assert files[0].mediatype == "image/png" and files[0].hash == row[4]
+    for i, value in [(0, "../file"), (1, "tables/x"), (2, "a\nb"), (3, -1), (4, "sha256:" + "0"*64)]:
+        invalid = list(row)
+        invalid[i] = value
+        with pytest.raises(FdlError):
+            validate([tuple(invalid)], desc)
+    with pytest.raises(FdlError, match="duplicate"):
+        validate([row, row], desc)
+    with pytest.raises(FdlError, match="duplicate"):
+        validate([row], {"resources": [{"name": "a.png"}]})
 
 
 def test_rdf_type_is_a_class_uri_and_does_not_imply_a_join() -> None:

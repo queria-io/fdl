@@ -23,7 +23,7 @@ See the [registry protocol](/spec/registry) for name resolution and the [package
 | `catalog/<commit>/<schema>.<table>/metadata/` | Iceberg v3 metadata of one table |
 | `rest/<commit>/v1/…` | Static REST responses for readers of one pinned commit |
 | `tables/…` | Parquet data files |
-| `assets/<SHA-256>` | Named files, documents, guides and files referenced by asset columns |
+| `assets/<SHA-256>` | Named files, documents, guides and files indexed by `fdl.resources` |
 | `profiles/<SHA-256>.json` | Optional table statistics and sample rows |
 
 `<commit>` is a UUIDv7. A version number such as `1.2.0` is a SemVer label that the version list assigns to a commit.

@@ -812,6 +812,14 @@ This extends decisions 95 and 99 for fdl sql, fdl.connect() and fdl.attach_input
 
 dbt calls `fdl.attach_inputs(db)` on its Python connection. The separate DuckDB CLI process cannot share the Python filesystem, so FDL issues a random loopback URL for each verified file. FDL reuses the authentication and range checks from decision 101 and stops serving files when the shell exits. The package format stays unchanged.
 
+### 103. Publish a file index as an Iceberg table
+
+Reserve `fdl.resources` for indexed files. Its primary key is `name` (string). Store `path` (string, relative to the package root), `mediatype` (string), `bytes` (long) and `hash` (string). The path must be `assets/<lowercase SHA-256>` and the hash must be `sha256:<same digest>`. Never resolve an arbitrary URL from this table. Resolve foreign keys against visible rows in the same snapshot.
+
+Import an explicit file, a directory or the relative paths selected from a working table with `fdl add --files`. Rerun with `--replace` for new contents. A source path is not a subscription. Restore recovers the names, the working table and the immutable file cache. It does not overwrite the original input directory. A row in a retained release or unpublished push protects the object. Reject an unreadable index before deletion.
+
+Use `resources` for schema and table file lists. Keep README discovery and named package files (#87) so a package of just files can stay table-free. Reject duplicate names. Existing published file entries remain readable. Convert old asset columns to ordinary references before building again. This changes the writer contract (#76).
+
 ## Open questions
 
 - Partition specs of DuckLake tables

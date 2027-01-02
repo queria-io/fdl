@@ -184,7 +184,7 @@ columns:
 ### 列の説明
 
 - 列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
-- `asset: true` 添付アセット（`assets/` 配下）の小文字 SHA-256 を格納する列であることを示します。詳しくは[ジオメトリ列とファイルを参照する列](/ja/creating/resources)を参照してください。
+- 行からファイルを参照するには、[ファイルの一覧](/ja/creating/resources)への外部キーを宣言します。
 
 指標や集計式は、分析ツールのモデルファイルを `resources` に追加して表と一緒に配布できます。FDL はこのファイルの内容を解釈しません。
 

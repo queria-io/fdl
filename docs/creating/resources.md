@@ -8,8 +8,8 @@ Choose how readers will find a file.
 | What the file describes | Where to declare it |
 | --- | --- |
 | A reusable model, script or data dictionary | `resources` in `datapackage.json`, with a stable name |
-| Instructions or background material for people | A README, a Markdown link or `documents` |
-| One record, such as a park entrance | A column marked `asset: true` in the table description |
+| Instructions or background material for people | A README, a Markdown link or `resources` |
+| One record, such as a park entrance | A foreign key to `fdl.resources.name` |
 
 A package can contain just a named file. With no tables, dependencies or explicitly declared files, a README alone is insufficient for a commit.
 
@@ -26,7 +26,7 @@ To distribute an analysis model that uses [other datasets](/using/install), you 
 ```
 
 - Give each file a unique `name` matching `[a-z0-9_][a-z0-9_.-]*`. Readers can keep using `financials` when you move the file and update `path`.
-- Use one path relative to the dataset directory. Declare the file once, either in `resources` or in `documents`. Keep it out of `tables/` and hidden directories. Hidden files, symlinks and the root files `README.md`, `datapackage.json` and `fdl-lock.json` are reserved or excluded.
+- Use one path relative to the dataset directory. Declare the file once. Keep it out of `tables/` and hidden directories. Hidden files, symlinks and the root files `README.md`, `datapackage.json` and `fdl-lock.json` are reserved or excluded.
 - Optionally supply `title`, `description`, `format` and `mediatype` as nonempty strings. FDL copies the file as bytes. Use the model's own tools to check its contents.
 
 After adding the dependencies and configuring a host, publish the package as usual.
@@ -52,7 +52,7 @@ FDL distributes these files with the data, as resources of the commit manifest:
 - `README.md` in the dataset directory, the guide to the dataset
 - the Markdown body of a `*.fdl.md` file
 - the translations of these guides
-- the files listed in `documents` of the dataset, a schema or a table, and the `image` of the dataset
+- files listed in a schema or table description, for example `resources: [guide.pdf, report.md]`, and the dataset `image`
 - the files in the dataset directory that these Markdown files link to
 
 `fdl check` prints every document that the next commit would distribute. Look through the list before you publish. FDL distributes documents as they are: a page of your own that shows Markdown, HTML or SVG from a dataset has to sanitize it.
@@ -84,66 +84,37 @@ document docs/sales.fdl.md
 descriptions checked
 ```
 
-## Attach a file to each row
+## Refer to files from rows
 
-This example publishes a park entrance and a text file with directions. Start in an empty folder with FDL and `shasum`.
-
-If Git’s `user.name` is unset, set the environment variable `FDL_AUTHOR_NAME` to the name you want to publish.
-
-### Prepare the file
-
-An asset column holds the SHA-256 hash of a file in lowercase hexadecimal. Put the file in `data/assets/` with the hash as its name, followed by its extension. Keep the hash in the same shell for the next steps.
+`fdl add --files` saves the files and records their names and locations in the working table `fdl.resources`. Try this example in an empty directory.
 
 ```sh
-mkdir parks && cd parks
-fdl init
-mkdir -p data/assets
-echo 'Use the north gate.' > directions.txt
-hash=$(shasum -a 256 directions.txt | cut -d ' ' -f 1)
-cp directions.txt "data/assets/$hash.txt"
+fdl init --name parks
+mkdir directions
+echo 'Use the north gate.' > directions/north.txt
+fdl add --files directions --as guides
+echo "CREATE TABLE entrances AS SELECT 1 AS id, 'guides/north.txt' AS guide" | fdl sql -
 ```
 
-### Make a geometry column
-
-Write the location as a `GEOMETRY` column in Parquet. The second column holds the hash of the directions.
-
-```sh
-echo "
-COPY (SELECT 'POINT (1 2)'::GEOMETRY AS shape, '$hash' AS directions)
-TO 'entrances.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH');
-" | fdl sql -
-fdl add entrances.parquet
-```
-
-`fdl add` prints `any` for `shape`. Iceberg records the exact `geometry` type. FDL publishes top-level geometry columns from `fdl add` and DuckLake as Iceberg v3 geometry. FDL reads the coordinate reference system (CRS) from the Parquet `GEOMETRY` annotation and keeps the coordinates as written. The default CRS is `OGC:CRS84` (longitude, latitude). Use the same CRS across all files for a column.
-
-### Mark the asset column and publish
-
-Save this as `entrances.fdl.yml` in `parks`:
+Save this as `entrances.fdl.yml`. The commit will fail if a referenced name is missing.
 
 ```yaml
 table: main.entrances
-columns:
-  - name: directions
-    asset: true
+foreign_keys:
+  - fields: [guide]
+    reference: {resource: fdl.resources, fields: [name]}
 ```
 
 ```sh
-fdl host add ../parks-site --url http://localhost:8471/
-fdl commit
-fdl publish
-cat "../parks-site/assets/$hash"
+fdl commit -m "Add directions"
+echo "SELECT e.id, f.path, f.mediatype, f.bytes, f.hash FROM main.entrances e JOIN fdl.resources f ON e.guide = f.name" | fdl sql -
 ```
 
-The last command prints `Use the north gate.` Readers can get the file at `assets/<hash>` under the host URL. Each file appears once in the commit manifest with `fdl:role` set to `asset`. Its `fdl:about` lists the tables that refer to it.
+After publication, read both tables from the same version of the Iceberg catalog. Resolve `path` against the host root. Check the media type and contents before displaying a file.
 
-`fdl commit` checks new files against their hashes and skips files that no row names. It can reuse files from the previous commit. A missing new file stops the commit.
+## Select files
 
-
-Read the point and its file hash in the working table.
-
-```sh
-echo 'SELECT ST_AsText(shape), directions FROM main.entrances' | fdl sql -
-```
-
-Expect `POINT (1 2)` and the SHA-256 of `directions.txt`. To query the [published package](/using/sql), serve the output folder over HTTP with Range support.
+- A single file defaults to its filename. Use `fdl add --files report.pdf --as original` to choose another name.
+- A directory selects all files recursively, even files ignored by Git. Prepare a directory containing only files you want to publish. Names are relative paths with an optional `--as` prefix. Hidden files and symbolic links stop the import.
+- Given an existing table, run `fdl add --files downloads --from main.publications --column object_key` to select only the relative paths in a text column. FDL skips nulls, reads each distinct path once and leaves the source table unchanged. Add a foreign key as above to validate future references.
+- If an input changes after import, repeat the command with `--replace`. Files omitted from a later import retain their names. Run `fdl remove --files guides/north.txt` to remove one name and update any rows referencing it. The original file and published versions remain intact.

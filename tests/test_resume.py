@@ -211,3 +211,31 @@ def test_metadata_release_keeps_the_catalog_without_a_public_pointer(tmp_path: P
     _run(fresh, "host", "add", str(site), "--url", "https://example.org/shop/")
     _run(fresh, "ducklake", "fetch")
     assert _fields(fresh / ducklake.MANAGED) == {"id": 1, "price": 2}
+
+
+def test_compacted_catalog_relativizes_same_transaction_table(tmp_path: Path) -> None:
+    source = tmp_path / "live.db"
+    with duckdb.connect() as db:
+        _attach(db, source)
+        db.begin()
+        db.execute("CREATE SCHEMA lake.fdl")
+        db.execute("CREATE TABLE lake.fdl.resources AS SELECT 'guide.pdf' AS name")
+        db.commit()
+    # DuckLake on Windows can persist an absolute path when the schema
+    # and its first table are created together. Reproduce on all systems.
+    root = "C:/builder/tables/"
+    with duckdb.connect(str(source)) as db:
+        db.execute("UPDATE ducklake_metadata SET value = ? WHERE key = 'data_path'", [root])
+        db.execute("UPDATE ducklake_schema SET path = 'fdl/', path_is_relative = true WHERE schema_name = 'fdl'")
+        db.execute("UPDATE ducklake_data_file SET path = ?, path_is_relative = false", [root + "fdl/resources/a.parquet"])
+        db.execute("UPDATE ducklake_table SET path = ?, path_is_relative = false", [root + "fdl/resources/"])
+    copy = tmp_path / "copy.db"
+    assert fetch._copy_latest(source, copy, "tables/") is None
+    with duckdb.connect(str(copy), read_only=True) as db:
+        assert db.execute("SELECT path, path_is_relative FROM ducklake_table").fetchone() == ("resources/", True)
+        assert db.execute("SELECT path, path_is_relative FROM ducklake_data_file").fetchone() == ("a.parquet", True)
+    assert b"C:/builder" not in copy.read_bytes()
+    with duckdb.connect(str(source)) as db:
+        db.execute("UPDATE ducklake_data_file SET path = 'a.parquet', path_is_relative = true")
+        db.execute("UPDATE ducklake_table SET path = 'C:/builder/tables/fdl-other/resources/'")
+    assert fetch._copy_latest(source, tmp_path / "outside.db", "tables/") == "1 of its paths are absolute"

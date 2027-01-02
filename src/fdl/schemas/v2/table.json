@@ -100,7 +100,12 @@
     "spatial_coverage": {
       "$ref": "./dataset.json#/$defs/spatialCoverage"
     },
+    "resources": {
+      "$ref": "./dataset.json#/$defs/paths",
+      "description": "Files to include, relative to the package root."
+    },
     "documents": {
+      "deprecated": true,
       "$ref": "./dataset.json#/$defs/paths",
       "description": "Document paths relative to the dataset root."
     },
@@ -164,10 +169,6 @@
         },
         "synonyms": {
           "$ref": "./dataset.json#/$defs/texts"
-        },
-        "asset": {
-          "type": "boolean",
-          "description": "True when each value is the lowercase SHA-256 of an attached asset file."
         },
         "annotations": {
           "$ref": "./dataset.json#/$defs/annotations"

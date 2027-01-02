@@ -92,6 +92,7 @@
       "description": "Path of an image representing the dataset, relative to the dataset root."
     },
     "documents": {
+      "deprecated": true,
       "$ref": "#/$defs/paths",
       "description": "Paths of dataset documents relative to the root. The root README.md is included automatically."
     },

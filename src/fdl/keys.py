@@ -245,6 +245,10 @@ def check(
                 missing = False
             else:
                 missing = _check_kind(resources, table, kind, keys, sources, errors)
+            if missing and kind == FOREIGN and any(
+                k.get("reference", {}).get("resource") == "fdl.resources" for k in keys
+            ):
+                raise FdlError(f"cannot verify resource references in {table['name']}")
             mark(resources[i], kind, missing)
 
     if errors:

@@ -2327,105 +2327,56 @@ def test_44_files_that_tables_name_are_distributed_with_the_data(tmp_path: Path)
     site = tmp_path / "site"
     site.mkdir(parents=True, exist_ok=True)
     local_host(root, file_url(site))
-    asset_dir = root / "data/assets"
-    asset_dir.mkdir(parents=True)
-
-    def photo(text: str) -> str:
-        h = sha256_hex(text.encode("utf-8"))
-        (asset_dir / f"{h}.png").write_text(text, encoding="utf-8")
-        return h
-
+    files = root / "photos"
+    files.mkdir()
+    for name in ("a", "b", "unused"):
+        (files / name).write_text(name)
+    (root / "photos.fdl.yml").write_text(
+        "table: main.photos\nforeign_keys:\n  - fields: [photo]\n"
+        "    reference: {resource: fdl.resources, fields: [name]}\n"
+    )
     csv = tmp_path / "photos.csv"
-
-    def make_table(hashes: list[str]) -> None:
-        rows_txt = "".join(f"1,{h}\n" for h in hashes)
-        csv.write_text(f"id,sha256\n{rows_txt}2,\n", encoding="utf-8")
-        fdl(root, ["add", "--replace", str(csv)])
-
-    def release(args: list[str]) -> dict[str, Any]:
-        cid = fdl(root, args).strip()
-        fdl(root, ["push"])
-        fdl(root, ["publish", cid])
-        return read_json(site / f"datapackage-{cid}.json")
-
-    def listed(manifest: dict[str, Any]) -> list[str]:
-        return sorted(
-            r["path"][len("assets/") :]
-            for r in manifest["resources"]
-            if r.get("fdl:role") == "asset"
-        )
-
-    def refused() -> str:
-        out = run(root, ["commit"])
-        assert out.returncode != 0
-        return out.stderr
-
-    a, b = photo("a"), photo("b")
-    make_table([a, b, a])
-    (root / "photos.fdl.yml").write_text("table: main.photos\ncolumns: [{name: sha256, asset: true}]", encoding="utf-8")
-    first = release(["commit"])
-    assert listed(first) == sorted([a, b])
-    asset = resource(first, f"assets/{a}")
-    assert asset["fdl:about"] == ["main.photos"]
-    assert asset["mediatype"] == "image/png"
-    assert asset["bytes"] == 1
-    assert (site / f"assets/{a}").read_bytes() == b"a"
+    csv.write_text("id,photo\n1,a\n2,b\n3,a\n4,\n")
+    fdl(root, ["add", str(csv)])
+    collect = ["add", "--files", "photos", "--from", "main.photos", "--column", "photo"]
+    fdl(root, collect)
+    fdl(root, ["check"])
+    fdl(root, ["publish"])
+    blobs = [site / "assets" / sha256_hex(x.encode()) for x in ("a", "b", "c", "unused")]
+    a, b, c, unused = blobs
+    assert a.read_bytes() == b"a" and b.read_bytes() == b"b" and not unused.exists()
     assert fdl(root, ["commit"]).strip() == "nothing to commit"
-
-    # Older FDL left assets out
-    head = (root / ".fdl/HEAD").read_text(encoding="utf-8")
-    mpath = root / f".fdl/commits/{head.strip()}/datapackage.json"
-    whole = mpath.read_bytes()
-    old = read_json(mpath)
-    old["resources"] = [r for r in old["resources"] if r.get("fdl:role") != "asset"]
-    write_json(mpath, old)
-    cid = fdl(root, ["commit"]).strip()
-    found = read_json(root / f".fdl/commits/{cid}/datapackage.json")
-    assert listed(found) == sorted([a, b])
-    mpath.write_bytes(whole)
-    (root / ".fdl/HEAD").write_text(head, encoding="utf-8")
-
-    (asset_dir / f"{a}.png").unlink()
-    c = photo("c")
-    photo("unused")
-    make_table([a, c])
-    second = release(["commit", "--data-only"])
-    assert listed(second) == sorted([a, c])
-    changes = fdl(root, ["diff", "1.0.0", "1.0.1"])
-    assert "assets/" not in changes, changes
-
-    (root / "README.md").write_text("Photos\n", encoding="utf-8")
-    saved = tmp_path / "before-change.db"
-    shutil.copy2(root / ".fdl/metadata.db", saved)
-    make_table([b])
-    third = release(["commit", "--meta-only"])
-    assert listed(third) == sorted([a, c])
-    restore = ["restore", "1.0.0", "--data-only", "-m", "back"]
-    assert "uncommitted DuckLake changes" in run(root, restore).stderr
-    shutil.copy2(saved, root / ".fdl/metadata.db")
-    back = release(restore)
-    assert listed(back) == sorted([a, b])
-    assert any(r["name"] == "README.md" for r in back["resources"])
-
-    held = site / f"assets/{b}"
-    held.unlink()
-    head_id = (root / ".fdl/HEAD").read_text(encoding="utf-8").strip()
-    assert run(root, ["publish", head_id]).returncode != 0
+    (files / "a").unlink()
+    (files / "c").write_bytes(b"c")
+    fdl(root, ["add", "--files", "photos/c"])
+    csv.write_text("id,photo\n1,a\n2,c\n")
+    fdl(root, ["add", "--replace", str(csv)])
+    fdl(root, ["remove", "--files", "b"])
+    cid = fdl(root, ["commit", "--data-only"]).strip()
     fdl(root, ["push"])
-    assert held.exists()
-
+    fdl(root, ["publish", cid])
+    assert c.read_bytes() == b"c"
+    assert "assets/" not in fdl(root, ["diff", "1.0.0", "1.0.1"])
+    (root / "README.md").write_text("Photos\n")
+    cid = fdl(root, ["commit", "--meta-only"]).strip()
+    fdl(root, ["push"])
+    fdl(root, ["publish", cid])
+    assert c.exists()
+    back = fdl(root, ["restore", "1.0.0", "--data-only", "-m", "back"]).strip()
+    fdl(root, ["push"])
+    fdl(root, ["publish", back])
+    assert resource(read_json(site / f"datapackage-{back}.json"), "README.md")
+    b.unlink()
+    assert run(root, ["publish", back]).returncode != 0
+    fdl(root, ["push"])
+    assert b.read_bytes() == b"b"
     fdl(root, ["host", "expire", "1.0.1", "1.0.2", "--yes"])
-    assert not (site / f"assets/{c}").exists()
-    assert (site / f"assets/{a}").exists()
-
-    lost = sha256_hex(b"lost")
-    make_table([lost])
-    err = refused()
-    assert f"such as {lost}" in err, err
-    (asset_dir / f"{lost}.png").write_text("other", encoding="utf-8")
-    assert "the SHA-256 of" in refused()
-    make_table(["photo.png"])
-    assert "not a SHA-256" in refused()
+    assert not c.exists() and a.exists()
+    cache = root / ".fdl" / "assets" / a.name
+    cache.write_bytes(b"z")
+    assert "corrupt resource" in run(root, ["check"]).stderr
+    cache.unlink()
+    assert "missing or corrupt" in run(root, ["commit"]).stderr
 
 
 def test_45_a_catalog_reaches_no_files_but_its_data(tmp_path: Path) -> None:
@@ -2459,7 +2410,7 @@ def test_45_a_catalog_reaches_no_files_but_its_data(tmp_path: Path) -> None:
     (root / "p.fdl.yml").write_text("table: main.p\ncolumns: [{name: x, asset: true}]", encoding="utf-8")
     out = run(root, ["commit"])
     assert out.returncode != 0
-    assert "cannot read which files" in out.stderr, out.stderr
+    assert "asset" in out.stderr and "secret-value" not in out.stderr, out.stderr
 
 
 # ===========================================================================
@@ -2468,78 +2419,33 @@ def test_45_a_catalog_reaches_no_files_but_its_data(tmp_path: Path) -> None:
 
 
 def test_46_a_build_on_the_published_version_adds_files_to_its_rows(tmp_path: Path) -> None:
-    a, b, c, gone = (sha256_hex(t.encode("utf-8")) for t in ("a", "b", "c", "gone"))
-    sql = (
-        "CREATE TABLE l.main.photos (id INTEGER, photo VARCHAR);"
-        f"INSERT INTO l.main.photos VALUES (1, '{a}'), (2, '{b}'), (3, '{gone}');"
-        "DELETE FROM l.main.photos WHERE id = 3;"
-        "CREATE TABLE l.main.unset (id INTEGER, photo VARCHAR);"
-        "INSERT INTO l.main.unset VALUES (1, NULL);"
-        "CREATE TABLE l.main.empty (photo VARCHAR)"
-    )
-    root = ducklake(tmp_path, 0, sql)
+    root = project(tmp_path, seed=False)
     site = tmp_path / "site"
-    doc = read_json(root / "datapackage.json")
-    doc["resources"] = []
-    nxt = tmp_path / "next"
-    for d in [root, nxt]:
-        (d / "data/assets").mkdir(parents=True, exist_ok=True)
-        write_json(d / "datapackage.json", doc)
-        for tbl in ["photos", "unset", "empty"]:
-            (d / f"{tbl}.fdl.yml").write_text(
-                f"table: main.{tbl}\ncolumns: [{{name: photo, asset: true}}]",
-                encoding="utf-8",
-            )
-    for text in ["a", "b"]:
-        (root / "data/assets" / sha256_hex(text.encode("utf-8"))).write_text(text, encoding="utf-8")
-
-    def listed(cid: str) -> list[str]:
-        manifest = read_json(site / f"datapackage-{cid}.json")
-        return sorted(
-            r["name"][len("assets/") :]
-            for r in manifest["resources"]
-            if r.get("fdl:role") == "asset"
-        )
-
-    def release(d: Path, args: list[str]) -> str:
-        cid = fdl(d, args).strip()
-        fdl(d, ["push"])
-        fdl(d, ["publish", cid])
-        return cid
-
-    assert listed(release(root, ["commit"])) == sorted([a, b])
-
-    configure(nxt, **read_json(root / ".fdl/config.json"))
-    fdl(nxt, ["ducklake", "fetch"])
-    with duckdb.connect() as db:
-        db.execute("LOAD ducklake")
-        db.execute(
-            f"ATTACH 'ducklake:{nxt / 'metadata.db'}' AS l "
-            f"(DATA_PATH '{site / 'tables'}/', OVERRIDE_DATA_PATH true, DATA_INLINING_ROW_LIMIT 0);"
-            f"INSERT INTO l.main.photos VALUES (3, '{c}');"
-            "DETACH l"
-        )
-    (nxt / "data/assets" / c).write_text("c", encoding="utf-8")
-    out = run(nxt, ["commit"])
-    assert "--to" in out.stderr, out.stderr
-    second = release(nxt, ["commit", "--to", "h"])
-    assert listed(second) == sorted([a, b, c])
-
-    (nxt / "photos.fdl.yml").write_text("table: main.photos\ntitle: Photos", encoding="utf-8")
-    third = release(nxt, ["commit", "--meta-only"])
-    assert listed(third) == sorted([a, b, c])
-
-    def asset_flag(cid: str) -> Any:
-        manifest = read_json(site / f"datapackage-{cid}.json")
-        return resource(manifest, "main.photos")["schema"]["fields"][1].get("fdl:asset")
-
-    assert asset_flag(third) is True
-    fourth = release(nxt, ["commit", "--to", "h"])
-    assert listed(fourth) == []
-    assert asset_flag(fourth) is None
-    back = release(nxt, ["restore", "1.0.0", "--data-only", "-m", "Back"])
-    assert listed(back) == sorted([a, b])
-    assert asset_flag(back) is True
+    local_host(root, file_url(site))
+    files = root / "images"
+    files.mkdir()
+    for name in ("a", "b", "gone"):
+        (files / name).write_bytes(name.encode())
+    sql = root / "build.sql"
+    sql.write_text(
+        "CREATE TABLE photos AS SELECT * FROM (VALUES ('a'), ('b'), ('gone'), (NULL)) t(photo);"
+        "DELETE FROM photos WHERE photo='gone'"
+    )
+    fdl(root, ["sql", str(sql)])
+    fdl(root, ["add", "--files", "images", "--from", "main.photos", "--column", "photo"])
+    fdl(root, ["publish"])
+    assert not (site / "assets" / sha256_hex(b"gone")).exists()
+    # Start from the published snapshot with an empty file cache.
+    for name in ("a", "b"):
+        (root / ".fdl/assets" / sha256_hex(name.encode())).unlink()
+    (files / "c").write_bytes(b"c")
+    fdl(root, ["add", "--files", "images/c"])
+    assert "missing or corrupt" in run(root, ["commit"]).stderr
+    cid = fdl(root, ["commit", "--to", "h"]).strip()
+    fdl(root, ["push"])
+    fdl(root, ["publish", cid])
+    for name in ("a", "b", "c"):
+        assert (site / "assets" / sha256_hex(name.encode())).read_bytes() == name.encode()
 
 
 def test_47_private_definitions_are_read_with_http_credentials(tmp_path: Path) -> None:
