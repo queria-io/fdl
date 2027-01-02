@@ -1,6 +1,6 @@
 [project]
 name = "fdl-cli"
-version = "0.58.0"
+version = "0.59.0"
 description = "Distribute datasets from static file hosts as Apache Iceberg tables"
 readme = "README.md"
 license = "MIT"

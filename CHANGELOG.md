@@ -1,6 +1,10 @@
 # CHANGELOG
 
 
+## cli-v0.59.0
+
+- Feature: publish to token-authenticated S3 gateways and resume interrupted releases (#292)
+
 ## cli-v0.58.0
 
 - Breaking change: publish file resources in Iceberg and protect their contents on expiration (#290)
