@@ -1,7 +1,7 @@
 """Attach verified inputs to DuckDB and open a project's editable DuckLake."""
 from __future__ import annotations
 
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,7 +20,8 @@ if TYPE_CHECKING:
 RESERVED_CATALOGS = frozenset({"lake", "memory", "temp", "system"})
 
 
-def _inputs(project: Project, *, shell: bool = False) -> dict[str, str | PrivateInput]:
+def _inputs(project: Project, *, shell: ExitStack | None = None) -> dict[str, str | PrivateInput]:
+    register = None
     lock, paths = upstream.checked_lock_with_paths(project)
     pins = lock.get(DEPENDENCIES, {})
     statements: dict[str, str | PrivateInput] = {}
@@ -33,10 +34,14 @@ def _inputs(project: Project, *, shell: bool = False) -> dict[str, str | Private
         if not endpoint.startswith(("https://", "http://")):
             raise FdlError(f"{name} needs an HTTP Iceberg catalog")
         if http_auth.has_input_credentials(pin["url"], name):
-            if shell:
-                raise FdlError(f"use fdl sql or fdl.connect() for private dependency {name}")
+            if shell is not None and register is None:
+                from fdl.shell_files import serve_ranges
+                register = shell.enter_context(serve_ranges())
             from fdl.private_input import PrivateInput
-            statements[name] = PrivateInput(name, pin["url"], descriptor)
+            private = PrivateInput(name, pin["url"], descriptor, register)
+            if shell is not None:
+                shell.callback(private.tmp.cleanup)
+            statements[name] = private
             continue
         statements[name] = (
             f"ATTACH 'x' AS {sql_ident(name)} (TYPE iceberg, URI {sql_string(endpoint)}, "
@@ -45,8 +50,15 @@ def _inputs(project: Project, *, shell: bool = False) -> dict[str, str | Private
     return statements
 
 
-def input_sql(project: Project) -> list[str]:
-    return [s for s in _inputs(project, shell=True).values() if isinstance(s, str)]
+def input_sql(project: Project, stack: ExitStack) -> list[str]:
+    statements = []
+    for name, source in _inputs(project, shell=stack).items():
+        if isinstance(source, str):
+            statements.append(source)
+        else:
+            statements.append(f"ATTACH ':memory:' AS {sql_ident(name)}")
+            statements.extend(source.view_sql())
+    return statements
 
 
 def catalog_sql(catalog: ducklake.Catalog) -> str:
@@ -84,7 +96,8 @@ def attach_inputs(db: duckdb.DuckDBPyConnection, root: str | Path = ".") -> None
                 added.append(name)
                 db.register_filesystem(statement)
                 registered.append(statement.protocol)
-                statement.bind(db)
+                for sql in statement.view_sql():
+                    db.execute(sql)
     except BaseException:
         # Do not detach catalogs that belonged to the caller.
         for name in reversed(added):

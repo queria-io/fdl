@@ -808,6 +808,10 @@ Keep dependency credentials out of SQL, DuckDB secrets and published files. Reso
 
 This extends decisions 95 and 99 for fdl sql, fdl.connect() and fdl.attach_inputs(db). External DuckDB shells and dbt do not inherit this filesystem. No publication or lock format changes.
 
+### 102. Read authenticated inputs from the DuckDB CLI and dbt
+
+dbt calls `fdl.attach_inputs(db)` on its Python connection. The separate DuckDB CLI process cannot share the Python filesystem, so FDL issues a random loopback URL for each verified file. FDL reuses the authentication and range checks from decision 101 and stops serving files when the shell exits. The package format stays unchanged.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

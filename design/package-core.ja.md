@@ -4,7 +4,7 @@
 
 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。
 
-認証付きの依存先は Python 接続から DuckDB の Iceberg スキャナーと認証範囲を限定した HTTP Range 取得で読む（決定101）。
+認証付きの依存先は Python 接続から DuckDB の Iceberg スキャナーと認証範囲を限定した HTTP Range 取得で読む（決定101）。dbt は同じ接続を使い、外部 CLI はローカル通信で同じ範囲を読む（決定102）。
 
 公開先と外部 DuckLake の設定だけを `.fdl/config.json` に保存する。認証情報は別に管理する。パッケージ識別子には `id` を使う。カタログの掲載条件やビルドツールの設定は各ツールが管理する（決定90）。
 

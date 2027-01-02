@@ -27,7 +27,7 @@ echo 'SELECT * FROM totals' | fdl sql -
 fdl check
 ```
 
-`fdl sql` selects your working DuckLake catalog `lake` by default. You can read `lake.main.totals` in later sessions. Publish separately with `fdl publish`. For interactive queries on public inputs, install the DuckDB CLI on PATH with the same version as FDL’s Python DuckDB and run `fdl duckdb`.
+`fdl sql` selects your working DuckLake catalog `lake` by default. You can read `lake.main.totals` in later sessions. Publish separately with `fdl publish`. For interactive queries, install the DuckDB CLI on PATH with the same version as FDL’s Python DuckDB and run `fdl duckdb`.
 
 Keep related writes in the same file. For example, if you empty `totals` with `DELETE` and the following `INSERT` fails, `fdl sql` restores the original rows. Separate invocations commit independently. Omit `BEGIN` and `COMMIT` because FDL manages the transaction.
 

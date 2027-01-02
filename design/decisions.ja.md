@@ -808,6 +808,10 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 
 決定95・99を fdl sql、fdl.connect()、fdl.attach_inputs(db) について拡張する。外部 DuckDB シェルと dbt にはこのファイルシステムを渡さない。公開形式とロック形式の変更はない。
 
+### 102. 認証付きの依存先を DuckDB CLI と dbt でも読む
+
+dbt は Python 接続で `fdl.attach_inputs(db)` を呼ぶ。別プロセスの DuckDB CLI は Python のファイルシステムを共有できないため、FDL が検証したファイルごとにランダムなローカル URL を発行する。配信元への認証と範囲取得は決定101の処理を再利用し、シェル終了時にローカル配信を停止する。公開形式は変えない。
+
 ## 未決事項
 
 - DuckLake の表のパーティションの扱い

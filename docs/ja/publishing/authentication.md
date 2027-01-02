@@ -7,7 +7,7 @@ FDL は、公開データセットでも非公開データセットでも同じ�
 
 ## 対応範囲
 
-`fdl sql`、`fdl.connect()`、`fdl.attach_inputs(db)` から非公開の依存先を直接読めます。FDL CLI 0.56.1 以前で読む場合やオフラインで使う場合は [ローカルコピー](/ja/using/sql)を用意してください。`fdl duckdb` と dbt の設定例は認証不要の表が対象です。
+`fdl sql`、`fdl duckdb`、`fdl.connect()`、`fdl.attach_inputs(db)` から非公開の依存先を直接読めます。FDL CLI 0.56.1 以前で読む場合やオフラインで使う場合は [ローカルコピー](/ja/using/sql)を用意してください。[dbt の設定例](/ja/creating/ducklake)でも同じ認証設定を使います。
 
 親パッケージには依存先の URL、版、ID が含まれます。内部向けの参照を含む親も非公開で運用してください。
 
@@ -19,7 +19,10 @@ FDL は、公開データセットでも非公開データセットでも同じ�
 fdl install https://data.example.org/shop/ --name shop
 fdl install --frozen
 echo 'SELECT sum(amount) FROM shop.main.sales' | fdl sql -
+fdl duckdb -- -c "SELECT sum(amount) FROM shop.main.sales"
 ```
+
+非公開の表を `fdl duckdb` で読む間だけ、FDL は `127.0.0.1` で接続を受け付けます。ローカル URL を知っている人はシェルの終了まで対象ファイルを読めるため、URL を共有しないでください。ローカル通信が制限される環境では `fdl sql` を使えます。
 
 環境変数の代わりに、データセットのルート URL に一致する設定を下記の `credentials.toml` に書けます。[Python](/ja/using/python) でも同じ依存名と設定を使います。信頼できるプロジェクトと SQL だけを実行してください。
 

@@ -4,7 +4,7 @@
 
 > See [the package design](package-core.md) for the target of decision #72 and the work remaining in the current CLI.
 
-For authenticated dependencies, the Python connection uses DuckDB's Iceberg scanner and scoped HTTP range reads (decision 101).
+For authenticated dependencies, the Python connection uses DuckDB's Iceberg scanner and scoped HTTP range reads (decision 101). dbt uses that connection and the external CLI reads the same ranges over loopback (decision 102).
 
 FDL CLI 0.51 distributes datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 

@@ -89,7 +89,7 @@ FDL rejects explicit transaction control statements such as `BEGIN`, `COMMIT` an
 fdl duckdb -- -cmd "SHOW DATABASES"
 ```
 
-Both commands verify locked dependencies and select the working DuckLake catalog `lake` by default. Use `fdl sql` or [Python](/using/python) for [authenticated dependencies](/publishing/authentication). The external `fdl duckdb` shell attaches only public HTTP(S) inputs automatically. Use trusted projects, SQL and startup arguments only. [SQL](/using/sql) · [dbt](/creating/ducklake)
+Both commands verify locked dependencies and select the working DuckLake catalog `lake` by default. Both read [authenticated dependencies](/publishing/authentication) directly with the same settings as [Python](/using/python). Use trusted projects, SQL and startup arguments only. [SQL](/using/sql) · [dbt](/creating/ducklake)
 
 ## Build commands
 

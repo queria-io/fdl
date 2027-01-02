@@ -40,13 +40,15 @@ def test_shell_script_order_cleanup_and_exit(tmp_path: Path, monkeypatch: pytest
     from fdl import connection
 
     project = Project(tmp_path)
+    monkeypatch.setenv("FDL_DEP_X_TOKEN", "dummy")
     options = ["-cmd", "SELECT 'a ; *'", "-json", "-f", "my script.sql"]
     init_files = []
     monkeypatch.setattr(shutil, "which", lambda _: "duckdb")
-    monkeypatch.setattr(connection, "input_sql", lambda _: ["ATTACH 'x' AS source"])
+    monkeypatch.setattr(connection, "input_sql", lambda _, stack: ["ATTACH 'x' AS source"])
     monkeypatch.setattr(connection, "work_sql", lambda _: "ATTACH 'y' AS lake")
 
     def invoke(args, **kwargs):
+        assert "FDL_DEP_X_TOKEN" not in kwargs.pop("env")
         if args[1] == "-version":
             return subprocess.CompletedProcess(args, 0, stdout=f"v{duckdb.__version__} build")
         assert args[1] == "-init"
@@ -83,3 +85,32 @@ def test_duckdb_batch_and_stdin(tmp_path: Path) -> None:
         input="SELECT current_database();\n", text=True, capture_output=True, check=True,
     )
     assert result.stdout.strip() == "lake"
+
+
+def test_session_ranges_are_local_and_ephemeral():
+    import httpx
+    from fdl.shell_files import serve_ranges
+
+    class Input:
+        sizes = {"orders.parquet": 8}
+
+        def read_range(self, key, start, end):
+            assert key == "orders.parquet"
+            return b"abcdefgh"[start:end]
+
+    with httpx.Client(trust_env=False, timeout=3) as client:
+        with serve_ranges() as register:
+            source = Input()
+            url = register(source)["orders.parquet"]
+            assert url.startswith("http://127.0.0.1:")
+            assert client.head(url).headers["content-length"] == "8"
+            response = client.get(url, headers={"Range": "bytes=2-4"})
+            assert response.status_code == 206 and response.content == b"cde"
+            assert response.headers["content-range"] == "bytes 2-4/8"
+            assert client.get(url, headers={"Range": "bytes=8-"}).status_code == 416
+            assert client.get(url, headers={"Host": "example.org"}).status_code == 404
+            assert client.get(url + "?other").status_code == 404
+            assert client.get(url.rsplit("/", 1)[0] + "/orders.parquet").status_code == 404
+            assert client.get(url).content == b"abcdefgh"
+        with pytest.raises(httpx.ConnectError):
+            client.get(url)
