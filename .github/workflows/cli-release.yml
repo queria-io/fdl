@@ -30,15 +30,22 @@ jobs:
       - name: Run the command from the wheel
         run: |
           uv tool install wheels/*.whl
-          fdl --version
+          test "$(fdl --version)" = "fdl $(uv version --short)"
           printf 'id\n1\n' > items.csv
           fdl -C demo init
-          fdl -C demo table add items.csv
+          fdl -C demo add ../items.csv
           fdl -C demo check
+          fdl -C demo host add
+          FDL_AUTHOR_NAME=CI fdl -C demo publish -m "Wheel smoke test"
+          fdl -C demo url 1.0.0 | python -c 'import json, sys; assert json.load(sys.stdin)["version"] == "1.0.0"'
+      - name: Extract release notes
+        run: |
+          awk -v tag="cli-v$(uv version --short)" '/^## / { show = ($2 == tag); next } show' CHANGELOG.md > wheels/notes.md
+          grep -q '[^[:space:]]' wheels/notes.md
       - uses: actions/upload-artifact@v7
         with:
           name: fdl-wheel
-          path: wheels/*.whl
+          path: wheels/
 
   release:
     if: github.event_name == 'push'
@@ -60,7 +67,7 @@ jobs:
             args+=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" *.whl SHA256SUMS \
-            --verify-tag "${args[@]}" --title "FDL $version" --notes ""
+            --verify-tag "${args[@]}" --title "FDL $version" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
