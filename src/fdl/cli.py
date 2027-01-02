@@ -160,7 +160,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_host = sub.add_parser("host", help="Manage destinations, locks and retained versions.")
     sub_host = p_host.add_subparsers(dest="host_action", required=True)
     p_hadd = sub_host.add_parser("add", help="Add a host.")
-    p_hadd.add_argument("store", nargs="?", default="site")
+    p_hadd.add_argument("store", nargs="?")
+    p_hadd.add_argument("--gateway", metavar="OWNER/DATASET|URL", help="Use a token-authenticated S3 gateway at the dataset URL.")
     p_hadd.add_argument("--url", default=None)
     p_hadd.add_argument("--name", default="default")
     sub_host.add_parser("list", help="List the hosts.")
@@ -487,8 +488,19 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             host_mod.remove_host(proj, args.name)
             return 0
         if args.host_action == "add":
-            url = host_mod.add_host(proj, args.name, args.url, args.store)
-            print(f"added host {args.name}: files in {args.store}, read at {url}")
+            store = args.store if args.store is not None else "site"
+            if args.gateway is not None:
+                from fdl import gateway, registry
+
+                if args.store is not None or args.url is not None:
+                    raise FdlError("--gateway replaces the store and --url")
+                store = registry.resolve(args.gateway, None)
+                gateway.location(store)
+                args.url = store
+            elif store.startswith(("http://", "https://")):
+                raise FdlError("use --gateway for a token-authenticated gateway")
+            url = host_mod.add_host(proj, args.name, args.url, store)
+            print(f"added host {args.name}: files in {store}, read at {url}")
             return 0
         if args.host_action == "list":
             for name, url, store_val in host_mod.list_hosts(proj):
@@ -732,6 +744,12 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             ver = publish_mod.publish(proj, target_host, cid, lvl)
             print(f"published {cid} as {ver}")
         except Exception as exc:
+            if target_host.store.is_gateway:
+                flags = " --minor" if args.minor else " --major" if args.major else ""
+                dest = f" --to {args.to}" if args.to else ""
+                raise FdlError(
+                    f"check the gateway and retry with `fdl publish {cid}{flags}{dest}`: {exc}"
+                ) from exc
             if created_now:
                 raise FdlError(
                     f"commit {cid} was kept locally; run `fdl publish` again to finish publishing: {exc}"

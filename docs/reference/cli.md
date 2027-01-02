@@ -38,6 +38,7 @@ Avoid the aliases `lake`, `memory`, `temp` and `system` for DuckDB queries. For 
 | --- | --- |
 | `fdl host` | Groups the commands for adding and listing hosts |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | Adds a place to publish the dataset to. `STORE` is the folder or `s3://` address where FDL writes files (default `site`). `URL` is where readers get them (default `http://localhost:8000/` for a folder). `NAME` is for `--to` when there are several hosts |
+| `fdl host add --gateway OWNER/DATASET [--name NAME]` | Use the dataset URL for both reads and token-authenticated writes. Accepts a package name or a gateway URL. [Publishing](/publishing/hosts) |
 | `fdl host list` | Lists the hosts with their URLs and stores |
 | `fdl host remove NAME` | Removes the local entry. Published files stay in place |
 | `fdl config show` | Prints settings for this checkout as JSON |

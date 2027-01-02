@@ -87,6 +87,11 @@ def s3_location(value: str) -> tuple[str, str]:
 
 def check_location(value: str) -> None:
     """Validate a store location string without opening it."""
+    if value.startswith(("https://", "http://")):
+        from fdl import gateway
+
+        gateway.location(value)
+        return
     if "://" in value:
         scheme, loc = value.split("://", 1)
         if scheme != "s3":
@@ -243,6 +248,8 @@ def _atomic_write_file(path: Path, replace: bool, writer_fn: Callable[[Any], Non
 class Store:
     """Base interface for local folder and S3-compatible object stores."""
 
+    is_gateway = False
+
     def __init__(self, retries: int = RETRIES) -> None:
         self.retries = retries
         # Shared by every thread that writes while the lock is held.
@@ -250,6 +257,14 @@ class Store:
 
     @staticmethod
     def open(root: Path, value: str, retries: int = RETRIES) -> Store:
+        if value.startswith(("https://", "http://")):
+            from fdl import gateway
+
+            endpoint, bucket, prefix = gateway.location(value)
+            return S3Store(
+                bucket=bucket, prefix=prefix, region="auto", endpoint=endpoint,
+                gateway_url=value.rstrip("/") + "/", retries=retries,
+            )
         if value.startswith("s3://"):
             bucket, prefix = s3_location(value[len("s3://") :])
             region = environment("AWS_REGION")
@@ -489,6 +504,7 @@ class S3Store(Store):
         secret_access_key: str | None = None,
         session_token: str | None = None,
         session: boto3.Session | None = None,
+        gateway_url: str | None = None,
         retries: int = RETRIES,
     ) -> None:
         import boto3
@@ -499,8 +515,16 @@ class S3Store(Store):
         self.prefix = prefix.strip("/")
         self.region = region
         self.endpoint = endpoint
+        from botocore import UNSIGNED
+
+        self.is_gateway = gateway_url is not None
+        if gateway_url is not None:
+            from fdl import gateway
+
+            authorize = gateway.authorize(gateway_url)
+            session = boto3.Session()
         cfg = BotoConfig(
-            signature_version="s3v4",
+            signature_version=UNSIGNED if self.is_gateway else "s3v4",
             s3={"addressing_style": "path"},
             retries={"max_attempts": 1},
             # A plain PUT, with its length and no trailing checksum: a proxy in
@@ -526,6 +550,8 @@ class S3Store(Store):
             )
 
         self.client.meta.events.register_last("before-call.s3", _without_expect)
+        if gateway_url is not None:
+            self.client.meta.events.register_last("before-send.s3", authorize)
 
     def full_key(self, key: str) -> str:
         if not self.prefix:
@@ -728,7 +754,17 @@ class S3Store(Store):
                 return None
             raise
 
-    def _is_ours(self, key: str, data: bytes) -> bool:
+    def _conditional_error(self, key: str, data: bytes, exc: ClientError) -> bool:
+        if self.is_gateway and key == "datapackage.json":
+            # An equal index proves persistence, not downstream registration.
+            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            error = exc.response.get("Error", {})
+            reason = error.get("Message") or error.get("Code") or "request rejected"
+            raise FdlError(f"gateway publication failed (HTTP {status}): {reason}") from exc
+        if not self._is_precondition_failed(exc):
+            raise FdlError(
+                f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
+            ) from exc
         obj = self.read(key)
         return obj is not None and obj.bytes == data
 
@@ -750,11 +786,7 @@ class S3Store(Store):
             self.retry_s3(_put)
             return True
         except ClientError as exc:
-            if self._is_precondition_failed(exc):
-                return self._is_ours(key, data)
-            raise FdlError(
-                f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
-            ) from exc
+            return self._conditional_error(key, data, exc)
 
     def _replace_raw(self, key: str, data: bytes, etag: str | None) -> bool:
         check_key(key)
@@ -776,11 +808,7 @@ class S3Store(Store):
             self.retry_s3(_put)
             return True
         except ClientError as exc:
-            if self._is_precondition_failed(exc):
-                return self._is_ours(key, data)
-            raise FdlError(
-                f"conditional PUT failed for {key}; store must support If-Match and If-None-Match: {exc}"
-            ) from exc
+            return self._conditional_error(key, data, exc)
 
     def create(self, key: str, data: bytes) -> bool:
         with self.writing():

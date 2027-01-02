@@ -63,9 +63,11 @@ def working(project: Project, desc: dict[str, Any], sources: Any, store: Store |
         entries = _validate(_batches(rows), desc)
     except duckdb.Error as exc:
         raise FdlError(f"invalid {TABLE}: {exc}") from exc
+    root = project.root.resolve()
     for entry in entries:
         cache = documents.local(project, entry.path)
-        if cache.is_symlink() or cache.resolve() != cache.absolute():
+        # An ancestor of the workspace itself may be a symlink (e.g. macOS /var).
+        if cache.is_symlink() or cache.resolve() != root / cache.relative_to(project.root):
             raise FdlError(f"unsafe resource cache path: {cache}")
         if not cache.is_file() and store and store.matches(entry.path, entry.hash, entry.bytes):
             continue

@@ -38,6 +38,7 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 | --- | --- |
 | `fdl host` | 公開先の追加と一覧表示に使うコマンドをまとめています |
 | `fdl host add [STORE] [--url URL] [--name NAME]` | データセットの公開先を追加します。`STORE` は FDL がファイルを書くフォルダか `s3://` のアドレスで、省くと `site` です。`URL` は読む人がファイルを取得する場所で、フォルダでは省くと `http://localhost:8000/` になります。`NAME` は公開先が複数あるときに `--to` で選ぶための名前です |
+| `fdl host add --gateway OWNER/DATASET [--name NAME]` | 同じ URL から読み取りとトークン認証付きの書き込みを行います。パッケージ名またはゲートウェイの URL を指定します。[公開手順](/ja/publishing/hosts) |
 | `fdl host list` | 公開先の名前・URL・ストアを一覧にします |
 | `fdl host remove NAME` | 手元の登録を解除します。公開したファイルは残ります |
 | `fdl config show` | この作業環境の設定を JSON で表示します |

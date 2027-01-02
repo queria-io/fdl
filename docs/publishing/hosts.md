@@ -62,6 +62,19 @@ A public dataset can also be published on GitHub Pages: see [Publish on GitHub P
 
 FDL core publishes machine-readable FDL manifests and Iceberg v3 metadata without generating a root `index.html` page. To export normalized FDL metadata and documents for a separate static site or catalog generator, run `fdl export --out-dir DIR` (or `fdl export --meta-only` before data files exist).
 
+### Publish through a gateway
+
+For a writable Queria dataset, set `FDL_TOKEN` through your secret manager or configure a matching [credential process](/spec/credentials). Replace `acme/shop` with your account and dataset name.
+
+```sh
+fdl host add --gateway acme/shop
+fdl publish -m "Add sales"
+```
+
+The default registry resolves this name to `https://data.queria.io/datasets/acme/shop/`. The same URL serves readers and accepts path-style S3 requests with the token in `x-amz-security-token`. You can select another compatible registry with `FDL_REGISTRY` or pass a full gateway URL. FDL uses `FDL_TOKEN` for writes only under the selected registry. For another URL, configure a matching `token` or `credential_process` in `credentials.toml`. Keep files local while building. The gateway does not provide AWS credentials for remote DuckLake scans.
+
+If publishing stops, correct the reported error and run `fdl publish COMMIT_ID` with the same host and version options. Use the ID printed by the command. FDL can finish a matching reservation without listing objects. If that commit is already the latest release, the gateway receives the same version list with its current ETag to retry registration. Neither operation allocates another version. A gateway without listing or delete permissions cannot run general index reconstruction or expiration.
+
 ### S3-compatible storage
 
 Create the bucket first. Supply the credentials in the environment, and keep them out of `datapackage.json`:

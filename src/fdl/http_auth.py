@@ -298,7 +298,7 @@ def run_credential_process(cmd: list[str]) -> str:
     return token
 
 
-def _resolve_with_prefix(url: str, root: str, scope: Scope) -> tuple[ResolvedAuth, str | None]:
+def _resolve_with_prefix(url: str, root: str, scope: Scope, *, allow_env: bool = True) -> tuple[ResolvedAuth, str | None]:
     scheme = urlparse(url).scheme
     if scheme not in ("https", "http"):
         return ResolvedAuth(), None
@@ -307,7 +307,7 @@ def _resolve_with_prefix(url: str, root: str, scope: Scope) -> tuple[ResolvedAut
         if scope.kind == "dependency" and scope.name
         else _non_empty_env("FDL_TOKEN")
     )
-    if env_token:
+    if allow_env and env_token:
         if not is_transport_safe(url):
             return ResolvedAuth(), None
         return ResolvedAuth("bearer", token=env_token), root

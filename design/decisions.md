@@ -820,6 +820,12 @@ Import an explicit file, a directory or the relative paths selected from a worki
 
 Use `resources` for schema and table file lists. Keep README discovery and named package files (#87) so a package of just files can stay table-free. Reject duplicate names. Existing published file entries remain readable. Convert old asset columns to ordinary references before building again. This changes the writer contract (#76).
 
+### 104. Publish through token-authenticated S3 gateways
+
+`fdl host add --gateway OWNER/DATASET` resolves the registry once and stores the dataset URL for reads and writes. Gateways support path-style S3 conditional writes, including writer locks, with a scoped token. No AWS signing keys or extra package fields are required.
+
+A retry with a commit ID can finish a single matching immediate successor from its immutable release record. A retry of the latest version submits the identical index under its ETag so the gateway can retry downstream registration. An equal index alone does not prove registration succeeded.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

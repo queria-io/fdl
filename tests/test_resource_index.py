@@ -104,3 +104,25 @@ def test_resource_annotations_and_collisions(tmp_path: Path):
     fdl(root, ["add", "--files", "guide.pdf"])
     for command in ["check", "commit"]:
         assert "duplicate resource name" in run(root, [command]).stderr
+
+
+def test_resource_cache_under_linked_workspace(tmp_path: Path):
+    import pytest
+
+    real = tmp_path / "workspace"
+    real.mkdir()
+    link = tmp_path / "alias"
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("directory symlinks unavailable")
+    root = link / "example"
+    fdl(root, ["init"])
+    (root / "example.pdf").write_bytes(b"%PDF-1.4\nexample")
+    fdl(root, ["add", "--files", "example.pdf"])
+    fdl(root, ["commit"])
+    cache = root / ".fdl/assets"
+    target = real / "external"
+    cache.rename(target)
+    cache.symlink_to(target, target_is_directory=True)
+    assert "unsafe resource cache path" in run(root, ["commit"]).stderr

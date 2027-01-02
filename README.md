@@ -152,7 +152,7 @@ Run `fdl config show` to inspect destinations and external DuckLake settings in 
 | `fdl remove TABLE` | Remove a table from the next commit |
 | `fdl check` | Check local files, descriptions and dependency pins offline |
 | `fdl status [--to HOST]` | Show current commit, host state, and uncommitted changes |
-| `fdl host add\|list\|remove` | Configure local folder or `s3://` publish hosts |
+| `fdl host add\|list\|remove` | Configure a folder, an `s3://` store or a [token gateway](docs/publishing/hosts.md) with `--gateway OWNER/DATASET` |
 | `fdl commit [--profile] [--data-only \| --meta-only] [--to HOST] [-m MSG]` | Freeze tables and descriptions into an immutable commit |
 | `fdl push [--to HOST] [COMMIT]` | Upload files, Iceberg v3 metadata, and commit manifest to a host |
 | `fdl publish [--profile] [--to HOST] [-m MSG] [--minor \| --major] [COMMIT]` | Commit changes if needed, push to the host, assign the next SemVer version, and update `datapackage.json` |
