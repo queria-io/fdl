@@ -1,6 +1,10 @@
 # CHANGELOG
 
 
+## cli-v0.56.1
+
+When DuckDB runs out of memory while checking a primary or unique key, FDL now retries the check in smaller groups. Equal keys stay together, so the check still detects duplicates across the entire table. Tables that fit in memory keep the single scan. If a group still exceeds the memory limit after three splits, the check fails with the original type of memory error.
+
 ## cli-v0.56.0
 
 This release changes the CLI and the published package format. Upgrade readers and stop older writers before migrating an existing host.
