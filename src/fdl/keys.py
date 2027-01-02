@@ -19,6 +19,8 @@ UNIQUE = "unique_keys"
 FOREIGN = "foreign_keys"
 KINDS: tuple[str, str, str] = (PRIMARY, UNIQUE, FOREIGN)
 _EXAMPLES = 3
+_SPLIT = 8
+_MAX_PARTS = _SPLIT**3
 
 _UNAVAILABLE_PREFIXES = (
     "IO Error:",
@@ -371,23 +373,50 @@ def _violations(
             found.append(f"({shown}) is empty in {null_rows} rows")
 
     col_list = ", ".join(quoted)
-    repeated = source.json(
-        f"""SELECT to_json({{
-                'keys': count(*), 'rows': sum(n),
-                'examples': arg_min(key, (-n, key), {_EXAMPLES})
-            }})::VARCHAR FROM (
-                SELECT count(*) AS n, concat_ws(', ', {col_list}) AS key
-                FROM {relation} WHERE NOT ({empty}) GROUP BY {col_list} HAVING count(*) > 1)"""
-    )
-    if isinstance(repeated, dict) and (repeated.get("keys") or 0) > 0:
-        raw_examples = repeated.get("examples")
-        examples = [
-            f"({e})"
-            for e in (raw_examples if isinstance(raw_examples, list) else [])
-            if isinstance(e, str)
-        ]
+    keys, rows, examples = _repeated(source, relation, empty, col_list)
+    if keys > 0:
+        shown_examples = ", ".join(f"({key})" for key in examples)
         found.append(
-            f"{repeated['keys']} values of ({shown}) repeat, in {repeated['rows']} rows, "
-            f"such as {', '.join(examples)}"
+            f"{keys} values of ({shown}) repeat, in {rows} rows, such as {shown_examples}"
         )
     return found
+
+
+def _repeated(
+    source: Source, relation: str, empty: str, col_list: str
+) -> tuple[int, int, list[str]]:
+    """Count repeated keys and their rows, and pick the most frequent ones.
+
+    DuckDB can run out of memory on a large GROUP BY even when it spills to disk. Split the
+    keys by hash then, so that equal keys stay in one scan and every row is still checked.
+    """
+    import duckdb
+
+    keys = rows = 0
+    examples: list[tuple[int, str]] = []
+    pending = [(1, 0)]
+    while pending:
+        parts, part = pending.pop()
+        # GROUP BY places keys by the bits of hash(), so hash again to keep them spread.
+        split = f" AND hash(hash({col_list})) % {parts} = {part}" if parts > 1 else ""
+        try:
+            answer = source.json(
+                f"""SELECT to_json({{
+                        'keys': count(*), 'rows': sum(n),
+                        'examples': arg_min({{'n': n, 'key': key}}, (-n, key), {_EXAMPLES})
+                    }})::VARCHAR FROM (
+                        SELECT count(*) AS n, concat_ws(', ', {col_list}) AS key
+                        FROM {relation} WHERE NOT ({empty}){split}
+                        GROUP BY {col_list} HAVING count(*) > 1)"""
+            )
+        except duckdb.OutOfMemoryException:
+            if parts >= _MAX_PARTS:
+                raise
+            pending.extend((parts * _SPLIT, part + parts * i) for i in range(_SPLIT))
+            continue
+        if answer["keys"]:
+            keys += answer["keys"]
+            rows += answer["rows"]
+            examples += [(-e["n"], e["key"]) for e in answer["examples"]]
+            examples = sorted(examples)[:_EXAMPLES]
+    return keys, rows, [key for _, key in examples]

@@ -48,3 +48,35 @@ def test_scan_budget_and_examples(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert "geometry" not in profile._aggregate(
         profile._Column("geometry", "geometry", profile._Kind.GEOMETRY), 10
     )
+
+
+def test_key_check_splits_when_memory_runs_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FDL_SCAN_MEMORY_MIB", "128")
+    source = profile.Source.open(Project(tmp_path), None)
+    # Without temporary files, one GROUP BY over every key does not fit.
+    source.db.execute("SET max_temp_directory_size = '0KiB'")
+    relation = """(
+        SELECT i::DOUBLE AS k, 'x' AS s FROM range(6000000) t(i)
+        UNION ALL SELECT unnest([-0.0, 5, 5, 7, 2, 2]), 'x'
+        UNION ALL SELECT unnest([NULL, NULL]), 'x')"""
+    monkeypatch.setattr(source, "relation", lambda _: relation)
+    with pytest.raises(duckdb.OutOfMemoryException):
+        source.db.execute(
+            f"SELECT count(*) FROM (SELECT 1 FROM {relation} GROUP BY k, s HAVING count(*) > 1)"
+        ).fetchall()
+    assert keys._violations(source, {}, ["k", "s"], True) == [
+        "(k, s) is empty in 2 rows",
+        "4 values of (k, s) repeat, in 10 rows, such as (2.0, x), (5.0, x), (0.0, x)",
+    ]
+
+
+def test_key_check_stops_splitting(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = profile.Source.open(Project(tmp_path), None)
+    monkeypatch.setattr(source, "relation", lambda _: "range(10) t(k)")
+    monkeypatch.setattr(
+        source, "json", lambda _: (_ for _ in ()).throw(duckdb.OutOfMemoryException("full"))
+    )
+    with pytest.raises(duckdb.OutOfMemoryException, match="full"):
+        keys._violations(source, {}, ["k"], True)
