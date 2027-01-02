@@ -49,7 +49,15 @@ Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Review the public API stability policy in [decision #76](design/decisions.md) before releasing 1.0.0.
 
-Update `version` in `pyproject.toml` and run `uv lock`. Add a `## cli-v<version>` section to `CHANGELOG.md`. The wheel build extracts this section for GitHub and tests the installed CLI against a local host. Obtain release approval before merging a version increase. After the tests and documentation checks pass on `main`, CI builds and tests the wheel, creates `cli-v<version>` at the tested commit, creates the GitHub release and starts the PyPI workflow. An unchanged version skips publication. An existing tag stops the release without moving the tag. If only the PyPI upload fails, rerun Publish with the existing tag. Merging to `main` can deploy the documentation.
+After each push to main, Prepare CLI release reads the first-parent history since the current version landed. Use a conventional PR title for merge commits or a conventional subject for squash and direct commits. The workflow creates or refreshes a single PR on `automation/cli-release` with the version, lockfile and changelog.
+
+- `fix` and `perf` propose a patch. `feat` proposes a minor release.
+- Breaking changes propose a minor release during 0.x and a major release after 1.0. The highest bump wins. Choose 1.0.0 manually.
+- Other changes alone leave the version unchanged. Prereleases are manual.
+
+Review the generated notes and approve workflow runs if GitHub prompts you. Changes on the automation branch may be overwritten. To retry generation, run Prepare CLI release on main. For a manual release, update the version with `uv version --no-sync <version>` and add a `## cli-v<version>` section to `CHANGELOG.md`.
+
+The wheel build extracts this section for GitHub and tests the installed CLI against a local host. Obtain release approval before merging a version increase. After the tests and documentation checks pass on `main`, CI builds and tests the wheel, creates `cli-v<version>` at the tested commit, creates the GitHub release and starts the PyPI workflow. An unchanged version skips publication. An existing tag stops the release without moving the tag. If only the PyPI upload fails, rerun Publish with the existing tag. Merging to `main` can deploy the documentation.
 
 ## Documentation
 
