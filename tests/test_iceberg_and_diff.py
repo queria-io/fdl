@@ -116,3 +116,33 @@ def test_expire_shared_path_safety(tmp_path: Path) -> None:
     expire.check_shared(st, f"commits/{now_v7()}.db")
     expire.check_shared(st, f"assets/{'0' * 64}")
     expire.check_shared(st, f"profiles/{'0' * 64}.json")
+
+
+@pytest.mark.parametrize("key,old,new", [
+    ("primaryKey", ["a"], ["b"]),
+    ("uniqueKeys", [["a"]], [["b"]]),
+    ("foreignKeys", [{"fields": ["a"], "reference": {"resource": "main.x", "fields": ["id"]}}],
+                    [{"fields": ["a"], "reference": {"resource": "main.y", "fields": ["id"]}}]),
+])
+def test_key_guarantees(key, old, new):
+    def compare(before, after):
+        def package(value):
+            schema = {key: value} if value else {}
+            return {"resources": [{"type": "table", "name": "main.t", "schema": schema}]}
+
+        def data(*_):
+            return diff.TableData()
+
+        return diff.level(diff.compare_with(package(before), package(after), data, data))
+
+    assert compare(None, old) == diff.Level.MINOR
+    assert compare(old, None) == diff.Level.MAJOR
+    assert compare(old, new) == diff.Level.MAJOR
+
+
+def test_existing_document_edit_is_patch():
+    def package(content):
+        return {"resources": [{"name": "README.md", "hash": content}]}
+
+    changes = diff.compare_with(package("old"), package("new"), pytest.fail, pytest.fail)
+    assert [str(c) for c in changes] == ["patch  document README.md: changed"]

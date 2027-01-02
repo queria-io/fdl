@@ -9,28 +9,26 @@ from typing import Any
 from fdl import local, manifest, rest, table as table_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
-from fdl.host import Host, absent, place
+from fdl.host import Host, absent, check_inputs, place
 from fdl.manifest import StoredFile, catalog_dir, dataset_id, default_language, manifest_name
 from fdl.project import Project
 from fdl.store import Store
 from fdl.uuidv7 import parse_uuid, uuid5
 
 
-def push(project: Project, host: Host, commit_id: str) -> None:
+def push(project: Project, host: Host, commit_id: str, *, _migrating: bool = False) -> None:
     """Push `commit_id` to `host` under an exclusive host lock."""
     from fdl import assets, documents, fetch, profile, releases, versions
 
+    sequence = manifest.commit_ms(commit_id)
+    bytes_to_write = local.distribution(project, commit_id)
+    distribution = manifest.parse_manifest(bytes_to_write)
+    check_inputs(host, distribution)
+
     def _work() -> None:
-        try:
-            sequence = manifest.commit_ms(commit_id)
-        except FdlError as exc:
-            raise FdlError(f"invalid commit ID: {exc}") from exc
         target = manifest_name(commit_id)
         existing_pair = versions.stored_object(host.store, commit_id)
         existing = existing_pair[1] if existing_pair is not None else None
-        bytes_to_write = local.distribution(
-            project, commit_id, existing=existing.bytes if existing is not None else None
-        )
 
         def _verify(remote_bytes: bytes) -> None:
             if sha256_bytes(remote_bytes) != sha256_bytes(bytes_to_write):
@@ -39,11 +37,9 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         if existing is not None:
             _verify(existing.bytes)
 
-        current_list = releases.current(host.store)
-        listed = (
-            versions.Listed.read(versions.parse_list(current_list.bytes))
-            if current_list is not None else []
-        )
+        current_list = None if _migrating else releases.current(host.store)
+        index = versions.parse_list(current_list.bytes) if current_list is not None else {}
+        listed = versions.Listed.read(index) if current_list is not None else []
         if listed:
             versions.check_expired(listed, commit_id)
 
@@ -52,19 +48,18 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         did = dataset_id(snap.descriptor)
         if not did:
             raise FdlError("missing dataset id")
-        try:
-            ns = parse_uuid(did)
-        except ValueError as exc:
-            raise FdlError(f"invalid dataset id: {exc}") from exc
+        if dataset_id(distribution) != did:
+            raise FdlError("dataset id mismatch between frozen and distribution manifests")
+        latest_desc = versions.check_writer_identity(host, index, listed, did, existing_pair, snap.descriptor["name"])
+        ns = parse_uuid(did)
         resources = manifest.tables(snap.descriptor)
 
         if existing is not None:
             checked = manifest.hashes(snap)
         else:
             latest = versions.Listed.latest(listed) if listed else None
-            checked = manifest.hashes(latest.manifest(host)) if latest else {}
+            checked = manifest.hashes(local.remote(host, latest_desc)) if latest_desc else {}
             parent_id = snap.descriptor.get("fdl:parent")
-            # A legacy listing can point to a different object for the same ID.
             if isinstance(parent_id, str) and not (
                 latest and latest.commit == parent_id and latest.path == manifest_name(parent_id)
             ):
@@ -112,8 +107,11 @@ def push(project: Project, host: Host, commit_id: str) -> None:
                 checked,
             )
 
+        if manifest.KEPT not in distribution:
+            fetch.push_recovery(host, commit_id, snap)
+
         rest_keys = [(k, None) for k in rest.keys(host.store, commit_id, resources)]
-        write_catalog = _needs_write(host.store, rest_keys, existing is None)
+        write_catalog = bool(resources) and _needs_write(host.store, rest_keys, existing is None)
         language = default_language(snap.descriptor)
 
         def _write_one(res: dict[str, Any]) -> tuple[str, str, dict[str, Any]]:
@@ -169,7 +167,10 @@ def push(project: Project, host: Host, commit_id: str) -> None:
         host.forget_read(project)
         fetch.pushed(project, host, commit_id, snap.descriptor)
 
-    host.store.exclusive(_work)
+    if _migrating:
+        _work()  # The migration holds the writer lock across push and publish.
+    else:
+        host.store.exclusive(_work)
 
 
 def _tables_to_json(tables: manifest.Tables) -> dict[str, list[dict[str, Any]]]:

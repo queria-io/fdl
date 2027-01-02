@@ -1,4 +1,4 @@
-"""End-to-end CLI tests covering lifecycle, catalog-only manifests, offline diff, restore, expire, repair, and moved commands."""
+"""End-to-end CLI tests covering lifecycle, catalog-only manifests, offline diff, restore, expire, repair, and command parsing."""
 
 from __future__ import annotations
 
@@ -29,16 +29,21 @@ def run_fdl(cwd: Path, *args: str, env_extra: dict[str, str] | None = None, chec
     )
 
 
-def test_moved_commands_exit_2(tmp_path: Path) -> None:
-    for old_cmd, expected in [
-        ("add", "fdl table add"),
-        ("remove", "fdl table remove"),
-        ("preview", "fdl check"),
-        ("fetch", "fdl ducklake fetch"),
-    ]:
-        res = run_fdl(tmp_path, old_cmd, check=False)
+def test_unknown_commands_use_the_parser(tmp_path: Path) -> None:
+    help_text = run_fdl(tmp_path, "--help").stdout
+    for command in ("table", "lock", "dep", "preview", "fetch", "unknown"):
+        assert not any(line.lstrip().startswith(command + " ") for line in help_text.splitlines())
+    for args in ("table add file.csv", "table remove sales", "lock", "lock --verify", "dep list", "preview", "fetch --pushed", "unknown --help"):
+        res = run_fdl(tmp_path, *args.split(), check=False)
         assert res.returncode == 2
-        assert expected in res.stderr
+        assert "fdl [-h]" in res.stderr
+    assert not list(tmp_path.iterdir())
+
+
+def test_nested_help_without_project(tmp_path: Path) -> None:
+    for command in ("add", "remove", "check", "ducklake fetch"):
+        res = run_fdl(tmp_path, *command.split(), "--help")
+        assert f"fdl {command} [-h]" in res.stdout
 
 
 def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: Path) -> None:
@@ -58,7 +63,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     # Import CSV table
     csv1 = work / "sales.csv"
     csv1.write_text("id,amount\n1,100\n2,200\n", encoding="utf-8")
-    run_fdl(work, "table", "add", str(csv1))
+    run_fdl(work, "add", str(csv1))
 
     # Check descriptions
     chk = run_fdl(work, "check")
@@ -74,7 +79,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
 
     # Update CSV and commit 2 (still unpushed!)
     csv1.write_text("id,amount,note\n1,100,a\n2,200,b\n3,300,c\n", encoding="utf-8")
-    run_fdl(work, "table", "add", str(csv1))
+    run_fdl(work, "add", "--replace", str(csv1))
     c2 = run_fdl(work, "commit", "-m", "add note column").stdout.strip()
 
     # Offline diff between two unpushed local commits
@@ -90,7 +95,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     # Published manifest must also keep the fields that current readers use
     pub_dp1 = json.loads((site / f"datapackage-{c1}.json").read_text())
     pub_tbl1 = next(r for r in pub_dp1["resources"] if r.get("type") == "table")
-    assert pub_tbl1["path"] == [f["path"] for f in pub_tbl1["fdl:files"]]
+    assert "path" not in pub_tbl1 and "fdl:files" not in pub_tbl1
 
     # Publish c2 as 1.1.0 (minor: column added)
     pub2 = run_fdl(work, "publish", c2).stdout
@@ -100,9 +105,12 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     log_out = run_fdl(work, "log").stdout
     assert "1.1.0" in log_out and "1.0.0" in log_out
     url_out = run_fdl(work, "url").stdout
-    assert "https://example.org/shop/rest" in url_out
-    sql_out = run_fdl(work, "url", "--sql").stdout
-    assert "ATTACH" in sql_out
+    assert json.loads(url_out) == {
+        "version": "1.1.0", "commit": c2,
+        "manifest": f"https://example.org/shop/datapackage-{c2}.json",
+        "catalog": f"https://example.org/shop/rest/{c2}",
+    }
+    assert run_fdl(work, "url", "--sql", check=False).returncode != 0
     exp_out = run_fdl(work, "export", "--to", "default").stdout
     assert json.loads(exp_out)["fdl:commit"] == c2
 
@@ -112,9 +120,9 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
     assert "2.0.0" in pub3
 
     # Expire 1.0.0 (dry-run then --yes); 2.0.0 restored from 1.0.0 must keep shared data files!
-    exp_dry = run_fdl(work, "expire", "1.0.0").stdout
+    exp_dry = run_fdl(work, "host", "expire", "1.0.0").stdout
     assert "nothing is deleted yet" in exp_dry
-    exp_yes = run_fdl(work, "expire", "1.0.0", "--yes").stdout
+    exp_yes = run_fdl(work, "host", "expire", "1.0.0", "--yes").stdout
     assert "expire 1.0.0" in exp_yes
     assert not (site / f"datapackage-{c1}.json").exists()
     assert not (site / "catalog" / c1).exists()
@@ -122,7 +130,7 @@ def test_full_lifecycle_table_add_offline_diff_restore_expire_repair(tmp_path: P
 
     # Repair version list after removing datapackage.json
     (site / "datapackage.json").unlink()
-    rep = run_fdl(work, "repair").stdout
+    rep = run_fdl(work, "host", "repair").stdout
     assert "made the list of 3 versions again" in rep
     repaired = json.loads((site / "datapackage.json").read_text())
     assert len(repaired["resources"]) == 3
@@ -137,7 +145,7 @@ def test_ducklake_incremental_fetch_and_deletes(tmp_path: Path) -> None:
     run_fdl(work, "init", "--name", "lake-test")
     run_fdl(work, "host", "add", str(site), "--url", "https://example.org/lake/")
     dp = json.loads((work / "datapackage.json").read_text())
-    dp["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    run_fdl(work, "config", "ducklake", "metadata.db")
     dp["licenses"] = ["CC0-1.0"]
     (work / "datapackage.json").write_text(json.dumps(dp, indent=2))
 

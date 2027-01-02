@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import shutil
@@ -24,40 +24,24 @@ from fdl.store import S3Store
 from fdl.manifest import (
     BASE,
     CIRCUMSTANCES,
-    DATA_PATH,
-    DEFINITIONS,
     DEPENDENCIES,
     KEPT,
     MANIFEST_SCHEMA,
     PROFILE,
-    SQL,
     UNCHECKED,
     DataFile,
     Part,
     Snapshot,
-    StoredFile,
     Tables,
     commit_ms,
     dataset_id,
-    hashes,
     is_document,
     now_rfc3339,
-    paths,
 )
 from fdl.project import SOURCE, Project
 from fdl.uuidv7 import now_v7
 
 SHOWN = 20
-
-
-@dataclass
-class FileInfo:
-    bytes: int
-    sha256: str
-    rows: int
-    lower: dict[str, Any] = field(default_factory=dict)
-    upper: dict[str, Any] = field(default_factory=dict)
-    nulls: dict[str, Any] = field(default_factory=dict)
 
 
 def next_commit(parent: str | None, now: uuid.UUID | None = None) -> str:
@@ -111,16 +95,17 @@ def uncommitted(
     project: Project,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
 ) -> list[str]:
     from fdl import ducklake, profile
 
-    dl = ducklake.catalog(project)
-    sources = profile.Sources(project, dl, host.store if host else None)
-    d = _draft(project, None, latest, host, file_info_fn, sources)
+    with ducklake.pinned(project):
+        dl = ducklake.catalog(project)
+        sources = profile.Sources(project, dl, host.store if host else None)
+        d = _draft(project, None, latest, host, sources)
     if d.is_unchanged():
         return []
-    return d.changes()
+    # A presentation diff may omit differences in the frozen descriptor.
+    return d.changes() or ["package contents changed"]
 
 
 def commit(
@@ -128,8 +113,22 @@ def commit(
     part: Part | None,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
     authorship_fn: Callable[[], Authorship],
+    *, with_profile: bool = False,
+) -> str | None:
+    from fdl import ducklake
+
+    with ducklake.pinned(project):
+        return _commit(project, part, latest, host, authorship_fn, with_profile=with_profile)
+
+
+def _commit(
+    project: Project,
+    part: Part | None,
+    latest: tuple[str, Snapshot] | None,
+    host: Host | None,
+    authorship_fn: Callable[[], Authorship],
+    *, with_profile: bool = False,
 ) -> str | None:
     from fdl import ducklake, fetch, keys as keys_mod, profile
 
@@ -142,15 +141,11 @@ def commit(
                 scratch = stack.enter_context(tempfile.TemporaryDirectory(dir=root))
                 sources.mirror = Path(scratch).resolve()
                 stack.callback(sources.close)
-        d = _draft(project, part, latest, host, file_info_fn, sources)
-        kept: dict[str, Any] | None = None
+        d = _draft(project, part, latest, host, sources)
         if d.is_unchanged():
-            entry = d.previous.descriptor.get(KEPT) if d.previous else None
-            if part == Part.META or (isinstance(entry, dict) and DATA_PATH in entry):
-                return None
-            kept = fetch.keep(project, host)
-            if not (kept is not None and (entry is None or DATA_PATH in kept)):
-                return None
+            return None
+        if d.unknown and ducklake.managed(project.root):
+            raise FdlError(f"missing file(s) in managed DuckLake: {d.unknown} cannot be verified")
         if d.unknown > 0:
             print(
                 f"warning: {d.unknown} data files are not in the dataset directory: "
@@ -160,8 +155,8 @@ def commit(
         authorship = authorship_fn()
         if part == Part.META:
             kept = copy.deepcopy(d.previous.descriptor.get(KEPT)) if d.previous else None
-        elif kept is None:
-            kept = fetch.keep(project, host)
+        else:
+            kept = fetch.keep(project)
 
         if d.previous is not None:
             for loss in diff_mod.losses(d.previous, d.manifest):
@@ -169,7 +164,8 @@ def commit(
 
         resources = d.manifest.descriptor["resources"]
         keys_mod.check(resources, d.previous, sources)
-        profile.attach(project, resources, d.known, sources)
+        if with_profile:
+            profile.attach(project, resources, d.known, sources)
         for k in CIRCUMSTANCES:
             d.manifest.descriptor.pop(k, None)
         if d.base is not None:
@@ -192,7 +188,6 @@ def _draft(
     part: Part | None,
     latest: tuple[str, Snapshot] | None,
     host: Host | None,
-    file_info_fn: Callable[[Path, list[dict[str, Any]]], FileInfo],
     sources: Any,
 ) -> _Draft:
     from fdl import assets, descriptions, documents, parts, upstream
@@ -208,7 +203,7 @@ def _draft(
     if checked.missing:
         raise FdlError(
             "\n".join(checked.missing)
-            + "\nimport the data with `fdl table add`, or commit the descriptions alone with --meta-only"
+            + "\nimport the data with `fdl add`, or commit the descriptions alone with --meta-only"
         )
     doc_resources = documents.store(project, checked.documents)
     desc = checked.manifest()
@@ -229,35 +224,10 @@ def _draft(
     if not isinstance(resources, list):
         raise FdlError("datapackage.json has no resources array")
     for res in resources:
-        if not isinstance(res, dict):
-            raise FdlError("resource must be an object")
-        name = res.get("name")
-        if not isinstance(name, str):
-            raise FdlError("missing table name")
-        if name in scans:
-            continue
-        fields = (res.get("schema") or {}).get("fields") or []
-        entries: list[DataFile] = []
-        for rel_path in paths(res):
-            info = file_info_fn(project.root / rel_path, fields)
-            entries.append(
-                DataFile(
-                    file=StoredFile(
-                        path=rel_path,
-                        bytes=info.bytes,
-                        hash=f"sha256:{info.sha256}",
-                    ),
-                    rows=info.rows,
-                    nulls=dict(info.nulls),
-                    lower=dict(info.lower) if info.lower else None,
-                    upper=dict(info.upper) if info.upper else None,
-                )
-            )
-        scans[name] = entries
-
-    for res in resources:
-        if isinstance(res, dict):
-            res.pop("path", None)
+        # Only DuckLake and already frozen snapshots can supply table files.
+        if res["name"] not in scans:
+            raise FdlError(f"missing table in catalog: {res['name']}")
+        res.pop("path", None)
     resources.extend(doc_resources)
 
     if part == Part.DATA and published is not None:
@@ -283,12 +253,21 @@ def _draft(
         head_snap = None
 
     earlier = [s for s in (previous, head_snap) if s is not None]
+    # A drop cannot rewind Iceberg's allocator, even for compacted catalogs.
+    ceilings: dict[str, int] = {}
+    for prior in earlier:
+        for table in manifest.tables(prior.descriptor):
+            name = manifest.qualified(table["name"])
+            ceilings[name] = max(ceilings.get(name, 0), table.get("fdl:lastColumnId", 0))
+    for table in manifest.tables(desc):
+        ceiling = ceilings.get(manifest.qualified(table["name"]), 0)
+        if table.get("fdl:lastColumnId", 0) < ceiling:
+            table["fdl:lastColumnId"] = ceiling
     known_snap = _merge_known(earlier)
-    if known_snap is not None:
-        _keep_decimal_bounds(desc, scans, known_snap)
     unknown = _add_hashes(project, scans, known_snap, host, sources)
 
     if known_snap is not None:
+        _keep_decimal_bounds(desc, scans, known_snap)
         for name, files in scans.items():
             old = known_snap.tables.get(name)
             if not old:
@@ -354,10 +333,10 @@ def _keep_decimal_bounds(desc: dict[str, Any], scans: Tables, known: Snapshot) -
             continue
         by_path = {f.file.path: f for f in prev}
         for df in files:
-            if df.file.hash is not None:
+            if df.file.hash is None:
                 continue
             before = by_path.get(df.file.path)
-            if before is None or before.file.bytes != df.file.bytes or before.rows != df.rows:
+            if before is None or before.file != df.file or before.rows != df.rows:
                 continue
             for fid, kind in decimals:
                 if (isinstance(df.lower, dict) and isinstance(df.lower.get(fid), str)) or (
@@ -392,7 +371,11 @@ def _add_hashes(
     host: Host | None,
     sources: Any,
 ) -> int:
-    known_hashes = hashes(previous) if previous is not None else {}
+    # Published objects are immutable. Only remote-only entries may rely on
+    # that contract. A local path can have been replaced, even at equal size.
+    known_hashes = {
+        f.key(): f.hash for f in manifest.all_files(previous) if f.hash is not None
+    } if previous is not None else {}
     stored: list[tuple[str, int]] = []
 
     def _fill(df: DataFile) -> None:
@@ -400,10 +383,12 @@ def _add_hashes(
             return
         path = df.file.path
         local_p = project.root / path
-        if path in known_hashes:
-            df.file.hash = known_hashes[path]
-        elif local_p.is_file():
+        if local_p.is_file():
+            if df.file.key() in known_hashes and local_p.stat().st_size != df.file.require_bytes():
+                raise FdlError(f"{path} has another size than the DuckLake catalog says")
             df.file.hash = f"sha256:{sha256_file(local_p)}"
+        elif df.file.key() in known_hashes:
+            df.file.hash = known_hashes[df.file.key()]
         else:
             stored.append((path, df.file.require_bytes()))
 
@@ -496,19 +481,17 @@ def record(
 
 
 def _content(desc: dict[str, Any]) -> dict[str, Any]:
-    from fdl import upstream
-
     m = copy.deepcopy(desc)
     for k in CIRCUMSTANCES:
         m.pop(k, None)
-    for k in (DEPENDENCIES, DEFINITIONS):
-        m[k] = upstream.identities(desc, k)
+    if DEPENDENCIES in m:
+        m[DEPENDENCIES].sort(key=lambda dep: dep["name"])
     for res in m.get("resources") or []:
         if not isinstance(res, dict):
             continue
+        res.pop(manifest.SOURCE_PATH, None)
         res.pop(PROFILE, None)
         res.pop(UNCHECKED, None)
-        res.pop(SQL, None)
         if not is_document(res):
             res.pop("path", None)
         if isinstance(res.get("schema"), dict):

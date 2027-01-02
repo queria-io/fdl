@@ -6,7 +6,13 @@
 
 FDL CLI 0.51 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 
+データセットの初版は既定で 1.0.0、`publish --minor` で 0.1.0 です。0 系では破壊的変更もマイナー更新になり、`publish --major` で 1.0.0 に移ります（#81）。
+
 CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がなければ 1.0.0 に上げます。破壊的変更を公開した場合は、その公開日から改めて1か月を数えます（#76）。
+
+保存する依存宣言は常に URL と版の組とする。固定版の内容は変更できない。表の置換には `--replace` が必要（決定97）。
+
+CLI の終了コード、型推論、公開 URL と認証の範囲は決定99に従います。
 
 ## 目的と目標
 
@@ -38,8 +44,8 @@ CLI は 0.51.0 の公開から1か月間、公開 API に破壊的変更がな�
 
 ![ソースとデータから commit を作り、置き場所に push し、publish でバージョン一覧に載せる。レジストリはバージョン一覧を読む](lifecycle.png)
 
-1. 配布者は DuckLake の表を使うか、`fdl table add` で CSV、JSON、Parquet を直接取り込みます（決定3）。大きなデータは置き場所に直接書いてかまいません（決定16）
-2. `fdl commit` は説明と主キーを検査し、プロファイルを計算し、親を記録した目録と各表の Iceberg スナップショットを手元に保存します。未 push の2コミットを `fdl diff` で比較できます（決定73）。
+1. 作業表の正本は DuckLake です。CSV、JSON、Parquet は `fdl add` で同じカタログに取り込みます。コミットごとに Iceberg を生成します（決定80）。大きなデータは置き場所に直接書いてかまいません（決定16）
+2. `fdl commit` は説明とキーを検証し、目録、Iceberg スナップショット、復旧記録を固定します。
 3. `fdl push`: commit を置き場所に送り、その置き場所の URL で Iceberg のメタデータを生成します。push しただけの commit は ID でしか読めません（決定2、14）
 4. `fdl publish <commit>`: push 済みの commit に semver の番号を付け、バージョン一覧に載せます。データは送り直しません（決定14、15）
 
@@ -55,20 +61,20 @@ commit は git と同じく、時刻・作者・メッセージを持ちます�
 
 データセット全体の説明はソースの datapackage.json に書きます（決定30）。表は `<表>.fdl.yml` か、同じキーを frontmatter に書き本文をガイドにした `<表>.fdl.md` で説明します。語彙は多言語のタイトルと説明、列の役割（`role`、決定68）、集計、ライセンス、出典、収録範囲を含みます。`fdl commit` はこれを読んで検査し、書いた列が実在するかも確かめます。`fdl check` は commit せずに同じことをします（決定29）。
 
-置き場所はソースの datapackage.json の `fdl:publish` に名前付きで書き、認証情報は環境変数で渡します。commit がこの項目を取り除くので、commit の目録に置き場所の URL は残りません（決定17）。
+公開先と外部 DuckLake の設定だけを `.fdl/config.json` に保存する。認証情報は別に管理する。パッケージ識別子には `id` を使う。カタログの掲載条件やビルドツールの設定は各ツールが管理する（決定90）。
 
-入力は `fdl:dependencies`、識別子の定義は `fdl:definitions` に宣言し、ビルド前に `fdl lock` で固定します。
+語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。 列の `rdfType` には、値が表す対象の [RDF クラスの絶対 URI](https://datapackage.org/standard/table-schema/#rdftype) を指定できます。FDL は URI の形式を確認し、そのまま目録に保存します。URI への通信は行いません。クラスが同じでもコードの形式や基準日が違うことがあります。結合にはキーと値の確認が必要です。
 
 ## commit の目録
 
 CLI は `datapackage-<ID>.json` に FDL の `$schema` を持つ目録を出力します。
 
-- 表ごとに resource を1つ立てる
+- 表ごとにリソースを 1 つ作ります。表を持たずに、依存先を固定して `resources` に宣言したファイルを名前付きで公開することもできます（決定87）。
 - 表のパスとファイル一覧は手元でも配信先でも Iceberg で管理します（決定74）。
-- 列 ID と親コミットは `fdl:` で始まる項目に記録します。
-- 置き場所の URL を書かない。上流は `fdl:dependencies` に URL とともに記録する（決定60）
+- 列 ID、採番済みの最大 ID、精密な型、入れ子の構造は Iceberg に記録します。固定版の REST カタログから物理スキーマを取得します。目録には列名、一般的な型、説明、キーを残します。表のないパッケージでは Iceberg を参照する必要はありません。
+- 置き場所の URL を書かない。上流は `dependencies` に URL とともに記録する（決定60）
 
-説明は目録に持ち、SQL からは `read_json` で読みます。表と列の説明は、Iceberg のメタデータの標準の欄にも書きます（決定51）。profile（列の統計とサンプル行）は表ごとの JSON に分け、resource の `fdl:profile` から参照します（決定44）。
+プロファイルの生成は任意です。列統計とサンプル行を含める場合は、新しいコミットを作るときに `fdl commit --profile` または `fdl publish --profile -m "Update"` を使います。公開前にサンプルの内容を確認してください。固定済みのコミットに後から追加することはできません。
 
 DuckLake を入力に使う場合は、作成時に現在のファイル一覧をカタログから読みます。コミットの確定後は Iceberg のスナップショットから参照先を解決します。 Python から `fdl.build` で SQLite の作業用カタログを準備・確定できます（決定78）。
 
@@ -77,75 +83,81 @@ DuckLake を入力に使う場合は、作成時に現在のファイル一覧�
 ```text
 datapackage.json                 バージョン一覧
 datapackage-<ID>.json            commit の目録（どの置き場所でも同じバイト列）
+commits/ID                       名前と ID の予約（決定91）
+commits/<ID>/recovery.json       作成者向けの復旧情報
 commits/<ID>.db                  DuckLake カタログの写し。次のビルドが使う（決定57）
 releases/<バージョン>.json       公開ごとの記録。一覧を作り直すときに使う（決定62）
 catalog/<ID>/…                   その置き場所の URL で書いた Iceberg メタデータ
-rest/v1/…, rest/<ID>/v1/…       静的な Iceberg REST Catalog
+rest/<ID>/v1/…                  静的な Iceberg REST Catalog
 tables/…                         commit 間で共有するデータファイルと削除ファイル
 profiles/<ハッシュ>.json         commit 間で共有する表ごとの profile
-assets/…                         共有する文書と、表の列が指すファイル（1ファイルを1つの resource として載せる。決定59・64）
+assets/…                         名前付きファイル、文書、表の行が参照するファイル（決定59・64・87）
 ```
 
-目録の中のパスはデータセットのルートからの相対パスです。push は、データファイル、`catalog/<ID>/` と `rest/<ID>/`、`datapackage-<ID>.json` の順に書くので、途中で止まっても読める状態は壊れません（決定10、42）。最新用の入口 `rest/v1/config` は、`overrides.prefix` で最新の commit のカタログへクライアントを案内します（決定41、65）。DuckLake の削除ファイルは Puffin の削除ベクトルに変換し、元の Parquet は書き直しません（決定10）。
+`latest` は `fdl url` またはバージョン一覧で一度だけ解決し、同じ版の全テーブルを `<url>/rest/<commit>` から読みます。表がある場合に限り、コミットごとに固定版の Iceberg REST カタログを 1 つ作成します。
 
-Iceberg v3 のメタデータは絶対 URL を持つので、`catalog/` は置き場所ごとに生成します。バージョン一覧の `fdl:catalog` にメタデータのディレクトリを記録します。読み手は選んだ版の `fdl:commit` を使い、すべての表で同じ `rest/<ID>` に接続します（決定69、71）。
+表は `rest/<commit>` から読みます。Iceberg メタデータには公開先の絶対 URL が含まれます。
 
 ## バージョン
 
-ルートの datapackage.json がバージョン一覧です。Data Package の Data Catalog 形式（`profile: data-package-catalog`）で、1つの resource が公開した1つのバージョンです（決定19）。
+SemVer は `name` だけに記録します。`fdl log` は版番号、コミット ID、公開日時を表示します。失効は `fdl:expired` で示し、失効した版の目録が残っていれば書き手が削除途中と判断します。この決定は旧レイアウト、公開順序、互換性に関する従来の決定に優先します。
+
+新旧の一覧行に対応した読み手を先に配布します。既存の URL と ID を維持する場合は、旧版の書き込みを停止し、`fdl host migrate` で次のメジャー版を追加します（決定 100）。
+
+新形式の公開時は `releases/<version>.json` を条件付きで作成してから一覧を更新します。版の情報に加え、2 回目から `previous` に直前の版番号を記録します。これにより通常の公開時はオブジェクト一覧を取得せずに途中の欠落を検出できます。失効時も `releases/<version>.expired.json` に UTC の失効日時を記録してから一覧を更新します。これらの記録は変更せずに保管します。`fdl host repair` は予約済みの識別情報と有効な版の目録を照合し、記録から一覧を作り直します。一覧から記録を補う処理はありません。
 
 | 項目 | 内容 |
 | --- | --- |
 | `path` | commit の目録への相対パス |
-| `fdl:catalog` | そのバージョンの Iceberg メタデータのディレクトリ |
 | `hash` | commit の目録のバイト列の SHA-256 |
-| `fdl:version` | semver の番号。番号のほかに名前は付けない（決定61） |
+| `name` | SemVer |
 | `fdl:published` | publish した時刻 |
-| `created`・`fdl:author`・`fdl:message` | commit の目録から写した時刻・作者・メッセージ |
-| `fdl:restored` | 内容を戻した元の commit（任意、決定52） |
-| `fdl:withdrawn` | 公開してはいけないデータとして、ファイルを消したバージョンの印（任意） |
+| `fdl:commit` | UUIDv7 |
 | `fdl:expired` | 古くなったデータを消した時刻（任意） |
 
 番号は `fdl publish` が、前に公開したバージョンとの差から決めます（決定15、54）。
 
-- 行か、上流のバージョンだけが変わったら patch
-- 表や列を足したり、説明や上流を変えたりしたら minor
-- 表や列を消したり型を変えたりしたら major
+- major — 表や列の削除・改名、列の型変更、主キーの変更・削除、一意キーや外部キーの削除
+- minor — 表・列・キーの追加、文書の追加・削除、上流の差し替え
+- patch — 行の更新、タイトルや説明の編集、既存文書の修正、同じ上流の版の更新
 
 作る人は、上げ幅を大きくすることだけができます。使う側は、固定（`@1.4.27`）、互換の範囲（`@^1`）、最新（`@latest`）から選びます。ゲートウェイが配信する URL では、バージョンをパスの段にします（`/@1.4.27/`、#91）。
 
 ## フェデレーション
 
-レジストリは、データセットをバージョン一覧の URL で載せ、データを複製しません。レジストリとカタログは同じもので、載るデータセットはすべて静的なデータベースとして読めるものに限ります（決定20）。
+依存関係は `fdl install`、`fdl uninstall`、`fdl list` で操作する。手元の表には `fdl add` と `fdl remove` を使う（決定98）。依存の追加で版を省略した場合は、解決した版 V に対して ^V を宣言し、V をロックする。
 
-- 更新の検出: 読む側がバージョン一覧を ETag 付きで読み、`hash` を比べる。FDL は通知の機能を持たない
-- ping（任意）: レジストリは `POST <レジストリ>/ping` でバージョン一覧の URL を受け付けてよい。登録済みの URL だけを受け付け、自分で読み直す。`fdl:publish` に `registries` を書くと、`fdl publish` が ping を送る。失敗しても publish は成功のまま
-- Harvesting: FDL 互換のレジストリ同士に限る
-- 識別子: `handle/dataset@version` はレジストリを経由し、`./`、`../`、`/`、URL のスキームで始まるものはパスとして読む
+既定は Queria です。--registry または FDL_REGISTRY を指定した場合は、その基点だけを使います。名前は指定した基点の下の `owner/dataset/` に解決します。既定の登録先は `owner/dataset@範囲`、他の登録先は URL と範囲を宣言します。ロック形式 2 は各入力の宣言、URL、データセット ID、版、コミット ID、目録ハッシュを固定します。複数のレジストリの依存を一緒に使えます。公開時の ping は行いません。詳しくは[依存関係の仕様](../docs/ja/spec/dependencies.md)を参照してください。
 
 ## コマンド
 
 | コマンド | 役割 |
 | --- | --- |
 | `fdl init` | datapackage.json、README.md、.gitignore を作る |
-| `fdl table add` | 単一のファイルを表として取り込む |
-| `fdl check` | commit せずに説明を読んで検査する |
-| `fdl lock` | ビルドの入力を固定する |
+| `fdl add FILE` | 単一のファイルを表として取り込む |
+| `fdl remove TABLE` | 作業中の表を削除する |
+| `fdl install SOURCE [--name NAME]` | 依存を追加し、版を固定する。URL には名前が必要 |
+| `fdl uninstall NAME` | 依存宣言と固定版を削除する |
+| `fdl update [NAME...]` | 宣言範囲内で固定版を更新する |
+| `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
+| `fdl install` | ビルドの入力を固定する |
+| `fdl sql FILE` | 固定した入力と作業先に接続し、ファイルまたは標準入力（`-`）全体を1つのトランザクションで実行します（決定96） |
+| `fdl duckdb [-- ARGS...]` | 同じ入力と作業先に接続した DuckDB CLI を開きます |
+| `fdl run -- COMMAND [ARGS...]` | DuckLake の作業先と固定した依存先を環境変数で渡し、コマンドを実行します |
+| `fdl install --frozen` | 既存のロックを変更せずに宣言と公開先を検証する（#88） |
 | `fdl commit` | 内容を確定させ、commit の目録を書く |
 | `fdl diff` | 2つの commit の差を表示する |
 | `fdl log` | 公開したバージョンを並べる |
 | `fdl mirror` | オフラインで Iceberg を読むために公開済みの版を 1 件保存する（#79） |
-| `fdl url` | バージョンを読む場所、または DuckDB で読む SQL を表示する |
+| `fdl url` | 版、コミット、固定目録URLをJSONで出力する。表があるときは固定カタログURLも含める |
 | `fdl push` | commit を置き場所に送る |
 | `fdl publish` | push 済みの commit に番号を付けて公開する |
 | `fdl restore` | 前のバージョンの内容で commit を作る。公開すると新しい番号になる |
-| `fdl fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
-| `fdl repair` | 記録からバージョン一覧を作り直す |
-| `fdl expire` | 古いバージョンのデータを消す |
-| `fdl unlock` | S3 のロックを表示し、実行元の停止を確認してから解放する（決定75） |
-| `fdl withdraw` | 公開してはいけないデータを含むバージョンのファイルを消す |
-
-名前は仮のもので、使う側のコマンド（install、update など）を決めた後にまとめて確定します（決定11）。
+| `fdl ducklake fetch` | 公開したバージョンの DuckLake カタログを取ってくる |
+| `fdl host migrate` | 旧履歴を検証し、`--yes` で新形式の最初のメジャー版を同じ URL に公開する |
+| `fdl host repair` | 記録からバージョン一覧を作り直す |
+| `fdl host expire` | 古いバージョンのデータを消す |
+| `fdl host unlock` | S3 のロックを表示し、実行元の停止を確認してから解放する（決定75） |
 
 ## まだ決まっていないこと
 

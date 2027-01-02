@@ -1,4 +1,4 @@
-"""End-to-end mirrors of legacy inventories and current Iceberg snapshots."""
+"""End-to-end mirrors of pinned Iceberg snapshots."""
 
 from collections import Counter
 from contextlib import contextmanager
@@ -11,11 +11,10 @@ from threading import Thread
 import duckdb
 import pytest
 
-from published import catalog_only
 from fdl import disk
 from fdl.errors import FdlError
 from fdl.mirror import mirror
-from test_legacy_and_s3 import _stage_legacy_host, run_fdl
+from test_s3_lock import run_fdl
 
 
 def scan(folder, commit, name):
@@ -25,15 +24,32 @@ def scan(folder, commit, name):
         return db.execute("SELECT * FROM iceberg_scan(?) ORDER BY 1", [str(path)]).fetchall()
 
 
-@pytest.mark.parametrize("variant", ["alpha.8", "rc.1", "rc.2"])
-def test_legacy(tmp_path, variant):
-    _, site = _stage_legacy_host(tmp_path, variant)
+def current_host(tmp_path):
+    work, site = tmp_path / "work", tmp_path / "site"
+    work.mkdir()
+    site.mkdir()
+    run_fdl(work, "init", "--name", "shop")
+    run_fdl(work, "host", "add", str(site), "--url", site.as_uri() + "/")
+    run_fdl(work, "config", "ducklake", "metadata.db")
+    with duckdb.connect() as db:
+        db.execute(f"""ATTACH 'ducklake:{work.as_posix()}/metadata.db' AS lake
+            (DATA_PATH '{work.as_posix()}/tables/', DATA_INLINING_ROW_LIMIT 0)""")
+        for name in ("plain", "trimmed"):
+            db.execute(f"CREATE TABLE lake.main.{name} AS SELECT * FROM range(3) t(n)")
+        db.execute("DELETE FROM lake.main.trimmed WHERE n = 1")
+        db.execute("DETACH lake")
+    run_fdl(work, "publish", "--profile", "-m", "first")
+    return work, site
+
+
+def test_file_mirror(tmp_path):
+    _, site = current_host(tmp_path)
     target = tmp_path / "copy here"
     result = run_fdl(tmp_path, "mirror", site.as_uri(), "copy here", "--version", "1.0.0", check=False)
     assert result.returncode == 0, result.stderr
     info = json.loads(result.stdout)
     commit = info["commit"]
-    assert info["files"] == 6
+    assert info["files"] == 5
     release = disk.read_object(target / "datapackage.json")["resources"][0]
     assert release["fdl:commit"] == commit
     assert (target / release["path"]).read_bytes() == (site / release["path"]).read_bytes()
@@ -46,11 +62,11 @@ def test_legacy(tmp_path, variant):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows file creation and replacement")
 def test_windows_fresh_mirrors(tmp_path):
-    _, site = _stage_legacy_host(tmp_path, "alpha.8")
+    _, site = current_host(tmp_path)
     for n in range(20):
         target = tmp_path / f"fresh {n}"
         info = mirror(site.as_uri(), target, "1.0.0")
-        assert info["files"] == 6
+        assert info["files"] == 5
         assert (target / "datapackage.json").is_file()
 
 
@@ -104,7 +120,7 @@ def test_http_two_releases(tmp_path, monkeypatch):
         run_fdl(work, "host", "add", str(site), "--url", url)
         source = work / "datapackage.json"
         package = disk.read_object(source)
-        package["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+        run_fdl(work, "config", "ducklake", "metadata.db")
         package["licenses"] = ["CC0-1.0"]
         disk.write_json(source, package)
         commits = []
@@ -121,7 +137,6 @@ def test_http_two_releases(tmp_path, monkeypatch):
             commit = run_fdl(work, "commit", "-m", f"release {stage}").stdout.strip()
             commits.append(commit)
             run_fdl(work, "publish", commit)
-            catalog_only(site, commit)
             descriptor = disk.read_object(site / f"datapackage-{commit}.json")
             assert all("fdl:files" not in r for r in descriptor["resources"])
             if stage:
@@ -159,7 +174,7 @@ def test_http_two_releases(tmp_path, monkeypatch):
 
 
 def test_reject_untrusted_keys_and_reuse(tmp_path):
-    _, site = _stage_legacy_host(tmp_path, "alpha.8")
+    _, site = current_host(tmp_path)
     root = tmp_path / "copy"
     root.mkdir()
     (root / "keep").write_bytes(b"keep")
@@ -170,24 +185,23 @@ def test_reject_untrusted_keys_and_reuse(tmp_path):
     release = listing["resources"][0]
     doc = site / release["path"]
     descriptor = disk.read_object(doc)
-    descriptor["resources"][0]["fdl:files"][0]["path"] = "tables/../../escape"
+    descriptor["resources"][0]["fdl:files"] = [
+        {"path": "tables/../../escape", "bytes": 1, "rows": 1}
+    ]
     disk.write_json(doc, descriptor)
     with pytest.raises(FdlError, match="SHA-256 mismatch"):
         mirror(site.as_uri(), tmp_path / "check")
     release["hash"] = "sha256:" + disk.sha256_file(doc)
     disk.write_json(site / "datapackage.json", listing)
-    with pytest.raises(FdlError, match="invalid relative"):
+    with pytest.raises(FdlError, match="unsupported legacy"):
         mirror(site.as_uri(), tmp_path / "check")
     assert not (tmp_path / "escape").exists()
 
 
-def test_legacy_without_catalog_and_exclusive_lock(tmp_path):
+def test_exclusive_lock(tmp_path):
     import sqlite3
-    import shutil
 
-    _, site = _stage_legacy_host(tmp_path, "alpha.8")
-    shutil.rmtree(site / "catalog")
-    shutil.rmtree(site / "rest")
+    _, site = current_host(tmp_path)
     target = tmp_path / "copy"
     commit = mirror(site.as_uri(), target)["commit"]
     assert scan(target, commit, "main.trimmed") == [(0,), (2,)]

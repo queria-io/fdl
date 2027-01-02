@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 import sys
 from typing import Any
 
-from fdl import disk, ducklake, host as host_mod, local as local_mod, manifest, versions as versions_mod
+from fdl import disk, ducklake, local as local_mod, manifest, versions as versions_mod
 from fdl.disk import sha256_bytes, sha256_file, write_json
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import DATA_PATH, HEAD, KEPT, WITHDRAWN, dataset_id
+from fdl.manifest import HEAD, KEPT, dataset_id
 from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.sql import sql_ident, sql_path, sql_string
 from fdl.uuidv7 import parse_uuid
@@ -29,6 +30,149 @@ def local(project: Project, rel: str) -> Path:
 
 
 local_path = local
+
+
+def recovery_key(commit_id: str) -> str:
+    manifest.commit_ms(commit_id)
+    return f"commits/{commit_id}/recovery.json"
+
+
+def _validate(entry: Any) -> dict[str, Any]:
+    """A recovery record may only address a single catalog in this store."""
+    if not (
+        isinstance(entry, dict)
+        and set(entry) <= {"path", "bytes", "hash", LINEAGE_BASE}
+        and type(entry.get("bytes")) is int and entry["bytes"] >= 0
+        and isinstance(entry.get("hash"), str)
+        and re.fullmatch("sha256:[0-9a-f]{64}", entry["hash"])
+    ):
+        raise FdlError("invalid DuckLake recovery record")
+    for key in ("path", LINEAGE_BASE):
+        if key == LINEAGE_BASE and key not in entry:
+            continue
+        path = entry.get(key)
+        if not isinstance(path, str) or not re.fullmatch(r"commits/[a-f0-9-]{36}\.db", path):
+            raise FdlError("invalid DuckLake recovery path")
+        manifest.commit_ms(path[8:-3])
+    return entry
+
+
+def recovery(snapshot: manifest.Snapshot) -> dict[str, Any]:
+    """Only writers need original filenames, edit lineage and DuckLake inputs."""
+    desc = snapshot.descriptor
+    entry: dict[str, Any] = {"commit": desc["fdl:commit"]}
+    if KEPT in desc:
+        entry["catalog"] = _validate(desc[KEPT])
+    for field in ("parent", "base"):
+        key = f"fdl:{field}"
+        if key in desc:
+            entry[field] = desc[key]
+    paths = {
+        r["name"]: r[manifest.SOURCE_PATH] for r in manifest.documents(desc)
+        if manifest.SOURCE_PATH in r
+    }
+    if paths:
+        entry["files"] = paths
+    for name, files in snapshot.tables.items():
+        sources = {df.file.path: df.deletes.file.to_dict() for df in files if df.deletes}
+        if sources:
+            entry.setdefault("deletes", {})[name] = sources
+    return entry
+
+
+def detach(directory: Path, descriptor: dict[str, Any], tables: manifest.Tables) -> None:
+    write_json(directory / "recovery.json", recovery(manifest.Snapshot(descriptor, tables)))
+    for key in (KEPT, "fdl:parent", manifest.BASE):
+        descriptor.pop(key, None)
+    for resource in manifest.documents(descriptor):
+        resource.pop(manifest.SOURCE_PATH, None)
+
+
+def _attach(entry: Any, descriptor: dict[str, Any], tables: manifest.Tables | None) -> None:
+    from fdl.file_resources import source_path
+    from fdl.store import check_key
+
+    if (
+        not isinstance(entry, dict)
+        or set(entry) - {"commit", "catalog", "parent", "base", "files", "deletes"}
+        or entry.get("commit") != descriptor["fdl:commit"]
+    ):
+        raise FdlError("invalid writer recovery record")
+    descriptor.pop(KEPT, None)
+    if "catalog" in entry:
+        descriptor[KEPT] = _validate(entry["catalog"])
+    for field in ("parent", "base"):
+        descriptor.pop(f"fdl:{field}", None)
+        if field in entry:
+            if not isinstance(entry[field], str):
+                raise FdlError("invalid recovery lineage")
+            manifest.commit_ms(entry[field])
+            descriptor[f"fdl:{field}"] = entry[field]
+    paths = entry.get("files", {})
+    if not isinstance(paths, dict):
+        raise FdlError("invalid recovery file paths")
+    documents = {r["name"]: r for r in manifest.documents(descriptor)}
+    for doc in documents.values():
+        doc.pop(manifest.SOURCE_PATH, None)
+    for name, path in paths.items():
+        if name not in documents:
+            raise FdlError(f"unknown recovery resource {name}")
+        documents[name][manifest.SOURCE_PATH] = source_path(path).as_posix()
+    if tables is None:
+        return
+    deletes = entry.get("deletes", {})
+    if not isinstance(deletes, dict):
+        raise FdlError("invalid recovery delete sources")
+    for name, files in tables.items():
+        sources = deletes.get(name, {})
+        if not isinstance(sources, dict):
+            raise FdlError(f"invalid delete sources for {name}")
+        for df in files:
+            if df.vector is None:
+                continue
+            source = sources.get(df.file.path)
+            if (
+                not isinstance(source, dict)
+                or type(source.get("bytes")) is not int
+                or source["bytes"] < 0
+                or ("hash" in source and not (
+                    isinstance(source["hash"], str)
+                    and re.fullmatch("sha256:[0-9a-f]{64}", source["hash"])
+                ))
+            ):
+                raise FdlError(f"missing or invalid delete source for {name}")
+            stored = manifest.StoredFile.from_dict(source)
+            check_key(stored.path)
+            df.deletes = manifest.DataFile(stored, df.vector_rows)
+    if recovery(manifest.Snapshot(descriptor, tables)) != entry:
+        raise FdlError("inconsistent writer recovery record")
+
+
+def attach_local(directory: Path, descriptor: dict[str, Any], tables: manifest.Tables | None = None) -> None:
+    record = directory / "recovery.json"
+    if not record.is_file():
+        raise FdlError(f"missing recovery record {record}")
+    _attach(disk.read_object(record), descriptor, tables)
+
+
+def attach_remote(host: Host, descriptor: dict[str, Any], tables: manifest.Tables | None = None) -> None:
+    key = recovery_key(descriptor["fdl:commit"])
+    obj = host.store.read(key)
+    if obj is None:
+        raise FdlError(f"missing recovery record {key}")
+    try:
+        _attach(json.loads(obj.bytes), descriptor, tables)
+    except (ValueError, UnicodeError) as exc:
+        raise FdlError(f"invalid {key}: {exc}") from exc
+
+
+def push_recovery(host: Host, commit_id: str, snapshot: manifest.Snapshot) -> None:
+    key = recovery_key(commit_id)
+    payload = json.dumps(recovery(snapshot), sort_keys=True, separators=(",", ":")).encode()
+    if not host.store.create(key, payload):
+        existing = host.store.read(key)
+        if existing is None or existing.bytes != payload:
+            raise FdlError(f"conflicting writer recovery record {key}")
 
 
 def _draft_path(project: Project) -> Path:
@@ -50,10 +194,10 @@ def _write_lineage(project: Project, lineage: dict[str, str | None]) -> None:
     write_json(_lineage_path(project), lineage)
 
 
-def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
+def keep(project: Project) -> dict[str, Any] | None:
     """Copy the latest snapshot of the source's DuckLake catalog into `.fdl/ducklake.db`."""
-    source = project.source()
-    dl_val = source.get("fdl:ducklake")
+    settings = project.settings()
+    dl_val = ducklake.working_config(project.root, settings)
     if dl_val is None:
         return None
     cfg = ducklake.config(dl_val)
@@ -62,14 +206,8 @@ def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
     if to.exists():
         to.unlink()
     src_db = project.root / cfg.catalog
-    url = host.url if host is not None else host_mod.default_url(source)
-    if url is not None and url.startswith("file://"):
-        url = None
-    data_url = f"{url}{cfg.path}" if url is not None else None
-    data_path = data_url if data_url is not None else cfg.path
-
     try:
-        reason = _copy_latest(src_db, to, data_path)
+        reason = _copy_latest(src_db, to, cfg.path)
     except FdlError:
         raise
     except Exception as exc:
@@ -84,8 +222,6 @@ def keep(project: Project, host: Host | None) -> dict[str, Any] | None:
         "bytes": to.stat().st_size,
         "hash": f"sha256:{sha256_file(to)}",
     }
-    if data_url is not None:
-        entry[DATA_PATH] = data_url
     return entry
 
 
@@ -183,6 +319,9 @@ def _copy_latest(src: Path, dst: Path, data_path: str) -> str | None:
             ident = sql_ident(tname)
             con.execute(f"INSERT INTO c.{ident} SELECT * FROM m.{ident} WHERE {keep_sql}")
 
+        from fdl import resume
+
+        resume.keep_column_ids(con)
         con.execute(
             "UPDATE c.ducklake_table_column_stats "
             "SET min_value = NULL, max_value = NULL, extra_stats = NULL"
@@ -270,10 +409,9 @@ def pushed_manifest(host: Host, commit_id: str) -> dict[str, Any] | None:
     if pair is None:
         return None
     desc = manifest.parse_manifest(pair[1].bytes)
-    if WITHDRAWN in desc:
-        return None
     if desc.get("fdl:commit") != commit_id:
         raise FdlError(f"the manifest of commit {commit_id} is of another commit")
+    attach_remote(host, desc)
     return desc
 
 
@@ -293,7 +431,7 @@ def _unpublished(
 
     head_desc = pushed_manifest(host, head)
     if head_desc is None:
-        return _skip("it is withdrawn or missing")
+        return _skip("it is missing")
     if latest_desc is None:
         return (head, head_desc)
     latest_cat = _catalog_of(latest_desc)
@@ -319,7 +457,7 @@ def _unpublished(
             return _skip("it was not built on the latest version")
         older_desc = pushed_manifest(host, older)
         if older_desc is None:
-            return _skip("a commit that it was built on is withdrawn or missing")
+            return _skip("a commit that it was built on is missing")
         cur_id, cur_desc = older, older_desc
 
 
@@ -328,9 +466,9 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     import duckdb
 
     source = project.source()
-    dl_val = source.get("fdl:ducklake")
+    dl_val = ducklake.working_config(project.root, project.settings())
     if dl_val is None:
-        raise FdlError('datapackage.json has no "fdl:ducklake"')
+        dl_val = {"catalog": ducklake.MANAGED}
     cfg = ducklake.config(dl_val)
     to = project.root / cfg.catalog
     wal = project.root / f"{cfg.catalog}.wal"
@@ -356,7 +494,7 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
         desc = ver.manifest(host).descriptor
         label = str(ver.number)
 
-    raw_id = source.get("id") if "id" in source else source.get("fdl:id")
+    raw_id = source.get("id")
     src_id = raw_id if isinstance(raw_id, str) else None
     if dataset_id(desc) != src_id:
         raise FdlError(f"{label} has another dataset id")
@@ -373,6 +511,16 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     if entry.get("hash") != digest:
         raise FdlError(f"{rel} differs from what was pushed (SHA-256 mismatch)")
 
+    data_path = cfg.path
+    if cfg.catalog == ducklake.MANAGED:
+        from fdl import resume
+
+        data_path = disk.slashed((project.root / cfg.path).resolve()) + "/"
+
+        if commit_pair is None and ver.commit != versions_mod.Listed.latest(listed).commit:
+            raise FdlError("use fdl restore for an older version to preserve column IDs")
+        resume.materialize_tables(project, host, local_mod.remote(host, desc))
+
     if commit_pair is not None:
         _adopt(project, host, commit_pair[0])
 
@@ -383,7 +531,7 @@ def fetch(project: Project, host: Host, version: str, use_pushed: bool) -> str |
     try:
         con.execute(
             "UPDATE ducklake_metadata SET value = ? WHERE key = 'data_path' AND scope IS NULL",
-            [cfg.path],
+            [data_path],
         )
     finally:
         con.close()

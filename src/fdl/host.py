@@ -1,4 +1,4 @@
-"""Hosts of `fdl:publish`: where files are written and where readers fetch them."""
+"""Local publication destinations: where files are written and where readers fetch them."""
 
 from __future__ import annotations
 
@@ -45,20 +45,32 @@ class Host:
             (project.root / STATE_DIR / READ_CACHE).unlink(missing_ok=True)
 
 
+def check_inputs(host: Host, descriptor: dict[str, Any]) -> None:
+    """Never send machine-local dependency URLs to an HTTP distribution."""
+    if host.url.startswith(("https://", "http://")):
+        for pin in descriptor.get("dependencies", []):
+            if pin["url"].lower().startswith("file:"):
+                raise FdlError(
+                    f"dependency {pin['name']} uses a file: URL; "
+                    "use an HTTP(S) dependency and make a new commit, "
+                    "or configure a file: host for local use"
+                )
+
+
 def root_url(url: str) -> str:
     """Validate and normalize a dataset root URL with a trailing slash."""
-    if not (url.startswith("https://") or url.startswith("http://") or url.startswith("file://")):
-        raise FdlError("the URL must start with https://, http:// or file://")
-    return url if url.endswith("/") else f"{url}/"
+    from fdl.http_auth import validate_url
+
+    return validate_url(url, "host")
 
 
-def _config(source: dict[str, Any], name: str | None) -> tuple[str, dict[str, Any]]:
-    hosts_obj = source.get("fdl:publish")
+def _config(settings: dict[str, Any], name: str | None) -> tuple[str, dict[str, Any]]:
+    hosts_obj = settings.get("hosts")
     if not isinstance(hosts_obj, dict) or not hosts_obj:
         raise FdlError("no hosts: add one with `fdl host add <FOLDER>`")
     if name is not None:
         if name not in hosts_obj:
-            raise FdlError(f'host {name!r} is not in "fdl:publish"')
+            raise FdlError(f'host {name!r} is not in "hosts"')
         return name, hosts_obj[name]
     if len(hosts_obj) == 1:
         only_name = next(iter(hosts_obj))
@@ -76,23 +88,19 @@ def _address(cfg: dict[str, Any]) -> str:
 
 
 def open_host(project: Project, name: str | None = None, retries: int = RETRIES) -> Host:
-    """Open a configured host from `fdl:publish`."""
-    source = project.source()
-    host_name, cfg = _config(source, name)
-    if "dir" in cfg:
-        raise FdlError(f"host {host_name!r}: rename `dir` to `store` in fdl:publish")
-    store_val = cfg.get("store")
-    if not isinstance(store_val, str):
-        raise FdlError("host needs a `store` to write to")
+    """Open a configured host from `hosts`."""
+    project.source()
+    settings = project.settings()
+    host_name, cfg = _config(settings, name)
     return Host(
         name=host_name,
         url=_address(cfg),
-        store=Store.open(project.root, store_val, retries=retries),
+        store=Store.open(project.root, cfg["store"], retries=retries),
     )
 
 
 def add_host(project: Project, name: str, url: str | None, store: str) -> str:
-    """`fdl host add`: add a host to `fdl:publish` and return its normalized URL."""
+    """`fdl host add`: add a host to `hosts` and return its normalized URL."""
     check_name(name)
     check_location(store)
     if url is not None:
@@ -101,17 +109,17 @@ def add_host(project: Project, name: str, url: str | None, store: str) -> str:
         raise FdlError("say where readers get the files, with --url https://...")
     else:
         resolved_url = LOCAL_URL
-    source = project.source()
-    hosts_obj = source.setdefault("fdl:publish", {})
+    settings = project.settings()
+    hosts_obj = settings.setdefault("hosts", {})
     if not isinstance(hosts_obj, dict):
-        raise FdlError('"fdl:publish" in datapackage.json must be an object')
+        raise FdlError('"hosts" in .fdl/config.json must be an object')
     if name in hosts_obj:
         raise FdlError(
-            f'host {name!r} is already in "fdl:publish" of datapackage.json: '
-            "edit it there, or add another one with --name"
+            f'host {name!r} is already in "hosts" of .fdl/config.json: '
+            "remove it with `fdl host remove`, or use a different --name"
         )
     hosts_obj[name] = {"url": resolved_url, "store": store}
-    project.write_source(source)
+    project.write_settings(settings)
     store_path = Path(store)
     if (
         resolved_url == LOCAL_URL
@@ -122,29 +130,23 @@ def add_host(project: Project, name: str, url: str | None, store: str) -> str:
     return resolved_url
 
 
+def remove_host(project: Project, name: str) -> None:
+    settings = project.settings()
+    hosts = settings.get("hosts", {})
+    if name not in hosts:
+        raise FdlError(f"unknown host {name!r}")
+    del hosts[name]
+    if not hosts:
+        del settings["hosts"]
+    project.write_settings(settings)
+
+
 def list_hosts(project: Project) -> list[tuple[str, str, str]]:
     """Return `(name, url, store)` for every configured host."""
-    source = project.source()
-    hosts_obj = source.get("fdl:publish")
-    if not isinstance(hosts_obj, dict):
-        return []
     return [
-        (
-            name,
-            cfg.get("url", "-") if isinstance(cfg, dict) else "-",
-            cfg.get("store", "-") if isinstance(cfg, dict) else "-",
-        )
-        for name, cfg in hosts_obj.items()
+        (name, cfg["url"], cfg["store"])
+        for name, cfg in project.settings().get("hosts", {}).items()
     ]
-
-
-def default_url(source: dict[str, Any]) -> str | None:
-    """Return the default host URL if unambiguous."""
-    try:
-        _, cfg = _config(source, None)
-        return _address(cfg)
-    except FdlError:
-        return None
 
 
 def is_pushed(host: Host, commit_id: str) -> bool:

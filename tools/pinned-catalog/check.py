@@ -7,11 +7,17 @@ import shutil
 import socket
 import subprocess
 import tempfile
-import time
+import sys
+from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import duckdb
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+from static_host import create_server
+from fdl.host import Host
+from fdl.store import LocalStore
 
 
 def read(url, version):
@@ -42,7 +48,7 @@ def read(url, version):
                    check=True, timeout=60)
 
 
-def check(root, binary, previous):
+def check(root, binary):
     work, site = root / "project", root / "site"
     work.mkdir()
     site.mkdir()
@@ -51,10 +57,9 @@ def check(root, binary, previous):
         sock.bind(("127.0.0.1", 0))
         host = f"http://127.0.0.1:{sock.getsockname()[1]}/"
 
-    writer = previous or binary
 
     def cli(*args):
-        return subprocess.check_output([writer, *args], cwd=work, env=env, text=True,
+        return subprocess.check_output([binary, *args], cwd=work, env=env, text=True,
                                        timeout=90).strip()
 
     print(cli("--version"), "DuckDB", duckdb.__version__, flush=True)
@@ -62,7 +67,7 @@ def check(root, binary, previous):
     cli("host", "add", site, "--url", host)
     source = work / "datapackage.json"
     doc = json.loads(source.read_text())
-    doc["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
+    cli("config", "ducklake", "metadata.db")
     doc["licenses"] = ["CC0-1.0"]
     source.write_text(json.dumps(doc))
 
@@ -91,11 +96,7 @@ def check(root, binary, previous):
         assert all("fdl:files" not in table for table in tables)
         cli("publish", commit)
         published = (site / f"datapackage-{commit}.json").read_bytes()
-        if number == 1 and previous:
-            old = [r for r in json.loads(published)["resources"] if r.get("type") == "table"]
-            assert len(old) == 3 and all("fdl:files" in r for r in old)
-        else:
-            assert published == package
+        assert published == package
         assert list((site / "catalog" / commit / "main.filtered").rglob("*.puffin"))
         return commit
 
@@ -108,26 +109,23 @@ def check(root, binary, previous):
 
     original = site / f"datapackage-{first}.json"
     before = original.read_bytes()
-    if previous:
-        writer = binary
-        print("Continuing with", cli("--version"), flush=True)
-        cli("push", first)
-        cli("publish", first)
-        assert original.read_bytes() == before
-
     # A fresh build can start with HEAD and only the published descriptor.
     restored = work / ".fdl" / "commits" / first
     shutil.rmtree(restored / "catalog")
     (restored / "datapackage.json").write_bytes(before)
     assert cli("commit", "--to", "default") == "nothing to commit"
-    assert (restored / "catalog").is_dir() == (previous is None)
+    assert (restored / "catalog").is_dir()
     cli("push", first)
     cli("publish", first)
     assert original.read_bytes() == before
     assert (restored / "datapackage.json").read_bytes() == before
 
     def resolve(commit):
-        url = host + "rest/" + commit
+        resolved = json.loads(cli("url", "--from", host))
+        assert resolved["commit"] == commit
+        assert resolved["manifest"] == f"{host}datapackage-{commit}.json"
+        url = resolved["catalog"]
+        assert url == host + "rest/" + commit
         if "FDL_JS" in env:
             actual = subprocess.check_output(
                 ["node", "--input-type=module", "-e",
@@ -139,19 +137,10 @@ def check(root, binary, previous):
             return actual
         return url
 
-    pinned = host + "rest/" + first
-    server = subprocess.Popen([binary, "serve"], cwd=work, env=env)
+    server = create_server(Host("test", host, LocalStore(site)))
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
     try:
-        deadline = time.monotonic() + 15
-        while True:
-            try:
-                with urlopen(pinned + "/v1/config", timeout=2) as response:
-                    assert response.status == 200
-                break
-            except OSError:
-                if server.poll() is not None or time.monotonic() > deadline:
-                    raise
-                time.sleep(0.1)
         pinned = resolve(first)
         read(pinned, 1)
         second = publish(2, [
@@ -160,8 +149,20 @@ def check(root, binary, previous):
         ])
         assert first != second
         assert original.read_bytes() == before
-        assert json.loads((site / "rest/v1/config").read_text())["overrides"]["prefix"] == second
+        assert not (site / "rest/v1").exists()
         updated = resolve(second)
+        if "FDL_JS" in env:
+            subprocess.run(["node", "--input-type=module", "-e", """
+                import assert from 'node:assert/strict';
+                const { connect } = await import(process.env.FDL_JS);
+                const [url, first, second] = process.argv.slice(1);
+                for (const [version, expected] of [[first, [1,3]], [second, [1]]]) {
+                    const db = await connect(url, { version });
+                    const result = await db.query('SELECT n FROM "main.filtered" ORDER BY n');
+                    assert.deepEqual((await result.toArray()).map(r => Number(r.n)), expected);
+                }
+                console.log("FDL JS pinned SQL OK");
+            """, host, first, second], check=True, timeout=45)
         # Expose only Iceberg objects. Retain the original artifacts outside the server root.
         for child in site.iterdir():
             if child.name not in {"rest", "tables", "catalog"}:
@@ -177,8 +178,9 @@ def check(root, binary, previous):
             assert error.code == 404
         read(pinned, "missing")
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        server.shutdown()
+        server.server_close()
+        thread.join()
 
 
 def executable(path):
@@ -188,8 +190,6 @@ def executable(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=executable)
-    parser.add_argument("--previous-cli", type=executable,
-                        help="Publish the first snapshot with the 0.51.0 CLI")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        check(Path(tmp).resolve(), args.binary, args.previous_cli)
+        check(Path(tmp).resolve(), args.binary)

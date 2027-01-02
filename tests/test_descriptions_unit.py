@@ -13,6 +13,7 @@ from typing import Any
 import duckdb
 import pytest
 
+from fdl import add
 from fdl import assets as assets_mod
 from fdl import documents as doc_store
 from fdl.descriptions import (
@@ -20,14 +21,10 @@ from fdl.descriptions import (
     Document,
     _Report as Report,
     _description_files as description_files,
-    _hidden as hidden,
     _parse as parse,
     check_lockfile,
     check_manifest,
     constraints,
-    dbt,
-    dbt_keys,
-    describes,
     load,
     load_meta_only,
     read,
@@ -48,32 +45,40 @@ from fdl.uuidv7 import now_v7
 
 
 def _fixture(tmp_path: Path) -> Project:
-    (tmp_path / "data.parquet").write_bytes(b"")
+    csv = tmp_path / "t.csv"
+    csv.write_text("id,file\n1,text\n", encoding="utf-8")
     project = Project(tmp_path)
     project.write_source(
         {
             "name": "test",
+            "id": str(now_v7()),
             "resources": [
                 {
-                    "name": "t",
-                    "path": "data.parquet",
+                    "name": "main.t",
                     "schema": {
                         "fields": [
-                            {"name": "id", "type": "integer"},
-                            {"name": "file", "type": "string"},
+                            {"name": "id"},
+                            {"name": "file"},
                         ]
                     },
                 }
             ],
         }
     )
+    add.add(project, csv)
     return project
 
 
 def _errors(project: Project) -> str:
+    state = project.root / ".fdl"
+
+    def snapshot() -> dict[Path, bytes]:
+        return {p: p.read_bytes() for p in state.rglob("*") if p.is_file()}
+
+    before = snapshot()
     with pytest.raises(FdlError) as exc_info:
         read(project, None)
-    assert not (project.root / ".fdl").exists()
+    assert snapshot() == before
     return str(exc_info.value)
 
 
@@ -105,7 +110,7 @@ def _check_cases(
 def test_rules_language_tags_and_calendar_dates() -> None:
     _check_cases(
         "dataset",
-        {"name": "_custom"},
+        {"name": "_custom", "id": str(now_v7())},
         [
             ("language", "zh-Hant-TW", "en-a-foo-a-bar"),
             ("description", {"en-GB": "a"}, {"de-1901-1901": "b"}),
@@ -115,15 +120,10 @@ def test_rules_language_tags_and_calendar_dates() -> None:
     )
 
 
-def test_rules_undescribed_accepts_only_hidden() -> None:
-    for bad in ("visible", True, None, []):
-        _check_cases("dataset", {"name": "sample"}, [("fdl:undescribed", "hidden", bad)])
-
-
 def test_rules_dataset_vocabulary() -> None:
     _check_cases(
         "dataset",
-        {"name": "sample"},
+        {"name": "sample", "id": str(now_v7())},
         [
             ("$schema", "https://fdl.queria.io/schemas/v2/dataset.json", "wrong"),
             ("title", {"zh-Hant": "資料"}, {"en_US": "bad"}),
@@ -153,38 +153,13 @@ def test_rules_dataset_vocabulary() -> None:
             ("spatial_coverage", ["419"], ["199"]),
             ("temporal_coverage", {"start": 2020, "end": "2023-01-31"}, {"end": "2023-01-32"}),
             ("temporal_coverage", {"start": "2020-11", "end": None}, {"start": "2020-13"}),
-            (
-                "entities",
-                [{"name": "a.b", "title": "B", "former_names": ["b"], "pattern": "[0-9]{3}"}],
-                [{"title": "B"}],
-            ),
-            (
-                "entities",
-                [{"name": "a"}, {"name": "b"}],
-                [{"name": "a"}, {"name": "b", "former_names": ["a"]}],
-            ),
-            (
-                "entities",
-                [{"name": "a", "register": {"table": "s.t", "column": "id"}}],
-                [{"name": "a", "register": {"table": "t", "column": "id"}}],
-            ),
-            (
-                "entities",
-                [{"name": "a", "pattern": "[0-9]"}],
-                [{"name": "a", "pattern": "[0-9"}],
-            ),
             ("documents", ["a.md"], [""]),
             ("image", "a.png", ""),
-            (
-                "fdl:dbt",
-                {"manifest": "target/manifest.json", "sql": True},
-                {"manifest": "target/manifest.json", "sql": "yes"},
-            ),
         ],
     )
 
 
-def test_rules_only_published_manifests_have_files() -> None:
+def test_rules_table_locations_belong_to_iceberg() -> None:
     with pytest.raises(FdlError, match="unsupported FDL table property fdl:unknown"):
         rules.check_table_keys({"fdl:unknown": []})
     rules.check_table_keys({"fdl:profile": {}, "custom:label": "test"})
@@ -212,17 +187,18 @@ def test_rules_only_published_manifests_have_files() -> None:
         del missing["resources"][0][key]
         assert _check_rules("manifest", missing) != [], key
 
-    # Only the published manifest has `path` and `fdl:files`.
+    # Only the legacy published manifest has `path` and `fdl:files`.
     with_path = copy.deepcopy(manifest)
     with_path["resources"][0]["path"] = ["tables/main/t/1.parquet"]
-    assert _check_rules("manifest", with_path) == []
+    assert _check_rules("manifest", with_path)
 
     with_files = copy.deepcopy(manifest)
     with_files["resources"][0]["fdl:files"] = [
         {"path": "tables/main/t/1.parquet", "bytes": 12, "rows": 1}
     ]
-    assert _check_rules("manifest", with_files) == []
-    check_manifest(with_files)
+    assert _check_rules("manifest", with_files)
+    with pytest.raises(FdlError):
+        check_manifest(with_files)
 
 
 def test_rules_schema_and_table_vocabulary() -> None:
@@ -231,7 +207,6 @@ def test_rules_schema_and_table_vocabulary() -> None:
         {"schema": "s"},
         [
             ("$schema", "https://fdl.queria.io/schemas/v2/schema.json", "wrong"),
-            ("hidden", True, 0),
             ("description", {"fr": "A"}, {"fr": False}),
         ],
     )
@@ -241,52 +216,11 @@ def test_rules_schema_and_table_vocabulary() -> None:
         [
             ("$schema", "https://fdl.queria.io/schemas/v2/table.json", "wrong"),
             ("primary_key", ["id", "type"], ["id", "id"]),
-            ("columns", [{"name": "a", "entity": "jp.city"}], [{"name": "a", "entity": ""}]),
-            (
-                "columns",
-                [{"name": "date", "dimension": "time"}],
-                [{"name": "date", "dimension": "boolean"}],
-            ),
-            (
-                "columns",
-                [{"name": "a", "role": "measure", "unit": {"en": "people"}, "aggregate": "none"}],
-                [{"name": "a", "role": "metric"}],
-            ),
-            (
-                "columns",
-                [{"name": "a", "role": "entity", "entity": "jp.city", "form": "name"}],
-                [{"name": "a", "role": "entity", "entity": "jp.city", "form": "code"}],
-            ),
-            (
-                "columns",
-                [{"name": "date", "granularity": "year"}],
-                [{"name": "date", "granularity": "annual"}],
-            ),
+            ("columns", [{"name": "a", "rdfType": "https://example.org/City"}], [{"name": "a", "rdfType": "jp.city"}]),
             (
                 "columns",
                 [{"name": "a", "description": "x"}],
                 [{"name": "a", "title_reading": "x"}],
-            ),
-            (
-                "relations",
-                [{"subject": "a", "property": "p", "object": "b"}],
-                [],
-            ),
-            (
-                "relations",
-                [{"subject": "a", "property": "p", "object": "b"}],
-                [{"subject": "a", "property": "p", "object": "b", "note": "x"}],
-            ),
-            (
-                "relations",
-                [{"subject": "a", "property": "p", "object": "b"}],
-                [{"subject": "a", "object": "b"}],
-            ),
-            ("metrics", [{"name": "n", "agg": "count"}], [{"name": "n", "agg": "avg"}]),
-            (
-                "metrics",
-                [{"name": "n", "description": "size"}],
-                [{"name": "n", "description": {"en": "size"}}],
             ),
         ],
     )
@@ -294,7 +228,7 @@ def test_rules_schema_and_table_vocabulary() -> None:
         assert _check_rules("table", bad) != []
     for key in ("title_reading", "issued", "distributions", "sql", "depends_on"):
         for kind, base in (
-            ("dataset", {"name": "sample"}),
+            ("dataset", {"name": "sample", "id": str(now_v7())}),
             ("schema", {"schema": "s"}),
             ("table", {"table": "s.t"}),
         ):
@@ -303,38 +237,36 @@ def test_rules_schema_and_table_vocabulary() -> None:
             assert _check_rules(kind, rec) != [], rec
 
 
-def test_rules_preserves_language_maps_and_metric_text() -> None:
+def test_rules_preserves_language_maps() -> None:
     record = {
         "title": "a",
         "topics": ["b"],
         "synonyms": [],
         "columns": [{"name": "n", "title": {"en": "x"}, "description": "d"}],
-        "metrics": [{"name": "m", "description": "d"}],
     }
     rules.normalize("table", record, "ja")
     assert record == {
         "title": {"ja": "a"},
         "keywords": {"ja": ["b"]},
         "columns": [{"name": "n", "title": {"en": "x"}, "description": {"ja": "d"}}],
-        "metrics": [{"name": "m", "description": "d"}],
     }
 
 
 def test_rules_reports_paths_without_printing_dataset() -> None:
     errs = _check_rules("dataset", {"issued": "2020", "resources": [{"name": "sample"}]})
-    assert len(errs) == 2
+    assert len(errs) == 3
+    assert any(e.startswith("/id:") for e in errs)
     assert any(e.startswith("/issued:") for e in errs)
     assert any(e.startswith("/name:") for e in errs)
     assert "sample" not in " ".join(errs)
 
 
-def test_rules_diagnostics_keep_warnings_nonfatal() -> None:
+def test_rules_rdf_types_need_no_analysis_metadata() -> None:
     record = {
         "table": "s.t",
-        "metrics": [{"name": "metric"}],
         "columns": [
-            {"name": "a", "entity": "custom"},
-            {"name": "b", "entity": "jp.prefecture"},
+            {"name": "a", "rdfType": "urn:example:custom"},
+            {"name": "b", "rdfType": "https://example.org/Prefecture"},
         ],
         "primary_key": ["id"],
     }
@@ -342,47 +274,17 @@ def test_rules_diagnostics_keep_warnings_nonfatal() -> None:
     warns: list[str] = []
     rules.validate("table", record, errs, warns)
     assert errs == []
-    assert len(warns) == 1
-    assert len(_check_rules("dataset", {"name": "s", "language": "!", "image": "", "topics": True})) == 3
+    assert not warns
+    assert len(_check_rules("dataset", {"name": "s", "id": str(now_v7()), "language": "!", "image": "", "topics": True})) == 3
 
 
-def test_rules_columns_have_one_role() -> None:
-    def _role(col: dict[str, Any]) -> tuple[Any, list[str]]:
-        table = {"columns": [copy.deepcopy(col)]}
-        errs = rules.roles(table)
-        assert "dimension" not in table["columns"][0]
-        return table["columns"][0].get("role"), errs
-
-    for col, expected in (
-        ({"name": "a"}, None),
-        ({"name": "a", "entity": "x"}, "entity"),
-        ({"name": "a", "dimension": "categorical"}, "category"),
-        ({"name": "a", "dimension": "time", "granularity": "year"}, "time"),
-        ({"name": "a", "unit": "JPY"}, "measure"),
-        ({"name": "a", "role": "category"}, "category"),
-        ({"name": "a", "role": "time", "dimension": "time"}, "time"),
-        ({"name": "a", "entity": "x", "dimension": "categorical"}, "entity"),
-    ):
-        assert _role(col) == (expected, [])
-
-    for col, prefix in (
-        ({"name": "a", "role": "category", "entity": "x"}, "/columns/0/entity:"),
-        ({"name": "a", "role": "measure", "dimension": "categorical"}, "/columns/0/dimension:"),
-        ({"name": "a", "role": "category", "granularity": "year"}, "/columns/0/granularity:"),
-        ({"name": "a", "entity": "x", "aggregate": "sum"}, "/columns/0/aggregate:"),
-        ({"name": "a", "entity": "x", "dimension": "time"}, "/columns/0/dimension:"),
-        ({"name": "a", "role": "entity"}, "/columns/0/entity:"),
-    ):
-        errs = _role(col)[1]
-        assert len(errs) == 1, errs
-        assert errs[0].startswith(prefix), errs
-
-
-def test_rules_register_alone_does_not_describe_entity() -> None:
-    reg = {"table": "s.t", "column": "id"}
-    assert describes({"name": "a"})
-    assert describes({"name": "a", "title": "A", "register": reg})
-    assert not describes({"name": "a", "register": reg})
+def test_rules_leave_analytics_to_namespaced_extensions() -> None:
+    table = {"table": "s.t"}
+    assert _check_rules("table", {**table, "metrics": [{"name": "total", "agg": "sum"}]})
+    for key, value in (("role", "measure"), ("dimension", "time"), ("granularity", "year"),
+                       ("unit", "JPY"), ("aggregate", "sum")):
+        assert _check_rules("table", {**table, "columns": [{"name": "x", key: value}]})
+        assert not _check_rules("table", {**table, "columns": [{"name": "x", "example:" + key: value}]})
 
 
 def test_rules_expands_ids_and_warns_on_known_license_override() -> None:
@@ -423,19 +325,20 @@ def test_rules_conflicts_and_unresolved_ids() -> None:
 
 def test_constraints_legacy_self_reference_and_merge(tmp_path: Path) -> None:
     p = Project(tmp_path)
-    (tmp_path / "t.parquet").write_bytes(b"")
+    csv = tmp_path / "t.csv"
+    csv.write_text("id,parent,code\n1,1,abc\n", encoding="utf-8")
     p.write_source(
         {
             "name": "tree",
+            "id": str(now_v7()),
             "resources": [
                 {
-                    "name": "t",
-                    "path": "t.parquet",
+                    "name": "main.t",
                     "schema": {
                         "fields": [
-                            {"name": "id", "type": "integer"},
-                            {"name": "parent", "type": "integer"},
-                            {"name": "code", "type": "string"},
+                            {"name": "id"},
+                            {"name": "parent"},
+                            {"name": "code"},
                         ],
                         "primaryKey": "id",
                         "foreignKeys": [
@@ -449,6 +352,7 @@ def test_constraints_legacy_self_reference_and_merge(tmp_path: Path) -> None:
             ],
         }
     )
+    add.add(p, csv)
     yaml_file = tmp_path / "t.fdl.yml"
     yaml_file.write_text("table: main.t\nunique_keys: [[CODE]]", encoding="utf-8")
     m = read(p, None).manifest()
@@ -487,331 +391,6 @@ def test_constraints_reject_invalid_links_without_data() -> None:
         with pytest.raises(FdlError) as exc_info:
             validate_keys([t])
         assert msg in str(exc_info.value)
-
-
-# ---------------------------------------------------------------------------
-# dbt.py & dbt_keys.py tests
-# ---------------------------------------------------------------------------
-
-
-def _dbt_model_node() -> dict[str, Any]:
-    return {
-        "resource_type": "model",
-        "schema": "main",
-        "name": "orders",
-        "alias": "sales",
-        "original_file_path": "models/orders.sql",
-        "compiled_code": "SELECT 1",
-        "config": {"materialized": "table", "meta": {"title": {"en": "Sales"}, "other": True}},
-        "description": "Orders by item",
-        "columns": {
-            "id": {
-                "name": "id",
-                "description": "",
-                "config": {"meta": {"title": "ID", "asset": False}},
-                "entity": {"name": "jp.city"},
-                "constraints": [{"type": "primary_key"}],
-            },
-            "month": {"name": "month", "dimension": {"type": "time"}, "granularity": "month"},
-            "kind": {"name": "kind", "dimension": "categorical", "description": "Item type"},
-        },
-    }
-
-
-def test_dbt_reads_model_column_and_constraint_properties() -> None:
-    errs: list[str] = []
-    manifest = {"nodes": {"model.shop.orders": _dbt_model_node()}}
-    result = dbt.extract(manifest, errs, [], False, None)
-    assert errs == []
-    assert result[0][0] == "nodes.model.shop.orders"
-    assert result[0][1] == {
-        "table": "main.sales",
-        "materialized": "table",
-        "source_path": "models/orders.sql",
-        "title": {"en": "Sales"},
-        "description": "Orders by item",
-        "primary_key": ["id"],
-        "columns": [
-            {"name": "id", "title": "ID", "asset": False, "entity": "jp.city"},
-            {"name": "month", "dimension": "time", "granularity": "month"},
-            {"name": "kind", "dimension": "categorical", "description": "Item type"},
-        ],
-    }
-
-
-def test_dbt_matches_simple_metrics() -> None:
-    errs: list[str] = []
-    manifest = {
-        "nodes": {"model.shop.orders": _dbt_model_node()},
-        "semantic_models": {
-            "semantic_model.shop.sales": {
-                "name": "sales",
-                "depends_on": {"nodes": ["model.shop.orders"]},
-            }
-        },
-        "metrics": {
-            "gross": {
-                "name": "gross",
-                "description": "Gross sales",
-                "type": "simple",
-                "type_params": {
-                    "expr": "quantity * price",
-                    "metric_aggregation_params": {"semantic_model": "sales", "agg": "sum"},
-                },
-            },
-            "ratio": {
-                "type": "ratio",
-                "type_params": {"metric_aggregation_params": {"semantic_model": "sales"}},
-            },
-            "other": {
-                "type": "simple",
-                "type_params": {"metric_aggregation_params": {"semantic_model": "other"}},
-            },
-        },
-    }
-    result = dbt.extract(manifest, errs, [], False, None)
-    assert errs == []
-    assert result[0][1]["metrics"] == [
-        {"name": "gross", "description": "Gross sales", "agg": "sum", "expr": "quantity * price"}
-    ]
-
-
-def test_dbt_composite_keys_and_duplicates() -> None:
-    node = _dbt_model_node()
-    node["columns"]["id"]["constraints"] = []
-    node["constraints"] = [{"type": "primary_key", "columns": ["id", "month"]}]
-    errs: list[str] = []
-    val = dbt.model(node, "nodes.m", errs)
-    assert val["primary_key"] == ["id", "month"]
-    assert errs == []
-
-    node["columns"]["id"]["constraints"] = [{"type": "primary_key"}]
-    node["config"]["meta"]["primary_key"] = ["id"]
-    dbt.model(node, "nodes.m", errs)
-    for path in (
-        "nodes.m.columns.id.constraints[0]",
-        "nodes.m.constraints[0]",
-        "nodes.m.config.meta.primary_key",
-    ):
-        assert path in errs[0]
-
-
-def test_dbt_skips_disabled_ephemeral_and_non_model() -> None:
-    manifest: dict[str, Any] = {"nodes": {}}
-    for i, kind in enumerate(["view", "incremental", "ephemeral", "table", "table"]):
-        node = _dbt_model_node()
-        node["config"]["materialized"] = kind
-        node["config"]["enabled"] = i != 3
-        if i == 4:
-            node["resource_type"] = "seed"
-        manifest["nodes"][str(i)] = node
-    found = dbt.extract(manifest, [], [], False, None)
-    assert len(found) == 2
-    assert found[0][1]["materialized"] == "view"
-    assert found[1][1]["materialized"] == "incremental"
-
-
-def test_dbt_rejects_removed_meta_and_invalid_descriptions() -> None:
-    node = _dbt_model_node()
-    node["description"] = {"en": "Sales"}
-    node["columns"]["id"]["config"]["meta"]["title_reading"] = "ID"
-    node["config"]["meta"]["issued"] = "2000-01-01"
-    errs: list[str] = []
-    dbt.model(node, "nodes.m", errs)
-    assert len(errs) == 3
-    assert any("nodes.m.columns.id.config.meta.title_reading" in e for e in errs)
-    errs.clear()
-    dbt.extract({"nodes": []}, errs, [], False, None)
-    assert len(errs) == 1
-
-
-def _dbt_keys_fixture() -> tuple[dict[str, Any], dict[str, Any]]:
-    manifest = {
-        "nodes": {
-            "model.ex.parent": {
-                "resource_type": "model",
-                "package_name": "ex",
-                "name": "parent",
-                "alias": "companies",
-                "schema": "main",
-                "relation_name": '"store"."main"."companies"',
-                "config": {"materialized": "table"},
-                "columns": {"code": {"name": "code", "constraints": [{"type": "unique"}]}},
-            },
-            "model.ex.child": {
-                "resource_type": "model",
-                "name": "child",
-                "schema": "main",
-                "config": {"materialized": "incremental", "unique_key": "ignored"},
-                "depends_on": {"nodes": ["model.ex.parent"]},
-                "constraints": [
-                    {"type": "unique", "columns": ["firm", "yr"]},
-                    {
-                        "type": "foreign_key",
-                        "columns": ["firm", "yr"],
-                        "to": "ref('parent')",
-                        "to_columns": ["id", "year"],
-                    },
-                ],
-                "columns": {
-                    "code": {
-                        "name": "code",
-                        "constraints": [
-                            {
-                                "type": "foreign_key",
-                                "to": "ref('parent')",
-                                "to_columns": ["code"],
-                            }
-                        ],
-                    }
-                },
-            },
-        }
-    }
-    dataset = {
-        "resources": [
-            {"name": "main.child", "schema": {"fields": [{"name": "firm"}, {"name": "yr"}, {"name": "code"}]}},
-            {"name": "main.companies", "schema": {"fields": [{"name": "id"}, {"name": "year"}, {"name": "code"}]}},
-        ]
-    }
-    return manifest, dataset
-
-
-def test_dbt_keys_native_opt_in_and_resolution() -> None:
-    manifest, dataset = _dbt_keys_fixture()
-    errs: list[str] = []
-    warns: list[str] = []
-    off = dbt.extract(manifest, errs, warns, False, dataset)
-    assert all("unique_keys" not in v and "foreign_keys" not in v for _, v in off)
-    assert len(dbt_keys.candidates(manifest, False, dataset)) == 4
-
-    parsed = dbt.extract(manifest, errs, warns, True, dataset)
-    assert parsed[0][1]["unique_keys"] == [["firm", "yr"]]
-    assert parsed[0][1]["foreign_keys"] == [
-        {"fields": ["firm", "yr"], "reference": {"resource": "main.companies", "fields": ["id", "year"]}},
-        {"fields": ["code"], "reference": {"resource": "main.companies", "fields": ["code"]}},
-    ]
-    assert parsed[1][1]["unique_keys"] == [["code"]]
-
-    relation = manifest["nodes"]["model.ex.parent"]["relation_name"]
-    manifest["nodes"]["model.ex.child"]["constraints"][1]["to"] = relation
-    manifest["nodes"]["model.ex.child"]["columns"]["code"]["constraints"][0]["to"] = relation
-    assert parsed == dbt.extract(manifest, errs, warns, True, dataset)
-    assert errs == [] and warns == []
-
-
-def test_dbt_keys_explicit_meta_and_conflicts() -> None:
-    manifest, dataset = _dbt_keys_fixture()
-    manifest["nodes"]["model.ex.child"]["config"]["meta"] = {"unique_keys": [["yr", "firm"]]}
-    manifest["nodes"]["model.ex.parent"]["meta"] = {"unique_keys": [["year"]]}
-    errs: list[str] = []
-    off = dbt.extract(manifest, errs, [], False, dataset)
-    assert off[0][1]["unique_keys"] == [["yr", "firm"]]
-    assert off[1][1]["unique_keys"] == [["year"]]
-    assert errs == []
-
-    dbt.extract(manifest, errs, [], True, dataset)
-    assert len(errs) == 1
-    assert "config.meta.unique_keys[0]" in errs[0] and "constraints[0]" in errs[0]
-
-
-def test_dbt_keys_ambiguous_and_unresolved_targets() -> None:
-    manifest, dataset = _dbt_keys_fixture()
-    nodes = manifest["nodes"]
-    other = copy.deepcopy(nodes["model.ex.parent"])
-    other["package_name"] = "another"
-    other["alias"] = "other"
-    other["relation_name"] = '"other"."main"."companies"'
-    nodes["model.another.parent"] = other
-    nodes["model.ex.parent"]["version"] = 2
-    nodes["model.ex.child"]["depends_on"]["nodes"] = ["model.another.parent", "model.ex.parent"]
-
-    catalog = dbt_keys.Catalog(nodes, dataset)
-    with pytest.raises(dbt_keys._Skip, match="ambiguous target"):
-        catalog._target(nodes["model.ex.child"], "ref('parent')")
-    assert catalog._target(nodes["model.ex.child"], "ref('ex', 'parent', version=2)")["name"] == "main.companies"
-    with pytest.raises(dbt_keys._Skip):
-        catalog._target(nodes["model.ex.child"], "ref('ex', 'parent', v=1)")
-    with pytest.raises(dbt_keys._Skip, match="model is not in the dataset"):
-        catalog._target(nodes["model.ex.child"], "ref('another', 'parent')")
-    with pytest.raises(dbt_keys._Skip):
-        catalog._target(nodes["model.ex.child"], "source('ex','parent')")
-    with pytest.raises(dbt_keys._Skip):
-        catalog._target(nodes["model.ex.child"], '"third"."main"."companies"')
-
-    warns: list[str] = []
-    tables = dbt.extract(manifest, [], warns, True, dataset)
-    assert len(warns) == 3
-    assert sum("ambiguous target" in w for w in warns) == 2
-    assert any("model is not in the dataset" in w for w in warns)
-    assert all("foreign_keys" not in v for _, v in tables)
-
-
-def test_dbt_keys_bad_pair_counts_and_other_databases() -> None:
-    manifest, dataset = _dbt_keys_fixture()
-    manifest["nodes"]["model.ex.child"]["constraints"][1]["to_columns"] = ["id"]
-    warns: list[str] = []
-    dbt.extract(manifest, [], warns, True, dataset)
-    assert len(warns) == 1 and "count mismatch" in warns[0]
-
-    manifest["nodes"]["model.ex.child"]["database"] = "a"
-    manifest["nodes"]["model.ex.parent"]["database"] = "b"
-    warns.clear()
-    dbt.extract(manifest, [], warns, True, dataset)
-    assert len(warns) == 2 and all("another database" in w for w in warns)
-
-
-def test_dbt_keys_tests_only_offer_unconditional_undeclared_keys() -> None:
-    manifest, dataset = _dbt_keys_fixture()
-    nodes = manifest["nodes"]
-    base_test = {
-        "resource_type": "test",
-        "attached_node": "model.ex.child",
-        "depends_on": {"nodes": ["model.ex.parent", "model.ex.child"]},
-        "column_name": "code",
-        "test_metadata": {
-            "name": "relationships",
-            "kwargs": {"column_name": "code", "field": "code", "to": "ref('parent')"},
-        },
-    }
-    nodes["test.rel"] = copy.deepcopy(base_test)
-    uniq_test = copy.deepcopy(base_test)
-    uniq_test["test_metadata"] = {"name": "unique", "kwargs": {"column_name": "code"}}
-    uniq_test["depends_on"]["nodes"] = ["model.ex.child"]
-    nodes["test.uniq"] = copy.deepcopy(uniq_test)
-
-    for tid, cfg in (
-        ("where", {"where": "condition"}),
-        ("warn", {"severity": "WARN"}),
-        ("disabled", {"enabled": False}),
-        ("limit", {"limit": 5}),
-        ("custom", {"error_if": "> 2"}),
-    ):
-        t = copy.deepcopy(uniq_test)
-        t["config"] = cfg
-        nodes[f"test.{tid}"] = t
-
-    expr_test = copy.deepcopy(uniq_test)
-    expr_test["config"] = {}
-    expr_test["column_name"] = None
-    nodes["test.expression"] = expr_test
-
-    lines = dbt_keys.candidates(manifest, True, dataset)
-    assert sum(l.startswith("skipped") for l in lines) == 6
-    assert len(lines) == 8
-    assert "target needs" in lines[0] and "main.companies" in lines[0]
-    assert "unique_keys" in lines[1]
-
-    dataset["resources"][0]["schema"]["primaryKey"] = ["code"]
-    dataset["resources"][1]["schema"]["uniqueKeys"] = [["code"]]
-    lines = dbt_keys.candidates(manifest, True, dataset)
-    assert len(lines) == 7
-    assert "target needs" not in lines[0]
-
-    dataset["resources"][0]["schema"]["foreignKeys"] = [
-        {"fields": ["code"], "reference": {"fields": ["code"], "resource": "main.companies"}}
-    ]
-    assert all(l.startswith("skipped") for l in dbt_keys.candidates(manifest, True, dataset))
 
 
 # ---------------------------------------------------------------------------
@@ -966,29 +545,11 @@ def test_documents_unlisted_files_git_ignored(tmp_path: Path, monkeypatch: pytes
 # ---------------------------------------------------------------------------
 
 
-def test_explicit_visibility_takes_precedence() -> None:
-    undescribed = {"materialized": "table", "source_path": "t.sql"}
-    visible = {"hidden": False}
-    private = {"hidden": True}
-    by_default = {"fdl:undescribed": "hidden"}
-    for dataset, schema, table, guide, expected in (
-        ({}, None, undescribed, False, False),
-        (by_default, None, undescribed, False, True),
-        (by_default, None, undescribed, True, False),
-        (by_default, None, {"hidden": False}, False, False),
-        (by_default, None, {"title": {"en": "T"}}, False, False),
-        (by_default, private, visible, False, True),
-        (by_default, visible, undescribed, False, False),
-        (by_default, visible, private, False, True),
-    ):
-        assert hidden(dataset, schema, table, guide) is expected
-
-
-def test_unlicensed_visible_table_is_named() -> None:
+def test_unlicensed_table_is_named() -> None:
     lic = [{"id": "CC0-1.0"}]
 
-    def _tbl(licensed: bool, is_hidden: bool) -> dict[str, Any]:
-        t: dict[str, Any] = {"hidden": is_hidden}
+    def _tbl(licensed: bool) -> dict[str, Any]:
+        t: dict[str, Any] = {}
         if licensed:
             t["licenses"] = copy.deepcopy(lic)
         return t
@@ -1006,12 +567,11 @@ def test_unlicensed_visible_table_is_named() -> None:
         )
         return checked._unlicensed()
 
-    none = _tbl(False, False)
+    none = _tbl(False)
     assert (_unlicensed({}, none, none) or "").endswith("the dataset has no license")
-    assert (_unlicensed({"licenses": []}, _tbl(True, False), none) or "").endswith(
+    assert (_unlicensed({"licenses": []}, _tbl(True), none) or "").endswith(
         "no license for main.b"
     )
-    assert _unlicensed({}, _tbl(True, False), _tbl(False, True)) is None
     assert _unlicensed({"licenses": lic}, none, none) is None
 
 
@@ -1065,18 +625,8 @@ def test_follows_linked_folders_and_guides(tmp_path: Path, monkeypatch: pytest.M
     files = description_files(root)
     assert files == [Path("again/t.fdl.yml"), Path("one.fdl.yml"), Path("own/x.fdl.yml")]
 
-    (root / "dbt_project.yml").write_text("", encoding="utf-8")
-    assert ".dbtignore" in _errors(p)
-
-    (root / "dbt_project.yml").write_text("model-paths: [unused]", encoding="utf-8")
+    (root / "dbt_project.yml").write_text("invalid: [", encoding="utf-8")
     read(p, None)
-    (root / "real").mkdir()
-    (root / "again").unlink()
-    (root / "models").unlink()
-    (root / "own/models").unlink()
-    os.symlink("../../../models", root / "real/shared")
-    (root / "dbt_project.yml").write_text("model-paths: [real]", encoding="utf-8")
-    assert ".dbtignore" in _errors(p)
 
 
 def test_manifest_has_only_what_source_gives(tmp_path: Path) -> None:
@@ -1086,96 +636,25 @@ def test_manifest_has_only_what_source_gives(tmp_path: Path) -> None:
     assert set(manifest.keys()) == set(source.keys())
 
 
-def test_register_and_relations_validation(tmp_path: Path) -> None:
-    p = _fixture(tmp_path)
-    (p.root / "t.fdl.yml").write_text(
-        "table: main.t\ncolumns: [{name: id, entity: a.item}]",
-        encoding="utf-8",
-    )
-
-    def _write_reg(reg: dict[str, Any]) -> None:
-        src = p.source()
-        src["entities"] = [{"name": "a.item", "title": "Item", "register": reg}]
-        p.write_source(src)
-
-    _write_reg({"table": "main.t", "column": "id", "label": "file"})
-    entity = read(p, None).dataset["entities"][0]
-    assert entity["title"] == {"und": "Item"}
-    _write_reg({"table": "main.t", "column": "ID", "label": "File"})
-    assert read(p, None).dataset["entities"][0] == entity
-
-    for reg, err_fragment in (
-        ({"table": "main.x", "column": "id"}, "/table: unknown table main.x"),
-        ({"table": "main.t", "column": "id", "label": "x"}, "/label: unknown column main.t.x"),
-        (
-            {"table": "main.t", "column": "file"},
-            "/column: column main.t.file does not have the identifiers of a.item",
-        ),
-    ):
-        _write_reg(reg)
-        assert f"entities/0/register{err_fragment}" in _errors(p)
-
-    # Clear entities and test relations.
-    src = p.source()
-    src.pop("entities", None)
-    p.write_source(src)
-    path = p.root / "t.fdl.yml"
-    cols = "table: main.t\ncolumns: [{name: id, entity: a}, {name: file, entity: b}]\n"
-    path.write_text(
-        f"{cols}relations: [{{subject: ID, property: owner, object: File}}]",
-        encoding="utf-8",
-    )
-    assert read(p, None).table_descriptions["main.t"]["relations"] == [
-        {"subject": "id", "property": "owner", "object": "file"}
-    ]
-
-    path.write_text(
-        f"{cols}relations: ["
-        "{subject: id, property: owner, object: oops}, "
-        "{subject: id, property: owner, object: id}, "
-        "{subject: id, property: owner, object: id}]",
-        encoding="utf-8",
-    )
-    err = _errors(p)
-    assert "t.fdl.yml/relations/0/object: unknown column main.t.oops" in err
-    assert "t.fdl.yml/relations/1: subject and object are the same column" in err
-    assert "t.fdl.yml/relations/2: duplicate relation (also /relations/1)" in err
-
 
 def test_merges_disjoint_keys_and_reports_all_conflicts(tmp_path: Path) -> None:
     p = _fixture(tmp_path)
     doc = p.source()
     doc["resources"][0]["schema"]["fields"][0]["title"] = "Code"
-    doc["fdl:dbt"] = {"manifest": "manifest.json"}
     p.write_source(doc)
     path = p.root / "t.fdl.yml"
     path.write_text("table: main.t\ncolumns: [{name: ID, description: Key}]", encoding="utf-8")
-    assert "manifest.json" in _errors(p)
-
-    dbt_manifest = {
-        "nodes": {
-            "model.p.t": {
-                "resource_type": "model",
-                "schema": "main",
-                "alias": "t",
-                "config": {"materialized": "table"},
-                "columns": {"ID": {"name": "ID", "config": {"meta": {"title": "Column"}}}},
-            }
-        }
-    }
-    (p.root / "manifest.json").write_text(json.dumps(dbt_manifest), encoding="utf-8")
     path.write_text("table: main.t\ncolumns: [{name: id, title: Identifier}]", encoding="utf-8")
     (p.root / "z.fdl.yml").write_text("table: main.t\nsources: [missing]", encoding="utf-8")
     err = _errors(p)
     for token in (
-        "manifest.json#nodes.model.p.t",
         "datapackage.json/resources/0",
         "t.fdl.yml",
         "z.fdl.yml/sources/0",
     ):
         assert token in err, err
 
-    doc.pop("fdl:dbt")
+    p.write_settings({})
     doc["sources"] = [{"id": "missing", "title": "Resolved"}]
     p.write_source(doc)
     path.write_text(
@@ -1192,7 +671,7 @@ def test_merges_disjoint_keys_and_reports_all_conflicts(tmp_path: Path) -> None:
 
 def test_load_meta_only_synthesizes_stub_resources(tmp_path: Path) -> None:
     p = Project(tmp_path)
-    p.write_source({"name": "meta_test", "resources": []})
+    p.write_source({"name": "meta_test", "id": str(now_v7()), "resources": []})
     (tmp_path / "t.fdl.yml").write_text(
         "table: main.sales\ntitle: Sales\nprimary_key: [id]\ncolumns:\n  - name: id\n    description: ID\n",
         encoding="utf-8",
@@ -1341,3 +820,16 @@ def test_assets_local_and_attach(tmp_path: Path) -> None:
     resources4 = [copy.deepcopy(resources[0])]
     with pytest.raises(FdlError, match="the SHA-256 of"):
         assets_mod.attach(p, resources4, [], None, sources)
+
+
+def test_rdf_type_is_a_class_uri_and_does_not_imply_a_join() -> None:
+    for uri in ("jp.city", "/City", "https://", "https://example.org/bad%2", "urn:", "https://[invalid"):
+        assert _check_rules("table", {"table": "main.t", "columns": [{"name": "c", "rdfType": uri}]})
+    for uri in ("https://schema.org/Country", "https://example.org/ns#City", "urn:example:class"):
+        table = {"table": "main.t", "columns": [{"name": "c", "rdfType": uri}]}
+        assert not _check_rules("table", table)
+        assert table["columns"] == [{"name": "c", "rdfType": uri}]
+    assert _check_rules("dataset", {"name": "d", "id": str(now_v7()), "entities": [{"name": "example.id"}]})
+    assert _check_rules("table", {"table": "main.t", "relations": []})
+    for old in ({"entity": "example.id"}, {"role": "entity"}, {"form": "name"}):
+        assert _check_rules("table", {"table": "main.t", "columns": [{"name": "id", **old}]})

@@ -162,6 +162,22 @@ def _is_valid_uri(value: str) -> bool:
     return bool(_RFC3986_URI_RE.match(value))
 
 
+def _class_uri(uri: str) -> bool:
+    # Check syntax offline. Neither dereference a URI nor infer a join from it.
+    from urllib.parse import urlsplit
+
+    if not uri.isascii() or uri.count("#") > 1 or re.search(r"%(?![0-9a-fA-F]{2})", uri):
+        return False
+    try:
+        parts = urlsplit(uri)
+        if parts.scheme in ("http", "https"):
+            _ = parts.port
+            return bool(parts.hostname)
+        return bool(parts.netloc or parts.path)
+    except ValueError:
+        return False
+
+
 def _build_format_checker() -> FormatChecker:
     checker = FormatChecker()
     # Preserve built-in Draft 2020-12 format checkers.
@@ -222,9 +238,9 @@ _REQUIRED_RE = re.compile(r"^'([^']+)' is a required property$")
 
 
 def check_table_keys(table: dict[str, Any]) -> None:
-    """Enforce that any `fdl:` property on a table resource is defined in the manifest schema."""
+    """Accept the Iceberg high-water mark in memory only. The writer strips it."""
     for key in table:
-        if key.startswith("fdl:") and key not in _TABLE_PROPERTIES:
+        if key.startswith("fdl:") and key != "fdl:lastColumnId" and key not in _TABLE_PROPERTIES:
             raise FdlError(f"unsupported FDL table property {key}")
 
 
@@ -286,96 +302,11 @@ def validate(
             else:
                 contributors[cid] = i
 
-    names: dict[str, int] = {}
-    for i, entity in enumerate(_items(value, "entities")):
-        if not isinstance(entity, dict):
-            continue
-        former = _items(entity, "former_names")
-        for ename in (*former, entity.get("name")):
-            if isinstance(ename, str):
-                if ename in names:
-                    previous = names[ename]
-                    errors.append(
-                        f"/entities/{i}: duplicate entity {ename} (also /entities/{previous})"
-                    )
-                else:
-                    names[ename] = i
-        pattern = entity.get("pattern")
-        if isinstance(pattern, str):
-            try:
-                re.compile(pattern)
-            except re.error:
-                errors.append(
-                    f"/entities/{i}/pattern: not a regular expression: {pattern}"
-                )
-
-    for i, metric in enumerate(_items(value, "metrics")):
-        if isinstance(metric, dict) and "agg" not in metric:
-            mname = json.dumps(metric.get("name"), ensure_ascii=False)
-            warnings.append(f"/metrics/{i}: metric {mname} has no agg")
-
-
-def roles(table: Any) -> list[str]:
-    """Give each column one `role`, from the properties that only one role has."""
-    errors: list[str] = []
-    if not isinstance(table, dict):
-        return errors
-    columns = table.get("columns")
-    if not isinstance(columns, list):
-        return errors
-    for i, column in enumerate(columns):
-        if not isinstance(column, dict):
-            continue
-        dimension = column.pop("dimension", None)
-        given = column.get("role") if isinstance(column.get("role"), str) else None
-        implied: list[tuple[str, str]] = [
-            (key, role_name)
-            for key, role_name in (
-                ("entity", "entity"),
-                ("form", "entity"),
-                ("granularity", "time"),
-                ("unit", "measure"),
-                ("aggregate", "measure"),
-            )
-            if key in column
-        ]
-        if dimension == "time":
-            implied.append(("dimension", "time"))
-        elif dimension == "categorical" and "entity" not in column:
-            # Both used to be given for an identifier with few values.
-            implied.append(("dimension", "category"))
-
-        role = given if given is not None else (implied[0][1] if implied else None)
-        if role is None:
-            continue
-        for key, other in implied:
-            if other != role:
-                errors.append(
-                    f"/columns/{i}/{key}: for the role {other}, but the role of the column is {role}"
-                )
-        if role == "entity" and "entity" not in column:
-            errors.append(f"/columns/{i}/entity: required for the role entity")
-        column["role"] = role
-    return errors
-
-
-def entities(value: Any) -> dict[str, int]:
-    """The identifiers of the columns, each with the number of columns that have it."""
-    out: dict[str, int] = {}
-    for col in _items(value, "columns"):
-        if isinstance(col, dict) and isinstance(col.get("entity"), str):
-            name = col["entity"]
-            out[name] = out.get(name, 0) + 1
-    return dict(sorted(out.items()))
-
-
-def describes(entity: Any) -> bool:
-    """Whether an entity says what the identifier is, rather than only which table lists it."""
-    if not isinstance(entity, dict):
-        return True
-    if entity.get("register") is None:
-        return True
-    return any(k not in ("name", "register") for k in entity)
+    if kind == "table":
+        for i, column in enumerate(_items(value, "columns")):
+            uri = column.get("rdfType") if isinstance(column, dict) else None
+            if isinstance(uri, str) and _is_valid_uri(uri) and not _class_uri(uri):
+                errors.append(f"/columns/{i}/rdfType: expected an absolute class URI")
 
 
 def _present(value: Any) -> bool:
@@ -394,7 +325,7 @@ def _normalize_fields(value: Any, language: str) -> None:
     # Canonicalize legacy `topics` alias into `keywords`.
     if "keywords" not in value and "topics" in value:
         value["keywords"] = value.pop("topics")
-    for key in ("title", "description", "keywords", "synonyms", "unit"):
+    for key in ("title", "description", "keywords", "synonyms"):
         if key not in value:
             continue
         field = value[key]
@@ -416,9 +347,6 @@ def normalize(kind: str, value: Any, language: str) -> None:
     if kind == "table" and isinstance(value, dict) and isinstance(value.get("columns"), list):
         for column in value["columns"]:
             _normalize_fields(column, language)
-    if kind == "dataset" and isinstance(value, dict) and isinstance(value.get("entities"), list):
-        for entity in value["entities"]:
-            _normalize_fields(entity, language)
 
 
 def _subset(entry: Any, other: Any) -> bool:

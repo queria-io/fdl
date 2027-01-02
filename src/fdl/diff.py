@@ -11,12 +11,8 @@ from typing import Any
 from fdl import manifest
 from fdl.manifest import (
     CIRCUMSTANCES,
-    DEFINITIONS,
     DEPENDENCIES,
-    DEPENDS_ON,
     PROFILE,
-    SOURCE_PATH,
-    SQL,
     UNCHECKED,
     Snapshot,
     qualified,
@@ -49,13 +45,8 @@ PHYSICAL_TABLE = (
     "path",
     "format",
     "mediatype",
-    "materialized",
-    SOURCE_PATH,
     PROFILE,
     UNCHECKED,
-    DEPENDS_ON,
-    SQL,
-    DEPENDENCIES,
 )
 
 PHYSICAL_FIELD = (
@@ -133,6 +124,10 @@ class TableData:
                     separators=(",", ":"),
                 )
             )
+            if df.vector is not None and df.deletes is None:
+                data.rows -= df.vector_rows
+                data.paths.add(json.dumps([df.file.path, df.vector_rows]))
+                data.vectors[df.file.path] = df.vector
             if df.deletes is not None:
                 del_rows = df.deletes.rows or 0
                 data.rows -= min(del_rows, data.rows)
@@ -194,11 +189,13 @@ def compare_with(
     def diff_descriptions(at: str, a: dict[str, Any], b: dict[str, Any], skip: set[str]) -> None:
         for key in sorted(set(a.keys()) | set(b.keys())):
             if key not in skip and a.get(key, _MISSING) != b.get(key, _MISSING):
-                add(Level.MINOR, at, f"{key} changed")
+                severity = Level.PATCH if key in {"title", "description"} else Level.MINOR
+                add(severity, at, f"{key} changed")
 
     def diff_keys(at: str, a_schema: dict[str, Any], b_schema: dict[str, Any]) -> None:
         if a_schema.get("primaryKey", _MISSING) != b_schema.get("primaryKey", _MISSING):
-            add(Level.MINOR, at, "primaryKey changed")
+            severity = Level.MAJOR if a_schema.get("primaryKey") else Level.MINOR
+            add(severity, at, "primaryKey changed")
         norm_pair: list[dict[str, Any]] = []
         for s in (a_schema, b_schema):
             copy_s: dict[str, Any] = {}
@@ -216,7 +213,7 @@ def compare_with(
             for item in a_list:
                 if item not in b_list:
                     add(
-                        Level.MINOR,
+                        Level.MAJOR,
                         at,
                         f"{label} removed: {json.dumps(item, separators=(',', ':'), ensure_ascii=False)}",
                     )
@@ -256,7 +253,7 @@ def compare_with(
             if _find(before_f, fname) is None:
                 add(Level.MINOR, f"{at}.{fname}", "column added")
 
-    root_skip = set(CIRCUMSTANCES) | {"$schema", "resources", "fdl:schemas", DEPENDENCIES, DEFINITIONS}
+    root_skip = set(CIRCUMSTANCES) | {"$schema", "resources", "fdl:schemas", DEPENDENCIES}
     diff_descriptions("", before, after, root_skip)
 
     old_schemas = _named(before.get("fdl:schemas"))
@@ -266,26 +263,25 @@ def compare_with(
         sb = _find(new_schemas, sname) or {}
         diff_descriptions(f"schema {sname}", sa, sb, {"name"})
 
-    for key, kind in ((DEPENDENCIES, "dependency"), (DEFINITIONS, "definitions of")):
-        old_deps = _named(before.get(key))
-        new_deps = _named(after.get(key))
-        for dname in sorted({n for n, _ in old_deps} | {n for n, _ in new_deps}):
-            at = f"{kind} {dname}"
-            da = _find(old_deps, dname)
-            db = _find(new_deps, dname)
-            if da is not None and db is not None:
-                if da.get("id", _MISSING) != db.get("id", _MISSING):
-                    add(Level.MINOR, at, "another dataset")
-                elif da.get("entities", _MISSING) != db.get("entities", _MISSING):
-                    add(Level.MINOR, at, "entities changed")
-                elif da.get("commit", _MISSING) != db.get("commit", _MISSING):
-                    va = da.get("version") if isinstance(da.get("version"), str) else ""
-                    vb = db.get("version") if isinstance(db.get("version"), str) else ""
-                    add(Level.PATCH, at, f"version {va} to {vb}")
-            elif da is None:
-                add(Level.MINOR, at, "added")
-            else:
-                add(Level.MINOR, at, "removed")
+    old_deps = _named(before.get(DEPENDENCIES))
+    new_deps = _named(after.get(DEPENDENCIES))
+    for dname in sorted({n for n, _ in old_deps} | {n for n, _ in new_deps}):
+        at = f"dependency {dname}"
+        da = _find(old_deps, dname)
+        db = _find(new_deps, dname)
+        if da is not None and db is not None:
+            if da.get("id", _MISSING) != db.get("id", _MISSING):
+                add(Level.MINOR, at, "another dataset")
+            elif da.get("commit") != db.get("commit") or da.get("version") != db.get("version"):
+                va = da.get("version") if isinstance(da.get("version"), str) else ""
+                vb = db.get("version") if isinstance(db.get("version"), str) else ""
+                add(Level.PATCH, at, f"version {va} to {vb}")
+            elif da != db:
+                add(Level.PATCH, at, "pin changed")
+        elif da is None:
+            add(Level.MINOR, at, "added")
+        else:
+            add(Level.MINOR, at, "removed")
 
     def _non_asset_docs(m: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         return [
@@ -299,13 +295,18 @@ def compare_with(
     for dname in sorted({n for n, _ in old_docs} | {n for n, _ in new_docs}):
         da = _find(old_docs, dname)
         db = _find(new_docs, dname)
+        label = "resource" if manifest.SOURCE_PATH in (db or da or {}) else "document"
         if da is not None and db is not None:
+            if label == "resource":
+                # The relative source path is only a hint for restoring a checkout.
+                da = {k: v for k, v in da.items() if k != manifest.SOURCE_PATH}
+                db = {k: v for k, v in db.items() if k != manifest.SOURCE_PATH}
             if da != db:
-                add(Level.MINOR, f"document {dname}", "changed")
+                add(Level.MINOR if label == "resource" else Level.PATCH, f"{label} {dname}", "changed")
         elif da is None:
-            add(Level.MINOR, f"document {dname}", "added")
+            add(Level.MINOR, f"{label} {dname}", "added")
         else:
-            add(Level.MINOR, f"document {dname}", "removed")
+            add(Level.MAJOR if label == "resource" else Level.MINOR, f"{label} {dname}", "removed")
 
     old_tables = _tables(before)
     new_tables = _tables(after)
@@ -319,10 +320,6 @@ def compare_with(
         diff_fields(tname, sa.get("fields"), sb.get("fields"))
         diff_keys(tname, sa, sb)
         diff_descriptions(tname, ta, tb, set(PHYSICAL_TABLE))
-        if ta.get(DEPENDENCIES, _MISSING) != tb.get(DEPENDENCIES, _MISSING):
-            add(Level.MINOR, tname, "upstream tables changed")
-        if ta.get(DEPENDS_ON, _MISSING) != tb.get(DEPENDS_ON, _MISSING):
-            add(Level.MINOR, tname, "tables it is built from changed")
         da = old_data(tname, ta)
         db = new_data(tname, tb)
         vec_changed = any(
@@ -387,7 +384,7 @@ def _has_values(snapshot: Snapshot, resource: dict[str, Any]) -> dict[str, bool]
                 each.append(None)
                 continue
             vals = max(0, df.rows - nulls)
-            del_rows = df.deletes.rows if df.deletes and df.deletes.rows is not None else 0
+            del_rows = df.deletes.rows if df.deletes and df.deletes.rows is not None else df.vector_rows
             if vals == 0 or vals > del_rows:
                 each.append(vals > 0)
             else:

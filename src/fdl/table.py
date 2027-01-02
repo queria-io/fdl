@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
-import math
 from pathlib import Path
 import struct
 import tempfile
@@ -16,6 +14,7 @@ import zlib
 import fastavro
 import pyroaring
 
+from fdl.bounds import bound_to_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.manifest import DataFile
@@ -36,7 +35,6 @@ ROW_POSITION_FIELD_ID = 2_147_483_545
 _PUFFIN_MAGIC = b"PFA1"
 _DELETION_VECTOR_V1 = "deletion-vector-v1"
 _AVRO_SYNC_MARKER = hashlib.md5(b"fdl-iceberg-v3").digest()
-_EPOCH_DATE = date(1970, 1, 1)
 
 _MANIFEST_ENTRY_SCHEMA_V3: dict[str, Any] = {
     "type": "record",
@@ -306,7 +304,7 @@ _PARSED_MANIFEST_LIST_SCHEMA = fastavro.parse_schema(_MANIFEST_LIST_SCHEMA_V3)
 
 def table_keys(table: str, files: list[DataFile]) -> list[tuple[str, int | None]]:
     """The Iceberg files of a table, in the order they are written."""
-    has_deletes = any(f.deletes is not None for f in files)
+    has_deletes = any(f.deletes is not None or f.vector is not None for f in files)
     names = [name for name in METADATA if has_deletes or "deletes" not in name]
     return [(f"{table}/{name}", None) for name in names]
 
@@ -452,9 +450,7 @@ def write_table(
         # Deleted rows become deletion vectors in one Puffin file per table.
         # The vectors name data files by URL, so they are generated for each host.
         deletes = [
-            (df.file.path, df.deletes, df.vector)
-            for df in data_files
-            if df.deletes is not None
+            df for df in data_files if df.deletes is not None or df.vector is not None
         ]
         deleted_rows = 0
         if deletes:
@@ -467,12 +463,15 @@ def write_table(
             blobs_meta: list[dict[str, Any]] = []
             vectors: list[tuple[str, int, int, int]] = []
 
-            for data_path, delete_df, cached_vector in deletes:
-                del_path = delete_df.file.path
-                del_rows = delete_df.row_count()
-                if cached_vector is not None:
-                    blob_bytes = bytes(cached_vector)
+            for deleted in deletes:
+                data_path = deleted.file.path
+                if deleted.vector is not None:
+                    blob_bytes = deleted.vector
+                    del_rows = deleted.deletes.row_count() if deleted.deletes else deleted.vector_rows
                 else:
+                    assert deleted.deletes is not None
+                    del_path = deleted.deletes.file.path
+                    del_rows = deleted.deletes.row_count()
                     obj = input_store(del_path).read(del_path)
                     if obj is None:
                         raise FdlError(f"missing {del_path}")
@@ -823,271 +822,10 @@ def _bounds(
         kind = field_map.get(cid)
         if kind is None:
             continue
-        encoded = _datum_bytes(kind, val, upper)
+        encoded = bound_to_bytes(kind, val, upper)
         if encoded is not None:
             out[cid] = encoded
     return out
-
-
-def _datum_bytes(kind: str, text: str, upper: bool) -> bytes | None:
-    """Serialize a manifest bound string into Iceberg single-value binary format."""
-    if kind == "boolean":
-        if text in ("0", "false"):
-            return b"\x00"
-        if text in ("1", "true"):
-            return b"\x01"
-        return None
-    if kind == "int":
-        try:
-            v = int(text)
-        except ValueError:
-            return None
-        if -2_147_483_648 <= v <= 2_147_483_647:
-            return struct.pack("<i", v)
-        return None
-    if kind == "long":
-        try:
-            v = int(text)
-        except ValueError:
-            return None
-        if -9_223_372_036_854_775_808 <= v <= 9_223_372_036_854_775_807:
-            return struct.pack("<q", v)
-        return None
-    if kind == "float":
-        try:
-            v = float(text)
-        except ValueError:
-            return None
-        if not math.isfinite(v):
-            return None
-        # DuckLake writes 0.0 for a file that also holds -0.0, which Iceberg
-        # orders first: widen a zero bound to cover both.
-        if v == 0.0:
-            v = 0.0 if upper else -0.0
-        try:
-            return struct.pack("<f", v)
-        except OverflowError:
-            return None
-    if kind == "double":
-        try:
-            v = float(text)
-        except ValueError:
-            return None
-        if not math.isfinite(v):
-            return None
-        if v == 0.0:
-            v = 0.0 if upper else -0.0
-        return struct.pack("<d", v)
-    if kind == "string":
-        return text.encode("utf-8")
-    if kind == "date":
-        d = _parse_date(text)
-        if d is None:
-            return None
-        return struct.pack("<i", (d - _EPOCH_DATE).days)
-    if kind == "time":
-        micros = _parse_time_micros(text, upper)
-        if micros is None:
-            return None
-        return struct.pack("<q", micros)
-    if kind == "timestamp":
-        micros = _parse_timestamp_micros(text, upper)
-        if micros is None:
-            return None
-        return struct.pack("<q", micros)
-    if kind == "timestamptz":
-        micros = _parse_timestamptz_micros(text, upper)
-        if micros is None:
-            return None
-        return struct.pack("<q", micros)
-    if kind.startswith("decimal(") and kind.endswith(")"):
-        inner = kind[len("decimal(") : -1]
-        if "," not in inner:
-            return None
-        p_str, s_str = inner.split(",", 1)
-        try:
-            precision = int(p_str.strip())
-            scale = int(s_str.strip())
-        except ValueError:
-            return None
-        unscaled = _parse_decimal(text, precision, scale)
-        if unscaled is None:
-            return None
-        return _int_to_min_be_bytes(unscaled)
-    return None
-
-
-def _parse_date(raw: str) -> date | None:
-    s = raw.strip()
-    parts = s.split("-")
-    if len(parts) != 3:
-        return None
-    try:
-        y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
-    except ValueError:
-        return None
-    if not (1 <= y <= 9999):
-        return None
-    try:
-        return date(y, m, d)
-    except ValueError:
-        return None
-
-
-def _parse_fractional_nanos(frac: str) -> int | None:
-    if not frac or not frac.isdigit():
-        return None
-    if len(frac) > 9:
-        frac = frac[:9]
-    return int(frac.ljust(9, "0"))
-
-
-def _parse_time_micros(raw: str, upper: bool) -> int | None:
-    s = raw.strip()
-    if "." in s:
-        hms, frac = s.split(".", 1)
-        nanos = _parse_fractional_nanos(frac)
-        if nanos is None or nanos >= 1_000_000_000:
-            return None
-    else:
-        hms = s
-        nanos = 0
-    parts = hms.split(":")
-    if len(parts) != 3:
-        return None
-    try:
-        h, m, sec = int(parts[0]), int(parts[1]), int(parts[2])
-    except ValueError:
-        return None
-    if not (0 <= h <= 23 and 0 <= m <= 59 and 0 <= sec <= 59):
-        return None
-    micros = (h * 3600 + m * 60 + sec) * 1_000_000 + nanos // 1_000
-    if upper and nanos % 1_000 != 0:
-        micros += 1
-    return micros if micros < 86_400_000_000 else None
-
-
-def _parse_timestamp_micros(raw: str, upper: bool) -> int | None:
-    s = raw.strip()
-    sep = "T" if "T" in s else (" " if " " in s else None)
-    if sep is None:
-        return None
-    date_part, time_part = s.split(sep, 1)
-    d = _parse_date(date_part)
-    if d is None:
-        return None
-    if "." in time_part:
-        hms, frac = time_part.split(".", 1)
-        nanos = _parse_fractional_nanos(frac)
-        if nanos is None or nanos >= 1_000_000_000:
-            return None
-    else:
-        hms = time_part
-        nanos = 0
-    parts = hms.split(":")
-    if len(parts) != 3:
-        return None
-    try:
-        h, m, sec = int(parts[0]), int(parts[1]), int(parts[2])
-    except ValueError:
-        return None
-    if not (0 <= h <= 23 and 0 <= m <= 59 and 0 <= sec <= 59):
-        return None
-    dt = datetime(d.year, d.month, d.day, h, m, sec, tzinfo=timezone.utc)
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    delta = dt - epoch
-    micros = (delta.days * 86_400 + delta.seconds) * 1_000_000 + nanos // 1_000
-    if upper and nanos % 1_000 != 0:
-        micros += 1
-    # Re-check year range after rounding up.
-    try:
-        check = epoch + timedelta(microseconds=micros)
-    except OverflowError:
-        return None
-    return micros if (1 <= check.year <= 9999) else None
-
-
-def _parse_timestamptz_micros(raw: str, upper: bool) -> int | None:
-    s = raw.strip()
-    if s.endswith(("Z", "z")):
-        offset_secs = 0
-        body = s[:-1]
-    else:
-        # Look for +HH:MM, -HH:MM, +HHMM, -HHMM, +HH, -HH after date part.
-        sign_idx = max(s.rfind("+"), s.rfind("-"))
-        if sign_idx < 10:
-            return None
-        body = s[:sign_idx]
-        tz_str = s[sign_idx:]
-        sign = 1 if tz_str[0] == "+" else -1
-        tz_digits = tz_str[1:]
-        if ":" in tz_digits:
-            tz_parts = tz_digits.split(":")
-            if len(tz_parts) not in (2, 3):
-                return None
-            try:
-                th = int(tz_parts[0])
-                tm = int(tz_parts[1])
-                ts = int(tz_parts[2]) if len(tz_parts) == 3 else 0
-            except ValueError:
-                return None
-        elif len(tz_digits) == 2:
-            try:
-                th, tm, ts = int(tz_digits), 0, 0
-            except ValueError:
-                return None
-        elif len(tz_digits) == 4:
-            try:
-                th, tm, ts = int(tz_digits[:2]), int(tz_digits[2:]), 0
-            except ValueError:
-                return None
-        else:
-            return None
-        if not (0 <= th <= 23 and 0 <= tm <= 59 and 0 <= ts <= 59):
-            return None
-        offset_secs = sign * (th * 3600 + tm * 60 + ts)
-
-    local_micros = _parse_timestamp_micros(body, upper)
-    if local_micros is None:
-        return None
-    utc_micros = local_micros - offset_secs * 1_000_000
-    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
-    try:
-        check = epoch + timedelta(microseconds=utc_micros)
-    except OverflowError:
-        return None
-    return utc_micros if (1 <= check.year <= 9999) else None
-
-
-def _parse_decimal(raw: str, precision: int, scale: int) -> int | None:
-    if precision <= 0 or scale < 0:
-        return None
-    neg = raw.startswith("-")
-    digits = raw[1:] if neg else raw
-    if "." in digits:
-        whole, frac = digits.split(".", 1)
-    else:
-        whole, frac = digits, ""
-    frac = frac.rstrip("0")
-    if (
-        not digits
-        or (whole and not whole.isdigit())
-        or (frac and not frac.isdigit())
-        or len(frac) > scale
-    ):
-        return None
-    unscaled_str = f"0{whole}{frac.ljust(scale, '0')}"
-    v = int(unscaled_str)
-    if v >= 10**precision:
-        return None
-    return -v if neg else v
-
-
-def _int_to_min_be_bytes(v: int) -> bytes:
-    if v == 0:
-        return b"\x00"
-    nbytes = ((v.bit_length() if v > 0 else (~v).bit_length()) + 8) // 8
-    return v.to_bytes(nbytes, byteorder="big", signed=True)
 
 
 def _text(described: dict[str, Any], language: str) -> str | None:
@@ -1109,6 +847,63 @@ def _text(described: dict[str, Any], language: str) -> str | None:
 
     parts = [p for p in (pick("title"), pick("description")) if p is not None]
     return "\n".join(parts) if parts else None
+
+
+def restore_schema(resource: dict[str, Any], iceberg: dict[str, Any], last_id: Any) -> None:
+    """Join logical descriptions to the snapshot's physical schema in memory."""
+    if type(last_id) is not int or not 0 <= last_id <= 2_147_483_647:
+        raise FdlError("invalid Iceberg last-column-id")
+    seen: set[int] = set()
+
+    def node(fid: Any, raw: Any) -> dict[str, Any]:
+        if type(fid) is not int or not 1 <= fid <= last_id or fid in seen:
+            raise FdlError(f"invalid or duplicate Iceberg field ID {fid!r}")
+        seen.add(fid)
+        result: dict[str, Any] = {"fdl:id": fid}
+        if isinstance(raw, str):
+            if raw.startswith("geometry("):
+                raw = "geometry"
+            elif raw.startswith("decimal("):
+                raw = raw.replace(", ", ",")
+            result["fdl:type"] = raw
+            return result
+        if not isinstance(raw, dict):
+            raise FdlError("invalid Iceberg type")
+        kind = raw.get("type")
+        result["fdl:type"] = kind
+        if kind == "struct":
+            children = raw.get("fields")
+            if not isinstance(children, list) or not children:
+                raise FdlError("missing Iceberg struct fields")
+            result["fdl:fields"] = [named(field) for field in children]
+        elif kind in ("list", "map"):
+            for key in (("element",) if kind == "list" else ("key", "value")):
+                result["fdl:" + key] = node(raw.get(key + "-id"), raw.get(key))
+        else:
+            raise FdlError("invalid nested Iceberg type")
+        return result
+
+    def named(field: Any) -> dict[str, Any]:
+        if not isinstance(field, dict) or not isinstance(field.get("name"), str) or not field["name"]:
+            raise FdlError("missing Iceberg field name")
+        return {"name": field["name"], **node(field.get("id"), field.get("type"))}
+
+    logical = resource.get("schema")
+    fields = logical.get("fields") if isinstance(logical, dict) else None
+    columns = iceberg.get("fields")
+    if not isinstance(fields, list) or not isinstance(columns, list) or len(fields) != len(columns):
+        raise FdlError("Iceberg schema mismatch")
+    for field, column in zip(fields, columns):
+        physical = named(column)
+        if not isinstance(field, dict) or field.get("name") != physical["name"]:
+            raise FdlError("Iceberg schema mismatch")
+        for key, value in physical.items():
+            if key in field and field[key] != value:
+                raise FdlError(f"Iceberg schema mismatch for {physical['name']}")
+        field.update(physical)
+    if resource.get("fdl:lastColumnId", last_id) != last_id:
+        raise FdlError("Iceberg last-column-id mismatch")
+    resource["fdl:lastColumnId"] = last_id
 
 
 def schema(resource: dict[str, Any], language: str) -> dict[str, Any]:

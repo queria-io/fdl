@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -58,12 +57,7 @@ def file_url(path: Path) -> str:
 
 def _init_moved_project(root: Path) -> None:
     fdl(root, ["init"])
-    path = root / "datapackage.json"
-    source = read_json(path)
-    source["fdl:publish"] = {
-        "h": {"url": "https://example.com/data/", "store": "../site"}
-    }
-    write_json(path, source)
+    fdl(root, ["host", "add", "../site", "--name", "h", "--url", "https://example.com/data/"])
 
 
 def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
@@ -71,7 +65,7 @@ def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
     _init_moved_project(original)
     csv = tmp_path / "sales.csv"
     csv.write_text("id\n1\n", encoding="utf-8")
-    fdl(original, ["table", "add", str(csv)])
+    fdl(original, ["add", str(csv)])
     first = fdl(original, ["commit"])
 
     moved = tmp_path / "moved shop"
@@ -81,7 +75,7 @@ def test_moved_project_can_compare_commit_and_push(tmp_path: Path) -> None:
     fdl(moved, ["push"])
 
     csv.write_text("id\n1\n2\n", encoding="utf-8")
-    fdl(moved, ["table", "add", str(csv)])
+    fdl(moved, ["add", "--replace", str(csv)])
     second = fdl(moved, ["commit"])
     assert "1 to 2 rows" in fdl(moved, ["diff", first, second])
     fdl(moved, ["push"])
@@ -101,10 +95,7 @@ def test_unavailable_geometry_file_reuses_previous_crs(tmp_path: Path) -> None:
             "CREATE TABLE l.main.t AS SELECT 'POINT (1 2)'::GEOMETRY AS shape;"
             "DETACH l;"
         )
-    path = root / "datapackage.json"
-    source = read_json(path)
-    source["fdl:ducklake"] = {"catalog": "metadata.db", "path": "tables/"}
-    write_json(path, source)
+    fdl(root, ["config", "ducklake", "metadata.db"])
 
     first = fdl(root, ["commit"])
     fdl(root, ["push"])
@@ -221,12 +212,11 @@ def test_signals_release_the_writer_before_exit(tmp_path: Path) -> None:
         work.mkdir()
         source = {
             "name": "test",
+            "id": "019b76da-a800-7000-8000-000000000001",
             "resources": [],
-            "fdl:publish": {
-                "test": {"url": f"{endpoint}/bucket/", "store": "s3://bucket/"}
-            },
         }
         write_json(work / "datapackage.json", source)
+        fdl(work, ["host", "add", "s3://bucket/", "--name", "test", "--url", f"{endpoint}/bucket/"])
 
         env = dict(os.environ)
         env.update(
@@ -240,7 +230,7 @@ def test_signals_release_the_writer_before_exit(tmp_path: Path) -> None:
             }
         )
         child = subprocess.Popen(
-            [FDL_BIN, "-C", str(work), "repair"],
+            [FDL_BIN, "-C", str(work), "host", "repair"],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -262,7 +252,7 @@ def test_signals_release_the_writer_before_exit(tmp_path: Path) -> None:
                 time.sleep(0.01)
             else:
                 child.kill()
-                pytest.fail(f"Timed out waiting for fdl repair to exit on SIG{sig_name}")
+                pytest.fail(f"Timed out waiting for fdl host repair to exit on SIG{sig_name}")
             _, stderr = child.communicate(timeout=5)
         finally:
             cancel_pending.set()
@@ -292,7 +282,7 @@ def _desc_project(tmp: Path) -> Path:
     csv = tmp / "sales.csv"
     csv.write_text("id,amount\n1,10\n2,20\n", encoding="utf-8")
     fdl(root, ["init"])
-    fdl(root, ["table", "add", str(csv)])
+    fdl(root, ["add", str(csv)])
     return root
 
 
@@ -303,22 +293,10 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     source = root / "datapackage.json"
     doc = read_json(source)
     doc["language"] = "en"
-    doc["fdl:undescribed"] = "hidden"
     doc["title"] = {"en": "Shop", "ja": "店舗"}
-    doc["fdl:publish"] = {
-        "local": {
-            "url": file_url(site),
-            "store": str(site),
-        }
-    }
-    doc["fdl:dbt"] = {"manifest": "target/manifest.json"}
-    # Without a description, with only a guide, and visible against the default.
+    fdl(root, ["host", "add", str(site), "--name", "local", "--url", file_url(site)])
     for name in ("plain", "guided", "shown"):
-        tbl = copy.deepcopy(doc["resources"][0])
-        tbl["name"] = name
-        if name == "shown":
-            tbl["hidden"] = False
-        doc["resources"].append(tbl)
+        fdl(root, ["add", str(tmp_path / "sales.csv"), "--name", name])
     write_json(source, doc)
 
     (root / "guided.fdl.md").write_text(
@@ -326,24 +304,11 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     )
     (root / "target").mkdir(exist_ok=True)
     (root / "target" / "ignored.fdl.yml").write_text("invalid", encoding="utf-8")
-    dbt = {
-        "nodes": {
-            "model.shop.orders": {
-                "name": "orders",
-                "resource_type": "model",
-                "schema": "main",
-                "alias": "sales",
-                "original_file_path": "models/orders.sql",
-                "config": {"enabled": True, "materialized": "table"},
-                "description": "One row per sale",
-                "constraints": [{"type": "primary_key", "columns": ["id"]}],
-                "columns": {
-                    "amount": {"name": "amount", "description": "Total price"}
-                },
-            }
-        }
-    }
-    write_json(root / "target" / "manifest.json", dbt)
+    (root / "target" / "manifest.json").write_text("invalid", encoding="utf-8")
+    (root / "sales.fdl.yml").write_text(
+        "table: main.sales\ndescription: One row per sale\nprimary_key: [id]\n"
+        "columns: [{name: amount, description: Total price}]\n", encoding="utf-8",
+    )
     (root / "docs").mkdir()
     (root / "docs" / "overview.fdl.yml").write_text(
         "schema: main\ntitle: Store records\n", encoding="utf-8"
@@ -361,10 +326,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
         and "descriptions checked" in checked
     ), checked
 
-    old_preview = run(root, ["preview"])
-    assert old_preview.returncode == 2
-    assert "fdl check" in old_preview.stderr, old_preview.stderr
-    assert not (root / ".fdl").exists()
+    assert not (root / ".fdl" / "HEAD").exists()
 
     commit = fdl(root, ["commit", "-m", "Update"])
     assert fdl(root, ["commit", "-m", "Update"]) == "nothing to commit"
@@ -381,7 +343,7 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
     sales = next(r for r in resources if r["name"] == "main.sales")
     assert sales["title"] == "Sales"
     assert sales["description"] == "One row per sale"
-    assert sales["path"] == [f["path"] for f in sales["fdl:files"]]
+    assert "path" not in sales and "fdl:files" not in sales
     assert sales["schema"]["primaryKey"] == ["id"]
     amount = sales["schema"]["fields"][1]
     assert amount["title"] == "Price"
@@ -393,9 +355,9 @@ def test_commit_and_query_descriptions(tmp_path: Path) -> None:
         if r.get("type") == "table"
     ]
     assert tables == [
-        ("main.sales", None),
-        ("main.plain", True),
         ("main.guided", None),
+        ("main.plain", None),
+        ("main.sales", None),
         ("main.shown", None),
     ]
     documents = [
@@ -454,88 +416,4 @@ def test_errors_from_multiple_files_prevent_commit(tmp_path: Path) -> None:
         assert out.returncode == 1, f"{command}: rc={out.returncode} stderr={out.stderr}"
         for name in ("one.fdl.yml", "two.fdl.yml", "three.fdl.yml"):
             assert name in out.stderr, out.stderr
-        assert not (root / ".fdl").exists()
-
-
-def test_dbt_keys_from_check_to_commit(tmp_path: Path) -> None:
-    root = _desc_project(tmp_path)
-    source = root / "datapackage.json"
-    site = tmp_path.resolve() / "site"
-    site.mkdir()
-    doc = read_json(source)
-    doc["fdl:publish"] = {
-        "local": {
-            "url": file_url(site),
-            "store": str(site),
-        }
-    }
-    doc["fdl:dbt"] = {"manifest": "manifest.json"}
-    customer = copy.deepcopy(doc["resources"][0])
-    customer["name"] = "customers"
-    doc["resources"].append(customer)
-
-    dbt_manifest = {
-        "nodes": {
-            "model.p.users": {
-                "resource_type": "model",
-                "name": "users",
-                "alias": "customers",
-                "schema": "main",
-                "config": {"materialized": "table"},
-                "columns": {
-                    "id": {"name": "id", "constraints": [{"type": "unique"}]}
-                },
-            },
-            "model.p.sales": {
-                "resource_type": "model",
-                "name": "sales",
-                "schema": "main",
-                "config": {"materialized": "table"},
-                "depends_on": {"nodes": ["model.p.users"]},
-                "constraints": [
-                    {
-                        "type": "foreign_key",
-                        "columns": ["id"],
-                        "to": "ref('users')",
-                        "to_columns": ["id"],
-                    }
-                ],
-            },
-            "test.p.amount": {
-                "resource_type": "test",
-                "attached_node": "model.p.sales",
-                "column_name": "amount",
-                "depends_on": {"nodes": ["model.p.sales"]},
-                "test_metadata": {
-                    "name": "unique",
-                    "kwargs": {"column_name": "amount"},
-                },
-            },
-        }
-    }
-    write_json(root / "manifest.json", dbt_manifest)
-    write_json(source, doc)
-
-    before = fdl(root, ["check"])
-    assert before.count("candidate\t") == 3, before
-    assert "declared\t" not in before
-
-    doc["fdl:dbt"]["import_constraints"] = True
-    write_json(source, doc)
-    after = fdl(root, ["check"])
-    assert after.count("candidate\t") == 1, after
-    assert after.count("declared\t") == 2, after
-
-    commit_id = fdl(root, ["commit", "-m", "Keys"])
-    fdl(root, ["push"])
-    m = read_json(site / f"datapackage-{commit_id}.json")
-    tables = {r["name"]: r for r in m["resources"]}
-    assert tables["main.customers"]["schema"]["uniqueKeys"] == [["id"]]
-    sales = tables["main.sales"]
-    assert sales["schema"]["foreignKeys"][0]["reference"] == {
-        "resource": "main.customers",
-        "fields": ["id"],
-    }
-    assert sales["fdl:unchecked"] == []
-    assert "uniqueKeys" not in sales["schema"]
-    assert "foreign_keys" not in sales
+        assert not (root / ".fdl" / "HEAD").exists()

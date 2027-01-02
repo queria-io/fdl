@@ -45,10 +45,6 @@
     "synonyms": {
       "$ref": "./dataset.json#/$defs/texts"
     },
-    "hidden": {
-      "type": "boolean",
-      "description": "True keeps all tables in this schema out of listings. Default false."
-    },
     "documents": {
       "$ref": "./dataset.json#/$defs/paths",
       "description": "Paths of the schema's documents, relative to the dataset root."

@@ -15,7 +15,7 @@ from fdl.errors import FdlError
 def test_dot_segments_match_no_prefix(path: str) -> None:
     assert http_auth.match_prefix(f"https://h.example.org{path}", "https://h.example.org/team-a") is None
     with pytest.raises(FdlError, match="path segments"):
-        upstream.validate_url(f"https://h.example.org{path}", "fdl:dependencies/x")
+        upstream.validate_url(f"https://h.example.org{path}", "dependencies/x")
 
 
 def test_redirect_through_dot_segments_drops_the_credential() -> None:

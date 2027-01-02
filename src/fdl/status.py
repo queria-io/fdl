@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from fdl import add, commit as commit_mod, host as host_mod, versions as versions_mod
+from fdl import commit as commit_mod, host as host_mod, versions as versions_mod
 from fdl.errors import FdlError
 from fdl.host import Host
 from fdl.project import SOURCE, Project
@@ -13,8 +13,7 @@ from fdl.project import SOURCE, Project
 
 def status(project: Project, to: str | None = None) -> list[str]:
     """Return status lines; tolerate offline hosts with a warning."""
-    source = project.source()
-    configured = to is not None or "fdl:publish" in source
+    configured = to is not None or bool(project.settings().get("hosts"))
     target_host: Host | None = None
     if configured:
         try:
@@ -53,8 +52,7 @@ def status(project: Project, to: str | None = None) -> list[str]:
     since_latest = latest is not None
 
     try:
-        with add.file_info_reader() as read_info:
-            changes = commit_mod.uncommitted(project, latest, None, read_info)
+        changes = commit_mod.uncommitted(project, latest, None)
     except Exception as exc:
         lines.append(f"cannot commit yet: {exc}")
         return lines

@@ -41,7 +41,7 @@ def shop(tmp_path: Path) -> Path:
 def test_tables_folder_may_be_a_link(shop: Path, tmp_path: Path) -> None:
     (tmp_path / "disk").mkdir()
     (shop / "tables").symlink_to(tmp_path / "disk", target_is_directory=True)
-    _fdl(shop, "table", "add", "../sales.csv")
+    _fdl(shop, "add", "../sales.csv")
     _fdl(shop, "host", "add", "../site", "--url", "https://example.org/shop/")
     _fdl(shop, "commit", "-m", "first", FDL_AUTHOR_NAME="Alice")
     _fdl(shop, "publish", FDL_AUTHOR_NAME="Alice")
@@ -53,10 +53,11 @@ def test_names_and_redirected_output_are_utf8(shop: Path, tmp_path: Path) -> Non
     config.write_text("[user]\n\tname = 山田 花子\n", encoding="utf-8")
     # What a Windows console with a Western code page gives the command.
     env = {"PYTHONIOENCODING": "cp1252", "GIT_CONFIG_GLOBAL": str(config), "FDL_AUTHOR_NAME": ""}
-    _fdl(shop, "table", "add", "../sales.csv")
+    _fdl(shop, "add", "../sales.csv")
     _fdl(shop, "commit", "-m", "first", **env)
     out = json.loads(_fdl(shop, "export", "--meta-only", **env).decode("utf-8"))
     assert out["title"] == "売上"
-    commit = next((shop / ".fdl" / "commits").iterdir())
+    head = (shop / ".fdl" / "HEAD").read_text(encoding="utf-8").strip()
+    commit = shop / ".fdl" / "commits" / head
     text = (commit / SOURCE).read_text(encoding="utf-8")
     assert json.loads(text)["fdl:author"]["name"] == "山田 花子"
