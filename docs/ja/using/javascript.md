@@ -3,14 +3,47 @@ title: JavaScript で読む
 description: 固定版の URL を取得し、Node.js やブラウザで SQL を実行します。
 ---
 
-公開カレンダーの 1.2.1 を使い、日数を数えます。まず CLI で使いたい版を一度だけ確認し、結果を `release.json` に保存します。JavaScript アプリにはこのファイルを渡します。実行環境は Node.js 24 です。
+Node.js 24 で公開カレンダーの 1.2.1 に含まれる日数を数えます。SDK がパッケージ名から公開先を解決するので、CLI は不要です。
+
+```sh
+npm install @queria-io/fdl@0.41.0
+```
+
+次のコードを `count.mjs` に保存し、`node count.mjs` を実行します。
+
+```js
+import { connect } from "@queria-io/fdl";
+
+const db = await connect("queria/calendar@1.2.1");
+const result = await db.query('SELECT count(*) AS n FROM "calendar.day"');
+console.log(await result.toArray());
+```
+
+結果は `[ { n: 26663 } ]` です。単一のパッケージに接続した場合は `"スキーマ名.表名"` 全体を二重引用符で囲みます。
+
+## 独自のレジストリを使う
+
+既定のレジストリは Queria です。`demo/shop` を `https://data.example.org/packages/demo/shop/` で配信する場合、第2引数でレジストリの基点を指定します。URL は実際の配信先に置き換えてください。
+
+```js
+import { connect } from "@queria-io/fdl";
+
+const db = await connect("demo/shop@1.0.0", {
+  registry: "https://data.example.org/packages/",
+});
+const result = await db.query('SELECT sum(amount) AS total FROM "main.sales"');
+console.log(await result.toArray());
+```
+
+データセットの URL を直接指定した場合やロック済みの依存先には、元の URL を使います。ブラウザでは SDK をアプリと一緒にバンドルし、配信元で CORS とバイト範囲の読み取りを許可します。認証情報はブラウザに配布しないでください。
+
+## 固定したカタログ URL で読む
+
+SDK 0.41.0 は新旧の版が混在する一覧を解決できます。0.40.0 で混在する一覧を使う場合は、ビルドのたびに CLI で版を解決してください。
 
 ```sh
 fdl url --from queria/calendar 1.2.1 > release.json
-npm install @queria-io/fdl@0.40.0
 ```
-
-次を `count.mjs` に保存してください。
 
 ```js
 import { readFile } from "node:fs/promises";
@@ -22,27 +55,7 @@ const result = await db.query('SELECT count(*) AS n FROM "calendar.day"');
 console.log(await result.toArray());
 ```
 
-```sh
-node count.mjs
-```
-
-結果は `[ { n: 26663 } ]` です。単一のパッケージに接続した場合は `"スキーマ名.表名"` 全体を二重引用符で囲みます。表のないパッケージには `catalog` がありません。
-
-## ブラウザで使う
-
-ビルド時に公開可能な `release.json` を用意し、上の例のファイル読み込みを次のコードに置き換えます。先頭の `node:fs/promises` の import は削除します。
-
-```js
-const response = await fetch("/release.json");
-if (!response.ok) throw new Error(String(response.status));
-const { catalog } = await response.json();
-```
-
-SDK をアプリと一緒にバンドルしてください。別のオリジンにデータがある場合は、配信元で CORS とバイト範囲の読み取りを許可します。
-
-## 版を固定するときの注意
-
-SDK 0.40.0 は新旧の版が混在する一覧を解決できません。`connectCatalog` は指定された固定 URL に直接接続し、取下げや失効、目録のハッシュを再確認しません。信頼できる公開先を使い、ビルドごとに `fdl url` の成功を確認してください。認証情報をブラウザに配布しないでください。
+表のないパッケージには `catalog` がありません。`connectCatalog` は指定された URL に直接接続し、取下げや失効、目録のハッシュを再確認しません。信頼できる公開先を使ってください。
 
 ## Icebird で直接読む
 

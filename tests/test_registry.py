@@ -80,9 +80,12 @@ def test_registry_lifecycle(tmp_path: Path) -> None:
     sites[0].rename(base / "original")
     sites[1].rename(sites[0])
     before = source.read_bytes(), lock.read_bytes()
-    result = run(consumer, ["install", "city/sales"], env)
-    assert result.returncode and "dataset ID changed" in result.stderr
-    assert before == (source.read_bytes(), lock.read_bytes())
+    for args in (["install", "city/sales"], ["update", "sales"]):
+        result = run(consumer, args, env)
+        assert result.returncode and "dataset ID changed" in result.stderr
+        assert "`fdl uninstall sales`" in result.stderr
+        assert "`fdl install`" in result.stderr
+        assert before == (source.read_bytes(), lock.read_bytes())
 
 
 @pytest.mark.parametrize("bad", ["../a", "a/..", "a/%2e", "a/b/c", "/b", "a/?x", "a/b#x", "a/b@"])

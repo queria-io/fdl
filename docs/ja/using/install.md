@@ -45,6 +45,8 @@ fdl install https://data.example.org/packages/demo/shop/ --name shop --version '
 
 `fdl update` は固定した `1.2.1` を別の版に変更しません。範囲を変えるときは、たとえば `fdl install 'queria/calendar@^1'` で宣言を変更し、`fdl update calendar` で更新します。
 
+`dataset ID changed` と表示されたら、公開者と新しい ID を確認してください。依存名 `calendar` の参照先を意図的に変更する場合は、`fdl uninstall calendar` を実行し、確認したパッケージと版を `fdl install` で指定します。`fdl remove` はローカルの表を削除するコマンドです。
+
 ## 認証が必要な依存先
 
 非公開の上流公開先には、依存ごとの環境変数または `~/.config/fdl/credentials.toml` で認証情報を渡します（[プライベート公開と認証](/ja/publishing/authentication)・[認証情報の仕様](/ja/spec/credentials)）。
