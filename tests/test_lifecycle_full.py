@@ -9,14 +9,12 @@ import io
 import json
 import os
 from pathlib import Path
-import queue
 import shutil
 import socket
 import struct
 import subprocess
 import sys
 import threading
-import time
 from typing import Any
 
 import duckdb
@@ -2795,7 +2793,15 @@ def test_50_versions_of_dependencies_are_recorded(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the credential helper is a shell script")
-def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
+def test_51_credentials_come_from_the_aws_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from datetime import datetime, timezone
+
+    from botocore.credentials import ProcessProvider, RefreshableCredentials
+
+    from fdl import cli
+
     root = tmp_path / "ds"
     fdl(root, ["init"])
     fdl(root, ["host", "add", "s3://b/x/", "--url", "https://example.com/"])
@@ -2804,8 +2810,22 @@ def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
     fdl(root, ["add", str(csv)])
     fdl(root, ["commit"])
 
-    seen: queue.Queue[str] = queue.Queue()
-    state = {"lock": b"", "count": 0}
+    # Cross the 120-second refresh threshold only after the first signed request.
+    first_request = threading.Event()
+    used: list[str] = []
+    state = {"lock": b""}
+
+    def credential_time() -> datetime:
+        second = 2 if first_request.is_set() else 0
+        return datetime(2030, 1, 1, 0, 0, second, tzinfo=timezone.utc)
+
+    load = ProcessProvider.load
+
+    def load_with_clock(provider: ProcessProvider) -> RefreshableCredentials:
+        credentials = load(provider)
+        assert isinstance(credentials, RefreshableCredentials)
+        credentials._time_fetcher = credential_time
+        return credentials
 
     class S3Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -2815,13 +2835,10 @@ def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
             auth = self.headers.get("Authorization", "")
             if "Credential=" in auth:
                 cred = auth.split("Credential=", 1)[1].split("/", 1)[0]
-                seen.put(cred)
+                used.append(cred)
+                first_request.set()
             length = int(self.headers.get("Content-Length", "0"))
             body = self.rfile.read(length) if length > 0 else b""
-            idx = state["count"]
-            state["count"] += 1
-            if idx == 0:
-                time.sleep(4)
             if "/.fdl-publish.lock" in self.path:
                 if self.command == "PUT":
                     state["lock"] = body
@@ -2848,43 +2865,41 @@ def test_51_credentials_come_from_the_aws_configuration(tmp_path: Path) -> None:
         ran = tmp_path / "ran"
         script = tmp_path / "print keys.sh"
         script.write_text(
-            f"echo x >> {ran}\n"
-            f"n=$(grep -c x {ran})\n"
-            "t=$(python3 -c 'import datetime as d; print((d.datetime.now(d.timezone.utc)+d.timedelta(seconds=123)).strftime(\"%Y-%m-%dT%H:%M:%SZ\"))')\n"
+            f'echo x >> "{ran}"\n'
+            f'n=$(grep -c x "{ran}")\n'
+            "t=2030-01-01T00:02:01Z\n"
+            'if [ "$n" -gt 1 ]; then t=2030-01-01T01:00:00Z; fi\n'
             'echo \'{"Version":1,"AccessKeyId":"KEY\'$n\'","SecretAccessKey":"s","SessionToken":"t","Expiration":"\'$t\'"}\'\n',
             encoding="utf-8",
         )
         config.write_text(f'[default]\ncredential_process = "/bin/sh" "{script}"\n', encoding="utf-8")
 
-        def run_push(cfg: Path) -> subprocess.CompletedProcess[str]:
-            return run(
-                root,
-                ["push"],
-                env_remove=["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"],
-                env_extra={
-                    "AWS_SHARED_CREDENTIALS_FILE": "/nonexistent",
-                    "AWS_CONFIG_FILE": str(cfg),
-                    "AWS_REGION": "auto",
-                    "AWS_ENDPOINT_URL": endpoint,
-                    "NO_PROXY": "127.0.0.1",
-                },
-            )
+        for key in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE"):
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
+        monkeypatch.setenv("AWS_REGION", "auto")
+        monkeypatch.setenv("AWS_ENDPOINT_URL", endpoint)
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
 
-        out = run_push(config)
-        used = []
-        while not seen.empty():
-            used.append(seen.get_nowait())
-        assert used and used[0] == "KEY1", f"used={used}, out={out.stderr}"
-        assert "KEY2" in used, f"used={used}, out={out.stderr}"
+        def run_push(cfg: Path) -> str:
+            monkeypatch.setenv("AWS_CONFIG_FILE", str(cfg))
+            with pytest.raises(SystemExit) as exc:
+                cli.main(["-C", str(root), "push"])
+            assert exc.value.code == 1
+            return capsys.readouterr().err
+
+        with monkeypatch.context() as clock:
+            clock.setattr(ProcessProvider, "load", load_with_clock)
+            error = run_push(config)
+        assert used[:2] == ["KEY1", "KEY2"], f"used={used}, error={error}"
+        assert ran.read_text().splitlines() == ["x", "x"]
 
         script.write_text("echo expired login >&2; exit 1\n", encoding="utf-8")
-        out = run_push(config)
-        assert "expired login" in out.stderr, out.stderr
-
-        out = run_push(Path("/nonexistent"))
-        assert "set AWS_ACCESS_KEY_ID" in out.stderr, out.stderr
+        assert "expired login" in run_push(config)
+        assert "set AWS_ACCESS_KEY_ID" in run_push(Path("/nonexistent"))
     finally:
         server.shutdown()
+        server.server_close()
 
 
 def test_52_status_shows_what_is_left_to_do(tmp_path: Path) -> None:
