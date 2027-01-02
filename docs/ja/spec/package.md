@@ -70,7 +70,9 @@ description: 表、名前付きファイル、依存先を宣言し、コミッ�
 }
 ```
 
-### 文書とアセットの resource
+### ガイドとファイル一覧
+
+`fdl add --files` が作る Iceberg 表 `fdl.resources` は、論理名 `name` を主キーとし、公開先のルートからの相対パス `path`、メディア型 `mediatype`、バイト数 `bytes`、`sha256:` 付きの `hash` を持ちます。目録にはこの表を記載し、各行を重ねて列挙しません。
 
 ガイドと表の行が参照するファイルも `assets/<SHA-256>` に保存します。ガイドの名前には元のパスを使います。
 
@@ -87,7 +89,7 @@ description: 表、名前付きファイル、依存先を宣言し、コミッ�
 ```
 
 - `fdl:about` は、その文書が説明するスキーマとテーブル（`<schema>.<table>`）の一覧です。データセット全体は `""` で表します。
-- `fdl:role` は `guide`・`image`・`asset` のいずれかです。
+- `fdl:role` は `guide` または `image` です。
 - ガイドの翻訳は `fdl:about` や `fdl:role` を持たず、`fdl:translationOf` に元のガイド名、`fdl:language` に BCP 47 言語タグを持ちます。元のガイドの言語は `languages[0]` です。
 
 ### コミット全体のプロパティ

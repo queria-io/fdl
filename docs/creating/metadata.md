@@ -184,7 +184,7 @@ columns:
 ### Column metadata
 
 - An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
-- `asset: true` Marks a column whose values are lowercase SHA-256 hashes of attached asset files under `assets/`. See [Geometry and asset columns](/creating/resources).
+- For files referenced by rows, declare a foreign key to the [file index](/creating/resources).
 
 To distribute measures and formulas alongside tables, add your analytics model as a named file in `resources`. FDL preserves the file without interpreting its contents.
 

@@ -27,6 +27,8 @@ _VALUE_OPTIONS: frozenset[str] = frozenset(
         "--to",
         "--registry",
         "--from",
+        "--as",
+        "--column",
         "--name",
         "--url",
         "--type",

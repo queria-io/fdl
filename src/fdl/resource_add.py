@@ -28,6 +28,8 @@ def _no_links(path: Path) -> None:
 def _files(db: duckdb.DuckDBPyConnection, root: Path, alias: str | None,
            table: str | None, column: str | None) -> Iterator[tuple[str, Path]]:
     _no_links(root)
+    if root.name.startswith(".") and root.name != "..":
+        raise FdlError(f"unsafe resource path: {root}")
     if alias is not None:
         source_path(alias)
     if root.is_file():
@@ -94,7 +96,7 @@ def _cache(project: Project, file: Path) -> tuple[str, str, int, str]:
 
 def _check_table(db: duckdb.DuckDBPyConnection) -> bool:
     current = add._existing(db, TABLE)
-    if current and current != _COLUMNS:
+    if current and list(current.items()) != list(_COLUMNS.items()):
         raise FdlError(f"unexpected schema for {TABLE}")
     return bool(current)
 
@@ -105,6 +107,14 @@ def import_files(project: Project, root: Path, alias: str | None, table: str | N
 
     if (table is None) != (column is None):
         raise FdlError("use --from and --column together")
+    for parent in root.parents:
+        if parent == project.root:
+            break
+        if parent.name.startswith(".") and parent.name != "..":
+            raise FdlError(f"unsafe resource path: {root}")
+        _no_links(parent)
+        if parent.resolve() == project.root.resolve():
+            break
     cache = documents.local(project, "assets")
     _no_links(cache.parent)
     _no_links(cache)

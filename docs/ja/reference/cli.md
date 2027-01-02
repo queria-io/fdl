@@ -25,6 +25,8 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 | --- | --- |
 | `fdl init [--name NAME]` | 現在のフォルダに `datapackage.json`・`README.md`・`.gitignore` を作ります。データセット名を省くとフォルダ名を小文字にして使います |
 | `fdl add FILE [--replace] [--name [SCHEMA.]TABLE] [--type COLUMN=TYPE]... [--encoding ENCODING]` | CSV・JSON・Parquet のファイルを修飾名 `<schema>.<table>` のテーブルとして取り込みます。入れ子の `STRUCT`/`LIST`/`MAP` や `JSON` 列にも対応し、列 ID と Parquet フッターの統計を記録します。UTF-8 でない文字のファイルは `--encoding shift_jis` のように指定します |
+| `fdl add --files PATH [--as NAME] [--from TABLE --column COLUMN] [--replace]` | [ファイルを取り込み](/ja/creating/resources)、名前と保存先を `fdl.resources` に記録します |
+| `fdl remove --files NAME` | 指定した名前のファイルを次のコミットから外します |
 | `fdl remove TABLE` | テーブルを次のコミットから外します。公開済みのバージョンには残ります |
 | `fdl check` | ファイル、説明、依存関係と固定版の整合性を手元で調べる |
 | `fdl status [--to HOST]` | 最後のコミット、そのコミットが公開先にあるか、まだコミットしていない変更を表示します |
