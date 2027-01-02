@@ -5,6 +5,7 @@ from __future__ import annotations
 import codecs
 from collections.abc import Sequence
 from dataclasses import dataclass
+import glob
 import os
 from pathlib import Path
 import tempfile
@@ -308,15 +309,20 @@ def _input_sql(
     types: Sequence[Typed],
     strings: Sequence[str],
 ) -> str:
-    path_sql = sql_path(file)
+    # DuckDB's glob and Hive defaults can select a sibling or replace
+    # actual column values with directory names during a single-file import.
+    path_sql = sql_path(glob.escape(str(file)))
+    read_args = f"{path_sql}, hive_partitioning = false"
     lower_name = str(file).lower()
     is_csv = any(lower_name.endswith(end) for end in _CSV_SUFFIXES)
     # Sampling can silently omit JSON fields or misclassify a mixed CSV column.
     suffix = lower_name.removesuffix(".gz").removesuffix(".zst")
     if is_csv:
-        source = f"read_csv({path_sql}, sample_size = -1)"
+        source = f"read_csv({read_args}, sample_size = -1)"
     elif suffix.endswith((".json", ".jsonl", ".ndjson")):
-        source = f"read_json({path_sql}, sample_size = -1)"
+        source = f"read_json({read_args}, sample_size = -1)"
+    elif suffix.endswith((".parquet", ".parq", ".pq")):
+        source = f"read_parquet({read_args})"
     else:
         source = path_sql
     found = _names_and_types(db, source)
@@ -337,7 +343,7 @@ def _input_sql(
             return source
         return f"(SELECT * REPLACE ({', '.join(casts)}) FROM {source})"
 
-    sniff_row = db.execute(f"SELECT HasHeader FROM sniff_csv({path_sql}, sample_size = -1)").fetchone()
+    sniff_row = db.execute(f"SELECT HasHeader FROM sniff_csv({read_args}, sample_size = -1)").fetchone()
     header = bool(sniff_row[0]) if sniff_row is not None else True
 
     def read_csv_expr(typed_list: Sequence[Typed]) -> str:
@@ -345,7 +351,7 @@ def _input_sql(
             return source
         type_map = ", ".join(f"{sql_string(c)}: {sql_string(t)}" for c, t in typed_list)
         header_sql = "true" if header else "false"
-        return f"read_csv({path_sql}, sample_size = -1, header = {header_sql}, types = {{{type_map}}})"
+        return f"read_csv({read_args}, sample_size = -1, header = {header_sql}, types = {{{type_map}}})"
 
     known_cols = {c for c, _ in known}
     integers = [
