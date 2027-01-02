@@ -1,6 +1,11 @@
 # CHANGELOG
 
 
+## cli-v0.55.1 (unreleased)
+
+Check primary and unique keys of large tables in several scans when one scan runs out of memory. Every row is still checked.
+
+
 ## cli-v0.55.0 (unreleased)
 
 - Stream S3 objects during SHA-256 verification. For initial DuckLake commits, set `FDL_SCAN_TEMP_DIR` to reuse downloaded files for key checks and profiles when the entire input can be staged.
