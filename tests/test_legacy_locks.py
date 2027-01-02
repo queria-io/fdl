@@ -35,8 +35,9 @@ def test_import_pinned_input(tmp_path: Path, early: bool) -> None:
         "url": url, "id": identity, "requested": "=1.2.1", "version": "1.2.1",
         "commit": commit, "path": path, "catalog": url + f"rest/{commit}", "hash": digest,
     }
+    requested = {"url": url.rstrip("/") if early else url, "version": pin["requested"]}
     write_json(source, {**read_json(source), "fdl:dependencies": {
-        "calendar": {"url": url, "version": pin["requested"]},
+        "calendar": requested,
     }})
     write_json(lock, {"$schema": LOCK_SCHEMA, "lockfileVersion": 1, "dependencies": {"calendar": pin}})
     before = source.read_bytes(), lock.read_bytes()
@@ -48,6 +49,12 @@ def test_import_pinned_input(tmp_path: Path, early: bool) -> None:
     }
     write_json(site / "datapackage.json", index)
     fdl(root, ["install", "--frozen"])
+    drift = read_json(source)
+    drift["fdl:dependencies"]["calendar"]["url"] = url + "different/"
+    write_json(source, drift)
+    with pytest.raises(FdlError, match="out of date"):
+        upstream.lock(Project.open(root), verify=True)
+    source.write_bytes(before[0])
     index.update({"id": identity, "$schema": CATALOG_SCHEMA, "profile": "data-package-catalog"})
     for version in ("2.0.0", "2.0.1"):
         new = str(now_v7())
@@ -81,6 +88,6 @@ def test_import_pinned_input(tmp_path: Path, early: bool) -> None:
     assert read_json(lock)["lockfileVersion"] == 2
     assert read_json(lock)["dependencies"]["calendar"] == {
         **{k: pin[k] for k in ("url", "id", "version", "commit", "hash")},
-        "requested": {"url": url, "version": "=1.2.1"},
+        "requested": requested,
     }
     fdl(root, ["install", "--frozen"])

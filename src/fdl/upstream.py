@@ -178,7 +178,7 @@ def read_lock(project: Project) -> dict[str, Any] | None:
     return _read_lock(project)[0]
 
 
-def _import_v1(obj: dict[str, Any]) -> dict[str, str]:
+def _import_v1(obj: dict[str, Any], deps: dict[str, DeclaredDep]) -> dict[str, str]:
     """Normalize in memory. Never fetch an unchecked path from a legacy pin."""
     paths: dict[str, str] = {}
     entries = obj.get(DEPENDENCIES, {})
@@ -195,7 +195,11 @@ def _import_v1(obj: dict[str, Any]) -> dict[str, str]:
         if "catalog" in entry and entry.pop("catalog") != f"{url}rest/{commit}":
             raise FdlError(f"{at}: invalid locked catalog")
         paths[name] = path
-        entry["requested"] = {"url": url, "version": entry["requested"]}
+        # Format 1 stored only the normalized URL. Recover the original
+        # spelling when it names exactly the same endpoint.
+        dep = deps.get(name)
+        original_url = dep.requested["url"] if dep and dep.url == url else url
+        entry["requested"] = {"url": original_url, "version": entry["requested"]}
     obj["lockfileVersion"] = 2
     return paths
 
@@ -208,7 +212,9 @@ def _read_lock(project: Project) -> tuple[dict[str, Any] | None, dict[str, str] 
     if "definitions" in obj:
         raise FdlError(f"{LOCKFILE}: legacy definitions are unsupported")
     version = obj.get("lockfileVersion")
-    paths = _import_v1(obj) if type(version) is int and version == 1 else None
+    paths = None
+    if type(version) is int and version == 1:
+        paths = _import_v1(obj, declared(project.source(), DEPENDENCIES))
     check_lockfile(obj)
     for name, entry in obj.get(DEPENDENCIES, {}).items():
         validate_lock_entry(DEPENDENCIES, name, entry)
@@ -357,7 +363,10 @@ def dep_add(
         newest = Listed.latest([v for v in versions if v.number.is_portable()])
         req_str = f"^{newest.number}"
 
-    section[name] = {"url": norm_url, "version": req_str}
+    # Reinstalling an unchanged declaration must not normalize its
+    # spelling and thereby invalidate a matching lock.
+    if old is None or old.version != req_str:
+        section[name] = {"url": norm_url, "version": req_str}
     dep = declared(source, section_key)[name]
     pinned = previous if _lock_entry_satisfies(previous, dep) else None
     if pinned and paths:
