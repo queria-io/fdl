@@ -3,11 +3,11 @@ title: Read with Python
 description: Query pinned inputs in a new or existing DuckDB connection.
 ---
 
-Use the [project with the calendar dependency](/using/install). A CLI installed with `uv tool install` lives in its own environment. Install `fdl-cli` in your project environment too. Set `FDL_REF` to the same commit SHA as in [Getting started](/introduction/quick-start).
+Use the [project with the calendar dependency](/using/install). A CLI installed with `uv tool install` lives in its own environment. Install the same version in your project environment.
 
 ```sh
 uv venv --python 3.13
-uv pip install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
+uv pip install 'fdl-cli==0.56.0'
 ```
 
 Save this as `report.py` and run it with the Python interpreter in your virtual environment.

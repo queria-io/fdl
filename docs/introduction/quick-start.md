@@ -7,15 +7,16 @@ Use version 1.2.1 of a public calendar to calculate monthly sales. Your first re
 
 ## Install
 
-Install [uv](https://docs.astral.sh/uv/) and Git. The commands below use a shell on macOS, Linux or WSL. Allow internet access for the public package and the first download of extensions.
+Install [uv](https://docs.astral.sh/uv/). The commands below use a shell on macOS, Linux or WSL. Allow internet access for the public package and the first download of extensions.
 
-This guide uses a development build. The `install` command below is unavailable in 0.55.0. Use this revision to follow along.
+Use CLI 0.56.0 for this example. Older versions such as 0.55.0 lack the `install` command.
 
 ```sh
-FDL_REF=e023d73dcfd4af60da53460fc1663fe5a3679fb8
-uv tool install "git+https://github.com/queria-io/fdl.git@$FDL_REF"
+uv tool install 'fdl-cli==0.56.0'
 fdl install --help
 ```
+
+If 0.56.0 is not yet available on PyPI, install Git and use the same CLI source with `uv tool install "git+https://github.com/queria-io/fdl.git@6675c70773b127fea25d984b656881dff3e37c75"`.
 
 ## 1. Use published data
 

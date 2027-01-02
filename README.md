@@ -59,13 +59,12 @@ In a project, run `fdl install queria/calendar@^1.0.0` to lock the release. Each
 
 ## Quick start
 
-The examples below use a development revision. Install `fdl` with [uv](https://docs.astral.sh/uv/) or pipx. It needs Python 3.11 or later:
+Install `fdl` with [uv](https://docs.astral.sh/uv/) or pipx. It needs Python 3.11 or later:
 
 Pin `fdl-cli==0.50.2` if you use the commands of FDL 0.50.x.
 
 ```sh
-FDL_REF=e023d73dcfd4af60da53460fc1663fe5a3679fb8
-uv tool install "git+https://github.com/queria-io/fdl.git@$FDL_REF"
+uv tool install 'fdl-cli==0.56.0'
 fdl --version
 ```
 
@@ -80,7 +79,7 @@ export FDL_AUTHOR_NAME=Alice
 fdl publish -m "First sales"
 ```
 
-In the development branch, `fdl add` edits DuckLake in `.fdl/metadata.db`
+`fdl add` edits DuckLake in `.fdl/metadata.db`
 and keeps data under `tables/`. Commit freezes local Iceberg metadata. Use
 `fdl publish --minor` for a first release at 0.1.0. Automatic updates then
 stay in 0.x until you publish a new commit with `--major`.

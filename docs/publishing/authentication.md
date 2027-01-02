@@ -69,8 +69,6 @@ Avoid committing `credentials.toml` or writing tokens into `datapackage.json` or
 
 ### Example: GitHub Actions verifying and building from a private dependency
 
-Set the repository variable `FDL_REF` to the full commit SHA of a reviewed `queria-io/fdl` revision.
-
 ```yaml
 jobs:
   build:
@@ -78,9 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install fdl
-        env:
-          FDL_REF: ${{ vars.FDL_REF }}
-        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
+        run: pipx install 'fdl-cli==0.56.0'
       - name: Verify locked upstream dataset and run build
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}

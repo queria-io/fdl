@@ -29,8 +29,6 @@ git switch "$default_branch"
 
 Save this as `.github/workflows/publish.yml`, commit it to the default branch and push it. Run Publish manually from Actions for the first publication. To fetch a new file every day, add a download step before the import command in the workflow.
 
-Set the repository variable `FDL_REF` to the full commit SHA of a reviewed `queria-io/fdl` revision.
-
 ```yaml
 name: Publish
 on:
@@ -53,9 +51,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        env:
-          FDL_REF: ${{ vars.FDL_REF }}
-        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
+        run: pipx install 'fdl-cli==0.56.0'
       - name: Publish a version if the data changed
         working-directory: source
         env:
