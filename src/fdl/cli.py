@@ -801,9 +801,17 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         if not plan.versions:
             print("nothing left to delete")
         else:
-            print(
-                f"{len(plan.delete)} files to delete, {plan.kept} kept because other versions or commits read them"
-            )
+            if plan.legacy_history:
+                print(f"{len(plan.delete)} files to delete, {plan.kept} kept")
+                print(
+                    "warning: legacy history protects all shared files, including data and attachments; "
+                    "expiration does not remove their contents",
+                    file=sys.stderr,
+                )
+            else:
+                print(
+                    f"{len(plan.delete)} files to delete, {plan.kept} kept because other versions or commits read them"
+                )
             if not args.yes:
                 print("nothing is deleted yet: add --yes to delete")
         return 0

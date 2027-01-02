@@ -69,8 +69,6 @@ credential_process = ["acme-auth", "print-token", "--audience", "fdl"]
 
 ### GitHub Actions で非公開の依存データセットを検証・ビルドする例
 
-リポジトリ変数 `FDL_REF` には、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
-
 ```yaml
 jobs:
   build:
@@ -78,9 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install fdl
-        env:
-          FDL_REF: ${{ vars.FDL_REF }}
-        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
+        run: pipx install 'fdl-cli==0.56.0'
       - name: 依存データセットのロックを検証してビルドする
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}

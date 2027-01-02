@@ -21,6 +21,7 @@ class Plan:
     versions: list[tuple[Version, str, str]] = field(default_factory=list)
     delete: set[str] = field(default_factory=set)
     kept: int = 0
+    legacy_history: bool = False
     checkpoints: list[tuple[str, bytes]] = field(default_factory=list)
 
 
@@ -245,7 +246,8 @@ def _plan(
 
     if unknown_recovery.is_set():
         needed_paths.update(key for key in old_paths if key.startswith("commits/"))
-    if any(v.legacy for v in listed):
+    plan.legacy_history = any(v.legacy for v in listed)
+    if plan.legacy_history:
         # Legacy snapshots lack a complete recovery graph. Never collect
         # potentially shared data, documents or attachments on these hosts.
         needed_paths.update(old_paths)

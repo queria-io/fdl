@@ -29,8 +29,6 @@ git switch "$default_branch"
 
 次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、ワークフロー内の取り込みコマンドの前にダウンロードの手順を追加します。
 
-リポジトリ変数 `FDL_REF` には、確認済みの `queria-io/fdl` のコミット SHA を省略せず指定します。
-
 ```yaml
 name: Publish
 on:
@@ -53,9 +51,7 @@ jobs:
       - uses: actions/checkout@v5
         with: { path: site, ref: site }
       - name: Install fdl
-        env:
-          FDL_REF: ${{ vars.FDL_REF }}
-        run: pipx install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
+        run: pipx install 'fdl-cli==0.56.0'
       - name: Publish a version if the data changed
         working-directory: source
         env:

@@ -42,7 +42,7 @@ jobs:
             args+=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" *.whl SHA256SUMS \
-            --verify-tag "${args[@]}" --title "FDL $version" --notes ""
+            --verify-tag "${args[@]}" --title "FDL $version" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

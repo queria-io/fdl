@@ -60,7 +60,10 @@ def test_upgrade_and_expire(tmp_path):
     write_json(source, {**read_json(source), "title": "edit"})
     assert "3.0.1" in fdl(root, ["publish"])
     assert "legacy" in run(root, ["host", "expire", "1.0.0", "--yes"]).stderr
-    fdl(root, ["host", "expire", "3.0.0", "--yes"])
+    for flags in ([], ["--yes"]):
+        result = run(root, ["host", "expire", "3.0.0", *flags])
+        assert result.returncode == 0
+        assert "legacy history protects all shared files" in result.stderr
     assert not (site / f"datapackage-{cid}.json").exists()
     index.unlink()
     fdl(root, ["host", "repair"])
@@ -101,9 +104,12 @@ def test_interrupted_first_release(tmp_path, monkeypatch):
     config = site / "rest" / cid / "v1/config"
     raw = config.read_bytes()
     config.unlink()
+    assert "config" in run(root, args).stderr
     assert run(root, ["host", "repair"]).returncode
     assert index.read_bytes() == original
     config.write_bytes(raw)
+    assert "3.0.0" in fdl(root, args)
+    assert index.read_bytes() == original
     assert "3.0.0" in fdl(root, args + ["--yes"])
     assert record.read_bytes() == reserved
     assert len(read_json(index)["resources"]) == 3
@@ -203,3 +209,20 @@ def test_migration_needs_an_active_verified_release(tmp_path):
     assert index.read_bytes() == before
     assert not (site / migration.KEY).exists()
     assert not (site / "commits/ID").exists()
+
+
+def test_replayed_migration_rechecks_published_snapshots(tmp_path):
+    root, site, index, args, cid = setup_history(tmp_path)
+    fdl(root, args + ["--yes"])
+    before = index.read_bytes()
+    rows = read_json(index)["resources"]
+    for path in (site / rows[0]["path"], site / rows[-1]["path"], site / "rest" / cid / "v1/config"):
+        content = path.read_bytes()
+        path.unlink()
+        for flags in ([], ["--yes"]):
+            result = run(root, args + flags)
+            assert result.returncode != 0, result.stdout
+            assert path.name in result.stderr
+            assert not path.exists() and index.read_bytes() == before
+        path.write_bytes(content)
+    assert "3.0.0" in fdl(root, args + ["--yes"])

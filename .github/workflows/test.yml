@@ -93,7 +93,7 @@ jobs:
               assert path.is_relative_to(Path(sys.prefix).resolve()), path
           assert _core.matches("^1.2.0", "1.3.0")
           PY
-          uv run --no-sync fdl --version
+          test "$(uv run --no-sync fdl --version)" = "fdl $(uv version --short)"
       - name: Test Rust reader
         run: cargo test --locked -p fdl-core
       - run: uv run --no-sync python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg; INSTALL spatial')"
@@ -105,6 +105,9 @@ jobs:
           uv run --no-sync fdl -C demo init
           uv run --no-sync fdl -C demo add "$PWD/items.csv"
           uv run --no-sync fdl -C demo check
+          uv run --no-sync fdl -C demo host add
+          FDL_AUTHOR_NAME=CI uv run --no-sync fdl -C demo publish -m "Wheel smoke test"
+          uv run --no-sync fdl -C demo url 1.0.0 | python -c 'import json, sys; assert json.load(sys.stdin)["version"] == "1.0.0"'
       - name: Run existing tests against installed wheel
         run: uv run --no-sync pytest -q -rs -n auto
       - uses: actions/setup-node@v5
@@ -135,6 +138,10 @@ jobs:
           uvx twine check --strict dist/*.whl
           cd dist
           sha256sum *.whl | tee SHA256SUMS
+      - name: Extract release notes
+        run: |
+          awk -v tag="cli-v$(uv version --short)" '/^## / { show = ($2 == tag); next } show' CHANGELOG.md > dist/notes.md
+          grep -q '[^[:space:]]' dist/notes.md
       - uses: actions/upload-artifact@v7
         with:
           name: fdl-release

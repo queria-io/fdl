@@ -765,3 +765,24 @@ def test_verify_does_not_rewrite_valid_lock_or_repair_remote_drift(tmp_path: Pat
     with pytest.raises(FdlError, match="hash mismatch"):
         upstream.lock(proj, verify=True)
     assert path.read_bytes() == original
+
+
+def test_reinstall_keeps_pin_for_declaration_without_trailing_slash(tmp_path: Path) -> None:
+    site, root = tmp_path / "site", tmp_path / "consumer"
+    _, rows = _make_published_site(site, version_specs=[{"version": "1.0.0"}, {"version": "1.0.1"}])
+    index_path = site / "datapackage.json"
+    index = json.loads(index_path.read_bytes())
+    write_json(index_path, {**index, "resources": rows[:1]})
+    project.init_project(root, name="consumer")
+    proj = project.Project.open(root)
+    url = site.as_uri()
+    proj.write_source({**proj.source(), "dependencies": {"shop": {"url": url, "version": "^1.0.0"}}})
+    upstream.lock(proj)
+    before = [(root / key).read_bytes() for key in ("datapackage.json", "fdl-lock.json")]
+
+    write_json(index_path, index)
+    _, chosen = upstream.dep_add(proj, "shop", url + "/")
+    assert str(chosen) == "1.0.0"
+    assert before == [(root / key).read_bytes() for key in ("datapackage.json", "fdl-lock.json")]
+    upstream.update(proj)
+    assert upstream.checked_lock(proj)["dependencies"]["shop"]["version"] == "1.0.1"

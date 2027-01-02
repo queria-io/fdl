@@ -3,11 +3,11 @@ title: Python で読む
 description: Python から固定した入力を読み、既存の接続にも追加できます。
 ---
 
-[カレンダーを追加したプロジェクト](/ja/using/install)で作業します。`uv tool install` で用意した CLI とプロジェクトの Python 環境は別です。CLI と同じコミットの `fdl-cli` をプロジェクトにもインストールしてください。`FDL_REF` には[インストール時](/ja/introduction/quick-start)と同じコミット SHA を設定します。
+[カレンダーを追加したプロジェクト](/ja/using/install)で作業します。`uv tool install` で用意した CLI とプロジェクトの Python 環境は別です。プロジェクトにも同じ版をインストールします。
 
 ```sh
 uv venv --python 3.13
-uv pip install "git+https://github.com/queria-io/fdl.git@${FDL_REF:?set FDL_REF}"
+uv pip install 'fdl-cli==0.56.0'
 ```
 
 次を `report.py` に保存し、仮想環境の Python で実行してください。

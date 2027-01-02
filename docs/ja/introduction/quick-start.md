@@ -7,15 +7,16 @@ description: 公開カレンダーと売上 CSV を SQL で結合し、手元に
 
 ## インストール
 
-[uv](https://docs.astral.sh/uv/) と Git を用意します。以下は macOS、Linux、WSL のシェル用です。初回はパッケージと拡張機能の取得にインターネット接続が必要です。
+[uv](https://docs.astral.sh/uv/) を用意します。以下は macOS、Linux、WSL のシェル用です。初回はパッケージと拡張機能の取得にインターネット接続が必要です。
 
-このガイドは開発版向けです。0.55.0 には以下の `install` コマンドがありません。例と同じ CLI を使うには、次のコミットを指定します。
+この例では CLI 0.56.0 を使います。0.55.0 には以下の `install` コマンドがありません。
 
 ```sh
-FDL_REF=e023d73dcfd4af60da53460fc1663fe5a3679fb8
-uv tool install "git+https://github.com/queria-io/fdl.git@$FDL_REF"
+uv tool install 'fdl-cli==0.56.0'
 fdl install --help
 ```
+
+PyPI に 0.56.0 がまだ表示されない場合は、Git を用意し、同じ CLI のソースから `uv tool install "git+https://github.com/queria-io/fdl.git@6675c70773b127fea25d984b656881dff3e37c75"` でインストールできます。
 
 ## 1. 公開データを使う
 

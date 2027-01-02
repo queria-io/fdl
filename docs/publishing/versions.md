@@ -101,7 +101,9 @@ fdl host expire 1.0.0 --yes
 
 The first command only prints what would be deleted. Deletion cannot be undone.
 
-- `fdl host expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit.
+On a host with both legacy and modern releases, you cannot expire a legacy version. Expiring a modern version keeps **all shared files**, including the data and attachments. If you published sensitive data, restrict access at the host immediately. Expiration alone leaves the bytes accessible at their URLs.
+
+- On hosts with only modern releases, `fdl host expire` deletes the version's Iceberg metadata, static REST endpoints, its commit manifest (`datapackage-<commit>.json`), and any data files, profiles, assets, and DuckLake catalog that are no longer referenced by any remaining version or unpublished pushed commit.
 - Files that a remaining version or an unpublished pushed commit still reads are kept
 - The entry stays in `datapackage.json` with the expiration timestamp in `fdl:expired` (and `hash` removed), so retired version numbers are never reused. `fdl diff`, `fdl restore`, `fdl ducklake fetch`, `fdl url`, `fdl push`, and `fdl publish` treat expired versions as unreadable
 - While files are being deleted, `fdl push` and `fdl publish` refuse to write to the host. If the command stops halfway, confirm no other expire is running and pass `--resume --yes`
