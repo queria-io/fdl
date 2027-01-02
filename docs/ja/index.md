@@ -5,7 +5,16 @@ sidebar:
 description: 分析用データセットを FDL の目録と Apache Iceberg v3 の静的ファイルとして公開し、DuckDB などの Iceberg リーダーから HTTP 経由で読み取れるようにします。
 ---
 
-FDL は、バージョン付きの分析用データセットを静的ファイルとして公開するためのレイアウト仕様と CLI です。CDN 配下の S3 互換バケット、Cloudflare R2、GitHub Pages、手元の Web フォルダのどこにでも配置できます。読み手はカタログサーバーやデータベースプロセスを動かさずに、[Apache Iceberg](https://iceberg.apache.org/) リーダー（DuckDB や、ブラウザで動く JavaScript のライブラリ）でテーブルを読めます。説明・バージョン・依存は [Data Package](https://datapackage.org/) の項目を利用した FDL の目録から取得します。
+FDL はデータのパッケージマネージャーです。複数の表やファイルをひとつの版として公開し、別のプロジェクトで使う版を固定できます。
+
+| やりたいこと | 最初の操作 |
+| --- | --- |
+| 公開済みのデータを SQL で読む | [依存先を追加する](/ja/guides/upstreams) → `fdl install` |
+| 同じ版で処理を再現する | [ロックを検証する](/ja/spec/dependencies) → `fdl install --frozen` |
+| CSV からパッケージを作る | [はじめての公開](/ja/getting-started) → `fdl init`、`fdl add`、`fdl publish` |
+| 公開済みの旧版を残して新形式に移る | [公開先の形式を確認する](/ja/guides/migrating-release-history) |
+
+公開先には静的ファイルを配信できる HTTP ホストを使えます。表は [Apache Iceberg](https://iceberg.apache.org/) で読み取れます。説明や依存関係は [Data Package](https://datapackage.org/) の項目を利用した FDL の目録に記録します。
 
 ## FDL の特徴
 
@@ -78,6 +87,7 @@ FDL は複数クライアントからの同時トランザクション更新は�
 - [ジオメトリ列とファイルを参照する列](/ja/guides/geometry-and-assets) — Iceberg v3 ジオメトリ列と行参照アセット
 - [dbt のモデルを公開する](/ja/guides/dbt) — dbt で作った DuckLake の表を公開する
 - [GitHub Pages で公開する](/ja/guides/github-pages) — GitHub Actions による日次自動公開
+- [公開 URL と過去版を保ったまま移行する](/ja/guides/migrating-release-history) — 一覧に `fdl:version` がある場合
 - [FDL 0.50.x からの移行](/ja/guides/migrating-from-v1) — データファイルをコピーせずに現在の配置へ移行する
 
 ### 仕様・リファレンス

@@ -3,6 +3,8 @@ title: 公開する
 description: fdl init から fdl publish までの各手順、S3 互換ストレージの公開先、テーブルと列の説明。
 ---
 
+公開先の `datapackage.json` の全行に `fdl:version` がある場合は、[既存の公開履歴を移行する手順](/ja/guides/migrating-release-history)を先に確認してください。
+
 公開は、データセットのディレクトリで行う 3 つの手順です。
 
 | 手順 | コマンド | 変更するもの |

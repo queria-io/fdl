@@ -3,6 +3,8 @@ title: Publishing
 description: Each step from fdl init to fdl publish, hosts on S3-compatible storage, and descriptions of tables and columns.
 ---
 
+If every release in the hosted `datapackage.json` has `fdl:version`, follow the [release migration guide](/guides/migrating-release-history) first.
+
 Publishing takes three steps in the dataset directory:
 
 | Step | Command | What it changes |

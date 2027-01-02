@@ -5,7 +5,16 @@ sidebar:
 description: Publish versioned analytical datasets as static FDL descriptors and Apache Iceberg v3 files — queryable over HTTP with DuckDB and other Iceberg readers.
 ---
 
-FDL publishes versioned analytical datasets as static files on any HTTP host: an S3-compatible bucket behind a CDN, Cloudflare R2, GitHub Pages, or a local web folder. Readers query tables directly over HTTP with an [Apache Iceberg](https://iceberg.apache.org/) reader such as DuckDB or a JavaScript library in the browser, and get descriptions, versions, and dependencies from FDL manifests using [Data Package](https://datapackage.org/) properties. There is no catalog server or database process to operate.
+FDL is a data package manager. Publish tables and files together as one release, then pin that release in another project.
+
+| Goal | Start here |
+| --- | --- |
+| Query published data with SQL | [Add a dependency](/guides/upstreams) → `fdl install` |
+| Reproduce a build | [Verify the lock](/spec/dependencies) → `fdl install --frozen` |
+| Package a CSV file | [Getting started](/getting-started) → `fdl init`, `fdl add`, `fdl publish` |
+| Keep historical releases while changing formats | [Identify the host layout](/guides/migrating-release-history) |
+
+Any HTTP host that serves static files can distribute a package. Read tables with [Apache Iceberg](https://iceberg.apache.org/) clients. FDL manifests use [Data Package](https://datapackage.org/) properties to describe the package and list its dependencies.
 
 ## Why FDL
 
@@ -78,6 +87,7 @@ FDL does not process concurrent OLTP transactions. When two publishers race to p
 - [Geometry and asset columns](/guides/geometry-and-assets) — Iceberg v3 geometry and row-referenced files
 - [Publish a dbt model](/guides/dbt) — publish DuckLake tables built by dbt
 - [Publish on GitHub Pages](/guides/github-pages) — automated daily publishing with GitHub Actions
+- [Migrate releases at the same URL](/guides/migrating-release-history) — for indexes containing `fdl:version`
 - [Moving from FDL 0.50.x](/guides/migrating-from-v1) — adopt the current layout on an existing host without copying data files
 
 ### Specification and reference

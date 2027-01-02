@@ -3,6 +3,8 @@ title: Moving from FDL 0.50.x
 description: Publish a dataset written by FDL 0.50.x in the current layout, on the same host and the same data files.
 ---
 
+If every release in the hosted `datapackage.json` has `fdl:version`, follow the [release migration guide](/guides/migrating-release-history) first.
+
 FDL 0.50.2 and earlier keep versions of a DuckLake metadata file under `versions/` and name the current one in `refs/heads/main`. FDL 0.51 and later publish Iceberg metadata and a version list. This page publishes an existing dataset in the new layout. The data files stay where they are and are not copied.
 
 Both layouts can live on the same host. Readers of `refs/heads/main` keep working, and get no new versions unless you also keep writing with FDL 0.50.2.

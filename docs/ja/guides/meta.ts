@@ -13,6 +13,7 @@ export default defineMeta({
     "versions",
     "reading",
     "upstreams",
+    "migrating-release-history",
     "migrating-from-v1",
   ],
 });
