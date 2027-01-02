@@ -9,7 +9,6 @@ import sys
 from typing import Any
 import uuid
 
-from fdl import __version__
 from fdl.errors import FdlError
 from fdl.project import SOURCE, Project
 from fdl.semver import Version
@@ -106,13 +105,22 @@ class _Parser(argparse.ArgumentParser):
         super().__init__(*args, allow_abbrev=False, **kwargs)
 
 
+class _ShowVersion(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        import fdl
+
+        print(f"fdl {fdl.__version__}")
+        parser.exit()
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="fdl",
         description="Distribute datasets from static file hosts with FDL descriptors and Apache Iceberg v3 tables.",
     )
     parser.add_argument(
-        "-V", "--version", action="version", version=f"fdl {__version__}"
+        "-V", "--version", action=_ShowVersion, nargs=0,
+        help="show program's version number and exit",
     )
     parser.add_argument(
         "-C", "--dir", default=".", help="Dataset directory."

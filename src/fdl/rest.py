@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from itertools import groupby
+from itertools import groupby, islice
 import json
 from typing import Any
 
@@ -100,11 +100,21 @@ class Catalog:
                 _create(item)
             return
 
-        # Finish each run of siblings
-        # before writing their listing, and publish config only after all runs.
+        def stage(item: tuple[str, dict[str, Any]]) -> str:
+            # responses() emits all tables first. Namespace properties and
+            # table listings can then be written together across namespaces.
+            _, value = item
+            if "metadata-location" in value:
+                return "tables"
+            if "identifiers" in value or "namespace" in value:
+                return "namespace"
+            return "namespaces" if "namespaces" in value else "config"
+
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for _, siblings in groupby(objects, key=lambda item: item[0].count("/")):
-                list(pool.map(_create, siblings))
+            for _, siblings in groupby(objects, key=stage):
+                # Limit queued futures without crossing a publication barrier.
+                while batch := list(islice(siblings, 32)):
+                    list(pool.map(_create, batch))
 
 
 def keys(store: Store, commit_id: str, resources: list[dict[str, Any]]) -> list[str]:
