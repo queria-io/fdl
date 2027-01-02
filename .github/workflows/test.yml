@@ -33,15 +33,22 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --python ${{ matrix.python }}
       - run: uv run --no-sync python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg; INSTALL spatial')"
+      - name: Require the matching DuckDB CLI and dbt for private input tests
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: |
+          duckdb_version=$(.venv/bin/python -c 'import duckdb; print(duckdb.__version__)')
+          uv pip install "duckdb-cli==$duckdb_version" dbt-duckdb==1.12.0 dbt-core==1.12.8
+          echo "FDL_TEST_REQUIRE_TOOLS=1" >> "$GITHUB_ENV"
       - run: uv run --no-sync pytest -q -n auto
       - uses: actions/setup-node@v5
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
         with:
           node-version: 24
-      - name: Read two fixed releases with DuckDB and Icebird
+      - name: Read two fixed releases with DuckDB, Icebird and FDL JS
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
         run: |
-          npm install --prefix tools/pinned-catalog --no-save --package-lock=false --ignore-scripts icebird@0.10.10
+          npm install --prefix tools/pinned-catalog --no-save --package-lock=false --ignore-scripts icebird@0.10.10 @queria-io/fdl@0.41.0
+          export FDL_JS="$PWD/tools/pinned-catalog/node_modules/@queria-io/fdl/dist/index.js"
           uv run --no-sync python tools/pinned-catalog/check.py .venv/bin/fdl
 
   docs:
