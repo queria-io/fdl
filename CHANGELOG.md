@@ -1,6 +1,10 @@
 # CHANGELOG
 
 
+## cli-v0.60.1
+
+- Performance: parallelize REST namespace writes and reduce hashing and startup overhead (#294)
+
 ## cli-v0.60.0
 
 - Feature: publish a pinned DuckLake catalog sharing Iceberg data files (#295)
