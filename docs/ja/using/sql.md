@@ -29,7 +29,7 @@ fdl check
 
 まとめて確定したい変更は同じファイルに書いてください。たとえば `DELETE` で `totals` を空にした後、続く `INSERT` に失敗しても、元の行が残ります。`fdl sql` を分けて実行すると、それぞれの変更が個別に確定します。FDL がトランザクションを管理するため、`BEGIN` や `COMMIT` は書かないでください。
 
-`fdl sql` は作業用 DuckLake を既定のカタログ `lake` にします。表 `lake.main.totals` は次の実行でも読み取れます。公開するには別途 `fdl publish` を実行してください。認証不要の表を対話的に調べるには、FDL が使う Python 版 DuckDB と同じバージョンの CLI を PATH に置き、`fdl duckdb` を実行します。
+`fdl sql` は作業用 DuckLake を既定のカタログ `lake` にします。表 `lake.main.totals` は次の実行でも読み取れます。公開するには別途 `fdl publish` を実行してください。表を対話的に調べるには、FDL が使う Python 版 DuckDB と同じバージョンの CLI を PATH に置き、`fdl duckdb` を実行します。
 
 自動接続では毎回、宣言とロックを照合し、依存先の公開版と目録のハッシュを検証します。表のないパッケージも検証し、接続は省きます。表を持つ依存先には `lake`、`memory`、`system`、`temp` 以外の名前を付けてください。初回は DuckDB 拡張のダウンロードが必要になることがあります。信頼できるプロジェクトと SQL だけを実行してください。
 

@@ -7,19 +7,22 @@ FDL uses the exact same static file layout for public and private datasets. To r
 
 ## Supported access
 
-Use `fdl sql`, `fdl.connect()` or `fdl.attach_inputs(db)` to read a private dependency directly. For offline use or FDL CLI 0.56.1 and earlier, make a [local copy](/using/sql). The `fdl duckdb` shell and the dbt example support public inputs only.
+Use `fdl sql`, `fdl duckdb`, `fdl.connect()` or `fdl.attach_inputs(db)` to read a private dependency directly. For offline use or FDL CLI 0.56.1 and earlier, make a [local copy](/using/sql). The [dbt example](/creating/ducklake) uses the same credentials.
 
 Published parents expose dependency URLs, versions and IDs. Keep parents with internal references private.
 
 ## Total sales from a private package
 
-Suppose `https://data.example.org/shop/` serves a table called `main.sales` with an `amount` column. Check the project and URL before supplying credentials. Use your secret manager to set `FDL_DEP_SHOP_TOKEN` in the environment for the alias `shop`. Keep it available for all three commands.
+Suppose `https://data.example.org/shop/` serves a table called `main.sales` with an `amount` column. Check the project and URL before supplying credentials. Use your secret manager to set `FDL_DEP_SHOP_TOKEN` in the environment for the alias `shop`. Keep it available for all commands below.
 
 ```sh
 fdl install https://data.example.org/shop/ --name shop
 fdl install --frozen
 echo 'SELECT sum(amount) FROM shop.main.sales' | fdl sql -
+fdl duckdb -- -c "SELECT sum(amount) FROM shop.main.sales"
 ```
+
+For private tables, `fdl duckdb` listens on `127.0.0.1` until the shell exits. Keep local URLs private. Anyone on the machine with a URL can read that file during the session. Use `fdl sql` if local listeners are disabled.
 
 Alternatively, configure the dataset root URL in `credentials.toml` as shown below. [Python](/using/python) uses the same alias and credentials. Run trusted projects and SQL only.
 

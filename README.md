@@ -89,8 +89,8 @@ Run `fdl url` to print the fixed manifest and catalog URLs as JSON. Serve the fo
 ## Run a build
 
 Run `fdl sql build.sql` to write tables to the working DuckLake catalog `lake`.
-FDL verifies pinned inputs with their hosts and attaches each public HTTP(S)
-Iceberg catalog under its dependency alias. For example, after adding `shop`,
+FDL verifies pinned inputs with their hosts and attaches public and private HTTP(S)
+inputs under its dependency alias. For example, after adding `shop`,
 use `SELECT * FROM shop.main.sales`. Open `fdl duckdb` for an interactive
 session with a matching DuckDB CLI on PATH.
 

@@ -2,7 +2,10 @@
 from pathlib import Path
 from threading import Thread
 
+import shutil
+import subprocess
 import tempfile
+import duckdb
 import pytest
 
 import fdl
@@ -12,7 +15,13 @@ from static_host import create_server
 from test_lifecycle_full import fdl as command, run
 
 
-def test_private_sql(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("shell", [False, True])
+def test_private_sql(tmp_path: Path, monkeypatch, shell):
+    if shell:
+        executable = shutil.which("duckdb")
+        if not executable or subprocess.check_output([executable, "-version"], text=True).split()[0] != "v" + duckdb.__version__:
+            pytest.skip("matching DuckDB CLI not installed")
+    query = ["duckdb", "--", "-no-agent", "-list", "-noheader", "-f", "read.sql"] if shell else ["sql", "read.sql"]
     site = tmp_path / "site"
     site.mkdir()
     servers = [create_server(Host("test", "http://127.0.0.1:0/", LocalStore(site))) for _ in range(2)]
@@ -76,7 +85,7 @@ def test_private_sql(tmp_path: Path, monkeypatch):
                "ON o.i = c.i WHERE c.i < 10")
         (root / "read.sql").write_text(sql)
         seen.clear()
-        result = command(root, ["sql", "read.sql"])
+        result = command(root, query)
         assert "88" in result
         assert all(headers == expected[path.split("/")[1]] for path, headers, _ in seen)
         assert {p.split("/")[1] for p, _, r in seen if p.endswith(".parquet") and r} == set(expected)
@@ -93,14 +102,14 @@ def test_private_sql(tmp_path: Path, monkeypatch):
             text = str(db.execute("SELECT sql FROM duckdb_views()").fetchall())
             assert token not in text and custom not in text
         assert not list(tmp_path.glob("fdl-input-*"))
-        denied = run(root, ["sql", "read.sql"])
+        denied = run(root, query)
         assert denied.returncode and "403" in denied.stderr
         monkeypatch.setenv("FDL_DEP_ORDERS_TOKEN", token)
         for target in [foreign.replace("127.0.0.1", "localhost"), base]:
             for suffix in ["/v1/config", "/metadata/data.avro", ".parquet"]:
                 seen.clear()
                 redirect[suffix] = target + "outside"
-                failed = run(root, ["sql", "read.sql"])
+                failed = run(root, query)
                 redirect.clear()
                 assert failed.returncode
                 assert token not in failed.stderr and custom not in failed.stderr

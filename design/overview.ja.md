@@ -4,7 +4,7 @@
 
 > [パッケージの再設計](package-core.ja.md)で、決定72の目標と現行実装の差を確認できます。
 
-認証付きの依存先は Python 接続から DuckDB の Iceberg スキャナーと認証範囲を限定した HTTP Range 取得で読む（決定101）。
+認証付きの依存先は Python 接続から DuckDB の Iceberg スキャナーと認証範囲を限定した HTTP Range 取得で読む（決定101）。dbt は同じ接続を使い、外部 CLI はローカル通信で同じ範囲を読む（決定102）。
 
 FDL CLI 0.51 は、データセットを静的ファイルの置き場所から配布するための CLI です。配布物は HTTP の GET と Range だけで読め、標準の Apache Iceberg の読み手で SQL を実行できます。このページは、[設計判断の記録](decisions.ja.md)で決まった項目だけをまとめています。括弧内の番号は決定の番号です。
 

@@ -61,3 +61,5 @@ See [environment variables](/reference/environment) for process settings.
 `fdl sql`, `fdl.connect()` and `fdl.attach_inputs(db)` use the dependency token or a credential entry that covers the dataset root. At connection time FDL verifies the pinned Iceberg metadata and temporarily stores metadata and deletion vectors for the scan. DuckDB exposes the tables on that connection through read-only views using `iceberg_scan`.
 
 FDL uses `fsspec` to read Parquet byte ranges on demand. It limits these reads to files under the dataset root listed by the pinned metadata. It rejects data file redirects and never registers these credentials as general HTTP headers for other SQL requests. See the [private package guide](/publishing/authentication).
+
+dbt calls `fdl.attach_inputs(db)` on its Python connection. The separate DuckDB CLI process cannot share the Python filesystem, so FDL issues a random loopback URL for each verified file. FDL reuses the authentication and range checks from the Python connection and stops serving files when the shell exits. The package format stays unchanged.

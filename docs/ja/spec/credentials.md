@@ -61,3 +61,5 @@ credential_process = ["acme-auth", "print-token"]
 `fdl sql`、`fdl.connect()`、`fdl.attach_inputs(db)` は、依存名に対応するトークンまたはデータセットのルート URL を含む認証設定を使います。FDL は接続時に固定した版の Iceberg メタデータを検証し、スキャン用のメタデータと削除ベクトルを一時的に保存します。DuckDB はその接続内で `iceberg_scan` を使う読み取り専用ビューを通じて表を参照します。
 
 FDL は `fsspec` を通じて Parquet の必要なバイト範囲を取得します。対象は固定した版のメタデータが示すデータセット配下のファイルに限ります。データファイルのリダイレクトは拒否します。認証情報を他の SQL リクエストに使える共通の HTTP ヘッダーとして登録しません。[利用手順](/ja/publishing/authentication)
+
+dbt は Python 接続で `fdl.attach_inputs(db)` を呼ぶ。別プロセスの DuckDB CLI は Python のファイルシステムを共有できないため、FDL が検証したファイルごとにランダムなローカル URL を発行する。配信元への認証と範囲取得はPython 接続の処理を再利用し、シェル終了時にローカル配信を停止する。公開形式は変えない。
