@@ -19,11 +19,16 @@ fdl check
 
 ## 作業用のカタログで dbt を実行する
 
-dbt プロジェクトのルートで `fdl init` を実行済みとします。ここでは先ほどの `main.sales` を公開したパッケージが入力です。`shop` という名前で依存先に追加し、`fdl install --frozen` でロックを確認してください。
+dbt プロジェクトのルートで `fdl init` を実行し、`dbt-duckdb` と `fdl-cli` を同じ Python 環境に入れます。例では `code` と `amount` 列を持つ `main.sales` を、依存名 `shop` で集計します。
 
-この dbt の例は認証不要の表だけを対象にします。[認証付きの依存先](/ja/publishing/authentication)は別の工程で `fdl sql` または `fdl.connect()` を使って読んでください。
+[認証付きの依存先](/ja/publishing/authentication)の場合は URL を確認し、`FDL_DEP_SHOP_TOKEN` または URL に対応する `credentials.toml` を用意します。インストール時とビルド時の両方で読み取り権限が必要です。認証情報を `profiles.yml` やモデルに書く必要はありません。信頼できるプロジェクトだけで実行してください。
 
-dbt-duckdb では同じ Python 環境に `fdl-cli` を入れ、プロジェクト直下に `fdl_inputs.py` を作ります。
+```sh
+fdl install https://data.example.org/shop/ --name shop
+fdl install --frozen
+```
+
+プロジェクト直下に次の `fdl_inputs.py` を置きます。公開・非公開のどちらにも同じ設定を使えます。プラグインは接続時に固定した入力を検証し、非公開の表は必要な範囲を取得します。`fdl mirror` は不要です。直接の認証にはこの機能を含むビルドが必要です。0.56.1 以前は公開入力だけに対応します。
 
 ```python
 from dbt.adapters.duckdb.plugins import BasePlugin
@@ -35,7 +40,7 @@ class Plugin(BasePlugin):
         fdl.attach_inputs(conn)
 ```
 
-`profiles.yml` の出力設定に次の項目を入れます。書き込み先は dbt が開きます。依存先はプラグインが接続ごとに追加します。
+`profiles.yml` の出力設定に次の項目を入れます。書き込み先は dbt が開き、接続ごとにプラグインを呼びます。
 
 ```yaml
 type: duckdb
@@ -44,11 +49,11 @@ database: work
 schema: main
 extensions: [httpfs, iceberg, ducklake]
 attach:
-  - path: "ducklake:{{ env_var('FDL_WORKING') }}"
+  - path: "ducklake:{{ env_var('FDL_WORKING', '') }}"
     alias: work
     is_ducklake: true
     options:
-      data_path: "{{ env_var('FDL_DATA_PATH') }}"
+      data_path: "{{ env_var('FDL_DATA_PATH', '') }}"
       data_inlining_row_limit: 0
 module_paths: ["."]
 plugins:

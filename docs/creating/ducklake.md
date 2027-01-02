@@ -19,11 +19,16 @@ The new table stays in the project for the next session. To include only the out
 
 ## Run dbt with the working catalog
 
-Start with an initialized package in a dbt project. The example assumes a public dependency named `shop` with the table `main.sales` above. Install it and verify the lock with `fdl install --frozen` first.
+Run `fdl init` in your dbt project root and install `dbt-duckdb` and `fdl-cli` in the same Python environment. The example uses a dependency called `shop` with columns `code` and `amount` in `main.sales`.
 
-The dbt example supports public inputs only. For [private inputs](/publishing/authentication), use `fdl sql` or `fdl.connect()` in a separate build step.
+For [private inputs](/publishing/authentication), verify the URL and set `FDL_DEP_SHOP_TOKEN` or configure `credentials.toml` for that URL. You need read access during both installation and the build. Keep credentials out of `profiles.yml` and models. Run only trusted projects.
 
-For dbt-duckdb, install `fdl-cli` in the same Python environment and create `fdl_inputs.py` in your project root.
+```sh
+fdl install https://data.example.org/shop/ --name shop
+fdl install --frozen
+```
+
+Create `fdl_inputs.py` in your project root. The same plugin works for public and private inputs. It verifies pinned inputs when connecting and reads the ranges it needs from private tables without `fdl mirror`. Direct authentication requires a build with this feature. Versions through 0.56.1 support only public inputs.
 
 ```python
 from dbt.adapters.duckdb.plugins import BasePlugin
@@ -35,7 +40,7 @@ class Plugin(BasePlugin):
         fdl.attach_inputs(conn)
 ```
 
-Use these settings in the output entry of `profiles.yml`. dbt opens the destination and the plugin adds all input catalogs on each connection.
+Use these settings in the output entry of `profiles.yml`. dbt opens the destination and calls the plugin for each connection.
 
 ```yaml
 type: duckdb
@@ -44,11 +49,11 @@ database: work
 schema: main
 extensions: [httpfs, iceberg, ducklake]
 attach:
-  - path: "ducklake:{{ env_var('FDL_WORKING') }}"
+  - path: "ducklake:{{ env_var('FDL_WORKING', '') }}"
     alias: work
     is_ducklake: true
     options:
-      data_path: "{{ env_var('FDL_DATA_PATH') }}"
+      data_path: "{{ env_var('FDL_DATA_PATH', '') }}"
       data_inlining_row_limit: 0
 module_paths: ["."]
 plugins:
