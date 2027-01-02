@@ -11,15 +11,24 @@ on:
 
 jobs:
   publish:
+    if: startsWith(github.ref, 'refs/tags/cli-v') && inputs.ref == github.ref_name
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
-      - run: gh release download "$TAG" --pattern '*.whl' --dir dist
+      - name: Verify the complete GitHub release
+        run: |
+          gh release download "$TAG" --pattern '*.whl' --pattern SHA256SUMS --dir dist
+          cd dist
+          test "$(find . -name '*.whl' | wc -l)" -eq 3
+          sha256sum *.whl | diff - SHA256SUMS
+          mv SHA256SUMS ..
         env:
           TAG: ${{ inputs.ref }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
 
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

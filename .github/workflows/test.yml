@@ -1,6 +1,7 @@
 name: Test
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [main]
@@ -14,7 +15,40 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build manylinux x86_64 wheel
+        if: runner.os == 'Linux'
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
+        with:
+          target: x86_64-unknown-linux-gnu
+          manylinux: "2_17"
+          maturin-version: v1.17.3
+          args: --release --locked --out wheels --interpreter python3.13
+      - uses: astral-sh/setup-uv@v7
+      - name: Inspect Linux ABI
+        if: runner.os == 'Linux'
+        run: uvx auditwheel show wheels/*.whl
+      - name: Build native wheel
+        if: runner.os != 'Linux'
+        shell: bash
+        run: time uv build --wheel --python 3.13 --out-dir wheels
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel-${{ matrix.os }}
+          path: wheels/*.whl
+          if-no-files-found: error
+
   pytest:
+    needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -33,9 +67,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Install locked dependencies without the checkout
         run: uv sync --locked --no-install-project --python ${{ matrix.python }}
-      - name: Build release wheel
-        shell: bash
-        run: time uv build --wheel --python ${{ matrix.python }} --out-dir wheels
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheel-${{ matrix.os }}
+          path: wheels
       - name: Install wheel
         shell: bash
         run: time uv pip install --no-deps wheels/*.whl
@@ -60,6 +95,14 @@ jobs:
       - name: Test Rust reader
         run: cargo test --locked -p fdl-core
       - run: uv run --no-sync python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg; INSTALL spatial')"
+      - name: Run the installed CLI
+        shell: bash
+        run: |
+          mkdir -p demo
+          printf 'id\n1\n' > items.csv
+          uv run --no-sync fdl -C demo init
+          uv run --no-sync fdl -C demo add "$PWD/items.csv"
+          uv run --no-sync fdl -C demo check
       - name: Run existing tests against installed wheel
         run: uv run --no-sync pytest -q -rs -n auto
       - uses: actions/setup-node@v5
@@ -71,6 +114,40 @@ jobs:
         run: |
           npm install --prefix tools/pinned-catalog --no-save --package-lock=false --ignore-scripts icebird@0.10.10
           uv run --no-sync python tools/pinned-catalog/check.py .venv/bin/fdl
+
+  package:
+    needs: pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheel-*
+          path: incoming
+      - name: Validate all three wheels and stage the release
+        run: |
+          uv run --no-project --python 3.13 --with packaging tools/stage_wheels.py incoming dist
+          uvx twine check --strict dist/*.whl
+          cd dist
+          sha256sum *.whl | tee SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fdl-release
+          path: dist/
+          if-no-files-found: error
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: fdl-release
+          path: verify
+      - name: Verify release handoff without publishing
+        working-directory: verify
+        run: |
+          test "$(find . -name '*.whl' | wc -l)" -eq 3
+          sha256sum *.whl | diff - SHA256SUMS
 
   docs:
     runs-on: ubuntu-latest

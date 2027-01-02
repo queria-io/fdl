@@ -1,48 +1,28 @@
 name: CLI release
 
-# Pushing the tag cli-v<version>, with the version in pyproject.toml, builds the wheel,
-# attaches it to a GitHub release and publishes it to PyPI. The tag comes first because
-# GITHUB_TOKEN cannot create a release at a commit whose workflows differ from main.
 on:
   push:
     tags: ["cli-v*"]
-  pull_request:
-    paths:
-      - ".github/workflows/cli-release.yml"
-      - "pyproject.toml"
-      - "uv.lock"
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  check-tag:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - name: Check that the tag names the version
-        if: github.event_name == 'push'
-        run: test "$(uv version --short)" = "${GITHUB_REF_NAME#cli-v}"
-      - run: uv build --wheel --out-dir wheels
-      - name: Run the command from the wheel
-        run: |
-          uv tool install wheels/*.whl
-          fdl --version
-          printf 'id\n1\n' > items.csv
-          fdl -C demo init
-          fdl -C demo add "$PWD/items.csv"
-          fdl -C demo check
-      - uses: actions/upload-artifact@v7
-        with:
-          name: fdl-wheel
-          path: wheels/*.whl
+      - run: test "$(uv version --short)" = "${GITHUB_REF_NAME#cli-v}"
+
+  wheels:
+    needs: check-tag
+    uses: ./.github/workflows/test.yml
 
   release:
-    if: github.event_name == 'push'
-    needs: build
+    needs: wheels
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -50,10 +30,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: fdl-wheel
-      - run: sha256sum *.whl | tee SHA256SUMS
-      - name: Create GitHub release
+          name: fdl-release
+          path: dist
+      - name: Create GitHub release from the tested wheels
+        working-directory: dist
         run: |
+          sha256sum *.whl | diff - SHA256SUMS
           version="${GITHUB_REF_NAME#cli-v}"
           args=()
           if [[ "$version" =~ [a-z] ]]; then
