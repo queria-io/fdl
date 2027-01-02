@@ -183,3 +183,5 @@ FDL 0.50.x (DuckLake metadata snapshots) is preserved under the [`v0.50.2`](http
 ## License
 
 MIT
+
+For DuckLake views and macros, [publish an optional read-only catalog](docs/creating/ducklake.md) with `fdl publish --ducklake`. It shares the data Parquet files with Iceberg.

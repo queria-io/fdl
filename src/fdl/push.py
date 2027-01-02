@@ -16,7 +16,7 @@ from fdl.store import Store
 from fdl.uuidv7 import parse_uuid, uuid5
 
 
-def push(project: Project, host: Host, commit_id: str, *, _migrating: bool = False) -> None:
+def push(project: Project, host: Host, commit_id: str, *, ducklake: bool = False, _migrating: bool = False) -> None:
     """Push `commit_id` to `host` under an exclusive host lock."""
     from fdl import documents, fetch, profile, releases, versions
 
@@ -147,6 +147,10 @@ def push(project: Project, host: Host, commit_id: str, *, _migrating: bool = Fal
         )
         if not tables_match:
             raise FdlError(f"Iceberg tables on {host.name} differ from local commit {commit_id}")
+
+        if ducklake:
+            from fdl import reader_catalog
+            reader_catalog.publish(project, host, commit_id, snap, existing is not None)
 
         if existing is not None:
             host.forget_read(project)

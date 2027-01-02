@@ -168,3 +168,7 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 ## まだ決まっていないこと
 
 [設計判断の記録の未決事項](decisions.ja.md#未決事項)にあります。
+
+## 固定版の DuckLake を選択して公開する (#105)
+
+最初の `push` または `publish` で `--ducklake` を指定すると、公開目録より先に `catalog/<commit>/metadata.db` を生成する。

@@ -168,3 +168,7 @@ Use Queria by default. An explicit registry or FDL_REGISTRY replaces it complete
 ## Open questions
 
 See the [open questions in the design decisions](decisions.md#open-questions).
+
+## Offer an optional pinned DuckLake catalog (#105)
+
+On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor.

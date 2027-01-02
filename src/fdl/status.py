@@ -52,7 +52,7 @@ def status(project: Project, to: str | None = None) -> list[str]:
     since_latest = latest is not None
 
     try:
-        changes = commit_mod.uncommitted(project, latest, None)
+        changes = commit_mod.uncommitted(project, latest, None, catalog_host=target_host)
     except Exception as exc:
         lines.append(f"cannot commit yet: {exc}")
         return lines

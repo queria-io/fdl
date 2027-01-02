@@ -44,9 +44,9 @@ Avoid the aliases `lake`, `memory`, `temp` and `system` for DuckDB queries. For 
 | `fdl config show` | Prints settings for this checkout as JSON |
 | `fdl config ducklake CATALOG [--path PREFIX]` | Uses an external DuckLake catalog. The data prefix on the host defaults to `tables/` |
 | `fdl config unset ducklake` | Clears one setting without deleting the input files |
-| `fdl publish [--profile] [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
+| `fdl publish [--ducklake] [--profile] [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | Commits changes if needed, pushes to the host, assigns a SemVer version number, and makes it the latest. Prints `nothing to publish` if nothing changed |
 | `fdl commit [--profile] [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | Freezes the dataset, or one part of it, into an immutable commit and prints its ID (for reviewing with `fdl diff` before publishing or publishing parts separately). Changes since the previous commit go to stderr |
-| `fdl push [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |
+| `fdl push [--ducklake] [--to HOST] [COMMIT]` | Copies a commit to a host and writes its Iceberg v3 metadata and static REST endpoints |
 | `fdl ducklake` | Groups the commands for DuckLake catalogs |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | Fetches the DuckLake catalog of a published version, or of the last pushed commit if it builds on the latest version, to continue building on it |
 
@@ -118,3 +118,9 @@ For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or co
 Use version numbers for `expire`. `fdl host expire` prints what it would delete until you add `--yes`. Add `--resume` to finish an interrupted deletion. Deletion cannot be undone.
 
 On migrated hosts, historical versions cannot be expired. Expiring a modern version removes its descriptor and dedicated Iceberg catalog and REST responses. All potentially shared data files, delete files, attachments and profiles stay in place.
+
+## Offer an optional pinned DuckLake catalog
+
+On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor. Copy the current snapshot into the extension’s standard schema, omitting writer settings and commit messages. Share data Parquet with Iceberg and retain DuckLake delete files through existing recovery references. Compare SQL definitions in writer catalogs and treat definition-only edits as patches. A diff against an arbitrary URL never opens recovery databases. Expire the database with its pinned catalog.
+
+[Offer an optional pinned DuckLake catalog](/creating/ducklake)
