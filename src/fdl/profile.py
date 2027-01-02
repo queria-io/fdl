@@ -226,6 +226,8 @@ class Sources:
 
     def _sign_in(self) -> None:
         if isinstance(self._store, S3Store):
+            if self._store.is_gateway:
+                raise FdlError("restore missing files locally before scanning a gateway dataset")
             cred = current_credentials()
             cur_key = (
                 (self._credential.access_key_id, self._credential.session_token)

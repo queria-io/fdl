@@ -144,7 +144,7 @@ def _publish_once(
     from fdl import releases, versions
 
     store = host.store
-    current = migration if migration is not None else releases.current(store)
+    current, pending = (migration, None) if migration is not None else releases.publication_state(store)
     ds_id = dataset_id(snap.descriptor)
     if not ds_id:
         raise FdlError("commit manifest has no dataset id")
@@ -175,6 +175,13 @@ def _publish_once(
 
     for existing in listed:
         if existing.commit == commit_id:
+            if pending:
+                raise FdlError("another gateway release is pending")
+            if store.is_gateway and current and existing == versions.Listed.latest(listed):
+                # The previous index PUT may have succeeded before its registration
+                # failed. Re-submit exactly the same bytes with the observed ETag.
+                if not store.replace("datapackage.json", current.bytes, current.etag):
+                    return None
             return existing.number
 
     if migration is not None:
@@ -212,7 +219,14 @@ def _publish_once(
         "fdl:commit": commit_id,
         "fdl:published": manifest.now_rfc3339(),
     }
-    releases.reserve(store, version, entry, listed)
+    if pending:
+        # Reuse the original publication timestamp, never a different version,
+        # descriptor hash or commit. Listed.read checks the timestamp below.
+        entry["fdl:published"] = pending.get("fdl:published")
+        if pending != entry:
+            raise FdlError("gateway reservation differs: retry the original commit and version flags")
+    else:
+        releases.reserve(store, version, entry, listed)
     vlist["resources"].append(entry)
     versions.Listed.read(vlist)
     written = versions.write_list(store, current, vlist)

@@ -63,6 +63,19 @@ fdl host add s3://example-bucket/samples/shop/ --url https://data.example.org/sa
 
 FDL コアは、機械可読な FDL 目録と Iceberg v3 メタデータを公開することに責務を絞り、ルート直下に人向けの `index.html` は生成しません。静的サイトジェネレーターやカタログ画面に渡す正規化済みメタデータと文書一式を出力するには、`fdl export --out-dir DIR`（データファイルが無い段階では `fdl export --meta-only`）を使います。
 
+### ゲートウェイ経由で公開する
+
+Queria で書き込み権限があるデータセットに公開できます。秘密情報の管理ツールで `FDL_TOKEN` を渡すか、公開先に対応する[認証コマンド](/ja/spec/credentials)を設定してください。`acme/shop` は自分のアカウント名とデータセット名に置き換えます。
+
+```sh
+fdl host add --gateway acme/shop
+fdl publish -m "売上を追加"
+```
+
+既定のレジストリでは、読み書きに同じ URL `https://data.queria.io/datasets/acme/shop/` を使います。書き込みにはパス形式の S3 リクエストを使い、トークンを `x-amz-security-token` で渡します。同じ方式の別のレジストリを使う場合は `FDL_REGISTRY` を設定するか、ゲートウェイの URL を指定してください。書き込みで `FDL_TOKEN` を送るのは選択したレジストリの配下だけです。それ以外の URL には `credentials.toml` の該当する節に `token` または `credential_process` を設定します。ゲートウェイは DuckLake から直接読める AWS 認証情報を発行しないので、ビルドするファイルは手元に置いてください。
+
+公開が途中で止まった場合、原因を解消してから、表示されたコミット ID と同じ公開先・バージョン指定で `fdl publish COMMIT_ID` を実行してください。予約内容が一致すれば、オブジェクトの一覧を取得せずに公開を再開できます。すでに最新版なら、現在の ETag を条件に同じバージョン一覧を送って登録をやり直します。どちらも新たな版を増やしません。一覧取得や削除の権限がないゲートウェイでは、一覧全体の再構築や旧版の失効はできません。
+
 ### S3 互換ストレージ
 
 先にバケットを作ります。認証情報は環境変数で渡し、`datapackage.json` には書かないでください。

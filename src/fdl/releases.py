@@ -109,16 +109,31 @@ def check_records(store: Store, versions: Sequence[Listed], index: dict[str, Any
 
 def current(store: Store) -> Object | None:
     """Check that the index neither omitted nor reassigned a recorded release."""
-    def _attempt() -> tuple[Object | None] | None:
+    cur, pending = publication_state(store)
+    if pending is not None:
+        raise FdlError("unindexed gateway release: retry with fdl publish COMMIT_ID")
+    return cur
+
+
+def publication_state(store: Store) -> tuple[Object | None, dict[str, Any] | None]:
+    """Return a verified index and, on a gateway, at most one interrupted reservation."""
+    def _attempt() -> tuple[Object | None, dict[str, Any] | None] | None:
+        record = None
         cur = store.read(SOURCE)
         index = parse_list(cur.bytes) if cur else {}
         versions = Listed.read(index) if cur else []
         try:
             with ThreadPoolExecutor(max_workers=3) as pool:
-                probes = [pool.submit(store.exists, _key(n)) for n in next_versions(versions)]
+                probes = {n: pool.submit(store.exists, _key(n)) for n in next_versions(versions)}
                 check_records(store, versions, index)
-                if any(probe.result() for probe in probes):
-                    raise FdlError("unindexed release: run `fdl host repair` first")
+                found = [n for n, probe in probes.items() if probe.result()]
+                if found:
+                    if not store.is_gateway or len(found) != 1:
+                        raise FdlError("unindexed release: run `fdl host repair` first")
+                    # Gateways do not permit LIST. Only resume a single immediate
+                    # successor, with a verified predecessor, under the writer lock.
+                    prev = max((v.number for v in versions), default=None)
+                    record = _project(store, found[0], prev)
             check_expired(versions, None)
         except FdlError:
             # Another publisher may have advanced the index during an unlocked preflight.
@@ -126,9 +141,9 @@ def current(store: Store) -> Object | None:
             if (cur.bytes if cur else None) != (reread.bytes if reread else None):
                 return None
             raise
-        return (cur,)
+        return cur, record
 
-    return retry_conflicts(_attempt)[0]
+    return retry_conflicts(_attempt)
 
 
 def recorded(store: Store) -> list[Version]:

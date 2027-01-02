@@ -173,5 +173,7 @@ def _validate_settings(value: dict[str, Any]) -> None:
                     raise FdlError(f"{SETTINGS}: host {name!r} cannot include credentials, query or fragment")
         host.root_url(cfg["url"])
         check_location(cfg["store"])
+        if cfg["store"].startswith(("https://", "http://")) and cfg["store"] != cfg["url"]:
+            raise FdlError("gateway store and public URL must match")
     if "ducklake" in value:
         ducklake.config(value["ducklake"])
