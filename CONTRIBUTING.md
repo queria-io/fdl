@@ -49,7 +49,7 @@ Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Review the public API stability policy in [decision #76](design/decisions.md) before releasing 1.0.0.
 
-Update `version` in `pyproject.toml` and run `uv lock`. Add a `## cli-v<version>` section to `CHANGELOG.md`. The wheel build extracts this section for GitHub and tests the installed CLI against a local host. After review and approval, a `cli-v<version>` tag builds the wheel, creates the GitHub release and publishes to PyPI. Merging to `main` can deploy the documentation.
+Update `version` in `pyproject.toml` and run `uv lock`. Add a `## cli-v<version>` section to `CHANGELOG.md`. The wheel build extracts this section for GitHub and tests the installed CLI against a local host. Obtain release approval before merging a version increase. After the tests and documentation checks pass on `main`, CI builds and tests the wheel, creates `cli-v<version>` at the tested commit, creates the GitHub release and starts the PyPI workflow. An unchanged version skips publication. An existing tag stops the release without moving the tag. If only the PyPI upload fails, rerun Publish with the existing tag. Merging to `main` can deploy the documentation.
 
 ## Documentation
 
