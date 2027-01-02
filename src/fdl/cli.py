@@ -353,15 +353,30 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         elif args.registry is not None:
             raise FdlError("--registry requires --from OWNER/DATASET")
     if cmd == "sql":
-        from contextlib import chdir
+        from contextlib import chdir, suppress
+        import duckdb
         from fdl import connect
 
         with chdir(work_dir):
             sql = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
             with connect() as db:
-                result = db.sql(sql)
-                if result is not None:
-                    result.show()
+                # A user COMMIT halfway through would defeat the batch boundary.
+                if any(s.type == duckdb.StatementType.TRANSACTION for s in db.extract_statements(sql)):
+                    raise FdlError(
+                        "fdl sql manages one transaction per input; "
+                        "remove transaction statements or use fdl duckdb for manual control"
+                    )
+                db.begin()
+                try:
+                    result = db.sql(sql)
+                    if result is not None:
+                        result.show()
+                    db.commit()
+                except BaseException:
+                    # DuckDB may already have aborted. Preserve the original error.
+                    with suppress(duckdb.Error):
+                        db.rollback()
+                    raise
         return 0
 
     if cmd == "duckdb":

@@ -65,7 +65,11 @@ See [Dependencies](/guides/upstreams) and [the dependency specification](/spec/d
 
 ## SQL and the interactive shell
 
-`fdl sql build.sql` runs SQL with DuckDB for Python. `fdl duckdb` uses the `duckdb` executable on PATH. Install the same DuckDB version as in FDL’s Python environment. This command lists attached databases when the session opens.
+`fdl sql build.sql` and `fdl sql -` run the entire file or standard input in one DuckDB transaction. If any statement fails, DuckDB rolls back changes to tables and rows in the working DuckLake. Files already written by `COPY` can remain on disk.
+
+FDL rejects explicit transaction control statements such as `BEGIN`, `COMMIT` and `ROLLBACK` before executing any SQL. Use `fdl duckdb` or `fdl.connect()` to manage transactions yourself.
+
+`fdl duckdb` uses the `duckdb` executable on PATH. Install the same DuckDB version as in FDL’s Python environment. This command lists attached databases when the session opens.
 
 ```sh
 fdl duckdb -- -cmd "SHOW DATABASES"

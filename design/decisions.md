@@ -768,6 +768,12 @@ Attach each upstream Iceberg REST catalog under its dependency alias and make th
 
 Verify locked dependencies against their hosts at connection time. Skip attachment for verified packages without tables. Support automatic table access over public HTTP(S). This extends decision 90 to include connection setup. DuckDB parses and executes SQL. Each project owns models, build order and dbt configuration. The publication and lock formats stay unchanged.
 
+### 96. Run each `fdl sql` input in one transaction
+
+A failed build must leave the working DuckLake tables as they were. For each SQL file or standard input stream, use DuckDB's parser to reject transaction control statements before running any SQL. Start a transaction, execute the input and commit only on success. On failure, roll back changes to table definitions and rows. This keeps a failed rebuild from leaving an empty table ready for publication.
+
+External effects such as files written by `COPY` fall outside this guarantee. Users who need to set transaction boundaries can use `fdl duckdb` or a Python connection.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

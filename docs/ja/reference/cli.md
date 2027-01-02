@@ -65,7 +65,11 @@ description: fdl CLI のすべてのコマンドと環境変数、およびそ�
 
 ## SQL と対話シェル
 
-`fdl sql build.sql` は Python 版 DuckDB で SQL を実行します。`fdl duckdb` は PATH 上の `duckdb` を使います。FDL の Python 環境と同じバージョンを用意してください。接続後に初期コマンドを実行する例です。
+`fdl sql build.sql` と `fdl sql -` は、それぞれファイルと標準入力の全体を1つのトランザクションで実行します。途中で文が失敗すると、DuckDB は作業用 DuckLake の表定義と行の変更を取り消します。`COPY` で書き出したファイルは残ることがあります。
+
+入力に `BEGIN`、`COMMIT`、`ROLLBACK` などのトランザクション制御文があると、FDL はどの文も実行せずに終了します。自分でトランザクションを管理するには `fdl duckdb` または `fdl.connect()` を使ってください。
+
+`fdl duckdb` は PATH 上の `duckdb` を使います。FDL の Python 環境と同じバージョンを用意してください。接続後に初期コマンドを実行する例です。
 
 ```sh
 fdl duckdb -- -cmd "SHOW DATABASES"

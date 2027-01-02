@@ -74,6 +74,8 @@ fdl check
 
 `fdl sql` selects your working DuckLake catalog `lake` by default. You can read `lake.main.totals` in later sessions. Publish separately with `fdl publish`. For interactive queries, install the DuckDB CLI on PATH with the same version as FDL’s Python DuckDB and run `fdl duckdb`.
 
+Keep related writes in the same file. For example, if you empty `totals` with `DELETE` and the following `INSERT` fails, `fdl sql` restores the original rows. Separate invocations commit independently. Omit `BEGIN` and `COMMIT` because FDL manages the transaction.
+
 Automatic connection setup checks declarations against the lock and verifies the pinned releases and manifest hashes with their hosts each time. It verifies packages without tables and skips attaching them. Tables require public HTTP(S) access. Avoid `lake`, `memory`, `system` and `temp` as aliases for table inputs. DuckDB may download extensions on first use. Run only trusted SQL.
 
 ## Use Python or dbt
