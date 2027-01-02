@@ -68,4 +68,4 @@ Run the [two-release test](../tools/pinned-catalog/README.md) after changes to t
 
 ## Offer an optional pinned DuckLake catalog (#105)
 
-On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor.
+On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor. Reader catalogs use DuckDB v1.5.0 storage and DuckLake 1.0. With the default extension, readers need DuckDB 1.5.2 or later.

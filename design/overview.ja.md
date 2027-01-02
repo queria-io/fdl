@@ -171,4 +171,4 @@ SemVer は `name` だけに記録します。`fdl log` は版番号、コミッ�
 
 ## 固定版の DuckLake を選択して公開する (#105)
 
-最初の `push` または `publish` で `--ducklake` を指定すると、公開目録より先に `catalog/<commit>/metadata.db` を生成する。
+最初の `push` または `publish` で `--ducklake` を指定すると、公開目録より先に `catalog/<commit>/metadata.db` を生成する。 公開用 DB は DuckDB v1.5.0 のストレージ形式と DuckLake 1.0 を使う。読み取りには既定の拡張機能を使う場合、DuckDB 1.5.2 以上が必要になる。

@@ -163,6 +163,10 @@ fdl publish --ducklake -m "Publish sales with SQL definitions"
 
 Opt in on each release at its first upload. If you upload separately, run `fdl push --ducklake` before publishing. You cannot add a database to a previously pushed commit. A metadata-only commit keeps the previous definitions. A normal commit tracks changes to views and macros even if all rows are unchanged.
 
+Newly published databases use DuckLake 1.0. Read them with DuckDB 1.5.2 or later. The default extension in 1.5.0 and 1.5.1 expects DuckLake 0.4. The publishing CLI still requires DuckDB 2.0.1 or later. Nested schemas cannot be exported. Views and macros must use SQL supported by the reader.
+
+Databases already pushed with FDL 0.60.0 remain unchanged. To finish an interrupted publication in its original format, retry with the original CLI. For DuckDB 1.5 readers, upload a new commit with `--ducklake` on its first push.
+
 Resolve the version once with `fdl url`. Replace COMMIT with that commit ID and use the same host throughout the query.
 
 ```sql
