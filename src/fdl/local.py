@@ -10,15 +10,11 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import copy
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
 import io
 import json
-import math
 import os
 from pathlib import Path
-import re
 import shutil
-import struct
 import tempfile
 from typing import Any
 import uuid
@@ -35,8 +31,6 @@ from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
 # Older clients marked tables that qualified for a direct path at commit time.
-_EPOCH_DATE = date(1970, 1, 1)
-_DECIMAL_RE = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
 
 
 def present(project: Project, commit_id: str) -> bool:
@@ -729,146 +723,18 @@ def _read_avro(data: bytes, context: str) -> tuple[dict[str, str], list[Any]]:
         raise FdlError(f"{context}: {exc}") from exc
 
 
-def _kv_pairs(raw: Any) -> list[tuple[int, Any]]:
-    """Extract `(field_id, value)` pairs from an Avro key-value list or dict."""
-    if isinstance(raw, list):
-        out: list[tuple[int, Any]] = []
-        for item in raw:
-            if isinstance(item, dict) and "key" in item and "value" in item:
-                out.append((int(item["key"]), item["value"]))
-        return out
-    if isinstance(raw, dict):
-        return [(int(k), v) for k, v in raw.items()]
-    return []
-
-
-def _format_decimal(value: int, scale: int) -> str:
-    sign = "-" if value < 0 else ""
-    digits = str(abs(value)).rjust(scale + 1, "0")
-    if scale > 0:
-        whole = digits[:-scale]
-        frac = digits[-scale:]
-        return f"{sign}{whole}.{frac}"
-    return f"{sign}{digits}"
-
-
-def _format_timestamp_micros(micros: int) -> str | None:
-    try:
-        dt = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micros)
-    except OverflowError:
-        return None
-    if not (0 <= dt.year <= 9999):
-        return None
-    return (
-        f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
-        f"T{dt.hour:02d}:{dt.minute:02d}:{dt.second:02d}.{dt.microsecond:06d}"
-    )
-
-
-def _decode_bound(iceberg_type: Any, raw: bytes) -> str | None:
-    """Decode an Iceberg single-value binary bound into FDL's canonical string form."""
-    if not isinstance(iceberg_type, str) or not isinstance(raw, (bytes, bytearray)):
-        return None
-    b = bytes(raw)
-    if iceberg_type == "boolean":
-        if len(b) != 1:
-            return None
-        return "true" if b[0] != 0 else "false"
-    if iceberg_type == "int":
-        if len(b) != 4:
-            return None
-        return str(struct.unpack("<i", b)[0])
-    if iceberg_type == "long":
-        if len(b) != 8:
-            return None
-        return str(struct.unpack("<q", b)[0])
-    if iceberg_type == "float":
-        if len(b) != 4:
-            return None
-        val = struct.unpack("<f", b)[0]
-        if not math.isfinite(val):
-            return None
-        return bounds.format_f32(val)
-    if iceberg_type == "double":
-        if len(b) != 8:
-            return None
-        val = struct.unpack("<d", b)[0]
-        if not math.isfinite(val):
-            return None
-        return bounds.format_f64(val)
-    if iceberg_type == "string":
-        try:
-            return b.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
-    if iceberg_type == "date":
-        if len(b) != 4:
-            return None
-        days = struct.unpack("<i", b)[0]
-        try:
-            d = _EPOCH_DATE + timedelta(days=days)
-        except OverflowError:
-            return None
-        if not (0 <= d.year <= 9999):
-            return None
-        return f"{d.year:04d}-{d.month:02d}-{d.day:02d}"
-    if iceberg_type == "time":
-        if len(b) != 8:
-            return None
-        us = struct.unpack("<q", b)[0]
-        if not (0 <= us < 86_400_000_000):
-            return None
-        total_secs, frac = divmod(us, 1_000_000)
-        h, rem = divmod(total_secs, 3600)
-        m, s = divmod(rem, 60)
-        return f"{h:02d}:{m:02d}:{s:02d}.{frac:06d}"
-    if iceberg_type == "timestamp":
-        if len(b) != 8:
-            return None
-        return _format_timestamp_micros(struct.unpack("<q", b)[0])
-    if iceberg_type == "timestamptz":
-        if len(b) != 8:
-            return None
-        text = _format_timestamp_micros(struct.unpack("<q", b)[0])
-        return f"{text}Z" if text is not None else None
-    m = _DECIMAL_RE.match(iceberg_type)
-    if m:
-        scale = int(m.group(2))
-        if scale <= 38 and len(b) > 0:
-            unscaled = int.from_bytes(b, "big", signed=True)
-            return _format_decimal(unscaled, scale)
-    return None
-
-
 def _restore_metrics(
     data_file: dict[str, Any], schema_obj: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, str] | None, dict[str, str] | None]:
     """Decode `null_value_counts`, `lower_bounds`, and `upper_bounds` sorted by field ID."""
-    field_types: dict[int, Any] = {}
-    for fld in schema_obj.get("fields") or []:
-        if isinstance(fld, dict) and isinstance(fld.get("id"), int):
-            field_types[fld["id"]] = fld.get("type")
-
-    def _decode_bounds(raw_bounds: Any) -> dict[str, str] | None:
-        pairs: list[tuple[int, str]] = []
-        for fid, raw_val in _kv_pairs(raw_bounds):
-            ftype = field_types.get(fid)
-            text = _decode_bound(ftype, raw_val)
-            if text is not None:
-                pairs.append((fid, text))
-        if not pairs:
-            return None
-        pairs.sort(key=lambda p: p[0])
-        return {str(fid): val for fid, val in pairs}
-
-    null_pairs = sorted(
-        ((fid, int(val)) for fid, val in _kv_pairs(data_file.get("null_value_counts"))),
-        key=lambda p: p[0],
-    )
-    nulls: dict[str, Any] = {str(fid): val for fid, val in null_pairs}
-    lower = _decode_bounds(data_file.get("lower_bounds"))
-    upper = _decode_bounds(data_file.get("upper_bounds"))
-    return nulls, lower, upper
+    field_types = {
+        f["id"]: f["type"]
+        for f in schema_obj.get("fields") or []
+        if isinstance(f, dict) and isinstance(f.get("id"), int) and isinstance(f.get("type"), str)
+    }
+    metrics: dict[str, Any] = {}
+    bounds.restore_metrics(data_file, metrics, field_types)
+    return metrics.get("nulls", {}), metrics.get("lower"), metrics.get("upper")
 
 
 def _vector(buf: bytes, file_entry: dict[str, Any], total: int) -> bytes:

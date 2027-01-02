@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from fdl import fetch, local, manifest, push as push_mod
+from fdl import fetch, local, manifest, rest
 from fdl.diff import Change, Level, compare, level
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
-from fdl.host import Host, check_inputs
+from fdl.host import Host, absent, check_inputs
 from fdl.manifest import BASE, CATALOG_SCHEMA, dataset_id
 from fdl.project import Project
 from fdl.semver import Version
@@ -50,8 +51,7 @@ def publish(
             raise FdlError("dataset id mismatch between frozen and distribution manifests")
         if fetch.recovery(local_snap) != fetch.recovery(remote_snap):
             raise FdlError(f"Writer recovery record differs from local commit {commit_id}")
-        if _tables_to_json(remote_snap.tables) != _tables_to_json(local_snap.tables):
-            raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
+        _verify_catalog(host, commit_id, local_snap, remote_snap)
 
         version = versions.retry_conflicts(
             lambda: _publish_once(host, commit_id, path, remote_snap, expected_hash, at_least, remote_obj)
@@ -61,8 +61,48 @@ def publish(
     return host.store.exclusive(_work)
 
 
-def _tables_to_json(tables: manifest.Tables) -> dict[str, list[dict[str, Any]]]:
-    return {name: [f.to_dict() for f in files] for name, files in tables.items()}
+def _verify_catalog(
+    host: Host, commit_id: str, frozen: manifest.Snapshot, remote: manifest.Snapshot
+) -> None:
+    """Complete the table scan with transient metadata and fixed REST listings."""
+    # The public descriptor omits physical IDs and types. Compare the schemas
+    # reconstructed from each catalog, even for a table without data files.
+    def schemas(snap: manifest.Snapshot) -> dict[str, Any]:
+        return {
+            t["name"]: (t["schema"], t["fdl:lastColumnId"])
+            for t in manifest.tables(snap.descriptor)
+        }
+
+    if schemas(remote) != schemas(frozen):
+        raise FdlError(f"published Iceberg schemas differ from local commit {commit_id}")
+    if remote.tables != frozen.tables:
+        raise FdlError(f"published Iceberg tables differ from local commit {commit_id}")
+    for name, files in frozen.tables.items():
+        for expected, actual in zip(files, remote.tables[name], strict=True):
+            # Equality excludes transient geometry and deletion-vector bytes.
+            if expected.vector != actual.vector or expected.geometry != actual.geometry:
+                raise FdlError(f"published Iceberg vectors or geometry differ for {name}")
+
+    verify_listings(host, commit_id, frozen.descriptor)
+
+
+def verify_listings(host: Host, commit_id: str, descriptor: dict[str, Any]) -> None:
+    """Check the fixed REST catalog's config, namespaces and table listings."""
+    catalog = rest.Catalog()
+    for table in manifest.tables(descriptor):
+        catalog.add(manifest.qualified(table["name"]), "", None)
+
+    def verify_listing(item: tuple[str, dict[str, Any]]) -> None:
+        key, expected = item
+        obj = host.store.read(key)
+        if obj is None or local._parse_json(obj.bytes, key) != expected:
+            raise FdlError(f"missing or inconsistent Iceberg REST listing at {key}")
+
+    # local.remote already validated each table response against its metadata.
+    listings = (item for item in catalog.objects(host.store, commit_id)
+                if "metadata-location" not in item[1])
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(verify_listing, listings))
 
 
 def diff_host(project: Project, host: Host, before: str, after: str) -> list[Change]:
@@ -121,7 +161,7 @@ def _publish_once(
     versions.check_expired(listed, snap.descriptor.get("fdl:commit"))
     latest_desc = versions.check_writer_identity(host, vlist, listed, ds_id, (path, remote_obj), snap.descriptor["name"])
     vlist["id"] = ds_id
-    missing_keys = push_mod.missing(host, commit_id, snap)
+    missing_keys = absent(store, [sf.key() for sf in manifest.all_files(snap)])
     if missing_keys:
         shown = "\n  ".join(missing_keys[:10])
         raise FdlError(

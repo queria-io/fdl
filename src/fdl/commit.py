@@ -35,7 +35,6 @@ from fdl.manifest import (
     Tables,
     commit_ms,
     dataset_id,
-    hashes,
     is_document,
     now_rfc3339,
 )
@@ -265,11 +264,10 @@ def _draft(
         if table.get("fdl:lastColumnId", 0) < ceiling:
             table["fdl:lastColumnId"] = ceiling
     known_snap = _merge_known(earlier)
-    if known_snap is not None:
-        _keep_decimal_bounds(desc, scans, known_snap)
     unknown = _add_hashes(project, scans, known_snap, host, sources)
 
     if known_snap is not None:
+        _keep_decimal_bounds(desc, scans, known_snap)
         for name, files in scans.items():
             old = known_snap.tables.get(name)
             if not old:
@@ -335,10 +333,10 @@ def _keep_decimal_bounds(desc: dict[str, Any], scans: Tables, known: Snapshot) -
             continue
         by_path = {f.file.path: f for f in prev}
         for df in files:
-            if df.file.hash is not None:
+            if df.file.hash is None:
                 continue
             before = by_path.get(df.file.path)
-            if before is None or before.file.bytes != df.file.bytes or before.rows != df.rows:
+            if before is None or before.file != df.file or before.rows != df.rows:
                 continue
             for fid, kind in decimals:
                 if (isinstance(df.lower, dict) and isinstance(df.lower.get(fid), str)) or (
@@ -373,7 +371,11 @@ def _add_hashes(
     host: Host | None,
     sources: Any,
 ) -> int:
-    known_hashes = hashes(previous) if previous is not None else {}
+    # Published objects are immutable. Only remote-only entries may rely on
+    # that contract. A local path can have been replaced, even at equal size.
+    known_hashes = {
+        f.key(): f.hash for f in manifest.all_files(previous) if f.hash is not None
+    } if previous is not None else {}
     stored: list[tuple[str, int]] = []
 
     def _fill(df: DataFile) -> None:
@@ -381,10 +383,12 @@ def _add_hashes(
             return
         path = df.file.path
         local_p = project.root / path
-        if path in known_hashes:
-            df.file.hash = known_hashes[path]
-        elif local_p.is_file():
+        if local_p.is_file():
+            if df.file.key() in known_hashes and local_p.stat().st_size != df.file.require_bytes():
+                raise FdlError(f"{path} has another size than the DuckLake catalog says")
             df.file.hash = f"sha256:{sha256_file(local_p)}"
+        elif df.file.key() in known_hashes:
+            df.file.hash = known_hashes[df.file.key()]
         else:
             stored.append((path, df.file.require_bytes()))
 

@@ -101,7 +101,7 @@ Both commands verify locked dependencies with their hosts. Dependencies with tab
 | `fdl diff [--to HOST \| --from URL] OLD NEW` | Shows what changed between two versions or commits |
 | `fdl restore [--to HOST] [--data-only] VERSION (-m REASON \| --message REASON)...` | Commits the content of an earlier version again. With `--data-only`, keeps the latest descriptions |
 | `fdl host expire [--to HOST] VERSION... [--yes] [--resume]` | Deletes the data, Iceberg metadata, profiles, unreferenced assets, and commit manifests of retired versions |
-| `fdl host repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records |
+| `fdl host repair [--to HOST]` | Rebuilds a lost or damaged version list (`datapackage.json`) from `releases/` records. Before replacing the index, checks active manifests, Iceberg catalogs, REST responses and referenced file presence and sizes. Does not rehash all data. |
 | `fdl host unlock [--to HOST] [--stopped-owner UUID]` | Inspects an S3 writer lock. Supply the UUID of a confirmed stopped writer to release an unchanged lock |
 
 For `ducklake fetch`, `url`, `export`, and `restore`, use a version number or commit ID; the first three default to `latest`. Each side of `diff` also accepts `latest`. Repeat `-m` on `commit`, `publish`, or `restore` for separate paragraphs.

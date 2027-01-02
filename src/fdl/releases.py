@@ -144,6 +144,9 @@ def recorded(store: Store) -> list[Version]:
 
 def repair(host: Host) -> tuple[list[Listed], bool]:
     """Rebuild the index only from the identity reservation and verified records."""
+    from fdl import manifest, publish
+    from fdl.host import absent
+
     store = host.store
 
     def _attempt() -> tuple[list[Listed], bool] | None:
@@ -166,16 +169,18 @@ def repair(host: Host) -> tuple[list[Listed], bool]:
             }
             versions = Listed.read(rebuilt)
 
-            def verify(version: Listed) -> None:
-                if version.expired is not None:
-                    _pending(store, version)
-                else:
-                    manifest = store.read(version.path)
-                    if manifest is None:
-                        raise FdlError(f"missing {version.path}")
-                    version.verified(manifest.bytes)
-
-            list(pool.map(verify, versions))
+        # Each catalog scan already parallelizes table and object requests.
+        # A reservation may have outlived an interrupted publish. Do not make
+        # the release visible until the stored catalog is readable again.
+        for version in versions:
+            if version.expired is not None:
+                _pending(store, version)
+                continue
+            snap = version.manifest(host)
+            publish.verify_listings(host, version.commit, snap.descriptor)
+            missing = absent(store, [sf.key() for sf in manifest.all_files(snap)])
+            if missing:
+                raise FdlError(f"incomplete release {version.number}: missing or invalid {missing[0]}")
         old = None
         if cur is not None:
             try:
