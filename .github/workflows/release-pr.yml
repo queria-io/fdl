@@ -1,0 +1,46 @@
+name: Prepare CLI release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-pr
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - id: next
+        run: uv run --no-project --python 3.13 .github/scripts/prepare_release.py
+      - if: steps.next.outputs.version != ''
+        uses: peter-evans/create-pull-request@9f65713476493cc4f5e5936bffc153e912e103d6 # v8.1.6
+        with:
+          branch: automation/cli-release
+          base: main
+          add-paths: |
+            pyproject.toml
+            uv.lock
+            CHANGELOG.md
+          commit-message: 'chore: prepare CLI ${{ steps.next.outputs.version }}'
+          title: 'chore: prepare CLI ${{ steps.next.outputs.version }}'
+          body: |
+            Review the version and CHANGELOG.md. Approve the PR workflows if prompted.
+            This branch is regenerated from main. Make corrections on main.
+
+            Merging triggers a GitHub Release and PyPI publication after main checks pass.
+            Obtain separate publication and merge approvals before merging.

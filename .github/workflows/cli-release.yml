@@ -10,7 +10,8 @@ on:
     paths:
       - ".github/workflows/cli-release.yml"
       - ".github/workflows/test.yml"
-      - ".github/scripts/*release_version.py"
+      - ".github/workflows/release-pr.yml"
+      - ".github/scripts/*.py"
       - "pyproject.toml"
       - "uv.lock"
 
