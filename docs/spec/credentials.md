@@ -11,7 +11,7 @@ Credentials must **never** appear in `datapackage.json`, `datapackage-<commit>.j
 
 ## Supported authentication methods
 
-FDL supports standard HTTP request authentication when reading remote datasets (`fdl install`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`, `fdl mirror`):
+FDL supports standard HTTP request authentication when reading remote datasets (`fdl install`, `fdl update`, `fdl log --from`, `fdl url --from`, `fdl diff --from`, `fdl export --from`, `fdl mirror`, `fdl sql`, Python API):
 
 1. **Bearer Token** — sends `Authorization: Bearer <token>`. Compatible with Iceberg REST catalog clients (such as DuckDB `TYPE http` secrets) and OAuth 2.0 / OIDC access tokens.
 2. **Custom HTTP headers** — sends arbitrary headers such as `CF-Access-Client-Id` / `CF-Access-Client-Secret` or `X-API-Key`.
@@ -54,4 +54,10 @@ To prevent leaking tokens or headers to unintended origins, FDL enforces the fol
 
 Neither `fdl url` nor `fdl list --json` prints credentials.
 
-See [environment variables](/reference/environment) for process settings. Automatic SQL connections to dependencies require public catalogs. HTTP credentials for the CLI do not configure DuckDB.
+See [environment variables](/reference/environment) for process settings.
+
+## SQL connections to private dependencies
+
+`fdl sql`, `fdl.connect()` and `fdl.attach_inputs(db)` use the dependency token or a credential entry that covers the dataset root. At connection time FDL verifies the pinned Iceberg metadata and temporarily stores metadata and deletion vectors for the scan. DuckDB exposes the tables on that connection through read-only views using `iceberg_scan`.
+
+FDL uses `fsspec` to read Parquet byte ranges on demand. It limits these reads to files under the dataset root listed by the pinned metadata. It rejects data file redirects and never registers these credentials as general HTTP headers for other SQL requests. See the [private package guide](/publishing/authentication).

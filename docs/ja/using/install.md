@@ -49,6 +49,6 @@ fdl install https://data.example.org/packages/demo/shop/ --name shop --version '
 
 非公開の上流公開先には、依存ごとの環境変数または `~/.config/fdl/credentials.toml` で認証情報を渡します（[プライベート公開と認証](/ja/publishing/authentication)・[認証情報の仕様](/ja/spec/credentials)）。
 
-- CI やシェルでは `FDL_DEP_<NAME>_TOKEN`（例: `FDL_DEP_CALENDAR_TOKEN`）を設定します。`FDL_TOKEN` は `--from` で指定した公開先だけに送られ、依存先には転送されません
-- または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に、URL 単位の `token`・カスタム `headers`・`credential_process` を設定します
+- CI やシェルでは `FDL_DEP_<NAME>_TOKEN`（例: `FDL_DEP_CALENDAR_TOKEN`）を設定します。`FDL_TOKEN` は `--from` や `fdl mirror` で指定した公開先だけに送られ、依存先には転送されません
+- または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に、データセットのルート URL に適用される `token`・カスタム `headers`・`credential_process` を設定します
 - トークンや秘密情報は `datapackage.json` や `fdl-lock.json` に書かないでください

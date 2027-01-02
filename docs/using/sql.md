@@ -27,11 +27,11 @@ echo 'SELECT * FROM totals' | fdl sql -
 fdl check
 ```
 
-`fdl sql` selects your working DuckLake catalog `lake` by default. You can read `lake.main.totals` in later sessions. Publish separately with `fdl publish`. For interactive queries, install the DuckDB CLI on PATH with the same version as FDL’s Python DuckDB and run `fdl duckdb`.
+`fdl sql` selects your working DuckLake catalog `lake` by default. You can read `lake.main.totals` in later sessions. Publish separately with `fdl publish`. For interactive queries on public inputs, install the DuckDB CLI on PATH with the same version as FDL’s Python DuckDB and run `fdl duckdb`.
 
 Keep related writes in the same file. For example, if you empty `totals` with `DELETE` and the following `INSERT` fails, `fdl sql` restores the original rows. Separate invocations commit independently. Omit `BEGIN` and `COMMIT` because FDL manages the transaction.
 
-Automatic connection setup checks declarations against the lock and verifies the pinned releases and manifest hashes with their hosts each time. It verifies packages without tables and skips attaching them. Tables require public HTTP(S) access. Avoid `lake`, `memory`, `system` and `temp` as aliases for table inputs. DuckDB may download extensions on first use. Run only trusted SQL.
+Automatic connection setup checks declarations against the lock and verifies the pinned releases and manifest hashes with their hosts each time. It verifies packages without tables and skips attaching them. Avoid `lake`, `memory`, `system` and `temp` as aliases for table inputs. DuckDB may download extensions on first use. Use only trusted projects and SQL.
 
 ## Compare releases in a standalone DuckDB session
 
@@ -91,14 +91,15 @@ Read descriptive properties from the FDL manifest. A table has no `path` or `dat
 
 FDL focuses on publishing and versioning analytical tables (Parquet + Iceberg v3 + FDL). If you need sub-millisecond point lookups, full-text search, or spatial/vector index files alongside static hosting, pair FDL with a dedicated static index builder such as [static-db-builder](https://github.com/udus122/static-db-builder).
 
-## Read from authenticated hosts
+## Read a private dependency directly
 
-For private hosts requiring HTTP Bearer tokens or custom headers (see [Private hosts and authentication](/publishing/authentication) and [Credentials](/spec/credentials)):
+Install `shop` using the [authentication guide](/publishing/authentication). Keep the same credentials available for the query.
 
-- Pass `FDL_TOKEN=<token>` with `--from <url>` on `fdl log`, `fdl url`, `fdl diff`, and `fdl export`
-- Or store host-scoped credentials in `~/.config/fdl/credentials.toml` (permissions `0600`)
+```sh
+echo 'SELECT sum(amount) FROM shop.main.sales' | fdl sql -
+```
 
-Configure credentials separately in DuckDB. Scope them to the dataset URL. Only use custom headers when the host serves the files without cross-host redirects.
+`fdl sql` verifies the pinned Iceberg metadata when it connects and fetches Parquet byte ranges as the query needs them. You can query without a full copy. To make an offline copy with `fdl mirror`, supply `FDL_TOKEN` or matching URL credentials.
 
 ## Find the versions
 

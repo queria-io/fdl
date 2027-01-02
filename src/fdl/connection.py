@@ -5,7 +5,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fdl import ducklake, upstream
+from fdl import ducklake, http_auth, upstream
 from fdl.disk import slashed
 from fdl.errors import FdlError
 from fdl.manifest import DEPENDENCIES
@@ -14,23 +14,30 @@ from fdl.sql import sql_ident, sql_string
 
 if TYPE_CHECKING:
     import duckdb
+    from fdl.private_input import PrivateInput
 
 
 RESERVED_CATALOGS = frozenset({"lake", "memory", "temp", "system"})
 
 
-def _inputs(project: Project) -> dict[str, str]:
+def _inputs(project: Project, *, shell: bool = False) -> dict[str, str | PrivateInput]:
     lock, paths = upstream.checked_lock_with_paths(project)
     pins = lock.get(DEPENDENCIES, {})
-    statements = {}
+    statements: dict[str, str | PrivateInput] = {}
     for name, pin in pins.items():
-        endpoint = upstream.verify_locked(name, pin, expected_path=paths.get(name))
+        endpoint, descriptor = upstream.verified_input(name, pin, expected_path=paths.get(name))
         if endpoint is None:  # The package contains only documents or dependencies.
             continue
         if name in RESERVED_CATALOGS:
             raise FdlError(f"rename dependency {name} with --name {name}_data to avoid a DuckDB catalog conflict")
         if not endpoint.startswith(("https://", "http://")):
             raise FdlError(f"{name} needs an HTTP Iceberg catalog")
+        if http_auth.has_input_credentials(pin["url"], name):
+            if shell:
+                raise FdlError(f"use fdl sql or fdl.connect() for private dependency {name}")
+            from fdl.private_input import PrivateInput
+            statements[name] = PrivateInput(name, pin["url"], descriptor)
+            continue
         statements[name] = (
             f"ATTACH 'x' AS {sql_ident(name)} (TYPE iceberg, URI {sql_string(endpoint)}, "
             "AUTHORIZATION_TYPE 'none', ACCESS_DELEGATION_MODE 'none')"
@@ -39,7 +46,7 @@ def _inputs(project: Project) -> dict[str, str]:
 
 
 def input_sql(project: Project) -> list[str]:
-    return list(_inputs(project).values())
+    return [s for s in _inputs(project, shell=True).values() if isinstance(s, str)]
 
 
 def catalog_sql(catalog: ducklake.Catalog) -> str:
@@ -57,7 +64,7 @@ def work_sql(project: Project) -> str:
 
 
 def attach_inputs(db: duckdb.DuckDBPyConnection, root: str | Path = ".") -> None:
-    """Attach the project's locked public Iceberg catalogs to an existing connection."""
+    """Attach the project's locked Iceberg inputs to an existing connection."""
     from fdl import profile
 
     statements = _inputs(Project.open(Path(root).resolve()))
@@ -66,15 +73,26 @@ def attach_inputs(db: duckdb.DuckDBPyConnection, root: str | Path = ".") -> None
     profile.load(db, "httpfs")
     profile.load(db, "iceberg")
     added = []
+    registered = []
     try:
         for name, statement in statements.items():
-            db.execute(statement)
-            added.append(name)
+            if isinstance(statement, str):
+                db.execute(statement)
+                added.append(name)
+            else:
+                db.execute(f"ATTACH ':memory:' AS {sql_ident(name)}")
+                added.append(name)
+                db.register_filesystem(statement)
+                registered.append(statement.protocol)
+                statement.bind(db)
     except BaseException:
         # Do not detach catalogs that belonged to the caller.
         for name in reversed(added):
             with suppress(Exception):
                 db.execute(f"DETACH {sql_ident(name)}")
+        for protocol in registered:
+            with suppress(Exception):
+                db.unregister_filesystem(protocol)
         raise
 
 

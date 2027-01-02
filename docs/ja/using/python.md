@@ -35,4 +35,17 @@ with duckdb.connect() as db:
     print(db.sql("SELECT * FROM calendar.calendar.day LIMIT 3").fetchall())
 ```
 
-自動接続には公開 HTTP(S) の表を使います。依存名が既存のカタログ名と重ならないようにします。[Python API](/ja/reference/python) と [dbt の接続設定](/ja/creating/ducklake)も参照してください。
+依存名が既存のカタログ名と重ならないようにします。[Python API](/ja/reference/python) と [dbt の接続設定](/ja/creating/ducklake)も参照してください。
+
+## 非公開の表を読む
+
+[認証の手順](/ja/publishing/authentication)に従って `shop` を追加し、Python を実行するときも `FDL_DEP_SHOP_TOKEN` または対象 URL の認証設定を用意します。直接読み取りに対応した `fdl-cli` を Python 環境にインストールしてください。上の公開データ用の 0.56.0 では直接読めません。
+
+```python
+import fdl
+
+with fdl.connect() as db:
+    print(db.execute("SELECT sum(amount) FROM shop.main.sales").fetchone())
+```
+
+既存の接続に `fdl.attach_inputs(db)` で追加した場合も、その接続で同じ SQL を実行できます。非公開の表は読み取り専用のビューです。認証情報は SQL に書く必要がありません。

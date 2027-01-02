@@ -21,6 +21,8 @@ The new table stays in the project for the next session. To include only the out
 
 Start with an initialized package in a dbt project. The example assumes a public dependency named `shop` with the table `main.sales` above. Install it and verify the lock with `fdl install --frozen` first.
 
+The dbt example supports public inputs only. For [private inputs](/publishing/authentication), use `fdl sql` or `fdl.connect()` in a separate build step.
+
 For dbt-duckdb, install `fdl-cli` in the same Python environment and create `fdl_inputs.py` in your project root.
 
 ```python

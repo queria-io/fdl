@@ -422,6 +422,12 @@ def dep_list(project: Project) -> list[str]:
 def verify_locked(
     name: str, entry: dict[str, Any], *, expected_path: str | None = None,
 ) -> str | None:
+    return verified_input(name, entry, expected_path=expected_path)[0]
+
+
+def verified_input(
+    name: str, entry: dict[str, Any], *, expected_path: str | None = None,
+) -> tuple[str | None, dict]:
     """Check the release and manifest, returning the fixed REST root for tables."""
     for field_name in ("url", "hash", "version", "commit", "id"):
         if not isinstance(entry.get(field_name), str):
@@ -459,8 +465,8 @@ def verify_locked(
         rest_cfg = f"rest/{expected_commit}/v1/config"
         if http_auth.fetch(url, rest_cfg, Scope.dependency(name)) is None:
             raise FdlError(f"locked catalog endpoint {url}rest/{expected_commit} is unavailable")
-        return f"{url}rest/{expected_commit}"
-    return None
+        return f"{url}rest/{expected_commit}", manifest
+    return None, manifest
 
 
 def _check_declarations(source: dict[str, Any], existing: dict[str, Any]) -> None:

@@ -336,13 +336,25 @@ def _auth_headers(auth: ResolvedAuth) -> dict[str, str]:
     return {}
 
 
-def request_headers(root: str, key: str) -> dict[str, str]:
+def has_input_credentials(root: str, name: str) -> bool:
+    """Choose the scoped reader even for credentials limited to a subdirectory."""
+    if not is_transport_safe(root):
+        return False
+    if _non_empty_env(f"FDL_DEP_{name.upper()}_TOKEN"):
+        return True
+    return any(
+        match_prefix(root, prefix) is not None or match_prefix(prefix, root) is not None
+        for prefix in _load_credentials_file() or {}
+    )
+
+
+def request_headers(root: str, key: str, scope: Scope | None = None) -> dict[str, str]:
     """Resolve credentials for a single request that must not follow redirects."""
     check_url_key(key)
     url = root + key
     if match_prefix(url, root) is None:
         raise FdlError("path outside dataset")
-    auth, prefix = _resolve_with_prefix(url, root, Scope.from_host())
+    auth, prefix = _resolve_with_prefix(url, root, scope or Scope.from_host())
     if not prefix or match_prefix(url, prefix) is None or not is_transport_safe(url):
         return {}
     return _auth_headers(auth)
@@ -397,6 +409,8 @@ def _get_once(
             loc = resp.headers.get("location")
             if not loc:
                 raise FdlError(f"redirect from {redact_url(current)} without Location header")
+            # A redirect must not forward a session cookie to another port or path.
+            client.cookies.clear()
             current = urljoin(current, loc)
             continue
         if status == 404:
@@ -426,4 +440,6 @@ def fetch(root_url: str, key: str, scope: Scope) -> bytes | None:
     if match_prefix(full, normalized_root) is None:
         raise FdlError(f"path {key!r} escapes dataset root {redact_url(normalized_root)}")
     auth, allowed_prefix = _resolve_with_prefix(full, normalized_root, scope)
+    if scope.kind == "dependency" and allowed_prefix and match_prefix(normalized_root, allowed_prefix) is not None:
+        allowed_prefix = normalized_root
     return get_with_auth(full, auth, allowed_prefix)

@@ -7,7 +7,27 @@ FDL uses the exact same static file layout for public and private datasets. To r
 
 ## Supported access
 
-`fdl install` and `fdl install --frozen` can authenticate per dependency for metadata reads. Data access still requires permission. Automatic attachment in `fdl sql`, `fdl duckdb` and Python supports public HTTP(S) tables. CLI tokens are never copied to DuckDB. For private tables use `fdl mirror` or configure credentials in your reader. Published parents expose dependency URLs, versions and IDs. Keep parents with internal references private.
+Use `fdl sql`, `fdl.connect()` or `fdl.attach_inputs(db)` to read a private dependency directly. For offline use or FDL CLI 0.56.1 and earlier, make a [local copy](/using/sql). The `fdl duckdb` shell and the dbt example support public inputs only.
+
+Published parents expose dependency URLs, versions and IDs. Keep parents with internal references private.
+
+## Total sales from a private package
+
+Suppose `https://data.example.org/shop/` serves a table called `main.sales` with an `amount` column. Check the project and URL before supplying credentials. Use your secret manager to set `FDL_DEP_SHOP_TOKEN` in the environment for the alias `shop`. Keep it available for all three commands.
+
+```sh
+fdl install https://data.example.org/shop/ --name shop
+fdl install --frozen
+echo 'SELECT sum(amount) FROM shop.main.sales' | fdl sql -
+```
+
+Alternatively, configure the dataset root URL in `credentials.toml` as shown below. [Python](/using/python) uses the same alias and credentials. Run trusted projects and SQL only.
+
+### Troubleshooting
+
+- For a 401 or 403, check the variable for the dependency alias and the permissions it grants. `FDL_TOKEN` does not apply to dependencies. The reader needs access to the manifest, Iceberg metadata and data files.
+- Serve files directly under the package root with byte-range support. Partial Parquet reads require `206 Partial Content` and an accurate `Content-Range`. FDL rejects redirects on data files.
+- If a token expires during a session, renew it and reconnect.
 
 ## Architecture for private datasets
 
@@ -36,7 +56,7 @@ FDL matches entries by exact origin (`scheme`, `host`, and port) and `/` path-se
 Use `token` for hosts accepting `Authorization: Bearer <token>` (API tokens or OAuth 2.0 / OIDC access tokens):
 
 ```toml
-["https://data.acme.internal/"]
+["https://data.example.org/shop/"]
 token = "eyJhbGciOi..."
 ```
 
@@ -64,10 +84,10 @@ You can override the credentials file path with `FDL_CREDENTIALS_FILE`.
 
 Avoid committing `credentials.toml` or writing tokens into `datapackage.json` or `fdl-lock.json`. Use environment variables injected from CI secrets:
 
-- **`FDL_TOKEN`**: Sent **only** to the host given to `--from <URL>` (for `fdl log`, `fdl url`, `fdl diff`, `fdl export`). It is never forwarded to upstream dependencies.
-- **`FDL_DEP_<NAME>_TOKEN`**: Sent only to the named dependency or definition `<name>` declared in `datapackage.json` (uppercased). Dependency names must match `[a-z_][a-z0-9_]*`, so a dependency named `sales_raw` uses `FDL_DEP_SALES_RAW_TOKEN`.
+- `FDL_TOKEN` applies to `--from <URL>` or `fdl mirror`. FDL never sends it to dependencies.
+- Use the uppercase dependency alias in `FDL_DEP_<NAME>_TOKEN`. For example, `sales_raw` uses `FDL_DEP_SALES_RAW_TOKEN`.
 
-### Example: GitHub Actions verifying and building from a private dependency
+### Verify a private dependency in GitHub Actions
 
 ```yaml
 jobs:
@@ -77,23 +97,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install fdl
         run: pipx install 'fdl-cli==0.56.0'
-      - name: Verify locked upstream dataset and run build
+      - name: Verify the locked dependency
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
-        run: |
-          fdl install --frozen
-          fdl check
-          python build.py
-      - name: Publish to private R2 bucket
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_ENDPOINT_URL: https://${{ secrets.CF_ACCOUNT_ID }}.r2.cloudflarestorage.com
-          AWS_REGION: auto
-          FDL_AUTHOR_NAME: github-actions
-        run: |
-          fdl host add s3://example-bucket/shop/ --url https://data.example.org/shop/ --name production
-          fdl publish --to production -m "Scheduled rebuild"
+        run: fdl install --frozen
 ```
 
 Notice the two separate credential channels:
@@ -101,9 +108,9 @@ Notice the two separate credential channels:
 - **Reading** over HTTPS (`fdl install`, `fdl update`, `fdl log --from`, `fdl export --from`) uses `FDL_DEP_<NAME>_TOKEN`, `FDL_TOKEN`, or `credentials.toml`.
 - **Publishing** to an `s3://` store (`fdl push`, `fdl publish`, `fdl host expire`, `fdl host repair`) uses standard AWS / S3 credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL`, `AWS_REGION`, or `AWS_PROFILE`).
 
-## Query a private host with DuckDB
+## Configure a standalone DuckDB client
 
-Run `fdl url --from URL` and use the returned catalog as the Iceberg endpoint. Configure the reader’s credentials separately, scoped to the host and package path.
+Run `fdl url --from URL` and use the returned catalog as the Iceberg endpoint. Configure the reader’s credentials separately, scoped to the host and package path. Use a host without redirects because standalone clients do not enforce FDL’s forwarding rules.
 
 ## Built-in safety rules
 

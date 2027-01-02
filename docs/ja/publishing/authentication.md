@@ -7,7 +7,27 @@ FDL は、公開データセットでも非公開データセットでも同じ�
 
 ## 対応範囲
 
-`fdl install` と `fdl install --frozen` は依存先ごとの認証で目録を取得できます。インストール後もデータ本体へのアクセス権が必要です。`fdl sql`、`fdl duckdb`、Python の自動接続は公開 HTTP(S) テーブルに対応し、CLI のトークンは DuckDB に渡しません。非公開の表は `fdl mirror` で手元に取得するか、利用するクライアントに認証を設定します。公開する親パッケージには依存先の URL、版、ID が含まれるので、内部向けの参照を掲載する親も非公開で運用してください。
+`fdl sql`、`fdl.connect()`、`fdl.attach_inputs(db)` から非公開の依存先を直接読めます。FDL CLI 0.56.1 以前で読む場合やオフラインで使う場合は [ローカルコピー](/ja/using/sql)を用意してください。`fdl duckdb` と dbt の設定例は認証不要の表が対象です。
+
+親パッケージには依存先の URL、版、ID が含まれます。内部向けの参照を含む親も非公開で運用してください。
+
+## 非公開の注文データを集計する
+
+例では `https://data.example.org/shop/` のパッケージに `main.sales` という表があり、売上額を `amount` 列に記録しています。プロジェクトと接続先 URL を確認してから、依存名 `shop` に対応する `FDL_DEP_SHOP_TOKEN` をシークレット管理機能から環境変数に設定してください。以下のコマンドはすべて同じ認証情報を使います。
+
+```sh
+fdl install https://data.example.org/shop/ --name shop
+fdl install --frozen
+echo 'SELECT sum(amount) FROM shop.main.sales' | fdl sql -
+```
+
+環境変数の代わりに、データセットのルート URL に一致する設定を下記の `credentials.toml` に書けます。[Python](/ja/using/python) でも同じ依存名と設定を使います。信頼できるプロジェクトと SQL だけを実行してください。
+
+### 接続できない場合
+
+- 401 や 403 が返ったら、依存名に対応する環境変数と権限を確認します。`FDL_TOKEN` は依存先に使われません。目録、Iceberg のメタデータ、データファイルすべてに読み取り権限が必要です。
+- 配信元はパッケージ配下のファイルを直接配信し、バイト範囲のリクエストに対応する必要があります。Parquet の部分取得には `206 Partial Content` と正しい `Content-Range` を返してください。FDL はデータファイルのリダイレクトを拒否します。
+- 接続後にトークンの期限が切れたら、認証情報を更新し、接続し直してください。
 
 ## 非公開データセットの構成
 
@@ -36,7 +56,7 @@ FDL はオリジン（スキーム・ホスト・ポート）の完全一致と�
 `Authorization: Bearer <token>` を受け付けるホスト（API トークンや OAuth 2.0 / OIDC アクセストークン）には `token` を設定します。
 
 ```toml
-["https://data.acme.internal/"]
+["https://data.example.org/shop/"]
 token = "eyJhbGciOi..."
 ```
 
@@ -64,10 +84,10 @@ credential_process = ["acme-auth", "print-token", "--audience", "fdl"]
 
 `credentials.toml` を Git にコミットしたり、トークンを `datapackage.json` や `fdl-lock.json` に書いたりしてはいけません。CI のシークレットから環境変数として渡します。
 
-- **`FDL_TOKEN`**: `--from <URL>` で指定したホスト（`fdl log`・`fdl url`・`fdl diff`・`fdl export`）にだけ送信されます。依存先のホストへは送信されません。
-- **`FDL_DEP_<NAME>_TOKEN`**: `datapackage.json` で宣言した特定の依存関係または定義 `<name>`（大文字）にだけ送信されます。依存名は `[a-z_][a-z0-9_]*` に一致する必要があり、`sales_raw` という名前の依存関係には `FDL_DEP_SALES_RAW_TOKEN` を設定します。
+- `FDL_TOKEN` は `--from <URL>` または `fdl mirror` の接続先に使います。依存先には送りません。
+- `FDL_DEP_<NAME>_TOKEN` は依存名を大文字にして指定します。たとえば `sales_raw` には `FDL_DEP_SALES_RAW_TOKEN` を使います。
 
-### GitHub Actions で非公開の依存データセットを検証・ビルドする例
+### GitHub Actions で非公開の依存先を検証する
 
 ```yaml
 jobs:
@@ -77,23 +97,10 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install fdl
         run: pipx install 'fdl-cli==0.56.0'
-      - name: 依存データセットのロックを検証してビルドする
+      - name: 固定した依存先を検証する
         env:
           FDL_DEP_SALES_RAW_TOKEN: ${{ secrets.SALES_RAW_TOKEN }}
-        run: |
-          fdl install --frozen
-          fdl check
-          python build.py
-      - name: 非公開 R2 バケットへ公開する
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_ENDPOINT_URL: https://${{ secrets.CF_ACCOUNT_ID }}.r2.cloudflarestorage.com
-          AWS_REGION: auto
-          FDL_AUTHOR_NAME: github-actions
-        run: |
-          fdl host add s3://example-bucket/shop/ --url https://data.example.org/shop/ --name production
-          fdl publish --to production -m "定期更新"
+        run: fdl install --frozen
 ```
 
 読み取り用と書き込み用の認証情報は分かれています。
@@ -101,9 +108,9 @@ jobs:
 - **HTTPS での読み取り**（`fdl install`・`fdl update`・`fdl log --from`・`fdl export --from`）は `FDL_DEP_<NAME>_TOKEN`・`FDL_TOKEN`・`credentials.toml` を使います。
 - **`s3://` ストアへの書き込み**（`fdl push`・`fdl publish`・`fdl host expire`・`fdl host repair`）は AWS / S3 互換ストレージの環境変数（`AWS_ACCESS_KEY_ID`・`AWS_SECRET_ACCESS_KEY`・`AWS_ENDPOINT_URL`・`AWS_REGION`・`AWS_PROFILE`）を使います。
 
-## DuckDB から非公開ホストへ問い合わせる
+## DuckDB 単体で利用する場合
 
-`fdl url --from URL` で取得した catalog を Iceberg の接続先にします。読み取り側でホストとパッケージのパスに限定した認証情報を設定します。
+`fdl url --from URL` で取得した catalog を Iceberg の接続先にします。読み取り側でホストとパッケージのパスに限定した認証情報を設定します。DuckDB 単体では FDL の送信先の制限が適用されないので、リダイレクトのない配信元を使ってください。
 
 ## 組み込みの安全ルール
 

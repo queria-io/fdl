@@ -4,6 +4,8 @@
 
 DuckLake owns working tables. `fdl add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80).
 
+For authenticated dependencies, the Python connection uses DuckDB's Iceberg scanner and scoped HTTP range reads (decision 101).
+
 The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`. Keep credentials separate. Use `id` for package identity. Catalog listing policies and build tool settings belong to the consuming tools (#90).
 
 Declare both data and vocabulary packages in `dependencies`. Lock the same six fields for every input. Use `rdfType` for column class URIs. Distribute vocabulary files as named resources. Consumers resolve identifiers and check for missing or conflicting definitions.
