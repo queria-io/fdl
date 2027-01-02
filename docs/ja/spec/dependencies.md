@@ -7,17 +7,15 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 
 ## 依存関係の宣言
 
-ソースの `datapackage.json` で、データ依存を `fdl:dependencies`、外部の識別子定義の参照を `fdl:definitions` に宣言します。
+語彙パッケージの特定の版が必要なときは、ほかのデータと同じく `dependencies` に宣言して固定します。列に `rdfType` を書くだけなら依存宣言は不要です。
+
+宣言とロックは別名をキーにします。公開目録ではルートの `dependencies` 配列に固定した入力を記録します。
+
 
 ```json
 {
-  "fdl:dependencies": {
-    "places": {
-      "url": "https://data.example.org/places/",
-      "version": "^2.0.0"
-    }
-  },
-  "fdl:definitions": {
+  "dependencies": {
+    "places": {"url": "https://data.queria.io/datasets/city/places/", "version": "^2.0.0"},
     "acme": {
       "url": "https://data.example.org/acme/",
       "version": "^1.0.0"
@@ -26,9 +24,9 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 }
 ```
 
-- キーは `[a-z_][a-z0-9_]*` に一致するローカル識別子です。ただし、生成する環境変数（`FDL_DEP_<NAME>_VERSION`、`FDL_DEP_<NAME>_MANIFEST`、`FDL_DEP_<NAME>_TOKEN`）で `x` と `x_version` のような衝突が起きないよう、`_version`・`_manifest`・`_token` で終わる名前は使えません。これらの接尾辞は `dataset.json` と `lock.json` の両方で拒否します。
+- 別名は `[a-z_][a-z0-9_]*` です。省略すると `abc-def`、`123`、`new_token` はそれぞれ `abc_def`、`_123`、`new_token_data` になります。SDK が予約する接尾辞は `_version`、`_manifest`、`_token` です。重複する場合は別名を指定します。
 - `url` は上流データセットの読み取り用 URL（`https://`・`http://`・`file://`）で、認証情報・クエリ・フラグメントを含めてはいけません。
-- `version` は SemVer のバージョン範囲指定（`^2.0.0`、`~2.1.0`、`=2.0.3`、`>=1.0.0 <2.0.0`、`*` など）です。
+- `version` は完全一致（`1.2.3`）、`^1.2.3`、`~1.2.3`、`*`、または `>=1.0.0, <2.0.0` のようなカンマ区切りの比較式です。比較演算子は `=`、`>`、`>=`、`<`、`<=` です。各版は先頭ゼロのない3つの非負整数（各 9007199254740991 以下）で表し、プレリリースとビルド情報は使えません。`1.*` や `^1` などの省略形、`latest` は保存できません。
 - `fdl publish` は破壊的なスキーマ変更でメジャーバージョンを上げるため、`^2.0.0` と書けば互換性のあるマイナー・パッチ更新だけを追従し、意図しない破壊的変更を防げます。
 
 ## ロックファイル（`fdl-lock.json`）
@@ -38,82 +36,56 @@ FDL はデータセットをバージョン付きパッケージとして扱い�
 ```json
 {
   "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-  "lockfileVersion": 1,
+  "lockfileVersion": 2,
   "dependencies": {
     "places": {
-      "url": "https://data.example.org/places/",
-      "requested": "^2.0.0",
+      "url": "https://data.queria.io/datasets/city/places/",
+      "requested": {"url": "https://data.queria.io/datasets/city/places/", "version": "^2.0.0"},
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
-      "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
-      "hash": "sha256:...",
-      "catalog": "https://data.example.org/places/rest/019b57a1-0000-7000-8000-000000000001"
-    }
-  },
-  "definitions": {
+      "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
     "acme": {
       "url": "https://data.example.org/acme/",
-      "requested": "^1.0.0",
+      "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
       "id": "0198a000-0000-7000-8000-000000000001",
       "version": "1.0.0",
       "commit": "019a0000-0000-7000-8000-000000000001",
-      "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
-      "hash": "sha256:...",
-      "entities": ["acme.customer"]
+      "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   }
 }
 ```
 
-- `catalog` は**任意項目**です。Iceberg メタデータを持たない Data Package のみのデータセットも、`path` 経由でロック・参照できます。
-- `definitions.<name>.entities` は、そのバージョンが定義する識別子名（および `former_names`）をキャッシュします。これにより `fdl check` がオフラインで動作します。
+- ロック形式 2 の各データ依存は `requested`、`url`、`id`、`version`、`commit`、`hash` の6項目です。`requested` には元の宣言をそのまま保存します。別名をキーとし、同じ名前の別の版を別名で追加できます。
+- `fdl check` は固定内容を手元で検査します。`fdl install --frozen` は配信先の目録も照合します。
+- 0.55.0 の形式 1 のロックと対になった `fdl:dependencies` は、メモリ上で読み替えます。`definitions` を含むロックには対応しません。引数なしの `fdl install` と `fdl install --frozen` は固定版もファイルも変更しません。後者は旧 `path` と公開先の一覧行も照合します。旧 `catalog` があれば固定 REST の URL と一致する必要があります。
+- `fdl update NAME` は指定した依存を宣言の範囲で解決し直し、形式 2 で保存します。ほかの依存の固定版は維持します。
 - バージョン解決では `fdl:expired` または `fdl:withdrawn` が付いたバージョンを除き、`requested` を満たす最も大きいバージョンを選びます。
+- 同じデータセット ID と版に対して、現在のロックにあるコミットやハッシュが変わる場合は、別名で追加するときも拒否します。古い版に戻すには `fdl install city/places@2.0.0 --name places` のように版を指定します。
+- `fdl update places` で他の依存は変更しません。他の宣言とロックが一致しない場合は、先に `fdl install` で解消します。
+- HTTP(S) 配信では `file:` 依存を含むコミットを push・publish できません。依存先を HTTP(S) に移して新しくコミットしてください。ローカル限定の配布には host add の `--url` で file URL を指定します。
 
-## コマンド
-
-依存の解決・更新と、ビルドでの利用は別々のコマンドに分けます。
-
-| コマンド | 動作 |
-| --- | --- |
-| `fdl dep add <name> <url> [--version <req>] [--definitions]` | `datapackage.json` に宣言を追加・更新し、`fdl-lock.json` へ解決結果を記録します |
-| `fdl dep remove <name> [--definitions]` | `datapackage.json` と `fdl-lock.json` から宣言を削除します |
-| `fdl dep list` | 宣言されている依存とロック済みバージョンを一覧表示します |
-| `fdl lock [--verify]` | 未解決または変更された宣言だけを解決して `fdl-lock.json` を更新し、既存のロックは保ちます。`--verify` はロック済みハッシュと有効性をオンラインで検査します |
-| `fdl update [name...]` | 指定した依存（省略時はすべて）を SemVer 範囲内の最新バージョンへ解決し直して `fdl-lock.json` を更新します |
-| `fdl env` | `fdl-lock.json` だけをオフラインで読み込み、ビルドツール向けの環境変数を出力します（`$GITHUB_ENV` などに渡せます） |
-| `fdl run -- <command...>` | `fdl-lock.json` だけをオフラインで読み込み、依存の環境変数を注入して `<command...>` を実行します |
-
-## ビルド用の環境変数
-
-各依存 `<name>`（大文字化した `<NAME>`）について、`fdl env` と `fdl run` は次の 3 種類の環境変数を提供します。
-
-| 環境変数 | 値 |
-| --- | --- |
-| `FDL_DEP_<NAME>` | 固定した Iceberg REST カタログのエンドポイント（`https://…/rest/<commit>`）。`catalog` がない場合は出力しません |
-| `FDL_DEP_<NAME>_MANIFEST` | 固定したコミット目録の完全 URL（`https://…/datapackage-<commit>.json`） |
-| `FDL_DEP_<NAME>_VERSION` | ロックされた厳密な SemVer バージョン（例：`2.1.3`） |
-
-ビルドはこれらの固定エンドポイントを使って HTTP 経由で直接データを読み込みます。FDL はデータ実体のローカルキャッシュを持ちません。
+操作手順は[依存先の追加と更新](/ja/using/install)、名前の解決は[レジストリ仕様](/ja/spec/registry)を参照してください。
 
 ## コミット時の整合性検査と CI 運用
 
-- `fdl commit` は `datapackage.json` の全宣言と `fdl-lock.json` が一致すること（URL の一致、ロック済みバージョンが `version` 範囲を満たすこと、未ロックや余分な項目がないこと）を検証し、解決済みバージョンを目録の `fdl:dependencies`・`fdl:definitions` に記録します。目録内でも `fdl-lock.json` と同じ `version` と `commit` を使います（`fdl:version` や `fdl:commit` は使いません）。
+- `fdl commit` は `datapackage.json` の全宣言と `fdl-lock.json` が一致すること（URL の一致、ロック済みバージョンが `version` 範囲を満たすこと、未ロックや余分な項目がないこと）を検証し、解決済みバージョンを目録の `dependencies` に記録します。目録内でも `fdl-lock.json` と同じ `version` と `commit` を使います（`fdl:version` や `fdl:commit` は使いません）。
 
 ```json
 {
-  "fdl:dependencies": [
+  "dependencies": [
     {
       "name": "places",
-      "url": "https://data.example.org/places/",
+      "url": "https://data.queria.io/datasets/city/places/",
       "id": "0199a000-0000-7000-8000-000000000001",
       "version": "2.1.3",
       "commit": "019b57a1-0000-7000-8000-000000000001",
-      "hash": "sha256:..."
+      "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     }
   ]
 }
 ```
 
-- **再現ビルドを行う CI** では、Git にコミット済みの `fdl-lock.json` に対してそのまま `fdl run -- <ビルド>` を実行します。
-- **定期実行で上流更新に自動追従する CI** では、`fdl update && fdl run -- <ビルド> && fdl commit` を実行することで、宣言した SemVer 範囲内の互換更新だけを自動的に取り込めます。
+ビルドでは保存したロックを使います。更新するときだけ `fdl update` を実行します。

@@ -7,11 +7,13 @@ from typing import Any
 
 from fdl.disk import read_object, write_json
 from fdl.errors import FdlError
-from fdl.uuidv7 import now_v7
+from fdl.uuidv7 import now_v7, parse_uuid
 
 SOURCE = "datapackage.json"
 LOCKFILE = "fdl-lock.json"
 STATE_DIR = ".fdl"
+SETTINGS = f"{STATE_DIR}/config.json"
+LEGACY_KEYS = {"fdl:publish", "fdl:ducklake", "fdl:dbt", "fdl:dependencies", "fdl:definitions", "fdl:id", "fdl:undescribed"}
 DATASET_SCHEMA = "https://fdl.queria.io/schemas/v2/dataset.json"
 
 
@@ -28,7 +30,42 @@ class Project:
         return cls(root)
 
     def source(self) -> dict[str, Any]:
-        return read_object(self.root / SOURCE)
+        source = read_object(self.root / SOURCE)
+        # 0.55 paired this spelling with lockfileVersion 1. Keep both files
+        # untouched until the user explicitly changes dependencies.
+        if (
+            "fdl:dependencies" in source and "dependencies" not in source
+            and (self.root / LOCKFILE).is_file()
+            and read_object(self.root / LOCKFILE).get("lockfileVersion") == 1
+        ):
+            source["dependencies"] = source.pop("fdl:dependencies")
+        old = LEGACY_KEYS.intersection(source)
+        if old:
+            raise FdlError(f"{', '.join(sorted(old))} unsupported in {SOURCE}")
+        identity = source.get("id")
+        try:
+            if not isinstance(identity, str) or str(parse_uuid(identity)) != identity.lower():
+                raise ValueError
+        except ValueError as exc:
+            raise FdlError(f"{SOURCE}/id: expected a dataset UUID") from exc
+        return source
+
+    def settings(self) -> dict[str, Any]:
+        path = self.root / SETTINGS
+        if not path.exists():
+            return {}
+        value = read_object(path)
+        _validate_settings(value)
+        return value
+
+    def write_settings(self, value: dict[str, Any]) -> None:
+        _validate_settings(value)
+        if "ducklake" in value:
+            from fdl import ducklake
+
+            ducklake.working_config(self.root, value)
+        ignore(self, STATE_DIR)
+        write_json(self.root / SETTINGS, value)
 
     def write_source(self, source: dict[str, Any]) -> None:
         write_json(self.root / SOURCE, source)
@@ -112,3 +149,29 @@ def dependency_name(name: str) -> bool:
     return identifier(name) and not any(
         name.endswith(suffix) for suffix in ("_version", "_manifest", "_token")
     )
+
+
+def _validate_settings(value: dict[str, Any]) -> None:
+    from urllib.parse import urlsplit
+    from jsonschema import Draft202012Validator
+    from fdl import ducklake, host
+    from fdl.store import check_location
+
+    schema = read_object(Path(__file__).parent / "schemas" / "config.json")
+    error = next(Draft202012Validator(schema).iter_errors(value), None)
+    if error:
+        key = "/".join(str(part) for part in error.path)
+        raise FdlError(f"{SETTINGS}/{key}: invalid settings ({error.validator})")
+    for name, cfg in value.get("hosts", {}).items():
+        for address in (cfg["url"], cfg["store"]):
+            if "://" in address:
+                try:
+                    parsed = urlsplit(address)
+                except ValueError as exc:
+                    raise FdlError(f"{SETTINGS}: invalid address for host {name!r}") from exc
+                if parsed.username is not None or parsed.query or parsed.fragment:
+                    raise FdlError(f"{SETTINGS}: host {name!r} cannot include credentials, query or fragment")
+        host.root_url(cfg["url"])
+        check_location(cfg["store"])
+    if "ducklake" in value:
+        ducklake.config(value["ducklake"])

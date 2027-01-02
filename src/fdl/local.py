@@ -10,15 +10,11 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 import copy
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
 import io
 import json
-import math
 import os
 from pathlib import Path
-import re
 import shutil
-import struct
 import tempfile
 from typing import Any
 import uuid
@@ -34,10 +30,7 @@ from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.store import LocalStore, Store, check_key
 from fdl.uuidv7 import parse_uuid, uuid5
 
-# Marks a table whose Parquet files can be read without Iceberg.
-DIRECT = "direct"
-_EPOCH_DATE = date(1970, 1, 1)
-_DECIMAL_RE = re.compile(r"^decimal\((\d+),\s*(\d+)\)$")
+# Older clients marked tables that qualified for a direct path at commit time.
 
 
 def present(project: Project, commit_id: str) -> bool:
@@ -91,7 +84,7 @@ def _key(path: str) -> str:
 
 
 def annotate(doc: dict[str, Any], files: Sequence[manifest.DataFile]) -> None:
-    """Store FDL-only facts (SHA-256 hashes and delete sources) in table properties.
+    """Store content hashes in table properties.
 
     Keys can be looked up from an existing data entry but cannot be used to
     enumerate data file locations.
@@ -103,17 +96,6 @@ def annotate(doc: dict[str, Any], files: Sequence[manifest.DataFile]) -> None:
         fid = _key(file.file.path)
         if file.file.hash is not None:
             props[f"fdl.sha256.{fid}"] = file.file.hash
-        if file.deletes is not None:
-            # The source Parquet must survive for resuming a DuckLake build.
-            source: dict[str, Any] = {
-                "path": file.deletes.file.path,
-                "bytes": file.deletes.file.require_bytes(),
-            }
-            if file.deletes.file.hash is not None:
-                source["hash"] = file.deletes.file.hash
-            props[f"fdl.delete-source.{fid}"] = json.dumps(
-                source, separators=(",", ":"), ensure_ascii=False
-            )
 
 
 def _namespace(m: dict[str, Any]) -> uuid.UUID:
@@ -150,6 +132,9 @@ def freeze(
     tmp_path = _stage_catalog(project, commit_id, m, snapshot.tables, inputs)
     try:
         fetch.settle(project, m, commit_id)
+        fetch.detach(tmp_path, m, snapshot.tables)
+        for resource in manifest.tables(m):
+            manifest.omit_physical_schema(resource)
         descriptions.check_manifest(m)
         disk.write_json(tmp_path / SOURCE, m)
         # Adoption must preserve the exact bytes already addressed by the host's hash.
@@ -215,17 +200,6 @@ def _stage_catalog(
                 raise FdlError(f"freezing Iceberg table {name}: {exc}") from exc
 
             r.pop("path", None)
-            r.pop("fdl:files", None)
-            # Decide this now, because the data may move off this disk before a push.
-            if (
-                isinstance(inputs, ProjectInputs)
-                and files
-                and all(
-                    f.deletes is None and bounds.matches_schema(root / f.file.path, _fields(r))
-                    for f in files
-                )
-            ):
-                (tmp_path / "catalog" / name / DIRECT).touch()
     except BaseException:
         shutil.rmtree(tmp_path, ignore_errors=True)
         raise
@@ -239,7 +213,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     directory from that exact publication, never from a newer version. Leave an existing
     catalog alone so partial or corrupt snapshots fail closed.
     """
-    from fdl import versions
+    from fdl import fetch, versions
 
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
@@ -247,7 +221,7 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     if catalog.exists():
         return
     data = (commit_dir / SOURCE).read_bytes()
-    if all("fdl:files" in t for t in manifest.tables(manifest.parse_manifest(data))):
+    if (commit_dir / "recovery.json").is_file() and not manifest.tables(manifest.parse_manifest(data)):
         return
     listed = versions.Listed.find(versions.version_list(host), commit_id)
     if listed.expiring:
@@ -268,9 +242,11 @@ def recover_catalog(project: Project, host: Host, commit_id: str) -> None:
     )
     try:
         # A push must compare the host with these bytes, not with a manifest made here.
+        fetch.detach(commit_dir, snapshot.descriptor, snapshot.tables)
         (tmp_path / "published.json").write_bytes(data)
         os.replace(tmp_path / "published.json", commit_dir / "published.json")
-        (tmp_path / "catalog").rename(catalog)
+        if snapshot.tables:
+            (tmp_path / "catalog").rename(catalog)
     finally:
         shutil.rmtree(tmp_path, ignore_errors=True)
 
@@ -297,7 +273,7 @@ def _description(project: Project, commit_id: str) -> dict[str, Any]:
         raise FdlError(f"commit {commit_id} not found") from exc
     if m.get("fdl:commit") != commit_id:
         raise FdlError(f"commit ID mismatch for {commit_id}")
-    return manifest.normalize_manifest(m)
+    return m
 
 
 def diff(project: Project, before: str, after: str) -> list[Any]:
@@ -318,83 +294,28 @@ def _tables_to_json(tables_map: manifest.Tables) -> dict[str, Any]:
     return {name: [df.to_dict() for df in files] for name, files in tables_map.items()}
 
 
-def _unpack(descriptor: dict[str, Any]) -> manifest.Tables:
-    """Move legacy `fdl:files` scans out of resources before comparing or reusing.
-
-    A malformed scan must never look like an empty table to GC.
-    """
-    tables: manifest.Tables = {}
-    resources = descriptor.get("resources")
-    if not isinstance(resources, list):
-        raise FdlError("missing resources")
-    for resource in resources:
-        if not (isinstance(resource, dict) and manifest.is_table(resource)):
-            continue
-        if "fdl:files" not in resource:
-            continue
-        entries = resource.pop("fdl:files")
-        resource.pop("path", None)
-        name = _table_name(resource)
-        if not isinstance(entries, list):
-            raise FdlError(f"invalid fdl:files for {name}")
-        files: list[manifest.DataFile] = []
-        for entry in entries:
-            try:
-                df = manifest.DataFile.from_dict(entry)
-            except FdlError as exc:
-                raise FdlError(f"invalid fdl:files for {name}: {exc}") from exc
-            check_key(df.file.path)
-            if df.deletes is not None:
-                check_key(df.deletes.file.path)
-                if df.deletes.deletes is not None:
-                    raise FdlError(f"nested deletes for {name}")
-            files.append(df)
-        if name in tables:
-            raise FdlError(f"duplicate table {name}")
-        tables[name] = files
-    return tables
-
-
 def open_commit(project: Project, commit_id: str) -> manifest.Snapshot:
     """Open and validate a local commit snapshot."""
+    from fdl import fetch
+
     descriptor = _description(project, commit_id)
-    tables = _unpack(descriptor)
+    tables: manifest.Tables = {}
     reader = _SnapshotReader.from_project(project, commit_id, descriptor)
     for tbl in manifest.tables(descriptor):
         if _table_name(tbl) not in tables:
             reader.scan(tbl, tables)
+    fetch.attach_local(project.commit_dir(commit_id), descriptor, tables)
     return manifest.Snapshot(descriptor=descriptor, tables=tables)
 
 
-def _fields(resource: dict[str, Any]) -> list[dict[str, Any]]:
-    schema = resource.get("schema")
-    fields = schema.get("fields") if isinstance(schema, dict) else None
-    return [f for f in fields if isinstance(f, dict)] if isinstance(fields, list) else []
-
-
-def distribution(project: Project, commit_id: str, *, existing: bytes | None = None) -> bytes:
-    """Choose a local encoding for a new or previously published commit.
-
-    Never normalize bytes supplied by the host. An adopted publication has
-    exactly one encoding. Otherwise a host may already have the frozen
-    descriptor itself or the compatibility encoding from decision 74.
-    """
+def distribution(project: Project, commit_id: str) -> bytes:
+    """Return the exact bytes committed locally or adopted from the host."""
     manifest.commit_ms(commit_id)
     commit_dir = project.commit_dir(commit_id)
     published = commit_dir / "published.json"
     if published.exists():
         return published.read_bytes()
-    source = (commit_dir / SOURCE).read_bytes()
-    if existing == source or not (commit_dir / "catalog").exists():
-        return source
-    snapshot = open_commit(project, commit_id)
-    for table in manifest.tables(snapshot.descriptor):
-        name = _table_name(table)
-        files = manifest.scan(snapshot.tables, name)
-        if (commit_dir / "catalog" / name / DIRECT).is_file():
-            table["path"] = [f.file.path for f in files]
-        table["fdl:files"] = [f.to_dict() for f in files]
-    return json.dumps(snapshot.descriptor, indent=2, ensure_ascii=False).encode("utf-8")
+    return (commit_dir / SOURCE).read_bytes()
 
 
 def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
@@ -404,7 +325,11 @@ def remote(host: Host, descriptor: dict[str, Any]) -> manifest.Snapshot:
         obj = host.store.read(key)
         return obj.bytes if obj is not None else None
 
-    return load(host.url, descriptor, _fetch)
+    from fdl import fetch
+
+    snapshot = load(host.url, descriptor, _fetch)
+    fetch.attach_remote(host, snapshot.descriptor, snapshot.tables)
+    return snapshot
 
 
 def load(
@@ -414,7 +339,7 @@ def load(
 ) -> manifest.Snapshot:
     """Read only fixed keys under the selected commit and validate every URI."""
     desc = copy.deepcopy(descriptor)
-    tables = _unpack(desc)
+    tables: manifest.Tables = {}
     commit_id = desc.get("fdl:commit")
     if not isinstance(commit_id, str):
         raise FdlError("missing commit ID")
@@ -612,10 +537,11 @@ class _SnapshotReader:
         ):
             raise FdlError(f"inconsistent Iceberg metadata for {name}")
 
-        expected = table_mod.schema(table_obj, self.language)
         actual = copy.deepcopy(schemas[0])
         if not isinstance(actual, dict):
             raise FdlError(f"schema mismatch for {name}")
+        table_mod.restore_schema(table_obj, actual, doc.get("last-column-id"))
+        expected = table_mod.schema(table_obj, self.language)
         geo_types = _extract_geometry_types(actual)
         if actual != expected or doc.get("current-schema-id") != actual.get("schema-id"):
             raise FdlError(f"schema mismatch for {name}")
@@ -743,19 +669,7 @@ class _SnapshotReader:
                     if i in deleted:
                         raise FdlError("duplicate deletion vector")
                     deleted[i] = rows
-                    fid = _key(files[i].file.path)
-                    origin = props.get(f"fdl.delete-source.{fid}")
-                    if not isinstance(origin, str):
-                        raise FdlError("missing delete source")
-                    source = manifest.StoredFile.from_dict(
-                        _parse_json(origin.encode("utf-8"), "delete source")
-                    )
-                    check_key(source.path)
-                    source.require_bytes()
-                    files[i].deletes = manifest.DataFile(
-                        file=source,
-                        rows=rows,
-                    )
+                    files[i].vector_rows = rows
                     files[i].vector = blob
 
         summary = snapshot.get("summary") if isinstance(snapshot.get("summary"), dict) else {}
@@ -809,146 +723,18 @@ def _read_avro(data: bytes, context: str) -> tuple[dict[str, str], list[Any]]:
         raise FdlError(f"{context}: {exc}") from exc
 
 
-def _kv_pairs(raw: Any) -> list[tuple[int, Any]]:
-    """Extract `(field_id, value)` pairs from an Avro key-value list or dict."""
-    if isinstance(raw, list):
-        out: list[tuple[int, Any]] = []
-        for item in raw:
-            if isinstance(item, dict) and "key" in item and "value" in item:
-                out.append((int(item["key"]), item["value"]))
-        return out
-    if isinstance(raw, dict):
-        return [(int(k), v) for k, v in raw.items()]
-    return []
-
-
-def _format_decimal(value: int, scale: int) -> str:
-    sign = "-" if value < 0 else ""
-    digits = str(abs(value)).rjust(scale + 1, "0")
-    if scale > 0:
-        whole = digits[:-scale]
-        frac = digits[-scale:]
-        return f"{sign}{whole}.{frac}"
-    return f"{sign}{digits}"
-
-
-def _format_timestamp_micros(micros: int) -> str | None:
-    try:
-        dt = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micros)
-    except OverflowError:
-        return None
-    if not (0 <= dt.year <= 9999):
-        return None
-    return (
-        f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
-        f"T{dt.hour:02d}:{dt.minute:02d}:{dt.second:02d}.{dt.microsecond:06d}"
-    )
-
-
-def _decode_bound(iceberg_type: Any, raw: bytes) -> str | None:
-    """Decode an Iceberg single-value binary bound into FDL's canonical string form."""
-    if not isinstance(iceberg_type, str) or not isinstance(raw, (bytes, bytearray)):
-        return None
-    b = bytes(raw)
-    if iceberg_type == "boolean":
-        if len(b) != 1:
-            return None
-        return "true" if b[0] != 0 else "false"
-    if iceberg_type == "int":
-        if len(b) != 4:
-            return None
-        return str(struct.unpack("<i", b)[0])
-    if iceberg_type == "long":
-        if len(b) != 8:
-            return None
-        return str(struct.unpack("<q", b)[0])
-    if iceberg_type == "float":
-        if len(b) != 4:
-            return None
-        val = struct.unpack("<f", b)[0]
-        if not math.isfinite(val):
-            return None
-        return bounds.format_f32(val)
-    if iceberg_type == "double":
-        if len(b) != 8:
-            return None
-        val = struct.unpack("<d", b)[0]
-        if not math.isfinite(val):
-            return None
-        return bounds.format_f64(val)
-    if iceberg_type == "string":
-        try:
-            return b.decode("utf-8")
-        except UnicodeDecodeError:
-            return None
-    if iceberg_type == "date":
-        if len(b) != 4:
-            return None
-        days = struct.unpack("<i", b)[0]
-        try:
-            d = _EPOCH_DATE + timedelta(days=days)
-        except OverflowError:
-            return None
-        if not (0 <= d.year <= 9999):
-            return None
-        return f"{d.year:04d}-{d.month:02d}-{d.day:02d}"
-    if iceberg_type == "time":
-        if len(b) != 8:
-            return None
-        us = struct.unpack("<q", b)[0]
-        if not (0 <= us < 86_400_000_000):
-            return None
-        total_secs, frac = divmod(us, 1_000_000)
-        h, rem = divmod(total_secs, 3600)
-        m, s = divmod(rem, 60)
-        return f"{h:02d}:{m:02d}:{s:02d}.{frac:06d}"
-    if iceberg_type == "timestamp":
-        if len(b) != 8:
-            return None
-        return _format_timestamp_micros(struct.unpack("<q", b)[0])
-    if iceberg_type == "timestamptz":
-        if len(b) != 8:
-            return None
-        text = _format_timestamp_micros(struct.unpack("<q", b)[0])
-        return f"{text}Z" if text is not None else None
-    m = _DECIMAL_RE.match(iceberg_type)
-    if m:
-        scale = int(m.group(2))
-        if scale <= 38 and len(b) > 0:
-            unscaled = int.from_bytes(b, "big", signed=True)
-            return _format_decimal(unscaled, scale)
-    return None
-
-
 def _restore_metrics(
     data_file: dict[str, Any], schema_obj: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, str] | None, dict[str, str] | None]:
     """Decode `null_value_counts`, `lower_bounds`, and `upper_bounds` sorted by field ID."""
-    field_types: dict[int, Any] = {}
-    for fld in schema_obj.get("fields") or []:
-        if isinstance(fld, dict) and isinstance(fld.get("id"), int):
-            field_types[fld["id"]] = fld.get("type")
-
-    def _decode_bounds(raw_bounds: Any) -> dict[str, str] | None:
-        pairs: list[tuple[int, str]] = []
-        for fid, raw_val in _kv_pairs(raw_bounds):
-            ftype = field_types.get(fid)
-            text = _decode_bound(ftype, raw_val)
-            if text is not None:
-                pairs.append((fid, text))
-        if not pairs:
-            return None
-        pairs.sort(key=lambda p: p[0])
-        return {str(fid): val for fid, val in pairs}
-
-    null_pairs = sorted(
-        ((fid, int(val)) for fid, val in _kv_pairs(data_file.get("null_value_counts"))),
-        key=lambda p: p[0],
-    )
-    nulls: dict[str, Any] = {str(fid): val for fid, val in null_pairs}
-    lower = _decode_bounds(data_file.get("lower_bounds"))
-    upper = _decode_bounds(data_file.get("upper_bounds"))
-    return nulls, lower, upper
+    field_types = {
+        f["id"]: f["type"]
+        for f in schema_obj.get("fields") or []
+        if isinstance(f, dict) and isinstance(f.get("id"), int) and isinstance(f.get("type"), str)
+    }
+    metrics: dict[str, Any] = {}
+    bounds.restore_metrics(data_file, metrics, field_types)
+    return metrics.get("nulls", {}), metrics.get("lower"), metrics.get("upper")
 
 
 def _vector(buf: bytes, file_entry: dict[str, Any], total: int) -> bytes:

@@ -1,4 +1,4 @@
-"""Semantic Versioning 2.0.0 parsing, ordering, and range matching (Rust semver compatible)."""
+"""SemVer ordering and the dependency grammar shared with FDL JS."""
 
 from __future__ import annotations
 
@@ -50,6 +50,10 @@ class Version:
             build=m.group(5) or "",
         )
 
+    def is_portable(self) -> bool:
+        """Dependency versions must round-trip through JavaScript numbers."""
+        return not self.pre and not self.build and max(self.major, self.minor, self.patch) <= 2**53 - 1
+
     def _cmp_key(self) -> tuple[int, int, int, int, tuple[tuple[int, int | str], ...]]:
         # Absence of prerelease has higher precedence than any prerelease.
         return (
@@ -97,132 +101,56 @@ class Version:
         return s
 
 
-_COMP_RE = re.compile(
-    r"^(>=|<=|>|<|=|\^|~)?\s*"
-    r"(\*|x|X|0|[1-9][0-9]*)"
-    r"(?:\.(\*|x|X|0|[1-9][0-9]*))?"
-    r"(?:\.(\*|x|X|0|[1-9][0-9]*))?"
-    r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
-    r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
-)
-
-
-def _is_wild(tok: str | None) -> bool:
-    return tok in (None, "*", "x", "X")
-
-
 @dataclass(frozen=True)
 class _Comparator:
     op: str
-    major: int | None
-    minor: int | None
-    patch: int | None
-    pre: str
+    target: Version
 
     def matches(self, v: Version) -> bool:
-        if self.op == "*":
-            return not v.pre
-        assert self.major is not None
+        t = self.target
         if self.op == "=":
-            if v.major != self.major:
-                return False
-            if self.minor is not None and v.minor != self.minor:
-                return False
-            if self.patch is not None and v.patch != self.patch:
-                return False
-            return v.pre == self.pre
+            return v == t
         if self.op == ">":
-            if self.minor is None:
-                return v.major > self.major and not v.pre
-            if self.patch is None:
-                return (v.major, v.minor) > (self.major, self.minor) and not v.pre
-            target = Version(self.major, self.minor, self.patch, self.pre)
-            if v.pre and not (v.major == target.major and v.minor == target.minor and v.patch == target.patch and self.pre):
-                return False
-            return v > target
+            return v > t
         if self.op == ">=":
-            target = Version(self.major, self.minor or 0, self.patch or 0, self.pre)
-            if v.pre and not (v.major == target.major and v.minor == target.minor and v.patch == target.patch and self.pre):
-                return False
-            return v >= target
+            return v >= t
         if self.op == "<":
-            target = Version(self.major, self.minor or 0, self.patch or 0, self.pre)
-            if v.pre and not (v.major == target.major and v.minor == target.minor and v.patch == target.patch and self.pre):
-                return False
-            return v < target
+            return v < t
         if self.op == "<=":
-            if self.minor is None:
-                return v.major <= self.major and not v.pre
-            if self.patch is None:
-                return (v.major, v.minor) <= (self.major, self.minor) and not v.pre
-            target = Version(self.major, self.minor, self.patch, self.pre)
-            if v.pre and not (v.major == target.major and v.minor == target.minor and v.patch == target.patch and self.pre):
-                return False
-            return v <= target
+            return v <= t
+        if v < t or v.major != t.major:
+            return False
         if self.op == "~":
-            lower = Version(self.major, self.minor or 0, self.patch or 0, self.pre)
-            if v.pre and not (v.major == lower.major and v.minor == lower.minor and v.patch == lower.patch and self.pre):
-                return False
-            if v < lower:
-                return False
-            if self.minor is None:
-                return v.major == self.major
-            return v.major == self.major and v.minor == self.minor
-        if self.op == "^":
-            lower = Version(self.major, self.minor or 0, self.patch or 0, self.pre)
-            if v.pre and not (v.major == lower.major and v.minor == lower.minor and v.patch == lower.patch and self.pre):
-                return False
-            if v < lower:
-                return False
-            if self.major > 0:
-                return v.major == self.major
-            if self.minor is None:
-                return v.major == 0
-            if self.minor > 0:
-                return v.major == 0 and v.minor == self.minor
-            if self.patch is None:
-                return v.major == 0 and v.minor == 0
-            return v.major == 0 and v.minor == 0 and v.patch == self.patch
-        return False
+            return v.minor == t.minor
+        # Caret holds through the first non-zero component (all three for 0.0.0).
+        return t.major != 0 or (v.minor == t.minor and (t.minor != 0 or v.patch == t.patch))
 
 
+@dataclass(frozen=True)
 class VersionReq:
-    """SemVer version requirement (comma-separated comparators, default caret)."""
+    """Stored requirements use only stable, complete versions."""
 
-    def __init__(self, comparators: list[_Comparator], raw: str) -> None:
-        self.comparators = comparators
-        self.raw = raw
+    comparators: tuple[_Comparator, ...]
+    raw: str
 
     @classmethod
     def parse(cls, text: str) -> VersionReq:
-        raw = text.strip()
-        if not raw:
-            raise ValueError("empty version requirement")
-        parts = [p.strip() for p in raw.split(",")]
-        comps: list[_Comparator] = []
+        if text == "*":
+            return cls((), text)
+        parts = re.split(r" *, *", text)
+        comps = []
         for part in parts:
-            if not part:
-                raise ValueError(f"invalid version requirement: {text!r}")
-            m = _COMP_RE.match(part)
-            if not m:
-                raise ValueError(f"invalid version requirement: {text!r}")
-            op = m.group(1)
-            maj_s, min_s, pat_s, pre = m.group(2), m.group(3), m.group(4), m.group(5) or ""
-            if _is_wild(maj_s):
-                if op not in (None, "="):
-                    raise ValueError(f"invalid wildcard comparator: {part!r}")
-                comps.append(_Comparator("*", None, None, None, ""))
-                continue
-            major = int(maj_s)
-            minor = None if _is_wild(min_s) else int(min_s)
-            patch = None if _is_wild(pat_s) else int(pat_s)
-            if op is None:
-                op = "^"
-            comps.append(_Comparator(op, major, minor, patch, pre))
-        return cls(comps, raw)
+            match = re.fullmatch(r"(>=|<=|>|<|=|\^|~)?([0-9.]+)", part)
+            if not match or (len(parts) > 1 and match[1] in (None, "^", "~")):
+                raise ValueError("use a complete stable version, ^, ~, *, or comma-separated comparisons")
+            version = Version.parse(match[2])
+            if not version.is_portable():
+                raise ValueError("version component exceeds the JavaScript safe integer limit")
+            comps.append(_Comparator(match[1] or "=", version))
+        return cls(tuple(comps), text)
 
     def matches(self, version: Version) -> bool:
-        return all(c.matches(version) for c in self.comparators)
+        return version.is_portable() and all(c.matches(version) for c in self.comparators)
 
     def __str__(self) -> str:
         return self.raw

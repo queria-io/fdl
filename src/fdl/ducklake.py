@@ -7,16 +7,17 @@ Data files are referenced where DuckLake wrote them; nothing is copied.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fdl import bounds
-from fdl.disk import inside
+from fdl.disk import inside, read_object
 from fdl.errors import FdlError
 from fdl.manifest import DataFile, Tables
-from fdl.project import Project
+from fdl.project import SOURCE, STATE_DIR, Project
 from fdl.sql import sql_ident, sql_path
 
 if TYPE_CHECKING:
@@ -59,23 +60,23 @@ _NESTED: frozenset[str] = frozenset({"list", "struct", "map"})
 
 @dataclass(frozen=True)
 class Config:
-    """`fdl:ducklake` in the source datapackage.json."""
+    """`ducklake` in local project settings."""
 
     catalog: str
     path: str
 
 
 def config(value: Any) -> Config:
-    """Parse and validate an `fdl:ducklake` configuration object."""
+    """Parse and validate an `ducklake` configuration object."""
     if not isinstance(value, dict) or not isinstance(value.get("catalog"), str):
-        raise FdlError('"fdl:ducklake" needs a "catalog"')
+        raise FdlError('"ducklake" needs a "catalog"')
     catalog_path = value["catalog"]
     raw_path = value.get("path")
     path = raw_path if isinstance(raw_path, str) else "tables/"
     if not path.endswith("/"):
         path += "/"
     if not inside(path):
-        raise FdlError('"fdl:ducklake".path must be relative to the host root')
+        raise FdlError('"ducklake".path must be relative to the host root')
     return Config(catalog=catalog_path, path=path)
 
 
@@ -87,10 +88,27 @@ class Catalog:
     data: Path
 
 
+MANAGED = f"{STATE_DIR}/metadata.db"
+
+
+def managed(root: Path) -> bool:
+    return (root / MANAGED).is_file()
+
+
+def working_config(root: Path, source: dict[str, Any]) -> Any:
+    """Never silently ignore a managed catalog in favor of another input."""
+    explicit = source.get("ducklake")
+    if not managed(root):
+        return explicit
+    if explicit is not None and config(explicit) != Config(MANAGED, "tables/"):
+        raise FdlError("both a managed DuckLake and an external catalog are configured")
+    return {"catalog": MANAGED}
+
+
 def catalog(project: Project) -> Catalog | None:
-    """Return the DuckLake catalog named by `datapackage.json`, if any."""
-    source = project.source()
-    value = source.get("fdl:ducklake")
+    """Resolve the working catalog without persisting paths in the package."""
+    source = project.settings()
+    value = working_config(project.root, source)
     if value is None:
         return None
     cfg = config(value)
@@ -98,6 +116,75 @@ def catalog(project: Project) -> Catalog | None:
         path=project.root / cfg.catalog,
         data=project.root / cfg.path,
     )
+
+
+def writable_catalog(project: Project) -> Catalog:
+    """Resolve the same writable paths for imports and external builds."""
+    project.source()  # Reject legacy inputs before changing the working catalog.
+    target = catalog(project) or Catalog(
+        project.root / MANAGED, project.root / "tables"
+    )
+    root = project.root.resolve()
+    # The standard tables/ directory can be a mount or link to a data disk.
+    if not target.path.resolve().is_relative_to(root):
+        raise FdlError(f"cannot edit DuckLake outside the project: {target.path}")
+    if target.data != project.root / "tables" and not target.data.resolve().is_relative_to(root):
+        raise FdlError(f"cannot edit DuckLake outside the project: {target.data}")
+    return target
+
+
+@contextmanager
+def pinned(project: Project) -> Iterator[None]:
+    """Keep a shared file lock across inspection and saving the editable copy."""
+    if not managed(project.root):
+        yield
+        return
+    import duckdb
+
+    path = project.root / MANAGED
+    if path.is_symlink():
+        raise FdlError("the managed DuckLake catalog cannot be a symlink")
+    with duckdb.connect(str(path), read_only=True):
+        yield
+
+
+def _check_identity(db: duckdb.DuckDBPyConnection, root: Path) -> None:
+    """Reject a fresh allocator under an existing Iceberg table name."""
+    from fdl import fetch, manifest
+
+    project = Project(root)
+    head = project.head()
+    if head is None:
+        return
+    descriptor = project.commit_dir(head) / SOURCE
+    if not descriptor.is_file():
+        return
+    data = read_object(descriptor)
+    fetch.attach_local(descriptor.parent, data)
+    entry = manifest.catalog_file(data)
+    if entry is None:
+        return
+    prior = fetch.local(project, entry.path)
+    if not prior.is_file():
+        return
+    db.execute(f"ATTACH {sql_path(prior)} AS prior (READ_ONLY)")
+    row = db.execute("""
+        WITH old AS (
+            SELECT schema_name, table_name, table_uuid
+            FROM prior.ducklake_table t JOIN prior.ducklake_schema s USING (schema_id)
+            WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL
+        )
+        SELECT s.schema_name, t.table_name
+        FROM m.ducklake_table t JOIN m.ducklake_schema s USING (schema_id)
+        JOIN old ON old.schema_name = s.schema_name AND old.table_name = t.table_name
+        WHERE t.end_snapshot IS NULL AND s.end_snapshot IS NULL
+          AND t.table_uuid <> old.table_uuid LIMIT 1
+    """).fetchone()
+    if row:
+        raise FdlError(
+            f"{row[0]}.{row[1]} was recreated with a different DuckLake identity; "
+            "preserve column IDs with ALTER TABLE or use a new table name"
+        )
 
 
 def merge(
@@ -120,6 +207,8 @@ def merge(
     db = duckdb.connect()
     try:
         db.execute(f"ATTACH {sql_path(catalog_file)} AS m (READ_ONLY)")
+        if cfg.catalog == MANAGED:
+            _check_identity(db, root)
         snap_row = db.execute("SELECT max(snapshot_id) FROM m.ducklake_snapshot").fetchone()
         if snap_row is None or snap_row[0] is None:
             raise FdlError("the catalog has no snapshots")
@@ -165,6 +254,11 @@ def merge(
                 f"the catalog has a table and a view with the name {shadowed_row[0]}"
             )
 
+        # Keep issued IDs even when the highest column was dropped. Include
+        # children of structs, lists and maps, and scan history only once.
+        issued = dict(db.execute(
+            "SELECT table_id, max(column_id) FROM m.ducklake_column GROUP BY table_id"
+        ).fetchall())
         resources: list[dict[str, Any]] = []
         for (
             table_id,
@@ -207,7 +301,7 @@ def merge(
                     ORDER BY column_order""",
                 [table_id],
             ).fetchall()
-            last_id = max((r[0] for r in col_rows), default=0)
+            last_id = issued.get(table_id, 0)
             fields: list[dict[str, Any]] = []
             for col_id, column, kind, parent in col_rows:
                 if parent is not None:
@@ -226,9 +320,16 @@ def merge(
                 fld["fdl:id"] = col_id
                 fields.append(fld)
 
+            # DuckLake may leave a live deletion entry when replacing an
+            # entire file. Only ignore it if that file is provably retired.
             delete_rows = db.execute(
                 f"""SELECT data_file_id, path, path_is_relative, delete_count, file_size_bytes
-                    FROM m.ducklake_delete_file x WHERE table_id = ? AND {live('x')}""",
+                    FROM m.ducklake_delete_file x WHERE table_id = ? AND {live('x')}
+                      AND NOT EXISTS (
+                          SELECT 1 FROM m.ducklake_data_file d
+                          WHERE d.table_id = x.table_id AND d.data_file_id = x.data_file_id
+                            AND d.end_snapshot <= {snapshot}
+                      )""",
                 [table_id],
             ).fetchall()
             delete_files: dict[int, dict[str, Any]] = {}

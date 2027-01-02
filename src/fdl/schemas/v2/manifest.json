@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/manifest.json",
-  "title": "FDL v2 commit manifest (Data Package 2.0)",
-  "description": "Immutable Data Package 2.0 descriptor written at datapackage-<commit>.json at the host root. Self-contained with additionalProperties: true on all published objects for forward compatibility.",
+  "title": "FDL package release descriptor",
+  "description": "FDL release descriptor using Data Package metadata and a pinned Iceberg catalog for tables.",
   "type": "object",
   "required": [
     "$schema",
@@ -12,7 +12,20 @@
     "created",
     "resources"
   ],
-  "additionalProperties": true,
+  "anyOf": [
+    {
+      "properties": {
+        "resources": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "dependencies"
+      ]
+    }
+  ],
   "properties": {
     "$schema": {
       "const": "https://fdl.queria.io/schemas/v2/manifest.json"
@@ -98,21 +111,10 @@
     "fdl:spatialCoverage": {
       "$ref": "#/$defs/spatialCoverage"
     },
-    "fdl:entities": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "$ref": "#/$defs/entity"
-      }
-    },
     "fdl:annotations": {
       "$ref": "#/$defs/annotations"
     },
     "fdl:commit": {
-      "type": "string",
-      "format": "uuid"
-    },
-    "fdl:parent": {
       "type": "string",
       "format": "uuid"
     },
@@ -121,7 +123,6 @@
       "required": [
         "name"
       ],
-      "additionalProperties": true,
       "properties": {
         "name": {
           "type": "string",
@@ -131,7 +132,11 @@
           "type": "string",
           "minLength": 1
         }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "fdl:message": {
       "type": "string",
@@ -145,75 +150,6 @@
       "type": "string",
       "format": "uuid"
     },
-    "fdl:base": {
-      "type": "string",
-      "format": "uuid"
-    },
-    "fdl:ducklakeCatalog": {
-      "type": "object",
-      "required": [
-        "path",
-        "bytes",
-        "hash"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "path": {
-          "type": "string",
-          "pattern": "^commits/[0-9a-f-]{36}\\.db$"
-        },
-        "bytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "hash": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        },
-        "base": {
-          "type": "string",
-          "pattern": "^commits/[0-9a-f-]{36}\\.db$"
-        },
-        "dataPath": {
-          "type": "string",
-          "pattern": "^https?://.+/$"
-        }
-      }
-    },
-    "fdl:dependencies": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "$ref": "#/$defs/dependency"
-      }
-    },
-    "fdl:definitions": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "allOf": [
-          {
-            "$ref": "#/$defs/dependency"
-          },
-          {
-            "required": [
-              "entities"
-            ],
-            "properties": {
-              "entities": {
-                "type": "array",
-                "minItems": 1,
-                "uniqueItems": true,
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              }
-            }
-          }
-        ]
-      }
-    },
     "fdl:schemas": {
       "type": "array",
       "items": {
@@ -221,7 +157,6 @@
         "required": [
           "name"
         ],
-        "additionalProperties": true,
         "properties": {
           "name": {
             "type": "string",
@@ -251,22 +186,18 @@
           "fdl:translations": {
             "$ref": "#/$defs/translations"
           },
-          "fdl:hidden": {
-            "type": "boolean"
-          },
           "fdl:annotations": {
             "$ref": "#/$defs/annotations"
           }
-        }
+        },
+        "patternProperties": {
+          "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+        },
+        "additionalProperties": false
       }
     },
-    "fdl:dbt": false,
-    "fdl:ducklake": false,
-    "fdl:publish": false,
-    "fdl:undescribed": false,
     "resources": {
       "type": "array",
-      "minItems": 1,
       "items": {
         "type": "object",
         "if": {
@@ -285,6 +216,13 @@
         "else": {
           "$ref": "#/$defs/documentResource"
         }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/dependency"
       }
     }
   },
@@ -333,7 +271,6 @@
     },
     "temporalCoverage": {
       "type": "object",
-      "additionalProperties": true,
       "properties": {
         "start": {
           "$ref": "#/$defs/period"
@@ -341,7 +278,11 @@
         "end": {
           "$ref": "#/$defs/period"
         }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "spatialCoverage": {
       "type": "array",
@@ -381,63 +322,6 @@
         "additionalProperties": true
       }
     },
-    "relation": {
-      "type": "object",
-      "required": [
-        "subject",
-        "property",
-        "object"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "subject": {
-          "type": "string",
-          "minLength": 1
-        },
-        "property": {
-          "type": "string",
-          "minLength": 1
-        },
-        "object": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
-    "metric": {
-      "type": "object",
-      "required": [
-        "name"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "agg": {
-          "enum": [
-            "sum",
-            "max",
-            "min",
-            "count",
-            "count_distinct",
-            "sum_boolean",
-            "average",
-            "median",
-            "percentile"
-          ]
-        },
-        "expr": {
-          "type": "string",
-          "minLength": 1
-        },
-        "description": {
-          "type": "string",
-          "minLength": 1
-        }
-      }
-    },
     "translations": {
       "type": "object",
       "minProperties": 1,
@@ -448,7 +332,6 @@
       "additionalProperties": {
         "type": "object",
         "minProperties": 1,
-        "additionalProperties": true,
         "properties": {
           "title": {
             "type": "string",
@@ -465,10 +348,6 @@
               "minLength": 1
             }
           },
-          "unit": {
-            "type": "string",
-            "minLength": 1
-          },
           "synonyms": {
             "type": "array",
             "minItems": 1,
@@ -477,7 +356,11 @@
               "minLength": 1
             }
           }
-        }
+        },
+        "patternProperties": {
+          "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+        },
+        "additionalProperties": false
       }
     },
     "license": {
@@ -494,7 +377,6 @@
           ]
         }
       ],
-      "additionalProperties": true,
       "properties": {
         "name": {
           "type": "string",
@@ -517,12 +399,15 @@
         "fdl:attributionRequired": {
           "type": "boolean"
         }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "source": {
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": true,
       "properties": {
         "fdl:id": {
           "type": "string",
@@ -536,12 +421,15 @@
           "type": "string",
           "minLength": 1
         }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "contributor": {
       "type": "object",
       "minProperties": 1,
-      "additionalProperties": true,
       "properties": {
         "fdl:id": {
           "type": "string",
@@ -562,72 +450,11 @@
           },
           "uniqueItems": true
         }
-      }
-    },
-    "entity": {
-      "type": "object",
-      "required": [
-        "name"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1
-        },
-        "description": {
-          "type": "string"
-        },
-        "fdl:synonyms": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "fdl:translations": {
-          "$ref": "#/$defs/translations"
-        },
-        "fdl:formerNames": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "pattern": {
-          "type": "string",
-          "minLength": 1
-        },
-        "register": {
-          "type": "object",
-          "required": [
-            "table",
-            "column"
-          ],
-          "additionalProperties": true,
-          "properties": {
-            "table": {
-              "type": "string",
-              "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$"
-            },
-            "column": {
-              "type": "string",
-              "minLength": 1
-            },
-            "label": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "dependency": {
       "type": "object",
@@ -639,15 +466,17 @@
         "commit",
         "hash"
       ],
-      "additionalProperties": true,
       "properties": {
         "name": {
           "type": "string",
-          "pattern": "^[a-z_][a-z0-9_]*$"
+          "pattern": "^[a-z_][a-z0-9_]*$(?!\\n)",
+          "not": {
+            "pattern": "_(version|manifest|token)$"
+          }
         },
         "url": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^(?!.*[\\s?#\\\\\\x00-\\x1f\\x7f])(?:https?://[^/@]+|file://[^/@]*/[^/]+)(?:/.*)?/$(?!\\n)"
         },
         "id": {
           "type": "string",
@@ -655,7 +484,7 @@
         },
         "version": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}$(?!\\n)"
         },
         "commit": {
           "type": "string",
@@ -663,9 +492,13 @@
         },
         "hash": {
           "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
         }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "documentResource": {
       "type": "object",
@@ -675,7 +508,6 @@
         "bytes",
         "hash"
       ],
-      "additionalProperties": true,
       "dependentRequired": {
         "fdl:translationOf": [
           "fdl:language"
@@ -688,6 +520,15 @@
         "name": {
           "type": "string",
           "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "format": {
+          "type": "string"
         },
         "path": {
           "type": "string",
@@ -736,9 +577,12 @@
             "minLength": 1
           }
         },
-        "fdl:files": false,
         "schema": false
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     },
     "tableResource": {
       "type": "object",
@@ -748,7 +592,6 @@
         "format",
         "schema"
       ],
-      "additionalProperties": true,
       "properties": {
         "name": {
           "type": "string",
@@ -763,23 +606,6 @@
         },
         "mediatype": {
           "const": "application/vnd.apache.parquet"
-        },
-        "path": {
-          "description": "Present only when the table has no delete files and every Parquet file matches the current logical schema (column names and types).",
-          "oneOf": [
-            {
-              "type": "string",
-              "minLength": 1
-            },
-            {
-              "type": "array",
-              "minItems": 1,
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          ]
         },
         "title": {
           "type": "string",
@@ -817,60 +643,14 @@
             "minLength": 1
           }
         },
-        "fdl:hidden": {
-          "const": true
-        },
         "fdl:temporalCoverage": {
           "$ref": "#/$defs/temporalCoverage"
         },
         "fdl:spatialCoverage": {
           "$ref": "#/$defs/spatialCoverage"
         },
-        "fdl:relations": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/$defs/relation"
-          }
-        },
-        "fdl:metrics": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/metric"
-          }
-        },
         "fdl:annotations": {
           "$ref": "#/$defs/annotations"
-        },
-        "fdl:dependencies": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "fdl:dependsOn": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^[a-z_][a-z0-9_]*\\.[a-z_][a-z0-9_]*$"
-          }
-        },
-        "fdl:sql": {
-          "type": "string",
-          "minLength": 1
-        },
-        "fdl:sourcePath": {
-          "type": "string",
-          "minLength": 1
-        },
-        "fdl:lastColumnId": {
-          "type": "integer",
-          "minimum": 0
         },
         "fdl:unchecked": {
           "type": "array",
@@ -890,7 +670,6 @@
             "bytes",
             "hash"
           ],
-          "additionalProperties": true,
           "properties": {
             "path": {
               "type": "string",
@@ -904,14 +683,17 @@
               "type": "string",
               "pattern": "^sha256:[0-9a-f]{64}$"
             }
-          }
+          },
+          "patternProperties": {
+            "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+          },
+          "additionalProperties": false
         },
         "schema": {
           "type": "object",
           "required": [
             "fields"
           ],
-          "additionalProperties": true,
           "properties": {
             "primaryKey": {
               "$ref": "#/$defs/columnNames"
@@ -928,7 +710,6 @@
               "minItems": 1,
               "items": {
                 "type": "object",
-                "additionalProperties": true,
                 "required": [
                   "fields",
                   "reference"
@@ -939,7 +720,6 @@
                   },
                   "reference": {
                     "type": "object",
-                    "additionalProperties": true,
                     "required": [
                       "fields"
                     ],
@@ -951,9 +731,17 @@
                       "fields": {
                         "$ref": "#/$defs/columnNames"
                       }
-                    }
+                    },
+                    "patternProperties": {
+                      "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+                    },
+                    "additionalProperties": false
                   }
-                }
+                },
+                "patternProperties": {
+                  "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+                },
+                "additionalProperties": false
               }
             },
             "fields": {
@@ -964,7 +752,6 @@
                   "name",
                   "type"
                 ],
-                "additionalProperties": true,
                 "properties": {
                   "name": {
                     "type": "string",
@@ -979,14 +766,6 @@
                   },
                   "description": {
                     "type": "string"
-                  },
-                  "fdl:id": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "fdl:type": {
-                    "type": "string",
-                    "minLength": 1
                   },
                   "fdl:translations": {
                     "$ref": "#/$defs/translations"
@@ -1005,150 +784,39 @@
                       "minLength": 1
                     }
                   },
-                  "fdl:entity": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "fdl:role": {
-                    "enum": [
-                      "entity",
-                      "time",
-                      "category",
-                      "measure"
-                    ]
-                  },
-                  "fdl:form": {
-                    "const": "name"
-                  },
-                  "fdl:unit": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "fdl:aggregate": {
-                    "enum": [
-                      "sum",
-                      "average",
-                      "min",
-                      "max",
-                      "none"
-                    ]
-                  },
-                  "fdl:granularity": {
-                    "enum": [
-                      "nanosecond",
-                      "microsecond",
-                      "millisecond",
-                      "second",
-                      "minute",
-                      "hour",
-                      "day",
-                      "week",
-                      "month",
-                      "quarter",
-                      "year"
-                    ]
-                  },
                   "fdl:asset": {
                     "type": "boolean"
                   },
                   "fdl:annotations": {
                     "$ref": "#/$defs/annotations"
+                  },
+                  "rdfType": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Absolute URI of an RDF class describing the values of this column (Table Schema)."
                   }
-                }
+                },
+                "patternProperties": {
+                  "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+                },
+                "additionalProperties": false
               }
             }
-          }
-        },
-        "fdl:files": {
-          "description": "A record that fdl keeps for its own commands. Read tables through the Iceberg REST catalog instead: a later 2.x release may leave this out.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/dataFile"
-          }
+          },
+          "patternProperties": {
+            "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+          },
+          "additionalProperties": false
         }
-      }
-    },
-    "dataFile": {
-      "type": "object",
-      "required": [
-        "path",
-        "bytes",
-        "rows"
-      ],
-      "additionalProperties": true,
-      "properties": {
-        "path": {
-          "type": "string",
-          "minLength": 1
-        },
-        "rows": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "bytes": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "hash": {
-          "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
-        },
-        "lower": {
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[0-9]+$"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "upper": {
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[0-9]+$"
-          },
-          "additionalProperties": {
-            "type": "string"
-          }
-        },
-        "nulls": {
-          "type": "object",
-          "propertyNames": {
-            "pattern": "^[0-9]+$"
-          },
-          "additionalProperties": {
-            "type": "integer",
-            "minimum": 0
-          }
-        },
-        "deletes": {
-          "type": "object",
-          "required": [
-            "path",
-            "bytes",
-            "rows"
-          ],
-          "additionalProperties": true,
-          "properties": {
-            "path": {
-              "type": "string",
-              "minLength": 1
-            },
-            "rows": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "bytes": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "hash": {
-              "type": "string",
-              "pattern": "^sha256:[0-9a-f]{64}$"
-            }
-          }
-        }
-      }
+      },
+      "patternProperties": {
+        "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+      },
+      "additionalProperties": false
     }
-  }
+  },
+  "patternProperties": {
+    "^(?!fdl:)[a-z][a-z0-9_-]*:[a-zA-Z0-9_-]+$": {}
+  },
+  "additionalProperties": false
 }

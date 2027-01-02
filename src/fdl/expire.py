@@ -1,4 +1,4 @@
-"""`fdl expire`: delete all host files and commit manifests of retired versions."""
+"""`fdl host expire`: delete all host files and commit manifests of retired versions."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 import json
 from typing import Any
 
-from fdl import checksum, local, manifest, releases, rest, store as store_mod, versions as versions_mod
+from fdl import checksum, fetch, local, manifest, releases, rest, store as store_mod, versions as versions_mod
 from fdl.disk import sha256_bytes
 from fdl.errors import FdlError
 from fdl.host import Host
-from fdl.manifest import EXPIRED, EXPIRING, all_paths, catalog_dir
+from fdl.manifest import EXPIRED, all_paths, catalog_dir
 from fdl.semver import Version
 from fdl.store import LocalStore, S3Store, Store
 
@@ -21,18 +21,19 @@ class Plan:
     versions: list[tuple[Version, str, str]] = field(default_factory=list)
     delete: set[str] = field(default_factory=set)
     kept: int = 0
+    legacy_history: bool = False
     checkpoints: list[tuple[str, bytes]] = field(default_factory=list)
 
 
 def _delete_catalog(store: Store, commit_id: str, manifest_path: str) -> None:
+    store.delete(fetch.recovery_key(commit_id))
     store.delete_dir(catalog_dir(commit_id))
     if isinstance(store, S3Store):
         desc = versions_mod.stored_manifest_at(store, manifest_path)
         if desc is not None:
             for key in rest.keys(store, commit_id, manifest.tables(desc)):
                 store.delete(key)
-    for d in (f"rest/{commit_id}/", f"rest/v1/{commit_id}/"):
-        store.delete_dir(d)
+    store.delete_dir(f"rest/{commit_id}/")
 
 
 def expire(host: Host, targets: list[Version], delete: bool, resume: bool) -> Plan:
@@ -46,36 +47,20 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
     store = host.store
 
     def _mark_expiring() -> Plan | None:
-        recorded = releases.Recorded.read(store)
+        recorded = releases.recorded(store)
         current_obj, vlist = versions_mod.read_list(host)
         listed = versions_mod.Listed.read(vlist)
-        recorded.check(listed)
+        if recorded != sorted(v.number for v in listed):
+            raise FdlError("incomplete version list: run `fdl host repair` first")
+        releases.check_records(store, listed, vlist)
         for v in listed:
             if v.expiring and not resume:
                 raise FdlError(
                     f"the data of version {v.number} is being deleted: wait, or add --resume "
-                    "if you are sure that no other `fdl expire` is running"
+                    "if you are sure that no other `fdl host expire` is running"
                 )
-        if "id" in vlist:
-            ds_id = vlist["id"]
-            if not isinstance(ds_id, str):
-                raise FdlError("invalid dataset ID")
-        else:
-            latest_ver = versions_mod.Listed.latest(listed)
-            if latest_ver.path not in (
-                manifest.manifest_name(latest_ver.commit),
-                manifest.legacy_manifest_name(latest_ver.commit),
-            ):
-                raise FdlError(f"unsupported manifest path: {latest_ver.path}")
-            manifest.commit_ms(latest_ver.commit)
-            obj = store.read(latest_ver.path)
-            if obj is None:
-                raise FdlError("missing latest manifest")
-            latest_desc = latest_ver.verified(obj.bytes)
-            ds_id = manifest.dataset_id(latest_desc)
-            if not ds_id:
-                raise FdlError("missing dataset ID")
-
+        ds_id = vlist["id"]
+        versions_mod.reservation(store, ds_id, vlist["name"])
         p = _plan(host, ds_id, listed, targets)
         if not delete or not p.versions:
             return p
@@ -87,9 +72,9 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
                 entry = vlist["resources"][v.position]
                 if not isinstance(entry, dict):
                     raise FdlError("invalid release")
+                releases.retire(store, v.number, now)
                 entry[EXPIRED] = now
-                entry[EXPIRING] = True
-                entry.pop("fdl:catalog", None)
+                entry.pop("hash", None)
         if vlist == before or versions_mod.write_list(store, current_obj, vlist):
             return p
         return None
@@ -98,7 +83,6 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
     if not delete or not plan.versions:
         return plan
 
-    releases.record(host)
     if plan.delete:
         with ThreadPoolExecutor(max_workers=16) as pool:
             list(pool.map(store.delete, sorted(plan.delete)))
@@ -115,24 +99,6 @@ def _expire_locked(host: Host, targets: list[Version], delete: bool, resume: boo
     for _, _, mpath in plan.versions:
         store.delete(mpath)
 
-    done_versions = plan.versions
-
-    def _finalize() -> bool | None:
-        current_obj, vlist = versions_mod.read_list(host)
-        for v in versions_mod.Listed.read(vlist):
-            match = next((t for t in done_versions if t[0] == v.number), None)
-            if match is not None:
-                _, cid, mpath = match
-                if v.commit != cid or v.path != mpath or v.expired is None:
-                    raise FdlError(f"changed version during expiration: {v.number}")
-                entry = vlist["resources"][v.position]
-                if not isinstance(entry, dict):
-                    raise FdlError("invalid release")
-                entry.pop(EXPIRING, None)
-                entry.pop("hash", None)
-        return True if versions_mod.write_list(store, current_obj, vlist) else None
-
-    versions_mod.retry_conflicts(_finalize)
     return plan
 
 
@@ -167,14 +133,11 @@ def _plan(
             raise FdlError("duplicate version or commit in catalog")
         known_commits.add(cid)
         numbers.add(v.number)
-        if (
-            v.path not in (manifest.manifest_name(cid), manifest.legacy_manifest_name(cid))
-            or v.withdrawn is not None
-        ):
-            raise FdlError(f"unsupported manifest path or withdrawn version: {v.path}")
-        if v.expiring and v.expired is None:
-            raise FdlError("invalid expiration state")
         is_target = v.number in targets or v.expiring
+        if v.legacy:
+            if is_target:
+                raise FdlError("cannot expire a preserved legacy version")
+            continue
         if is_target and v.number == latest_num:
             raise FdlError(f"version {latest_num} is the latest: its data stays")
         if is_target and (v.expired is None or v.expiring):
@@ -184,17 +147,12 @@ def _plan(
     if not plan.versions:
         return plan
 
-    for dir_key, prefix in (("", "datapackage-"), ("commits/", "")):
-        for name in store.list(dir_key):
-            if name.startswith(prefix) and name.endswith(".json"):
-                cid = name[len(prefix) : -len(".json")]
-                manifest.commit_ms(cid)
-                path = f"{dir_key}{name}"
-                if cid in known_commits:
-                    if not any(v.path == path for v in listed):
-                        raise FdlError(f"ambiguous descriptor for {cid}")
-                else:
-                    commits.append((cid, path, None, False))
+    for path in store.list(""):
+        if path.startswith("datapackage-") and path.endswith(".json"):
+            cid = path.removeprefix("datapackage-").removesuffix(".json")
+            manifest.commit_ms(cid)
+            if cid not in known_commits:
+                commits.append((cid, path, None, False))
 
     def _inspect(
         item: tuple[str, str, versions_mod.Listed | None, bool],
@@ -203,9 +161,9 @@ def _plan(
         marker = f"expiration/{cid}.json"
         if is_target:
             check_local_path(store, marker)
+            check_local_path(store, fetch.recovery_key(cid))
             check_local_path(store, f"catalog/{cid}")
             check_local_path(store, f"rest/{cid}")
-            check_local_path(store, f"rest/v1/{cid}")
         done_obj = store.read(marker)
         obj = store.read(path)
         if done_obj is not None:
@@ -226,9 +184,7 @@ def _plan(
                 raise FdlError(f"changed descriptor {path}")
             return (is_target, set(), None)
         if ver is not None and ver.expired is not None and not ver.expiring:
-            if obj is not None or store.read(f"releases/{ver.number}.expired.json") is None:
-                raise FdlError(f"missing expiration checkpoint {marker}")
-            return (is_target, set(), None)
+            raise FdlError(f"missing expiration checkpoint {marker}")
         if obj is None:
             raise FdlError(f"missing manifest {path}")
         digest = _hash_prefixed(obj.bytes)
@@ -255,10 +211,13 @@ def _plan(
         if (
             desc.get("fdl:commit") != cid
             or manifest.dataset_id(desc) != dataset
-            or manifest.WITHDRAWN in desc
         ):
             raise FdlError(f"wrong dataset or commit in {path}")
         snap = local.remote(host, desc)
+        if not is_target and manifest.tables(desc) and manifest.KEPT not in snap.descriptor:
+            # Without the writer record this commit may still share another
+            # commit's catalog. Protect every candidate until it is repaired.
+            unknown_recovery.set()
         paths_set = all_paths(snap)
         for key in paths_set:
             check_shared(store, key)
@@ -271,6 +230,9 @@ def _plan(
             checkpoint = (marker, rec_bytes)
         return (is_target, paths_set, checkpoint)
 
+    from threading import Event
+
+    unknown_recovery = Event()
     old_paths: set[str] = set()
     needed_paths: set[str] = set()
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -282,6 +244,13 @@ def _plan(
             else:
                 needed_paths.update(paths_set)
 
+    if unknown_recovery.is_set():
+        needed_paths.update(key for key in old_paths if key.startswith("commits/"))
+    plan.legacy_history = any(v.legacy for v in listed)
+    if plan.legacy_history:
+        # Legacy snapshots lack a complete recovery graph. Never collect
+        # potentially shared data, documents or attachments on these hosts.
+        needed_paths.update(old_paths)
     plan.kept = len(old_paths & needed_paths)
     plan.delete = old_paths - needed_paths
     return plan

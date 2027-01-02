@@ -93,12 +93,6 @@ class ResolvedAuth:
         return f"ResolvedAuth(headers={{{', '.join(f'{k!r}: [REDACTED]' for k in self.headers)}}})"
 
 
-@dataclass(frozen=True)
-class AuthKind:
-    kind: str  # "bearer" | "headers"
-    header_names: tuple[str, ...] = ()
-
-
 def check_url_key(key: str) -> None:
     """Reject percent-encoded traversal, queries, fragments, or control characters."""
     check_key(key)
@@ -146,6 +140,38 @@ def has_dot_segments(path: str) -> bool:
     """Whether a URL path has `.` or `..` segments, which the HTTP client or a server resolves."""
     decoded = re.sub("%2e", ".", path, flags=re.IGNORECASE).replace("\\", "/")
     return any(segment in (".", "..") for segment in decoded.split("/"))
+
+
+def validate_url(url: str, at: str) -> str:
+    """Validate and normalize an upstream dataset root URL."""
+    trimmed = url.rstrip("/")
+    if "://" not in trimmed:
+        raise FdlError(f"{at}: the URL must start with https://, http:// or file://")
+    scheme, rest = trimmed.split("://", 1)
+    if scheme not in ("https", "http", "file") or not rest:
+        raise FdlError(f"{at}: the URL must start with https://, http:// or file://")
+    authority = rest.split("/", 1)[0]
+    if (
+        any(c in "?#" or c.isspace() or ord(c) < 32 or ord(c) == 127 for c in rest)
+        or "@" in authority
+    ):
+        raise FdlError(
+            f"{at}: the URL must not include a user, a query, a fragment or spaces"
+        )
+    if has_dot_segments(rest):
+        raise FdlError(f"{at}: the URL must not include '.' or '..' path segments")
+    try:
+        parts = urlparse(trimmed)
+        if "\\" in rest or re.search(r"%(2f|5c)", rest, re.I):
+            raise ValueError
+        if scheme == "file":
+            if parts.netloc or not parts.path.startswith("/"):
+                raise ValueError
+        elif not parts.hostname or parts.port == 0:
+            raise ValueError
+    except ValueError as exc:
+        raise FdlError(f"{at}: invalid dataset URL") from exc
+    return f"{trimmed}/"
 
 
 def match_prefix(target: str, prefix: str) -> int | None:
@@ -270,34 +296,6 @@ def run_credential_process(cmd: list[str]) -> str:
     with _PROCESS_CACHE_LOCK:
         _PROCESS_CACHE[key] = token
     return token
-
-
-def auth_kind(root_url: str, scope: Scope) -> AuthKind | None:
-    """Inspect how root_url authenticates under scope without running helpers."""
-    if not is_transport_safe(root_url):
-        return None
-    env_token = (
-        _non_empty_env(f"FDL_DEP_{scope.name.upper()}_TOKEN")
-        if scope.kind == "dependency" and scope.name
-        else _non_empty_env("FDL_TOKEN")
-    )
-    if env_token:
-        return AuthKind("bearer")
-    try:
-        entries = _load_credentials_file()
-    except FdlError:
-        return None
-    if not entries:
-        return None
-    matched = _match_entry_with_prefix(root_url, entries)
-    if matched is None:
-        return None
-    entry = matched[1]
-    if entry.token is None and entry.headers:
-        return AuthKind("headers", tuple(sorted(entry.headers.keys())))
-    if entry.token is not None or entry.credential_process is not None:
-        return AuthKind("bearer")
-    return None
 
 
 def _resolve_with_prefix(url: str, root: str, scope: Scope) -> tuple[ResolvedAuth, str | None]:

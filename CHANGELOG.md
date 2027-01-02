@@ -1,12 +1,21 @@
 # CHANGELOG
 
 
-## cli-v0.55.1 (unreleased)
+## cli-v0.56.0
 
-Check primary and unique keys of large tables in several scans when one scan runs out of memory. Every row is still checked.
+This release changes the CLI and the published package format. Upgrade readers and stop older writers before migrating an existing host.
+
+- Use `fdl add` and `fdl remove` for local tables. Use `fdl install`, `fdl uninstall` and `fdl update` for dependencies. Replace `fdl lock --verify` with `fdl install --frozen`.
+- Resolve dependencies by package name or URL. Verify existing format 1 dependency locks without changing their pins. Use `dependencies` and format 2 locks for new projects.
+- Build working tables in DuckLake. Use `fdl sql`, `fdl duckdb`, Python or `fdl run` with pinned inputs. Publish named files with or without tables.
+- Import literal filenames and preserve column values inside partition-style directories. A missing trailing slash in a declared URL no longer invalidates an unchanged dependency pin.
+- Read table data through a fixed Iceberg catalog. Keep recovery metadata separate. Profiles are opt-in. The public index uses the release number as the name of each new entry.
+- Use [the migration guide](https://fdl.queria.io/publishing/migrating-release-history) to preserve a verified release history and publish a complete snapshot at the next major. CLI 0.55.0 cannot consume mixed histories. Keep the old release records and writer checkpoints.
+
+[Quick start](https://fdl.queria.io/introduction/quick-start) · [日本語](https://fdl.queria.io/ja/introduction/quick-start)
 
 
-## cli-v0.55.0 (unreleased)
+## cli-v0.55.0 (2027-01-01)
 
 - Stream S3 objects during SHA-256 verification. For initial DuckLake commits, set `FDL_SCAN_TEMP_DIR` to reuse downloaded files for key checks and profiles when the entire input can be staged.
 - Use `FDL_SCAN_MEMORY_MIB` to budget DuckDB buffers for scan connections. Smaller budgets can require more temporary disk space. The process can use more memory than the buffer budget.

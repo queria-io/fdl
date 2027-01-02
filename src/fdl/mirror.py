@@ -159,11 +159,8 @@ def _run(remote: _Remote, root: Path, version: str, staging: Path) -> dict:
     selected = Listed.find(Listed.read(listing), version)
     commit = selected.commit
     manifest.commit_ms(commit)
-    if selected.expiring or selected.path not in (
-        manifest.manifest_name(commit),
-        manifest.legacy_manifest_name(commit),
-    ):
-        raise FdlError("expiring version or unsupported manifest path")
+    if selected.path != manifest.manifest_name(commit):
+        raise FdlError("unsupported manifest path")
     raw = remote.read(selected.path)
     descriptor = selected.verified(raw)
     dataset = manifest.dataset_id(descriptor)
@@ -211,21 +208,11 @@ def _run(remote: _Remote, root: Path, version: str, staging: Path) -> dict:
         if previous.bytes != obj.bytes or previous.hash != obj.hash:
             raise FdlError(f"conflicting references: {obj.path}")
 
-    # Legacy scans do not need a catalog. Preserve the published metadata when present.
     catalog = rest.Catalog()
     for tbl in manifest.tables(descriptor):
         name = manifest.qualified(tbl["name"])
-        schema, ident = name.split(".", 1)
-        if "fdl:files" in tbl:
-            response_key = f"rest/{commit}/v1/namespaces/{schema}/tables/{ident}"
-            buf = io.BytesIO()
-            if not remote.get(response_key, buf):
-                continue
-            save(response_key, buf.getvalue())
-            for key, _ in table.table_keys(f"catalog/{commit}/{name}", snap.tables[tbl["name"]]):
-                fetch(key)
         catalog.add(name, "", None)
-    for path, value in catalog.responses(lambda key: f"{key}/index.html"):
+    for path, value in catalog.responses(lambda key: f"{key}/index.html") if manifest.tables(descriptor) else ():
         if path.endswith("/index.html") or path == "config":
             save(f"rest/{commit}/v1/{path}", json.dumps(value).encode())
 

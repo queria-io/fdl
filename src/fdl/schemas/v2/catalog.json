@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/catalog.json",
   "title": "FDL v2 version list (Data Package Catalog)",
-  "description": "Root datapackage.json served on a host. Follows the Data Package 2.0 Data Catalog recipe; readers must ignore unknown properties for forward compatibility.",
+  "description": "FDL package release index inspired by the Data Catalog recipe.",
   "type": "object",
   "required": [
     "$schema",
@@ -32,29 +32,13 @@
       "items": {
         "type": "object",
         "required": [
-          "name",
-          "profile",
-          "format",
           "path",
-          "fdl:version",
           "fdl:commit"
         ],
         "additionalProperties": true,
         "allOf": [
           {
-            "if": {
-              "not": {
-                "required": [
-                  "fdl:withdrawn"
-                ]
-              }
-            },
-            "then": {
-              "required": [
-                "created",
-                "fdl:published"
-              ]
-            }
+            "not": { "required": ["fdl:expired", "fdl:withdrawn"] }
           },
           {
             "if": {
@@ -62,12 +46,12 @@
                 "anyOf": [
                   {
                     "required": [
-                      "fdl:withdrawn"
+                      "fdl:expired"
                     ]
                   },
                   {
                     "required": [
-                      "fdl:expired"
+                      "fdl:withdrawn"
                     ]
                   }
                 ]
@@ -78,12 +62,53 @@
                 "hash"
               ]
             }
+          },
+          {
+            "if": {
+              "required": [
+                "fdl:version"
+              ]
+            },
+            "then": {
+              "properties": {
+                "fdl:version": {
+                  "type": "string",
+                  "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+                },
+                "fdl:withdrawn": {
+                  "type": "string",
+                  "pattern": "\\S"
+                },
+                "fdl:catalog": {
+                  "type": "string",
+                  "pattern": "^catalog/[0-9a-f-]{36}/$"
+                },
+                "path": {
+                  "pattern": "^(commits/|datapackage-)[0-9a-f-]{36}\\.json$"
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "name",
+                "profile",
+                "format",
+                "fdl:published"
+              ],
+              "properties": {
+                "fdl:withdrawn": false,
+                "fdl:catalog": false,
+                "path": {
+                  "pattern": "^datapackage-[0-9a-f-]{36}\\.json$"
+                }
+              }
+            }
           }
         ],
         "properties": {
           "name": {
             "type": "string",
-            "minLength": 1
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
           },
           "profile": {
             "const": "data-package"
@@ -95,70 +120,27 @@
             "const": "application/json"
           },
           "path": {
-            "type": "string",
-            "pattern": "^(datapackage-[0-9a-f-]{36}\\.json|commits/[0-9a-f-]{36}\\.json)$"
+            "type": "string"
           },
           "hash": {
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$"
           },
-          "created": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "fdl:version": {
-            "type": "string",
-            "minLength": 1
-          },
           "fdl:commit": {
             "type": "string",
             "format": "uuid"
           },
-          "fdl:catalog": {
-            "type": "string",
-            "pattern": "^catalog/[0-9a-f-]{36}/$"
-          },
           "fdl:published": {
             "type": "string",
-            "format": "date-time"
-          },
-          "fdl:author": {
-            "type": "object",
-            "required": [
-              "name"
-            ],
-            "additionalProperties": true,
-            "properties": {
-              "name": {
-                "type": "string",
-                "minLength": 1
-              },
-              "email": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          },
-          "fdl:message": {
-            "type": "string",
-            "minLength": 1
-          },
-          "fdl:restored": {
-            "type": "string",
-            "format": "uuid"
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
           },
           "fdl:expired": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
           },
-          "fdl:expiring": {
-            "const": true
-          },
-          "fdl:withdrawn": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Read-only legacy marker on previously withdrawn versions. FDL 2.0 does not write new fdl:withdrawn entries."
-          }
+          "fdl:expiring": false
         }
       }
     }

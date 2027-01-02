@@ -2,18 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fdl.queria.io/schemas/v2/lock.json",
   "title": "FDL v2 lockfile (fdl-lock.json)",
-  "description": "Resolved versions and hashes of dataset dependencies and entity definitions. Committed to version control for reproducible builds.",
+  "description": "Resolved versions and hashes of dataset dependencies.",
   "type": "object",
   "required": [
     "lockfileVersion"
   ],
-  "additionalProperties": true,
+  "additionalProperties": false,
   "properties": {
     "$schema": {
       "const": "https://fdl.queria.io/schemas/v2/lock.json"
     },
     "lockfileVersion": {
-      "const": 1
+      "const": 2
     },
     "dependencies": {
       "type": "object",
@@ -21,23 +21,14 @@
         "$ref": "#/$defs/dependencyName"
       },
       "additionalProperties": {
-        "$ref": "#/$defs/lockedDependency"
-      }
-    },
-    "definitions": {
-      "type": "object",
-      "propertyNames": {
-        "$ref": "#/$defs/dependencyName"
-      },
-      "additionalProperties": {
-        "$ref": "#/$defs/lockedDefinition"
+        "$ref": "#/$defs/lockedBase"
       }
     }
   },
   "$defs": {
     "dependencyName": {
       "type": "string",
-      "pattern": "^[a-z_][a-z0-9_]*$",
+      "pattern": "^[a-z_][a-z0-9_]*$(?!\\n)",
       "not": {
         "pattern": "_(version|manifest|token)$"
       }
@@ -50,18 +41,32 @@
         "id",
         "version",
         "commit",
-        "path",
         "hash"
       ],
-      "additionalProperties": true,
       "properties": {
         "url": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^(?!.*[\\s?#\\\\\\x00-\\x1f\\x7f])(?:https?://[^/@]+|file://[^/@]*/[^/]+)(?:/.*)?/$(?!\\n)"
         },
         "requested": {
-          "type": "string",
-          "minLength": 1
+          "type": "object",
+          "required": [
+            "url",
+            "version"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^(?!.*[\\s?#\\\\\\x00-\\x1f\\x7f])(?:https?://[^/@]+|file://[^/@]*/[^/]+)(?:/.*)?$(?!\\n)",
+              "description": "Reader URL without credentials, query or fragment."
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^(?:\\*|[~^]?(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}|(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}(?: *, *(?:[<>]=?|=)(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2})*)$(?!\\n)",
+              "description": "SemVer version requirement such as ^2.0.0, ~2.1.0, 2.0.1 or *."
+            }
+          }
         },
         "id": {
           "type": "string",
@@ -69,60 +74,18 @@
         },
         "version": {
           "type": "string",
-          "minLength": 1
+          "pattern": "^(?:0|[1-9][0-9]*)(?:\\.(?:0|[1-9][0-9]*)){2}$(?!\\n)"
         },
         "commit": {
           "type": "string",
           "format": "uuid"
         },
-        "path": {
-          "type": "string",
-          "pattern": "^(datapackage-[0-9a-f-]{36}\\.json|commits/[0-9a-f-]{36}\\.json)$"
-        },
         "hash": {
           "type": "string",
-          "pattern": "^sha256:[0-9a-f]{64}$"
+          "pattern": "^sha256:[0-9a-f]{64}$(?!\\n)"
         }
-      }
-    },
-    "lockedDependency": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/lockedBase"
-        },
-        {
-          "properties": {
-            "catalog": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Pinned Iceberg REST catalog endpoint URL, when the upstream dataset publishes Iceberg metadata."
-            }
-          }
-        }
-      ]
-    },
-    "lockedDefinition": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/lockedBase"
-        },
-        {
-          "required": [
-            "entities"
-          ],
-          "properties": {
-            "entities": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Cached entity names and former names defined by this version, used for offline fdl check."
-            }
-          }
-        }
-      ]
+      },
+      "additionalProperties": false
     }
   }
 }

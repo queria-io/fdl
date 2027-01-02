@@ -204,23 +204,18 @@ def project_files(root):
                 yield here / name
 
 
-# tabledoc names the code systems of Japan without the country.
-JAPAN = {
-    "prefecture",
-    "city",
-    "town",
-    "small_area",
-    "mesh",
-    "postal_code",
-    "legal_entity",
-}
-
-
-def rename_entities(record):
-    columns = record.get("columns")
-    for column in columns if isinstance(columns, list) else []:
-        if isinstance(column, dict) and column.get("entity") in JAPAN:
-            column["entity"] = f"jp.{column['entity']}"
+def check_vocabulary(record, path):
+    if {"entities", "relations", "register", "entity"} & record.keys():
+        raise ValueError(f"{path}: move vocabulary definitions and relations to namespaced extensions first")
+    if "metrics" in record or "hidden" in record:
+        raise ValueError(f"{path}: move metrics and catalog display settings outside the package")
+    for col in record.get("columns") or []:
+        if not isinstance(col, dict):
+            continue
+        if {"role", "dimension", "granularity", "unit", "aggregate", "metrics"} & col.keys():
+            raise ValueError(f"{path}: move analytical metadata to a separate resource")
+        if "entity" in col or "form" in col:
+            raise ValueError(f"{path}: replace entity with an explicit rdfType URI and move form to an extension")
 
 
 def drop_open_end(record):
@@ -317,7 +312,7 @@ def update_documents(files, outputs):
                 outputs[path] = (updated, ())
 
 
-def configure_dbt(root, package, records, files):
+def configure_dbt(root, records, files):
     project = root / "dbt_project.yml"
     if not project.is_file():
         return []
@@ -336,14 +331,24 @@ def configure_dbt(root, package, records, files):
             and any(guide.is_relative_to(d) for d in dirs)
         ) and any(guide.with_suffix(ext).is_file() for ext in (".sql", ".py")):
             records.setdefault(guide.with_suffix(".tabledoc.yml"), {})
-    # tabledoc publishes the SQL of the models.
-    package.setdefault("fdl:dbt", {"manifest": "target/manifest.json", "sql": True})
     if not (root / "target/manifest.json").exists():
         print(
             "warning: target/manifest.json unavailable, verify inferred dbt names",
             file=sys.stderr,
         )
     return dirs
+
+
+def normalize_dataset_id(package):
+    """Keep the root identity without touching field or attribution identifiers."""
+    if "fdl:id" in package:
+        legacy = package.pop("fdl:id")
+        if package.setdefault("id", legacy) != legacy:
+            raise ValueError("conflicting id and fdl:id")
+    if "id" in package:
+        if not isinstance(package["id"], str):
+            raise ValueError("expected a dataset UUID")
+        uuid.UUID(package["id"])
 
 
 def published_id(url):
@@ -360,7 +365,9 @@ def published_id(url):
             return None
         raise
     latest = max(versions, key=lambda r: tuple(map(int, r["fdl:version"].split("."))))
-    return read(latest["path"])["fdl:id"]
+    descriptor = read(latest["path"])
+    normalize_dataset_id(descriptor)
+    return descriptor["id"]
 
 
 def merge_own(root, package):
@@ -393,7 +400,7 @@ def convert(root, drop, url=None):
             raise TypeError(f"{path}: expected a mapping")
         data.pop("$schema", None)
         strip_removed(data, str(path.relative_to(root)), removed)
-        rename_entities(data)
+        check_vocabulary(data, path)
         drop_open_end(data)
         records[path] = data
     for item in removed:
@@ -419,6 +426,7 @@ def convert(root, drop, url=None):
     package = json.loads(dest.read_bytes()) if dest.exists() else {}
     dataset = records.pop(source)
     for entry in dataset.pop("schemas", []):
+        check_vocabulary(entry, source)
         name = entry.pop("name")
         if not name or name.startswith(".") or Path(name).name != name:
             raise ValueError(f"invalid schema name: {name}")
@@ -432,20 +440,18 @@ def convert(root, drop, url=None):
             raise ValueError(f"{dest}: conflicting field {key}")
         package[key] = value
     package["$schema"] = schema_url("dataset")
+    own = merge_own(root, package)
+    check_vocabulary(package, dest)
+    normalize_dataset_id(package)
     held = published_id(url) if url else None
-    if held and package.setdefault("fdl:id", held) != held:
-        raise ValueError(f"{dest}: fdl:id differs from the published {held}")
-    package.setdefault("fdl:id", uuid7())
+    if held and package.setdefault("id", held) != held:
+        raise ValueError(f"{dest}: id differs from the published {held}")
+    package.setdefault("id", uuid7())
     if "repository" not in package and (url := repository(root)):
         package["repository"] = url
-    build = root / "scripts/build.sh"
-    if build.is_file() and re.search(
-        r"""(?m)^\s*(?:export\s+)?FDL_UNDESCRIBED=["']?(?:hidden|\$\{FDL_UNDESCRIBED:-hidden\})["']?(?:\s|;|$)""",
-        build.read_text(encoding="utf-8"),
-    ):
-        package["fdl:undescribed"] = "hidden"
-    dirs = configure_dbt(root, package, records, files)
-    own = merge_own(root, package)
+    if {"fdl:dbt", "fdl:ducklake", "fdl:publish", "fdl:undescribed"} & package.keys():
+        raise ValueError("remove obsolete package settings and configure hosts and DuckLake separately")
+    dirs = configure_dbt(root, records, files)
     plan(
         dest,
         json.dumps(package, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
@@ -505,7 +511,7 @@ def main():
     parser.add_argument(
         "--published",
         metavar="URL",
-        help="where the dataset is already published with FDL v2, to keep its fdl:id",
+        help="where the dataset is already published with FDL v2, to keep its id",
     )
     args = parser.parse_args()
     try:

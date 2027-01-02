@@ -1,0 +1,92 @@
+---
+title: GitHub Pages で公開する
+description: GitHub Actions で公開のデータセットを毎日更新し、ほかのサービスを使わずに GitHub Pages から配信します。
+---
+
+公開のデータセットは、GitHub Pages で配信し、GitHub Actions で更新できます。このページのワークフローは、ファイルを毎日取り込み、変わっていれば新しいバージョンを公開します。公開したファイルは `site` ブランチが持ち、Pages はそのコピーを配信します。
+
+データセットのディレクトリを公開リポジトリのルートにします。[クイックスタート](/ja/introduction/quick-start)の例では、`shop` のコピーを使い、そこに `sales.csv` を置きます。元のディレクトリはローカルの例で使うために残します。
+
+## サイトを公開先にする
+
+ワークフローの `https://example.github.io/shop/` を実際のサイト URL に置き換えます。実行のたびに、チェックアウトの隣の `site` フォルダをストアとして登録します。
+
+## リポジトリを準備する
+
+`sales.csv`、`datapackage.json`、`fdl-lock.json`（存在する場合）、`README.md`、`.gitignore`、テーブルの説明を既定のブランチにコミットし、push します。作業ツリーに変更がない状態で実行してください。
+
+Settings > Pages で、ソースに GitHub Actions を選びます。ブランチは最初に 1 度だけ作ります。
+
+```sh
+default_branch=$(git branch --show-current)
+git switch --orphan site
+git commit --allow-empty -m "Published files"
+git push -u origin site
+git switch "$default_branch"
+```
+
+## ワークフローを追加する
+
+次の内容を `.github/workflows/publish.yml` に保存し、既定のブランチにコミットして push します。Actions から Publish を手動で実行すると、初回の公開ができます。毎日新しいファイルを取得する場合は、ワークフロー内の取り込みコマンドの前にダウンロードの手順を追加します。
+
+```yaml
+name: Publish
+on:
+  schedule: [{ cron: "0 3 * * *" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: publish
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { path: source }
+      - uses: actions/checkout@v5
+        with: { path: site, ref: site }
+      - name: Install fdl
+        run: pipx install 'fdl-cli==0.56.0'
+      - name: Publish a version if the data changed
+        working-directory: source
+        env:
+          FDL_AUTHOR_NAME: ${{ github.repository_owner }}
+        run: |
+          if [ -f fdl-lock.json ]; then fdl install --frozen; fi
+          fdl host add ../site --url https://example.github.io/shop/ --name pages
+          fdl ducklake fetch --to pages
+          fdl add sales.csv --replace
+          fdl publish --to pages
+      - name: Save the published files
+        working-directory: site
+        run: |
+          git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+            commit --amend --allow-empty -m "Published files"
+          git push --force-with-lease origin site
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v5
+```
+
+取り込み前に毎回作業カタログを取得すると、ビルドをまたいで列 ID を維持できます。初回は取得するカタログがないため、そのまま取り込みに進みます。
+
+## 読む
+
+```sh
+fdl url --from https://example.github.io/shop/
+```
+
+返された catalog の URL を Iceberg REST の接続先として使います。Pages はファイルを10分間キャッシュすることがあります。
+
+## 制限
+
+- [GitHub Pages](https://docs.github.com/en/pages/introduction/quick-start-with-github-pages/github-pages-limits) のサイトは 1 GB までで、転送量の目安は月 100 GB です。GitHub の Git に入れられるファイルは 100 MB までです。`fdl host expire` で古いバージョンのデータを削除するか、大きいデータセットは [S3 互換ストレージ](/ja/publishing/hosts#s3-互換ストレージ)に公開してください
+- バージョンは FDL が管理するので、ブランチのコミットは 1 つだけにします。`fdl host expire` で削除したファイルは、ブランチからも消えます。ただし GitHub は、古いコミットの ID を知っている人には、そのコミットを返すことがあります。公開したままにできないデータは、GitHub Support に削除を依頼してください
+- FDL は公開先のルートに人向けの `index.html` を生成しません。以前のプレビュー版が作った `index.html` が `site` ブランチに残っている場合は、古いバージョンが表示され続けないよう手動で削除してください（`site` ブランチで `git rm index.html` を実行して push します）

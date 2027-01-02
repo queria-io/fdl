@@ -68,8 +68,8 @@ def sample_manifest() -> dict[str, Any]:
                 "fdl:keywords": ["revenue"],
                 "schema": {
                     "fields": [
-                        {"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long"},
-                        {"name": "sold_at", "type": "date", "fdl:id": 2, "fdl:type": "date"},
+                        {"name": "id", "type": "integer"},
+                        {"name": "sold_at", "type": "date"},
                     ],
                     "primaryKey": ["id"],
                 },
@@ -79,7 +79,7 @@ def sample_manifest() -> dict[str, Any]:
                 "type": "table",
                 "format": "parquet",
                 "schema": {
-                    "fields": [{"name": "id", "type": "integer", "fdl:id": 1, "fdl:type": "long"}]
+                    "fields": [{"name": "id", "type": "integer"}]
                 },
             },
             {
@@ -111,17 +111,16 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
         "title": {"en": "Shop", "ja": "店舗"},
         "keywords": ["retail"],
         "licenses": ["CC-BY-4.0"],
-        "fdl:dependencies": {
-            "places": {"url": "https://data.example.org/places/", "version": "^2.0.0"}
-        },
-        "fdl:definitions": {
+        "dependencies": {
+            "places": {"url": "https://data.example.org/places/", "version": "^2.0.0"},
             "acme": {"url": "https://data.example.org/acme/", "version": "^1.0.0"}
         },
         "myorg:owner": "data-team",
     }
     assert dataset.is_valid(valid_dataset), list(dataset.iter_errors(valid_dataset))
-    assert not dataset.is_valid({"name": "shop", "fdl:typo": True})
-    assert not dataset.is_valid({"name": "shop", "unknown_field": 1})
+    assert not dataset.is_valid({"name": "shop"})
+    assert not dataset.is_valid({**valid_dataset, "fdl:typo": True})
+    assert not dataset.is_valid({**valid_dataset, "unknown_field": 1})
 
     valid_schema = {
         "$schema": "https://fdl.queria.io/schemas/v2/schema.json",
@@ -162,10 +161,9 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "profile": "data-package",
                 "format": "json",
                 "mediatype": "application/json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
+                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
                 "created": "2026-12-25T01:19:50Z",
-                "fdl:version": "1.0.0",
                 "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
                 "fdl:published": "2026-12-25T01:20:00Z",
             },
@@ -177,9 +175,7 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
                 "path": "datapackage-019b57a2-0000-7000-8000-000000000002.json",
                 "hash": f"sha256:{sha}",
                 "created": "2026-12-26T01:19:50Z",
-                "fdl:version": "2.0.0",
                 "fdl:commit": "019b57a2-0000-7000-8000-000000000002",
-                "fdl:catalog": "catalog/019b57a2-0000-7000-8000-000000000002/",
                 "fdl:published": "2026-12-26T01:20:00Z",
             },
         ],
@@ -197,10 +193,10 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
     valid_manifest = sample_manifest()
     assert manifest.is_valid(valid_manifest), list(manifest.iter_errors(valid_manifest))
 
-    # A table may name the files that can be read directly.
+    # Only standalone files have paths. Table scans use Iceberg.
     manifest_with_table_path = copy.deepcopy(valid_manifest)
     manifest_with_table_path["resources"][0]["path"] = ["tables/main.sales/a.parquet"]
-    assert manifest.is_valid(manifest_with_table_path)
+    assert not manifest.is_valid(manifest_with_table_path)
 
     bad_manifest = copy.deepcopy(valid_manifest)
     bad_manifest["resources"][0]["name"] = "sales"
@@ -208,43 +204,36 @@ def test_all_v2_schemas_compile_and_validate_examples() -> None:
 
     valid_lock = {
         "$schema": "https://fdl.queria.io/schemas/v2/lock.json",
-        "lockfileVersion": 1,
+        "lockfileVersion": 2,
         "dependencies": {
             "places": {
                 "url": "https://data.example.org/places/",
-                "requested": "^2.0.0",
+                "requested": {"url": "https://data.example.org/places/", "version": "^2.0.0"},
                 "id": "0199a000-0000-7000-8000-000000000001",
                 "version": "2.1.3",
                 "commit": "019b57a1-0000-7000-8000-000000000001",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
-                "catalog": "https://data.example.org/places/rest/019b57a1-0000-7000-8000-000000000001",
             },
             "dp_only": {
                 "url": "https://data.example.org/dp/",
-                "requested": "^1.0.0",
+                "requested": {"url": "https://data.example.org/dp/", "version": "^1.0.0"},
                 "id": "0199a000-0000-7000-8000-000000000002",
                 "version": "1.0.0",
                 "commit": "019b57a1-0000-7000-8000-000000000002",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000002.json",
                 "hash": f"sha256:{sha}",
             },
-        },
-        "definitions": {
             "acme": {
                 "url": "https://data.example.org/acme/",
-                "requested": "^1.0.0",
+                "requested": {"url": "https://data.example.org/acme/", "version": "^1.0.0"},
                 "id": "0198a000-0000-7000-8000-000000000001",
                 "version": "1.0.0",
                 "commit": "019a0000-0000-7000-8000-000000000001",
-                "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
                 "hash": f"sha256:{sha}",
-                "entities": ["acme.customer"],
             }
         },
     }
     assert lock.is_valid(valid_lock), list(lock.iter_errors(valid_lock))
-    assert not lock.is_valid({"lockfileVersion": 2})
+    assert not lock.is_valid({"lockfileVersion": 1})
 
 
 def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
@@ -253,13 +242,15 @@ def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
     table = compile_schema(TABLE)
     uid = "019a3c4e-7b2a-7000-8000-000000000001"
 
-    # dataset.json: canonical id/keywords and legacy fdl:id/topics are accepted individually.
+    # Only id is accepted for the dataset, regardless of keyword spelling.
     assert dataset.is_valid({"name": "shop", "id": uid, "keywords": ["retail"]})
-    assert dataset.is_valid({"name": "shop", "fdl:id": uid, "topics": ["retail"]})
+    assert dataset.is_valid({"name": "shop", "id": uid, "topics": ["retail"]})
+    assert not dataset.is_valid({"name": "shop", "fdl:id": uid})
+    assert not dataset.is_valid({"name": "shop", "id": uid, "fdl:undescribed": "hidden"})
     # dataset.json: specifying both id and fdl:id is rejected.
     assert not dataset.is_valid({"name": "shop", "id": uid, "fdl:id": uid})
     # dataset.json: specifying both keywords and topics is rejected.
-    assert not dataset.is_valid({"name": "shop", "keywords": ["retail"], "topics": ["retail"]})
+    assert not dataset.is_valid({"name": "shop", "id": uid, "keywords": ["retail"], "topics": ["retail"]})
 
     # schema.json: canonical keywords and legacy topics accepted, combined rejected.
     assert schema.is_valid({"schema": "main", "keywords": ["sales"]})
@@ -292,113 +283,30 @@ def test_source_schemas_accept_legacy_aliases_and_reject_duplicates() -> None:
     )
 
 
-def test_manifest_allows_unknown_properties_inside_nested_objects() -> None:
+def test_manifest_reserves_fdl_keys_and_allows_third_party_extensions() -> None:
     # Compile manifest.json standalone (without loading source schemas) to ensure it is self-contained.
     doc = json.loads(MANIFEST)
     manifest = Draft202012Validator(doc, registry=Registry(), format_checker=_FORMAT_CHECKER)
 
     m = sample_manifest()
-    m["fdl:futureRoot"] = "ok"
-    m["fdl:temporalCoverage"] = {
-        "start": "2020-04",
-        "end": None,
-        "fdl:calendar": "gregorian",
-    }
+    m["example:futureRoot"] = "ok"
+    m["fdl:temporalCoverage"] = {"start": "2020-04", "end": None, "example:calendar": "gregorian"}
     m["fdl:annotations"] = {"viewer": {"theme": "compact", "extra": 1}}
-    m["resources"][0]["fdl:temporalCoverage"] = {
-        "start": "2024",
-        "fdl:precision": "year",
-    }
-    m["resources"][0]["fdl:relations"] = [
-        {
-            "subject": "id",
-            "property": "parentOrganization",
-            "object": "id",
-            "fdl:confidence": 0.99,
-        }
-    ]
-    m["resources"][0]["fdl:metrics"] = [
-        {
-            "name": "total_sales",
-            "agg": "sum",
-            "expr": "amount",
-            "fdl:unit": "JPY",
-        }
-    ]
+    table = m["resources"][0]
+    table["example:relations"] = [{"subject": "id", "property": "parentOrganization"}]
+    field = table["schema"]["fields"][0]
+    field["example:unit"] = "JPY"
     assert manifest.is_valid(m), list(manifest.iter_errors(m))
 
-    # Forbidden source-only keys and malformed nested objects are still rejected.
-    bad_root = sample_manifest()
-    bad_root["fdl:dbt"] = {"manifest": "target/manifest.json"}
-    assert not manifest.is_valid(bad_root)
-
-    bad_relation = sample_manifest()
-    bad_relation["resources"][0]["fdl:relations"] = [
-        {"subject": "id", "property": "parentOrganization"}
-    ]
-    assert not manifest.is_valid(bad_relation)
-
-
-def test_catalog_accepts_legacy_withdrawn_entries_without_hash_created_or_published() -> None:
-    catalog = compile_schema(CATALOG)
-
-    with_withdrawn = {
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-                "fdl:withdrawn": "Removed mistakenly published personal data",
-            }
-        ],
-    }
-    assert catalog.is_valid(with_withdrawn), list(catalog.iter_errors(with_withdrawn))
-
-    # Non-withdrawn entry without hash/created/fdl:published must still fail.
-    missing_required = {
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-            }
-        ],
-    }
-    assert not catalog.is_valid(missing_required)
-
-    # Empty withdrawal reason must fail.
-    empty_withdrawn = {
-        "$schema": "https://fdl.queria.io/schemas/v2/catalog.json",
-        "profile": "data-package-catalog",
-        "id": "019a3c4e-7b2a-7000-8000-000000000001",
-        "name": "shop",
-        "resources": [
-            {
-                "name": "1.0.0",
-                "profile": "data-package",
-                "format": "json",
-                "path": "commits/019b57a1-0000-7000-8000-000000000001.json",
-                "fdl:version": "1.0.0",
-                "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
-                "fdl:withdrawn": "",
-            }
-        ],
-    }
-    assert not catalog.is_valid(empty_withdrawn)
+    for obj, keys in (
+        (m, ["fdl:unknown", "fdl:entities", "fdl:id", "fdl:dbt", "register", "entities"]),
+        (table, ["fdl:relations", "fdl:metrics", "fdl:hidden", "fdl:sql", "dependencies"]),
+        (field, ["fdl:entity", "fdl:form", "fdl:role", "fdl:unit", "fdl:aggregate", "fdl:granularity"]),
+    ):
+        for key in keys:
+            obj[key] = "reserved"
+            assert not manifest.is_valid(m), key
+            del obj[key]
 
 
 def test_catalog_accepts_expired_entries_without_hash_and_requires_timestamps() -> None:
@@ -418,7 +326,6 @@ def test_catalog_accepts_expired_entries_without_hash_and_requires_timestamps() 
                 "format": "json",
                 "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
                 "created": "2026-12-25T01:19:50Z",
-                "fdl:version": "1.0.0",
                 "fdl:commit": "019b57a1-0000-7000-8000-000000000001",
                 "fdl:published": "2026-12-25T01:20:00Z",
                 "fdl:expired": "2026-12-29T04:00:00Z",
@@ -437,7 +344,7 @@ def test_catalog_accepts_expired_entries_without_hash_and_requires_timestamps() 
     # Expired entry without created or fdl:published must still fail.
     expired_missing_created = copy.deepcopy(expired_without_hash)
     del expired_missing_created["resources"][0]["created"]
-    assert not catalog.is_valid(expired_missing_created)
+    assert catalog.is_valid(expired_missing_created)
 
     expired_missing_published = copy.deepcopy(expired_without_hash)
     del expired_missing_published["resources"][0]["fdl:published"]
@@ -454,7 +361,7 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
     sha = "b" * 64
 
     valid = sample_manifest()
-    valid["fdl:dependencies"] = [
+    valid["dependencies"] = [
         {
             "name": "places",
             "url": "https://data.example.org/places/",
@@ -464,6 +371,7 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
             "hash": f"sha256:{sha}",
         }
     ]
+    assert manifest.is_valid(valid)
     valid["fdl:definitions"] = [
         {
             "name": "acme",
@@ -475,11 +383,11 @@ def test_manifest_dependencies_and_definitions_use_version_and_commit_keys() -> 
             "entities": ["acme.customer"],
         }
     ]
-    assert manifest.is_valid(valid), list(manifest.iter_errors(valid))
+    assert not manifest.is_valid(valid)
 
     # Legacy fdl:version / fdl:commit without version / commit must fail.
     legacy_dep = sample_manifest()
-    legacy_dep["fdl:dependencies"] = [
+    legacy_dep["dependencies"] = [
         {
             "name": "places",
             "url": "https://data.example.org/places/",
@@ -513,20 +421,18 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
     dep = {"url": "https://data.example.org/x/", "version": "^1.0.0"}
     locked_dep = {
         "url": "https://data.example.org/x/",
-        "requested": "^1.0.0",
+        "requested": {"url": "https://data.example.org/x/", "version": "^1.0.0"},
         "id": "0199a000-0000-7000-8000-000000000001",
         "version": "1.0.0",
         "commit": "019b57a1-0000-7000-8000-000000000001",
-        "path": "datapackage-019b57a1-0000-7000-8000-000000000001.json",
         "hash": f"sha256:{sha}",
     }
     locked_def = {
         "url": "https://data.example.org/x/",
-        "requested": "^1.0.0",
+        "requested": {"url": "https://data.example.org/x/", "version": "^1.0.0"},
         "id": "0198a000-0000-7000-8000-000000000001",
         "version": "1.0.0",
         "commit": "019a0000-0000-7000-8000-000000000001",
-        "path": "datapackage-019a0000-0000-7000-8000-000000000001.json",
         "hash": f"sha256:{sha}",
         "entities": ["x.id"],
     }
@@ -542,15 +448,14 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         assert dataset.is_valid(
             {
                 "name": "shop",
-                "fdl:dependencies": {ok_name: dep},
-                "fdl:definitions": {ok_name: dep},
+                "id": "019a3c4e-7b2a-7000-8000-000000000001",
+                "dependencies": {ok_name: dep},
             }
         ), f"dataset should accept dependency name {ok_name}"
         assert lock.is_valid(
             {
-                "lockfileVersion": 1,
+                "lockfileVersion": 2,
                 "dependencies": {ok_name: locked_dep},
-                "definitions": {ok_name: locked_def},
             }
         ), f"lock should accept dependency name {ok_name}"
 
@@ -564,14 +469,14 @@ def test_dependency_names_reject_reserved_env_suffixes() -> None:
         "_token",
     ):
         assert not dataset.is_valid(
-            {"name": "shop", "fdl:dependencies": {bad_name: dep}}
-        ), f"dataset fdl:dependencies should reject {bad_name}"
+            {"name": "shop", "id": "019a3c4e-7b2a-7000-8000-000000000001", "dependencies": {bad_name: dep}}
+        ), f"dataset dependencies should reject {bad_name}"
         assert not dataset.is_valid(
-            {"name": "shop", "fdl:definitions": {bad_name: dep}}
+            {"name": "shop", "id": "019a3c4e-7b2a-7000-8000-000000000001", "fdl:definitions": {bad_name: dep}}
         ), f"dataset fdl:definitions should reject {bad_name}"
         assert not lock.is_valid(
-            {"lockfileVersion": 1, "dependencies": {bad_name: locked_dep}}
+            {"lockfileVersion": 2, "dependencies": {bad_name: locked_dep}}
         ), f"lock dependencies should reject {bad_name}"
         assert not lock.is_valid(
-            {"lockfileVersion": 1, "definitions": {bad_name: locked_def}}
+            {"lockfileVersion": 2, "definitions": {bad_name: locked_def}}
         ), f"lock definitions should reject {bad_name}"

@@ -57,7 +57,8 @@ def _days_in_month(year: int, month: int) -> int:
 def _days_from_civil(y: int, m: int, d: int) -> int:
     """Proleptic Gregorian calendar date to days since 1970-01-01 (supports year 0..9999)."""
     y -= 1 if m <= 2 else 0
-    era = y // 400 if y >= 0 else (y - 399) // 400
+    # Python // already floors negative values, including Jan/Feb of year zero.
+    era = y // 400
     yoe = y - era * 400
     doy = (153 * (m + (9 if m <= 2 else -3)) + 2) // 5 + d - 1
     doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
@@ -67,7 +68,7 @@ def _days_from_civil(y: int, m: int, d: int) -> int:
 def _civil_from_days(z: int) -> tuple[int, int, int]:
     """Days since 1970-01-01 to proleptic Gregorian (year, month, day)."""
     z += 719468
-    era = z // 146097 if z >= 0 else (z - 146096) // 146097
+    era = z // 146097
     doe = z - era * 146097
     yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
     y = yoe + era * 400

@@ -12,6 +12,7 @@ from typing import Any
 
 from fdl.descriptions.rules import is_valid_bcp47
 from fdl.errors import FdlError
+from fdl.manifest import SOURCE_PATH
 
 _LINK_RE = re.compile(
     r'\]\(\s*<([^>\n]+)|\]\(\s*([^)\s<>]+)|\bsrc\s*=\s*["\']([^"\']+)'
@@ -33,6 +34,7 @@ class Document:
     links: set[Path] = field(default_factory=set)
     # What to distribute if not the file as it is.
     body: str | None = None
+    resource: dict[str, Any] | None = None
     # The guide that it translates, and the language that it is in.
     translation: tuple[Path, str] | None = None
 
@@ -172,6 +174,8 @@ class Documents:
         root: Path,
         subjects: Iterable[str],
         report: Any,
+        *,
+        files: Iterable[dict[str, Any]] = (),
     ) -> list[Document]:
         """Follow the links and return every file to distribute."""
         found: dict[Path, Document] = {}
@@ -206,6 +210,17 @@ class Documents:
                 report.warnings.append(
                     f"{candidate}: unlisted README; list it in documents"
                 )
+
+        # Opaque resources may be linked by guides, but never interpret their bytes.
+        used = {p.as_posix().casefold() for p in (*self.named, *translations)}
+        for info in files:
+            path = Path(info[SOURCE_PATH])
+            key = path.as_posix().casefold()
+            if key in used:
+                report.errors.append(f"duplicate resource path: {path}")
+                continue
+            used.add(key)
+            found[path] = Document(path=path, resource=info)
 
         while self.pending:
             path, origin = self.pending.popleft()
@@ -314,7 +329,7 @@ class Documents:
 
         for path in ignored_paths:
             # What nobody listed may not be meant for others.
-            if not found[path].about:
+            if not found[path].about and not found[path].resource:
                 report.warnings.append(
                     f"{path}: ignored by Git, so it is not distributed"
                 )
@@ -333,7 +348,7 @@ class Documents:
         pending_reach = [
             path
             for path, d in found.items()
-            if d.about or d.translation is not None
+            if d.about or d.translation is not None or d.resource
         ]
         reached: set[Path] = set()
         while pending_reach:
@@ -342,6 +357,10 @@ class Documents:
                 reached.add(p)
                 pending_reach.extend(found[p].links)
 
+        # Published links identify resources by name, not by developer path.
+        aliases = {p: Path(d.resource["name"]) for p, d in found.items() if d.resource}
+        for doc in found.values():
+            doc.links = {aliases.get(link, link) for link in doc.links}
         return [found[p] for p in sorted(found, key=Path.as_posix) if p in reached]
 
 

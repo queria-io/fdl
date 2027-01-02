@@ -6,7 +6,13 @@
 
 FDL CLI 0.51 distributes datasets from any place that serves static files. A distribution can be read with HTTP GET and Range requests alone, and standard Apache Iceberg readers can query it with SQL. This page summarizes only what the [design decisions](decisions.md) have settled. Numbers in parentheses refer to those decisions.
 
+A dataset starts at 1.0.0 by default or 0.1.0 with `publish --minor`. In 0.x, breaking changes automatically raise the minor version until an explicit `publish --major` (#81).
+
 The CLI moves to 1.0.0 after one calendar month without a breaking public API change, starting with 0.51.0. Each published breaking change restarts that month (#76).
+
+Persist dependencies as URL and version objects. Preserve pinned release identity. Table replacement requires `--replace` (decision 97).
+
+Decision 99 defines CLI exit codes, type inference, public URLs and authentication scope.
 
 ## Goals
 
@@ -38,8 +44,8 @@ Not adopted: DCAT 3 and CKAN compatibility, ResourceSync, DuckLake as a distribu
 
 ![Sources and data become a commit, which is pushed to a host and listed in the version list by publish. A registry reads the version list](lifecycle.png)
 
-1. Publishers can use DuckLake tables or import CSV, JSON or Parquet directly with `fdl table add` (#3). Large files may be written directly to the host (#16)
-2. `fdl commit` checks descriptions and keys, computes profiles and saves the descriptor with its parent and local Iceberg snapshots. Use `fdl diff` to compare two unpushed commits (#73).
+1. DuckLake owns working tables. `fdl add` imports CSV, JSON and Parquet into that catalog. Each commit freezes Iceberg metadata (#80). Large files may be written directly to the host (#16)
+2. `fdl commit` freezes the descriptor, Iceberg snapshots and writer recovery record after checking descriptions and keys.
 3. `fdl push`: uploads the commit to a host and generates Iceberg metadata with that host's URL. A pushed commit can be read only by its ID (#2, #14)
 4. `fdl publish <commit>`: gives a pushed commit a semver number and adds it to the version list. Data is not uploaded again (#14, #15)
 
@@ -55,20 +61,20 @@ Like a Git commit, a commit records its time, author and message. It also keeps 
 
 The whole dataset is described in the source datapackage.json (#30). Each table is described in `<table>.fdl.yml`, or in `<table>.fdl.md` whose front matter has the same keys and whose body is the table's guide. The vocabulary covers titles and descriptions in several languages, the role of each column (`role`, #68), metrics, licenses, sources and coverage. `fdl commit` reads and checks them, including that the columns they name exist; `fdl check` does the same without committing (#29).
 
-Hosts are named in the source datapackage.json under `fdl:publish`, and credentials come from environment variables. `fdl commit` removes this property, so a commit manifest does not say where it is hosted (#17).
+The CLI stores only hosts and the external DuckLake input in `.fdl/config.json`. Keep credentials separate. Use `id` for package identity. Catalog listing policies and build tool settings belong to the consuming tools (#90).
 
-Declare inputs in `fdl:dependencies` and identifier definitions in `fdl:definitions`. Use `fdl lock` before building.
+When a build needs a specific vocabulary release, pin the package in `dependencies` like any other input. A column can use `rdfType` without a package dependency. An optional `rdfType` gives the absolute URI of the [RDF class](https://datapackage.org/standard/table-schema/#rdftype) that the values identify. FDL checks URI syntax and preserves the value without fetching it. Check keys, code formats and dates before joining columns that share a class.
 
 ## Commit manifest
 
 The CLI writes an FDL descriptor at `datapackage-<ID>.json` with an FDL `$schema`.
 
-- Each table is one resource
+- Each table is one resource. A package can also publish named files from `resources` with locked dependencies and no tables (#87).
 - Iceberg tracks table files both locally and on the host (#74).
-- Column IDs and the parent commit use extension properties prefixed with `fdl:`.
-- It does not contain the URL of the host. Upstreams are recorded with their URLs in `fdl:dependencies` (#60)
+- Iceberg stores field IDs, the last assigned ID, exact types and nested fields. Readers use the fixed REST catalog to recover the physical schema. The manifest retains logical field names, general types, descriptions and keys. A table-free package needs no Iceberg lookup.
+- It does not contain the URL of the host. Upstreams are recorded with their URLs in `dependencies` (#60)
 
-Descriptions are in the manifest, and SQL reads them with `read_json`. Table and column descriptions are also written to the standard fields of the Iceberg metadata (#51). Profiles, which hold column statistics and sample rows, are separate JSON files, one per table, referred to by `fdl:profile` of the resource (#44).
+Profiles are optional. Use `fdl commit --profile` or `fdl publish --profile -m "Update"` when creating a new commit to include column statistics and sample rows. Check the samples before publication. You cannot add profiles to a frozen commit.
 
 For DuckLake inputs, read the current files from its catalog at build time. Once committed, resolve files from the Iceberg snapshot. Python writers can prepare and freeze a SQLite working catalog with `fdl.build` (#78).
 
@@ -77,75 +83,81 @@ For DuckLake inputs, read the current files from its catalog at build time. Once
 ```text
 datapackage.json                 version list
 datapackage-<ID>.json            commit manifest (the same bytes on every host)
+commits/ID                       permanent name and ID (#92)
+commits/<ID>/recovery.json       writer recovery record
 commits/<ID>.db                  copy of the DuckLake catalog, for the next build (#57)
 releases/<version>.json          record of each publication, to make the list again (#62)
 catalog/<ID>/…                   Iceberg metadata written with this host's URL
-rest/v1/…, rest/<ID>/v1/…       static Iceberg REST catalog
+rest/<ID>/v1/…                  static Iceberg REST catalog
 tables/…                         data files and delete files shared across commits
 profiles/<hash>.json             per-table profiles shared across commits
-assets/…                         shared documents and files that tables name, one resource per file (#59, #64)
+assets/…                         named files, documents and files referenced by rows (#59, #64, #87)
 ```
 
-Paths in a manifest are relative to the dataset root. Push writes data files, then `catalog/<ID>/` and `rest/<ID>/`, then `datapackage-<ID>.json`, so an interrupted push does not break what can already be read (#10, #42). The latest entry point `rest/v1/config` sends clients to the latest commit's catalog with `overrides.prefix` (#41, #65). DuckLake delete files are converted to Puffin deletion vectors without rewriting the original Parquet files (#10).
+Resolve `latest` once with `fdl url` or the version list. Connect to `<url>/rest/<commit>` for all tables in that release. Each package with tables has one fixed Iceberg REST catalog per commit. Packages without tables have none.
 
-Iceberg v3 metadata contains absolute URLs, so `catalog/` is generated for each host. The version list records the metadata directory in `fdl:catalog`. Readers use the selected entry's `fdl:commit` to connect to the same `rest/<ID>` for all tables (#69, #71).
+Use `rest/<commit>` to read a table. Iceberg metadata contains host-specific absolute URLs.
 
 ## Versions
 
-The datapackage.json at the root is the version list. It uses the Data Package data catalog format (`profile: data-package-catalog`), and each resource is one published version (#19).
+Use `name` alone for SemVer. `fdl log` prints version, commit ID and publication time. Expiration is public as `fdl:expired`. A surviving expired manifest indicates unfinished cleanup to the writer. This decision supersedes the older layout, publication order and compatibility rules.
+
+Upgrade readers to support both kinds of index entries first. To retain the URL and dataset ID, stop legacy writers and use `fdl host migrate` to append the next major release (#100).
+
+For new releases the writer conditionally creates `releases/<version>.json` before updating the index. It contains the release entry and, after the first release, `previous` with the preceding version number. Writers check this chain without listing objects. Expiration first records a UTC timestamp in `releases/<version>.expired.json`, then updates the index. Keep these immutable records. `fdl host repair` verifies them against the identity reservation and active manifests and rebuilds the index. It never creates records from index entries.
 
 | Property | Content |
 | --- | --- |
 | `path` | Relative path to the commit manifest |
-| `fdl:catalog` | Directory of the version's Iceberg metadata |
 | `hash` | SHA-256 of the commit manifest's bytes |
-| `fdl:version` | Semver number. Versions have no other names (#61) |
+| `name` | SemVer |
 | `fdl:published` | When the version was published |
-| `created`, `fdl:author`, `fdl:message` | Time, author and message copied from the commit manifest |
-| `fdl:restored` | Commit whose content this version brought back (optional, #52) |
-| `fdl:withdrawn` | Marks a version whose files were deleted because they must not be public (optional) |
+| `fdl:commit` | UUIDv7 |
 | `fdl:expired` | When the data of an old version was deleted (optional) |
 
 `fdl publish` chooses the number from the difference to the previously published version (#15, #54):
 
-- patch when only rows or the versions of upstreams change
-- minor when tables or columns are added, or descriptions or upstreams change
-- major when tables or columns are removed or their types change
+- major — Remove or rename a table or column, change a column type, change or remove a primary key, or remove a unique or foreign key
+- minor — Add a table, column or key, add or remove a document, or replace an upstream dataset
+- patch — Update rows, edit a title or description, revise an existing document, or update the version of the same upstream dataset
 
 Authors can only raise the level. Users choose an exact version (`@1.4.27`), a compatible range (`@^1`) or the latest (`@latest`). In a URL served by a gateway, the version is a path segment (`/@1.4.27/`, #91).
 
 ## Federation
 
-A registry lists datasets by the URL of their version list and does not copy data. The registry and the catalog are the same thing, and every listed dataset must be readable as a static database (#20).
+Use `fdl install`, `fdl uninstall` and `fdl list` for dependencies. Use `fdl add` and `fdl remove` for local tables (#98). Adding a dependency without a version records ^V and locks the resolved version V.
 
-- Update detection: readers fetch the version list with ETag and compare `hash`. FDL has no notification feature
-- Ping (optional): a registry may accept `POST <registry>/ping` with the URL of a version list. It accepts only registered URLs and reads them again itself. When `registries` is set in `fdl:publish`, `fdl publish` sends a ping. A failed ping does not fail the publish
-- Harvesting: only between FDL-compatible registries
-- Identifiers: `handle/dataset@version` goes through a registry. Identifiers starting with `./`, `../`, `/` or a URL scheme are read as paths
+Use Queria by default. An explicit registry or FDL_REGISTRY replaces it completely. Resolve names under the selected base at `owner/dataset/`. Use `owner/dataset@range` for the default registry and an explicit URL and range for other hosts. Lock format 2 stores the declaration, URL, dataset ID, version, commit and manifest hash for each dependency. Publication sends no ping. See the [dependency specification](../docs/spec/dependencies.md).
 
 ## Commands
 
 | Command | Role |
 | --- | --- |
 | `fdl init` | Create datapackage.json, README.md and .gitignore |
-| `fdl table add` | Import a single file as a table |
-| `fdl check` | Read and check descriptions without committing |
-| `fdl lock` | Resolve inputs for the build |
+| `fdl add FILE` | Import a single file as a table |
+| `fdl remove TABLE` | Remove a working table |
+| `fdl install SOURCE [--name NAME]` | Declare and pin a dependency. A URL requires a name |
+| `fdl uninstall NAME` | Remove a dependency declaration and its pin |
+| `fdl update [NAME...]` | Refresh pins within the declared version ranges |
+| `fdl check` | Check files, descriptions and dependency pins offline |
+| `fdl install` | Resolve inputs for the build |
+| `fdl sql FILE` | Run the file or standard input (`-`) in one transaction with locked inputs and the working catalog (#96). |
+| `fdl duckdb [-- ARGS...]` | Open the DuckDB CLI with the same inputs and working catalog. |
+| `fdl run -- COMMAND [ARGS...]` | Run a command with DuckLake paths and locked inputs in its environment |
+| `fdl install --frozen` | Verify an existing lock against declarations and hosts without changes (#88) |
 | `fdl commit` | Freeze the content and write the commit manifest |
 | `fdl diff` | Show the difference between two commits |
 | `fdl log` | List the published versions |
 | `fdl mirror` | Save one release for offline Iceberg queries (#79) |
-| `fdl url` | Show where to read a version, or the SQL that reads it with DuckDB |
+| `fdl url` | Print version, commit, fixed manifest URL and, for tables, a fixed catalog URL as JSON |
 | `fdl push` | Upload a commit to a host |
 | `fdl publish` | Number and publish a pushed commit |
 | `fdl restore` | Make a commit with the content of an earlier version. Publishing it gives it a new number |
-| `fdl fetch` | Get the DuckLake catalog of a published version |
-| `fdl repair` | Make the version list again from the records |
-| `fdl expire` | Delete the data of old versions |
-| `fdl unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |
-| `fdl withdraw` | Delete the files of versions that hold data that must not be published |
-
-The names are provisional and will be settled after the commands for dataset users, such as install and update, are decided (#11).
+| `fdl ducklake fetch` | Get the DuckLake catalog of a published version |
+| `fdl host migrate` | Verify legacy history and, with `--yes`, publish the first modern major at the same URL |
+| `fdl host repair` | Make the version list again from the records |
+| `fdl host expire` | Delete the data of old versions |
+| `fdl host unlock` | Inspect an S3 writer lock or release it after confirming the writer has stopped (#75) |
 
 ## Open questions
 
