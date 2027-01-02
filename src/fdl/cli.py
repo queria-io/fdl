@@ -122,9 +122,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--name", default=None, help="Dataset name. Defaults to the directory name.")
 
     # table
-    p_tadd = sub.add_parser("add", help="Import a CSV, JSON or Parquet file as a table.")
+    p_tadd = sub.add_parser("add", help="Import a table or collect files for publication.")
     p_tadd.add_argument("file", type=Path)
-    p_tadd.add_argument("--replace", action="store_true", help="Allow replacing an existing table.")
+    p_tadd.add_argument("--files", action="store_true", help="Collect a single file or a directory as resources.")
+    p_tadd.add_argument("--as", dest="alias", metavar="NAME", help="Resource name or directory prefix.")
+    p_tadd.add_argument("--from", dest="file_table", metavar="TABLE", help="Select files using a working table.")
+    p_tadd.add_argument("--column", help="Column of relative file paths for --from.")
+    p_tadd.add_argument("--replace", action="store_true", help="Allow replacing an existing table or file.")
     p_tadd.add_argument(
         "--name",
         default=None,
@@ -145,9 +149,10 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Encoding of a CSV or JSON file that is not UTF-8, such as shift_jis.",
     )
     p_trem = sub.add_parser(
-        "remove", help="Remove a table that `fdl add` made. Published versions keep it."
+        "remove", help="Remove a working table or resource. Published versions keep it."
     )
-    p_trem.add_argument("table")
+    p_trem.add_argument("table", metavar="NAME")
+    p_trem.add_argument("--files", action="store_true", help="Remove one exact resource name.")
 
     # host
     p_host = sub.add_parser("host", help="Manage destinations, locks and retained versions.")
@@ -444,7 +449,23 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         from fdl import add as add_mod
 
         proj = Project.open(work_dir)
+        if args.files:
+            from fdl import resource_add
+
+            if cmd == "remove":
+                resource_add.remove(proj, args.table)
+                print(f"removed resource {args.table}")
+            else:
+                if args.name is not None or args.encoding is not None or args.types:
+                    raise FdlError("--name, --encoding and --type are table options; use --as for files")
+                count = resource_add.import_files(
+                    proj, work_dir / args.file, args.alias, args.file_table, args.column, replace=args.replace
+                )
+                print(f"selected {count} files for fdl.resources")
+            return 0
         if cmd == "add":
+            if any(v is not None for v in (args.alias, args.file_table, args.column)):
+                raise FdlError("--as, --from and --column require --files")
             for line in add_mod.add(
                 proj, work_dir / args.file, args.name, args.encoding, args.types, replace=args.replace
             ):

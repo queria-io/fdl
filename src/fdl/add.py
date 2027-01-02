@@ -147,6 +147,8 @@ def add(
     else:
         raw_name = name
     full_name = _table_name(raw_name)
+    if full_name == "fdl.resources":
+        raise FdlError("use fdl add --files to manage fdl.resources")
 
     decoded_tmp: Path | None = None
     db = duckdb.connect()
@@ -287,6 +289,8 @@ def remove(project: Project, table: str) -> str:
     import duckdb
 
     name = _table_name(table)
+    if name == "fdl.resources":
+        raise FdlError("use fdl remove --files to manage fdl.resources")
     catalog = ducklake.writable_catalog(project)
     if not catalog.path.is_file():
         raise FdlError(f"no table {table} in DuckLake")
