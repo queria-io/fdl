@@ -152,3 +152,37 @@ S3 にある DuckLake の初回コミットでは、データファイルと削�
 ### キー検査とプロファイル生成のメモリを調整する
 
 `FDL_SCAN_MEMORY_MIB=4096` を指定すると、読み取り接続ごとに DuckDB のメモリを 4096 MiB、スレッド数を最大 4 に設定します。値には 128 以上の整数を MiB 単位で指定します。未指定時は DuckDB の既定値を使います。小さい値を指定すると検査に時間がかかり、一時ディスクを使う場合があります。制限の対象は DuckDB のバッファで、プロセス全体の使用量は上限を超える場合があります。キーの検査は全件を対象にします。
+
+## 読み取り専用の DuckLake カタログを公開する
+
+Iceberg の表に加えて VIEW やマクロも配布するときに使います。公開前にすべての定義と既定値を確認してください。DB を読める人には SQL 本文や定数も見えます。認証情報や非公開のパスは書かないでください。信頼できる DB と SQL だけを利用し、作成者用の `commits/` は非公開にしてください。
+
+```sh
+fdl publish --ducklake -m "売上表と SQL 定義を公開"
+```
+
+公開する版ごとに、最初のアップロードで指定します。先にアップロードするときは `fdl push --ducklake` を実行します。アップロード済みのコミットには追加できません。説明だけをコミットすると前の定義を引き継ぎます。通常のコミットでは行が変わらなくても VIEW とマクロの変更を記録します。
+
+`fdl url` で版を一度解決し、COMMIT をそのコミット ID に置き換えます。クエリの途中で公開先を変えないでください。
+
+```sql
+ATTACH 'ducklake:https://example.org/shop/catalog/COMMIT/metadata.db'
+  AS shop (READ_ONLY);
+USE shop;
+SELECT * FROM main.sales;
+```
+
+テーブルマクロ内の表名は呼び出し側のカタログで解決されることがあります。版ごとに専用の接続を使うか、DuckDB の `query_table` に完全修飾した表名を渡してください。次の定義は公開前に作業用カタログに作ります。
+
+```sql
+CREATE MACRO main.rows_of(tab) AS TABLE FROM query_table(tab);
+```
+
+2 つの版を `older` と `newer` として接続したら、それぞれの表を指定します。
+
+```sql
+SELECT count(*) FROM older.main.rows_of('older.main.sales');
+SELECT count(*) FROM newer.main.rows_of('newer.main.sales');
+```
+
+両形式で同じデータ Parquet を使います。DuckLake には削除用ファイルも必要です。削除した行はクエリから消えても元ファイルには残るため、行ごとの閲覧制限が必要な場合はファイルの直接取得を許可しないでください。

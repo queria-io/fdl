@@ -152,3 +152,37 @@ Without this setting, with mixed local or previously hashed inputs, or when ther
 ### Limit memory for key checks and profiles
 
 Set `FDL_SCAN_MEMORY_MIB=4096` to give each scan connection a DuckDB memory budget of 4096 MiB and use at most four threads. The value must be a whole number of MiB, at least 128. By default DuckDB chooses its own settings. A smaller budget may slow down checks and require temporary disk space. This controls DuckDB buffers, not the total process memory. Key checks remain exact.
+
+## Offer a read-only DuckLake catalog
+
+Use this when readers need DuckLake views or macros in addition to the Iceberg tables. Review **all** definitions and defaults first. Anyone with access to the database can inspect literal values and SQL. Never embed credentials or private paths. Use only trusted databases and SQL. Keep writer storage, especially `commits/`, private.
+
+```sh
+fdl publish --ducklake -m "Publish sales with SQL definitions"
+```
+
+Opt in on each release at its first upload. If you upload separately, run `fdl push --ducklake` before publishing. You cannot add a database to a previously pushed commit. A metadata-only commit keeps the previous definitions. A normal commit tracks changes to views and macros even if all rows are unchanged.
+
+Resolve the version once with `fdl url`. Replace COMMIT with that commit ID and use the same host throughout the query.
+
+```sql
+ATTACH 'ducklake:https://example.org/shop/catalog/COMMIT/metadata.db'
+  AS shop (READ_ONLY);
+USE shop;
+SELECT * FROM main.sales;
+```
+
+A table macro can resolve unqualified names in the caller's current catalog. Use a dedicated connection per version or pass the fully qualified name to DuckDB's `query_table`. Define the macro in the working catalog before publishing.
+
+```sql
+CREATE MACRO main.rows_of(tab) AS TABLE FROM query_table(tab);
+```
+
+With two releases attached as `older` and `newer`, select the intended table explicitly.
+
+```sql
+SELECT count(*) FROM older.main.rows_of('older.main.sales');
+SELECT count(*) FROM newer.main.rows_of('newer.main.sales');
+```
+
+Both readers share data Parquet files. DuckLake also needs its delete files. A deletion hides rows in queries but does not erase the underlying bytes. Do not grant raw file access where row-level restrictions are required.

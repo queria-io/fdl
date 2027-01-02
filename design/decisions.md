@@ -826,6 +826,10 @@ Use `resources` for schema and table file lists. Keep README discovery and named
 
 A retry with a commit ID can finish a single matching immediate successor from its immutable release record. A retry of the latest version submits the identical index under its ETag so the gateway can retry downstream registration. An equal index alone does not prove registration succeeded.
 
+### 105. Offer an optional pinned DuckLake catalog
+
+On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor. Copy the current snapshot into the extension’s standard schema, omitting writer settings and commit messages. Share data Parquet with Iceberg and retain DuckLake delete files through existing recovery references. Compare SQL definitions in writer catalogs and treat definition-only edits as patches. A diff against an arbitrary URL never opens recovery databases. Expire the database with its pinned catalog.
+
 ## Open questions
 
 - Partition specs of DuckLake tables

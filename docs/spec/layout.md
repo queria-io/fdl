@@ -129,3 +129,7 @@ Data files are immutable and shared across versions. Tables imported with `fdl a
 ## Forward compatibility
 
 Ignore unknown optional properties. Omit `fdl:version`, `fdl:catalog` and `fdl:withdrawn` on new entries. Reject `fdl:expiring` anywhere in the index.
+
+## Offer an optional pinned DuckLake catalog
+
+On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor. Copy the current snapshot into the extension’s standard schema, omitting writer settings and commit messages. Share data Parquet with Iceberg and retain DuckLake delete files through existing recovery references. Compare SQL definitions in writer catalogs and treat definition-only edits as patches. A diff against an arbitrary URL never opens recovery databases. Expire the database with its pinned catalog.

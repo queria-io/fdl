@@ -65,3 +65,7 @@ Offline readers can use the local Iceberg metadata from `fdl mirror` (#79). Copy
 ## First acceptance test
 
 Run the [two-release test](../tools/pinned-catalog/README.md) after changes to table access. It exercises local distribution and resolution. CLI tests cover commit, restoration and expiration.
+
+## Offer an optional pinned DuckLake catalog (#105)
+
+On the first push or publish, `--ducklake` builds `catalog/<commit>/metadata.db` before the public descriptor.

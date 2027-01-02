@@ -273,6 +273,8 @@ def _build_parser() -> argparse.ArgumentParser:
     # publish
     p_pub = sub.add_parser("publish", help="Commit changes if needed, push, and publish a version.")
     p_pub.add_argument("--to", default=None)
+    for command in (p_pub, p_push):
+        command.add_argument("--ducklake", action="store_true", help="Also expose a read-only DuckLake catalog including SQL definitions.")
     for command in (p_pub, p_com):
         command.add_argument("--profile", action="store_true", help="Include column statistics and sample rows in a new commit.")
     p_pub.add_argument("commit", nargs="?", default=None)
@@ -666,7 +668,7 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
         proj = Project.open(work_dir)
         target_host = host_mod.open_host(proj, args.to)
         cid = _resolve_commit(proj, args.commit)
-        push_mod.push(proj, target_host, cid)
+        push_mod.push(proj, target_host, cid, ducklake=args.ducklake)
         print(f"pushed {cid} to {target_host.url}")
         return 0
 
@@ -738,8 +740,8 @@ def _dispatch(args: argparse.Namespace, work_dir: Path) -> int:
             created_now = True
 
         try:
-            if not host_mod.is_pushed(target_host, cid):
-                push_mod.push(proj, target_host, cid)
+            if args.ducklake or not host_mod.is_pushed(target_host, cid):
+                push_mod.push(proj, target_host, cid, ducklake=args.ducklake)
                 print(f"pushed {cid} to {target_host.url}")
             ver = publish_mod.publish(proj, target_host, cid, lvl)
             print(f"published {cid} as {ver}")

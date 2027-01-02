@@ -44,9 +44,9 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 | `fdl config show` | この作業環境の設定を JSON で表示します |
 | `fdl config ducklake CATALOG [--path PREFIX]` | 外部の DuckLake カタログを指定します。公開先のデータのプレフィックスは既定で `tables/` です |
 | `fdl config unset ducklake` | 指定した設定を解除します。入力ファイルは残ります |
-| `fdl publish [--profile] [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
+| `fdl publish [--ducklake] [--profile] [--to HOST] [-m MESSAGE \| --message MESSAGE]... [--minor \| --major] [COMMIT]` | 必要に応じて変更をコミットし、公開先へ push して SemVer のバージョン番号を付け、最新のバージョンにします。変更が無ければ `nothing to publish` と表示します |
 | `fdl commit [--profile] [--data-only \| --meta-only] [--to HOST] [-m MESSAGE \| --message MESSAGE]...` | データセットの全体か一部を、変更できないコミットとして固定し、その ID を出力します（公開前に `fdl diff` で確認する場合や、データとメタデータを分けて公開する場合に使います）。前のコミットから変わったところは標準エラーに出します |
-| `fdl push [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |
+| `fdl push [--ducklake] [--to HOST] [COMMIT]` | コミットを公開先にコピーし、Iceberg v3 メタデータと静的な REST エンドポイントを書きます |
 | `fdl ducklake` | DuckLake カタログを扱うコマンドをまとめています |
 | `fdl ducklake fetch [--to HOST] [--pushed \| VERSION]` | 公開済みのバージョンか、最新のバージョンを基に最後に push したコミットの DuckLake カタログを取得し、その続きをビルドできるようにします |
 
@@ -118,3 +118,9 @@ fdl duckdb -- -cmd "SHOW DATABASES"
 `expire` にはバージョン番号を指定します。`--yes` を付けるまでは削除対象を表示するだけです。中断した削除を完了するには `--resume` を付けます。削除は元に戻せません。
 
 移行済みの公開先では旧版を失効させられません。新形式の版を失効させると、その版の個別目録と専用の Iceberg カタログ・REST 応答を削除し、共有されうるデータ、削除ファイル、添付、プロファイルはすべて残します。
+
+## 固定版の DuckLake を選択して公開する
+
+最初の `push` または `publish` で `--ducklake` を指定すると、公開目録より先に `catalog/<commit>/metadata.db` を生成する。復旧用 DB の最新スナップショットから拡張機能の標準スキーマに転記し、作成者の設定やコミットメッセージを除く。データ Parquet は Iceberg と共有し、削除用 Parquet は復旧記録の参照で保持する。SQL 定義だけの変更は patch とし、復旧用 DB で比較する。任意 URL の diff では復旧用 DB を開かない。失効時に固定版カタログと一緒に削除する。
+
+[固定版の DuckLake を選択して公開する](/ja/creating/ducklake)

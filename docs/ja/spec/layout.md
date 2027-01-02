@@ -129,3 +129,7 @@ Iceberg v3 に対応したクライアントは、カタログの URL とテー�
 ## 前方互換性
 
 未知の任意プロパティは無視します。新しい行では `fdl:version`、`fdl:catalog`、`fdl:withdrawn` を使いません。`fdl:expiring` はどの行でも拒否します。
+
+## 固定版の DuckLake を選択して公開する
+
+最初の `push` または `publish` で `--ducklake` を指定すると、公開目録より先に `catalog/<commit>/metadata.db` を生成する。復旧用 DB の最新スナップショットから拡張機能の標準スキーマに転記し、作成者の設定やコミットメッセージを除く。データ Parquet は Iceberg と共有し、削除用 Parquet は復旧記録の参照で保持する。SQL 定義だけの変更は patch とし、復旧用 DB で比較する。任意 URL の diff では復旧用 DB を開かない。失効時に固定版カタログと一緒に削除する。
