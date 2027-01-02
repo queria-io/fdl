@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
-from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import duckdb
 
-__version__ = version("fdl-cli")
+
+def __getattr__(name: str) -> str:
+    if name == "__version__":
+        from importlib.metadata import version
+
+        return version("fdl-cli")
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def connect(root: str | Path = ".") -> duckdb.DuckDBPyConnection:
