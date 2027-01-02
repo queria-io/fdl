@@ -70,17 +70,11 @@ def sha256_bytes(data: bytes) -> str:
 
 def sha256_file(path: Path) -> str:
     """Hex-encoded SHA-256 of a file."""
-    hasher = hashlib.sha256()
     try:
         with path.open("rb") as f:
-            while True:
-                chunk = f.read(1024 * 1024)
-                if not chunk:
-                    break
-                hasher.update(chunk)
+            return hashlib.file_digest(f, "sha256").hexdigest()
     except OSError as exc:
         raise FdlError(f"cannot open {path}: {exc}") from exc
-    return hasher.hexdigest()
 
 
 def read_object(path: Path) -> dict[str, Any]:
