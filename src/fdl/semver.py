@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
+from fdl import _core
+
 _VERSION_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
@@ -52,7 +54,7 @@ class Version:
 
     def is_portable(self) -> bool:
         """Dependency versions must round-trip through JavaScript numbers."""
-        return not self.pre and not self.build and max(self.major, self.minor, self.patch) <= 2**53 - 1
+        return _core.portable(str(self))
 
     def _cmp_key(self) -> tuple[int, int, int, int, tuple[tuple[int, int | str], ...]]:
         # Absence of prerelease has higher precedence than any prerelease.
@@ -102,55 +104,18 @@ class Version:
 
 
 @dataclass(frozen=True)
-class _Comparator:
-    op: str
-    target: Version
-
-    def matches(self, v: Version) -> bool:
-        t = self.target
-        if self.op == "=":
-            return v == t
-        if self.op == ">":
-            return v > t
-        if self.op == ">=":
-            return v >= t
-        if self.op == "<":
-            return v < t
-        if self.op == "<=":
-            return v <= t
-        if v < t or v.major != t.major:
-            return False
-        if self.op == "~":
-            return v.minor == t.minor
-        # Caret holds through the first non-zero component (all three for 0.0.0).
-        return t.major != 0 or (v.minor == t.minor and (t.minor != 0 or v.patch == t.patch))
-
-
-@dataclass(frozen=True)
 class VersionReq:
-    """Stored requirements use only stable, complete versions."""
+    """A dependency requirement validated by the shared reader."""
 
-    comparators: tuple[_Comparator, ...]
     raw: str
 
     @classmethod
     def parse(cls, text: str) -> VersionReq:
-        if text == "*":
-            return cls((), text)
-        parts = re.split(r" *, *", text)
-        comps = []
-        for part in parts:
-            match = re.fullmatch(r"(>=|<=|>|<|=|\^|~)?([0-9.]+)", part)
-            if not match or (len(parts) > 1 and match[1] in (None, "^", "~")):
-                raise ValueError("use a complete stable version, ^, ~, *, or comma-separated comparisons")
-            version = Version.parse(match[2])
-            if not version.is_portable():
-                raise ValueError("version component exceeds the JavaScript safe integer limit")
-            comps.append(_Comparator(match[1] or "=", version))
-        return cls(tuple(comps), text)
+        _core.requirement(text)
+        return cls(text)
 
     def matches(self, version: Version) -> bool:
-        return version.is_portable() and all(c.matches(version) for c in self.comparators)
+        return _core.matches(self.raw, str(version))
 
     def __str__(self) -> str:
         return self.raw

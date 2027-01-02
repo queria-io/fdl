@@ -31,9 +31,37 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - run: uv sync --locked --python ${{ matrix.python }}
+      - name: Install locked dependencies without the checkout
+        run: uv sync --locked --no-install-project --python ${{ matrix.python }}
+      - name: Build release wheel
+        shell: bash
+        run: time uv build --wheel --python ${{ matrix.python }} --out-dir wheels
+      - name: Install wheel
+        shell: bash
+        run: time uv pip install --no-deps wheels/*.whl
+      - name: Verify installed Python and native modules
+        shell: bash
+        run: |
+          uv run --no-sync python -I - <<'PY'
+          import platform
+          from pathlib import Path
+          import sys
+          import fdl
+          from fdl import _core
+
+          print(sys.version, platform.machine())
+          for module in (fdl, _core):
+              path = Path(module.__file__).resolve()
+              print(path)
+              assert path.is_relative_to(Path(sys.prefix).resolve()), path
+          assert _core.matches("^1.2.0", "1.3.0")
+          PY
+          uv run --no-sync fdl --version
+      - name: Test Rust reader
+        run: cargo test --locked -p fdl-core
       - run: uv run --no-sync python -c "import duckdb; duckdb.sql('INSTALL ducklake; INSTALL httpfs; INSTALL iceberg; INSTALL spatial')"
-      - run: uv run --no-sync pytest -q -n auto
+      - name: Run existing tests against installed wheel
+        run: uv run --no-sync pytest -q -rs -n auto
       - uses: actions/setup-node@v5
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
         with:

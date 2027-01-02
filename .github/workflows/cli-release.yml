@@ -33,7 +33,7 @@ jobs:
           fdl --version
           printf 'id\n1\n' > items.csv
           fdl -C demo init
-          fdl -C demo table add items.csv
+          fdl -C demo add "$PWD/items.csv"
           fdl -C demo check
       - uses: actions/upload-artifact@v7
         with:

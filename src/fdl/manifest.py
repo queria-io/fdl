@@ -8,6 +8,7 @@ from enum import Enum
 import json
 from typing import Any
 
+from fdl import _core
 from fdl.errors import FdlError
 from fdl.uuidv7 import parse_uuid
 
@@ -212,20 +213,19 @@ def default_language(manifest: dict[str, Any]) -> str:
     return "und"
 
 
-def parse_manifest(data: bytes) -> dict[str, Any]:
-    """Read a package descriptor without implicit format conversion."""
+def parse_manifest(
+    data: bytes, *, expected: tuple[str, str, str | None, str | None] | None = None,
+    legacy: bool = False,
+) -> dict[str, Any]:
+    """Validate the original bytes before decoding them into Python objects."""
     try:
+        _core.validate_manifest(data, expected, legacy)
         obj = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FdlError(f"invalid manifest JSON: {exc}") from exc
-    if not isinstance(obj, dict):
-        raise FdlError("manifest must be a JSON object")
-    if any(k in obj for k in ("fdl:withdrawn", "fdl:id", "fdl:files", "fdl:ducklakeCatalog", "fdl:dependencies", "fdl:definitions", "fdl:upstreams", "fdl:parent", "fdl:base")):
-        raise FdlError("unsupported legacy manifest")
-    for resource in _resources(obj):
-        if "fdl:files" in resource or "fdl:sourcePath" in resource or (is_table(resource) and "path" in resource):
-            raise FdlError("unsupported legacy resource")
-    return obj
+        if legacy and "id" not in obj:
+            obj["id"] = obj["fdl:id"]
+        return obj
+    except ValueError as exc:
+        raise FdlError(str(exc)) from exc
 
 
 def _resources(manifest: dict[str, Any]) -> list[dict[str, Any]]:

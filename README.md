@@ -21,6 +21,8 @@ FDL is a static-file layout and a CLI for publishing and consuming datasets from
   profiles/<sha256>.json            optional table profiles (--profile)
 ```
 
+For a source checkout, see [the development setup](CONTRIBUTING.md#getting-started). The initial build requires Rust. Python edits use the installed extension.
+
 The full documentation and FDL specification are at [fdl.queria.io](https://fdl.queria.io).
 
 - [Static Database architecture](https://fdl.queria.io/spec/architecture)

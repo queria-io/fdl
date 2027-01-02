@@ -26,11 +26,20 @@ Changelog = "https://github.com/queria-io/fdl/blob/main/CHANGELOG.md"
 fdl = "fdl.cli:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
+requires = ["maturin>=1.10,<2"]
+build-backend = "maturin"
 
-[tool.hatch.build.targets.wheel]
-packages = ["src/fdl"]
+[tool.maturin]
+python-source = "src"
+module-name = "fdl._core"
+locked = true
+
+[tool.uv]
+cache-keys = [
+    { file = "pyproject.toml" }, { file = "Cargo.lock" },
+    { file = "Cargo.toml" }, { file = "core/Cargo.toml" },
+    { file = "native/*.rs" }, { file = "core/src/**/*.rs" },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

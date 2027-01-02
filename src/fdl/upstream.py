@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fdl import http_auth
-from fdl.disk import read_object, sha256_bytes, write_json
+from fdl.disk import read_object, write_json
 from fdl.errors import FdlError
 from fdl.http_auth import Scope, validate_url
 from fdl.manifest import (
@@ -247,26 +247,14 @@ def _resolve_one(
     if catalog is None:
         catalog = _read_list(dep.url, name)
     versions = Listed.read(catalog)
-    matching = [v for v in versions if v.is_active() and dep.req.matches(v.number)]
-    if not matching:
-        raise FdlError(
-            f"no active version of {name} at {dep.url} matches {dep.version}"
-        )
-    if pinned is not None:
-        # A repeated install must still check the publisher and the pinned bytes.
-        if catalog.get("id") is not None and catalog["id"] != pinned["id"]:
-            raise FdlError(f"{name}: dataset ID changed; uninstall and reinstall if intentional")
-        if not any(str(v.number) == pinned["version"] for v in matching):
-            if max(v.number for v in matching) < Version.parse(pinned["version"]):
-                raise FdlError(f"{name}: refusing downgrade; specify an exact version")
-            raise FdlError(f"{name}: locked version unavailable; run `fdl update {name}`")
-        matching = [v for v in matching if str(v.number) == pinned["version"]]
-    chosen = max(matching, key=lambda v: v.number)
+    if pinned is not None and catalog.get("id", pinned["id"]) != pinned["id"]:
+        raise FdlError(f"{name}: dataset ID changed; uninstall and reinstall if intentional")
     try:
-        parse_uuid(chosen.commit)
-    except ValueError as exc:
-        raise FdlError("invalid commit ID") from exc
-
+        chosen = Listed.find(
+            versions, dep.version, matching=True, pin=pinned["version"] if pinned else None
+        )
+    except FdlError as exc:
+        raise FdlError(f"{name} at {dep.url}: {exc}") from exc
     manifest_bytes = _get(dep.url, chosen.path, name)
     manifest = chosen.verified(manifest_bytes)
     ds_id = dataset_id(manifest)
@@ -354,7 +342,7 @@ def dep_add(
     else:
         catalog = _read_list(norm_url, name)
         versions = Listed.read(catalog)
-        newest = Listed.latest([v for v in versions if v.number.is_portable()])
+        newest = Listed.latest(versions)
         req_str = f"^{newest.number}"
 
     section[name] = {"url": norm_url, "version": req_str}
@@ -439,11 +427,14 @@ def verify_locked(
         raise FdlError(
             f"locked commit for {name}@{expected_ver} does not match host catalog"
         )
-    manifest_bytes = _get(url, found.path, name)
-    actual_hash = f"sha256:{sha256_bytes(manifest_bytes)}"
-    if actual_hash != expected_hash or found.hash != expected_hash:
+    if found.hash != expected_hash:
         raise FdlError(f"hash mismatch for locked {name}@{expected_ver}")
-    manifest = found.verified(manifest_bytes)
+    try:
+        manifest = found.verified(_get(url, found.path, name))
+    except FdlError as exc:
+        if "SHA-256 mismatch" in str(exc):
+            raise FdlError(f"hash mismatch for locked {name}@{expected_ver}") from exc
+        raise FdlError(f"locked {name}@{expected_ver}: {exc}") from exc
     if dataset_id(manifest) != expected_id:
         raise FdlError(f"dataset id mismatch for locked {name}@{expected_ver}")
     if tables(manifest):

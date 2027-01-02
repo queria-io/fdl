@@ -1,0 +1,15 @@
+[package]
+name = "fdl-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+sha2 = "0.10"
+semver = "1"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+uuid = { version = "1", default-features = false }

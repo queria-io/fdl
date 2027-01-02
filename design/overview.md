@@ -14,6 +14,8 @@ Persist dependencies as URL and version objects. Preserve pinned release identit
 
 Decision 99 defines CLI exit codes, type inference, public URLs and authentication scope.
 
+The Python CLI calls the Rust library fdl-core through PyO3 for release selection and manifest verification (#101).
+
 ## Goals
 
 1. Distribute datasets as Apache Iceberg tables so that the many tools that read Iceberg can read them

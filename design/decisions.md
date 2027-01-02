@@ -800,10 +800,15 @@ Treat withdrawal and expiration as mutually exclusive. If an index entry or a de
 
 Require the registered UUID and SHA-256 of the original index on migration. Check historical publication records and active descriptors. Bind the original index and first commit in `commits/legacy.json` for recovery. Never reconstruct publication records from the index alone. Verification leaves existing dependency locks untouched. See the [layout specification](../docs/spec/layout.md).
 
+### 101. Share release selection and manifest verification
+
+A DuckDB-independent Rust library, fdl-core, validates dependency requirements and version lists, selects pinned or latest releases, and checks manifest structure, hashes and identity. Python calls it through PyO3 and manages transport, authentication, lock persistence, update policy and publishing. The package format and version grammar stay the same.
+
+This changes the distribution model in decision 77. The CLI wheel includes an abi3 extension for CPython 3.11 and later, so each supported platform needs a wheel. Source installations compile the extension during setup and after Rust changes. Python edits reuse it.
+
 ## Open questions
 
 - Partition specs of DuckLake tables
-- Whether to split a DuckDB-free core library out of the CLI
 - Publishing the FDL profile named by `$schema`
 - The command that deletes unreferenced files
 - Whether `fdl export --site` is needed

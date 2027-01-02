@@ -3,6 +3,7 @@
 ## Prerequisites
 
 - Python 3.11 or later
+- A stable Rust toolchain and a linker for the initial source build or changes to Rust
 - [uv](https://docs.astral.sh/uv/) for dependency management
 - Node 22.19 or later, for the documentation
 
@@ -16,6 +17,8 @@ uv run fdl --help
 uv run pytest -n auto
 ```
 
+The first `uv sync` builds the PyO3 module in editable mode. After changing Python files, use `uv run --no-sync fdl --help` or `uv run --no-sync pytest`. After changing Rust, run `cargo test -p fdl-core --locked` and `uv sync --locked` before running the Python tests. Building the core does not compile DuckDB.
+
 Set `FDL_RUST_BIN` to the `fdl` binary of release 0.51.0 to also check that the two commands continue each other's datasets.
 
 ## Project structure
@@ -25,6 +28,8 @@ See [the design overview](design/overview.md) for the architecture.
 ```
 docs/                 — the documentation site (Blume); docs/spec/ is the specification, docs/ja/ the Japanese mirror
 design/               — the design and the record of decisions
+core/                 — Rust version selection and descriptor validation
+native/               — PyO3 bindings for fdl._core
 src/fdl/
 ├── cli.py            — the fdl command
 ├── project.py        — a dataset folder and its state in .fdl/
