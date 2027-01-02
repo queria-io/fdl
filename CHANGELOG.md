@@ -1,6 +1,10 @@
 # CHANGELOG
 
 
+## cli-v0.58.0
+
+- Breaking change: publish file resources in Iceberg and protect their contents on expiration (#290)
+
 ## cli-v0.57.1
 
 - Fix: guide dependency replacement and verify private reads and recovery (#288)
