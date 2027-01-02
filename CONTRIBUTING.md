@@ -54,9 +54,9 @@ Report a vulnerability privately, as [SECURITY.md](SECURITY.md) says.
 
 Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. Review the public API stability policy in [decision #76](design/decisions.md) before releasing 1.0.0.
 
-Update `version` in `pyproject.toml` and run `uv lock`. Pull requests build one CPython 3.11+ abi3 wheel for each target (manylinux 2.17 x86-64, macOS arm64, Windows x64). Linux tests install the same wheel on Python 3.11 and 3.13. CI verifies the filenames and metadata, runs Twine checks and saves the three tested wheels with SHA256SUMS in the fdl-release artifact.
+Update `version` in `pyproject.toml` and run `uv lock`. Pull requests build one CPython 3.11+ abi3 wheel for each target (manylinux 2.17 and macOS on both x86-64 and arm64, plus Windows x64). For each Linux architecture, tests install the same wheel on Python 3.11 and 3.13. CI verifies the filenames and metadata, runs Twine checks and saves the five tested wheels with SHA256SUMS in the fdl-release artifact.
 
-After review and approval, pushing a matching `cli-v<version>` tag runs the same checks, creates a GitHub release from that artifact and dispatches Publish on that tag. Publish checks the downloaded files against SHA256SUMS before sending all three to PyPI via Trusted Publishing. To retry a partial upload, select the same tag for both the workflow ref and the ref input. Existing files are skipped. Merging to `main` can deploy the documentation.
+After review and approval, pushing a matching `cli-v<version>` tag runs the same checks, creates a GitHub release from that artifact and dispatches Publish on that tag. Publish checks the downloaded files against SHA256SUMS before sending all five to PyPI via Trusted Publishing. To retry a partial upload, select the same tag for both the workflow ref and the ref input. Existing files are skipped. Merging to `main` can deploy the documentation.
 
 ## Documentation
 

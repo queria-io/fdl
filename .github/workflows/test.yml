@@ -20,16 +20,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-26-intel, windows-latest]
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Build manylinux x86_64 wheel
+      - name: Build manylinux wheel
         if: runner.os == 'Linux'
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1
         with:
-          target: x86_64-unknown-linux-gnu
+          target: ${{ runner.arch == 'ARM64' && 'aarch64-unknown-linux-gnu' || 'x86_64-unknown-linux-gnu' }}
           manylinux: "2_17"
           maturin-version: v1.17.3
           args: --release --locked --out wheels --interpreter python3.13
@@ -56,9 +56,11 @@ jobs:
       matrix:
         # The oldest Python the package supports, and the newest.
         python: ["3.11", "3.13"]
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
         include:
           - os: windows-latest
+            python: "3.13"
+          - os: macos-26-intel
             python: "3.13"
           - os: macos-latest
             python: "3.13"
@@ -127,7 +129,7 @@ jobs:
         with:
           pattern: wheel-*
           path: incoming
-      - name: Validate all three wheels and stage the release
+      - name: Validate all five wheels and stage the release
         run: |
           uv run --no-project --python 3.13 --with packaging tools/stage_wheels.py incoming dist
           uvx twine check --strict dist/*.whl
@@ -146,7 +148,7 @@ jobs:
       - name: Verify release handoff without publishing
         working-directory: verify
         run: |
-          test "$(find . -name '*.whl' | wc -l)" -eq 3
+          test "$(find . -name '*.whl' | wc -l)" -eq 5
           sha256sum *.whl | diff - SHA256SUMS
 
   docs:

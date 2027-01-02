@@ -21,7 +21,7 @@ jobs:
         run: |
           gh release download "$TAG" --pattern '*.whl' --pattern SHA256SUMS --dir dist
           cd dist
-          test "$(find . -name '*.whl' | wc -l)" -eq 3
+          test "$(find . -name '*.whl' | wc -l)" -eq 5
           sha256sum *.whl | diff - SHA256SUMS
           mv SHA256SUMS ..
         env:

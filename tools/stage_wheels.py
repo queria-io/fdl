@@ -14,6 +14,8 @@ from packaging.version import Version
 
 PLATFORMS = {
     "ubuntu-latest": r"manylinux_2_17_x86_64|manylinux2014_x86_64",
+    "ubuntu-24.04-arm": r"manylinux_2_17_aarch64|manylinux2014_aarch64",
+    "macos-26-intel": r"macosx_\d+_\d+_x86_64",
     "macos-latest": r"macosx_\d+_\d+_arm64",
     "windows-latest": r"win_amd64",
 }
