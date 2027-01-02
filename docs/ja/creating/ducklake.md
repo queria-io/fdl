@@ -21,6 +21,8 @@ fdl check
 
 dbt プロジェクトのルートで `fdl init` を実行済みとします。ここでは先ほどの `main.sales` を公開したパッケージが入力です。`shop` という名前で依存先に追加し、`fdl install --frozen` でロックを確認してください。
 
+この dbt の例は認証不要の表だけを対象にします。[認証付きの依存先](/ja/publishing/authentication)は別の工程で `fdl sql` または `fdl.connect()` を使って読んでください。
+
 dbt-duckdb では同じ Python 環境に `fdl-cli` を入れ、プロジェクト直下に `fdl_inputs.py` を作ります。
 
 ```python

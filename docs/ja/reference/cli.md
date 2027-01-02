@@ -89,7 +89,7 @@ DuckDB で参照する依存先の別名には `lake`、`memory`、`temp`、`sys
 fdl duckdb -- -cmd "SHOW DATABASES"
 ```
 
-各コマンドは固定した依存先を公開先と照合します。表を持つ依存先は認証不要の HTTP(S) で配信してください。既定の書き込み先は作業用 DuckLake の `lake` です。信頼できる SQL と起動引数だけを使ってください。[SQL](/ja/using/sql) · [Python](/ja/using/python) · [dbt](/ja/creating/ducklake)
+どちらのコマンドも依存先の固定版を照合し、作業用 DuckLake の `lake` を既定の書き込み先にします。[認証付きの依存先](/ja/publishing/authentication)を直接読む場合は `fdl sql` または [Python](/ja/using/python) を使います。`fdl duckdb` で自動接続できるのは認証不要の HTTP(S) の表です。信頼できるプロジェクトと SQL、起動引数だけを使ってください。[SQL](/ja/using/sql) · [dbt](/ja/creating/ducklake)
 
 ## ビルドコマンド
 

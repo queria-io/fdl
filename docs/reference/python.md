@@ -43,6 +43,7 @@ with duckdb.connect() as db:
 
 - `root` is a local directory containing the source `datapackage.json`. Relative paths start at the process working directory.
 - Both functions check local declarations and verify locked releases online. Resolve missing or outdated pins with `fdl install` before connecting. File-only inputs are checked but create no SQL catalog.
-- Table inputs require a public HTTP(S) catalog. The CLI's HTTP credentials do not configure DuckDB. FDL loads `httpfs` and `iceberg` for table inputs and `ducklake` for the working catalog. On first use, extension installation may require network access.
+- Both functions attach public HTTP(S) inputs through their Iceberg REST catalogs. They expose [authenticated inputs](/publishing/authentication) as read-only views on the same connection. Use trusted projects and SQL only. Keep connections separate for users with different access rights.
+- FDL loads `httpfs` and `iceberg` for table inputs and `ducklake` for the working catalog. On first use, extension installation may require network access.
 - Use `alias.schema.table` in SQL. The schema belongs to the published table and need not be `main`. Avoid existing catalog names and the reserved aliases `lake`, `memory`, `temp` and `system`.
 - Project and pin validation errors raise `fdl.errors.FdlError`. Database and extension errors may propagate from DuckDB. The caller controls SQL transactions on the connection.

@@ -29,9 +29,9 @@ fdl check
 
 まとめて確定したい変更は同じファイルに書いてください。たとえば `DELETE` で `totals` を空にした後、続く `INSERT` に失敗しても、元の行が残ります。`fdl sql` を分けて実行すると、それぞれの変更が個別に確定します。FDL がトランザクションを管理するため、`BEGIN` や `COMMIT` は書かないでください。
 
-`fdl sql` は作業用 DuckLake を既定のカタログ `lake` にします。表 `lake.main.totals` は次の実行でも読み取れます。公開するには別途 `fdl publish` を実行してください。対話的に調べるには、FDL が使う Python 版 DuckDB と同じバージョンの CLI を PATH に置き、`fdl duckdb` を実行します。
+`fdl sql` は作業用 DuckLake を既定のカタログ `lake` にします。表 `lake.main.totals` は次の実行でも読み取れます。公開するには別途 `fdl publish` を実行してください。認証不要の表を対話的に調べるには、FDL が使う Python 版 DuckDB と同じバージョンの CLI を PATH に置き、`fdl duckdb` を実行します。
 
-自動接続では毎回、宣言とロックを照合し、依存先の公開版と目録のハッシュを検証します。表のないパッケージも検証し、接続は省きます。表には認証不要の HTTP(S) 配信が必要です。表を持つ依存先には `lake`、`memory`、`system`、`temp` 以外の名前を付けてください。初回は DuckDB 拡張のダウンロードが必要になることがあります。信頼できる SQL だけを実行してください。
+自動接続では毎回、宣言とロックを照合し、依存先の公開版と目録のハッシュを検証します。表のないパッケージも検証し、接続は省きます。表を持つ依存先には `lake`、`memory`、`system`、`temp` 以外の名前を付けてください。初回は DuckDB 拡張のダウンロードが必要になることがあります。信頼できるプロジェクトと SQL だけを実行してください。
 
 ## 自分の DuckDB から別の版と比較する
 
@@ -91,14 +91,15 @@ FDL 目録から説明を読みます。表には `path` や `data` がないた
 
 FDL は分析テーブルの公開とバージョン管理（Parquet + Iceberg v3 + FDL）に責務を絞っています。静的ホスティング上でサブミリ秒のポイント検索や全文検索・空間検索・ベクトル検索を行いたい場合は、[static-db-builder](https://github.com/udus122/static-db-builder) のような静的インデックスビルダーと組み合わせて使います。
 
-## 認証が必要な公開先から読む
+## 非公開の依存先から直接読む
 
-HTTP Bearer トークンやカスタムヘッダーが必要な非公開の公開先では、次の方法で認証情報を渡します（[プライベート公開と認証](/ja/publishing/authentication)・[認証情報の仕様](/ja/spec/credentials)）。
+[認証の手順](/ja/publishing/authentication)に従って `shop` を追加し、同じ認証設定で次を実行します。
 
-- `fdl log`・`fdl url`・`fdl diff`・`fdl export` に `--from <url>` と一緒に `FDL_TOKEN=<token>` を渡します
-- または `~/.config/fdl/credentials.toml`（パーミッション `0600`）に公開先 URL ごとの認証情報を設定します
+```sh
+echo 'SELECT sum(amount) FROM shop.main.sales' | fdl sql -
+```
 
-DuckDB の認証情報はデータセットの URL に範囲を限定して別途設定します。独自ヘッダーは、別のホストへのリダイレクトがない配信元に限って使用します。
+`fdl sql` は接続時に固定版の Iceberg メタデータを検証し、クエリが必要とする範囲の Parquet データを取得します。全体のコピーは不要です。オフライン用に `fdl mirror` を使う場合は、`FDL_TOKEN` または URL に対応する認証設定を用意します。
 
 ## バージョンを確認する
 

@@ -49,6 +49,6 @@ An exact pin such as `1.2.1` stays fixed on update. To allow newer 1.x versions,
 
 Private upstream hosts are authenticated with per-dependency tokens or `~/.config/fdl/credentials.toml` — see [Private hosts and authentication](/publishing/authentication) and [Credentials](/spec/credentials):
 
-- Set `FDL_DEP_<NAME>_TOKEN` (for example `FDL_DEP_CALENDAR_TOKEN`) in CI or shell environments. `FDL_TOKEN` is only sent to `--from` hosts and is never forwarded to dependencies
-- Or configure URL-scoped tokens, custom headers, or `credential_process` in `~/.config/fdl/credentials.toml` (permissions `0600`)
+- Set `FDL_DEP_<NAME>_TOKEN` (for example `FDL_DEP_CALENDAR_TOKEN`) in CI or shell environments. `FDL_TOKEN` is used for `--from` and `fdl mirror` and is never forwarded to dependencies
+- Or configure credentials covering the dataset root using tokens, custom headers, or `credential_process` in `~/.config/fdl/credentials.toml` (permissions `0600`)
 - Never write tokens or secrets into `datapackage.json` or `fdl-lock.json`

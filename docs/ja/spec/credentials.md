@@ -11,7 +11,7 @@ FDL の公開先は、公開データでも非公開データでもまったく�
 
 ## 対応する認証方式
 
-FDL は、リモートデータセットを読み取るコマンド（`fdl install`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`、`fdl mirror`）で標準の HTTP 認証に対応します。
+FDL は、リモートデータセットを読み取るコマンド（`fdl install`、`fdl update`、`fdl log --from`、`fdl url --from`、`fdl diff --from`、`fdl export --from`、`fdl mirror`、`fdl sql`、Python API）で標準の HTTP 認証に対応します。
 
 1. **Bearer トークン**：`Authorization: Bearer <token>` を送信します。Iceberg REST カタログクライアント（DuckDB の `TYPE http` シークレットなど）や OAuth 2.0 / OIDC アクセストークンとそのまま連携できます。
 2. **カスタム HTTP ヘッダ**：`CF-Access-Client-Id` / `CF-Access-Client-Secret` や `X-API-Key` など、任意のヘッダを送信します。
@@ -54,4 +54,10 @@ credential_process = ["acme-auth", "print-token"]
 
 `fdl url` と `fdl list --json` は認証情報を出力しません。
 
-プロセスでの設定は[環境変数](/ja/reference/environment)を参照してください。依存先への SQL 自動接続には認証不要のカタログが必要です。CLI の HTTP 認証情報は DuckDB に設定されません。
+プロセスでの設定は[環境変数](/ja/reference/environment)を参照してください。
+
+## 非公開の依存先への SQL 接続
+
+`fdl sql`、`fdl.connect()`、`fdl.attach_inputs(db)` は、依存名に対応するトークンまたはデータセットのルート URL を含む認証設定を使います。FDL は接続時に固定した版の Iceberg メタデータを検証し、スキャン用のメタデータと削除ベクトルを一時的に保存します。DuckDB はその接続内で `iceberg_scan` を使う読み取り専用ビューを通じて表を参照します。
+
+FDL は `fsspec` を通じて Parquet の必要なバイト範囲を取得します。対象は固定した版のメタデータが示すデータセット配下のファイルに限ります。データファイルのリダイレクトは拒否します。認証情報を他の SQL リクエストに使える共通の HTTP ヘッダーとして登録しません。[利用手順](/ja/publishing/authentication)
